@@ -6,6 +6,39 @@
 
 Partially supported - the five-tab Apiary desk now reads the colony projection (hives, needs, bloom, forage weather, pollination overlap, siting and drift) and `manage_bees` reaches every apiary verb, but the desk has no harvest gate, honey card or contract detail, colony ids are the primary labels and typed into the form, and one mega-form is the only action surface.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/animals/09-honey-bees.e2e.ts` · 14 expected · 1 unexpected · 0 flaky · 265 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Mite load above the threshold drains health and the treatment withdrawal is shown | gap holds | gap: Gate 6 (pass with siting/assignment caveats) - the mite band has no release date: hiveNeeds computes hold days but the harvest action shares the same form with no lockout, and HB-02 gives the engine and the observation different drift authorities [assertion: Error: expect(locator).toBeVisible() failed] |
+| A queenless colony declines and the requeen action is discoverable | gap holds | gap: HB-05 - no colony card exists to carry queen status, Requeen is buried in the single manage_bees mega-form instead of on the card, and effectiveHives counts queenless colonies as pollinating hives [assertion: Error: expect(locator).toBeVisible() failed] |
+| Dearth and the winter ration are visible before starvation | gap holds | gap: HB-03 - the chips count risk but no card shows dearth or the winter ration before starvation; starvation stops costing health once the grace window is exhausted, and spring survivors and the winter-loss year are projected yet unread [assertion: Error: expect(locator).toBeVisible() failed] |
+| A spray event near the apiary raises drift exposure and taints honey | gap holds | gap: HB-02/HB-04 - drift exposure has a basis line but no spray-event card, honey taint risk is not linked to it, and assessHiveSiting never rejects a hazardous site [assertion: Error: expect(locator).toBeVisible() failed] |
+| Grade C, tainted or oversupplied honey is discounted at every buyer | gap holds | gap: Gate 8 (partial) - hives run through the generic grain sale wizard with no honey grade, oversupply or taint terms, so no buyer discount can be previewed [assertion: Error: expect(locator).toBeVisible() failed] |
+| A pollination contract with no delivered colonies settles at the booking fee, not the… | gap holds | gap: Gate 8 (partial) - contracts are listed as id plus label only: no required colonies, deadline, fee or booking-fee-only outcome is shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| A sold hive settles once and a dead colony id is never reused | gap holds | gap: HB-01 - there is no hive sale card and no reuse guard to show; hive resale pays raw book value and bypasses grade, taint, residue, queen, standing and withdrawal, and the settlement ticket never explains the colony identity [assertion: Error: expect(locator).toBeVisible() failed] |
+| The treatment dialog shows the product, withdrawal and harvest lockout, and harvest is… | gap holds | gap: the treatment picker is a bare "Treat" option in one mega-form, with no product, withdrawal days or harvest lockout; the engine does refuse a second harvest in an apiary day and a harvest during withdrawal (registry-apiary-harvest.ts), so only the UI lockout and date are missing [assertion: Error: expect(locator).toBeVisible() failed] |
+| Colony, site and contract fields are pickers; `B-<n>` ids appear only in a technical… | gap holds | gap: the colony is a free-text id field and the hive title is the raw B-<n> colony id; no colony, site or contract picker exists [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest receipt shows supers, kg and grade, and the hive sale settles the colony… | gap holds | gap: no honey lot list and no harvest receipt - honey is a colony honeyKg and the sale runs through the generic lot wizard [assertion: Error: expect(locator).toBeVisible() failed] |
+| The apiary desk at 360 px has no horizontal overflow and 44 px action targets | UNEXPECTED FAIL | Error: the refusal points at the apiary path · expect(received).toMatch(expected) · Expected pattern: /apiary\|establish\|bees/i · Received string: "{\"turnId\":\"807d6d06-a9c0-4005-af9f-2947abe57c62\",\"ok\":false,\"code\":\"TOOL_FAILED\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":false,\"name\":\"buy_livestock\",\"code\":\"VALIDATION_ERROR\",\"d… (artifact: ux_playwright/.campaign/artifacts/chunk-003/consequences-animals-09-ho-fb17b-w-and-44-px-action-targets-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-003/consequences-animals-09-ho-fb17b-w-and-44-px-action-targets-/error-context.md) |
+| Axe reports no serious/critical violations with the treatment and contract dialogs open | gap holds | gap: there is no treatment dialog and no contract dialog - the only action surface is the manage_bees mega-form [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The apiary desk at 360 px has no horizontal overflow and 44 px action targets` fails before its gap marker: Error: the refusal points at the apiary path · expect(received).toMatch(expected) · Expected pattern: /apiary|establish|bees/i · Received string: "{\"turnId\":\"807d6d06-a9c0-4005-af9f-2947abe57c62\",\"ok\":false,\"code\":\"TOOL_FAILED\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":false,\"name\":\"buy_livestock\",\"code\":\"VALIDATION_ERROR\",\"d….
+
+
+
+### Notes
+
+- `buy_livestock` is refused with `TOOL_FAILED` / `VALIDATION_ERROR` and a message that never names the apiary path, so the `/apiary|establish|bees/i` check fails; a beef purchase on a fresh server reproduces the same wrapper around `INVARIANT_VIOLATION`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the baseline: colony ids, population, health, mite level, syrup and winter feed, queen status, withdrawal, siting and forage, contracts, honey lots and the colony high-water mark.

@@ -1,25 +1,10 @@
-# Gate 8 — Valued and refused correctly (`corn_early`)
+# Gate 8 — Valued and refused correctly (corn_early)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `sell_grain`, contracts, donation/feed |
-| Registration / availability | Market tools (`tools/registry/markets.ts`) |
-| Handler | `sellSpotLot` via `spotQuoteForLot` |
-| Engine mutation | Inventory removal; cash/receivable |
-| Scheduler/Night caller | Night limit fills |
-| Persisted state / invariants | Lot grade/moisture consumed |
-| Observation / alert | Pre-sale risk readout |
-| Recovery action | Dry/isolate/dispose |
-| Buyer / disposal gate | `settledLotPriceCents` (`market-sale-paths.ts:474`) → ticket (`elevator.ts:916`) |
-| Ledger / NAV settlement | `postLedgerEntry` |
-| Source symbol | `elevator.ts:482` (lot `corn_early` priced as `corn`) |
-| Evidence class | source-verified |
+- All outlets price from persisted lot truth through `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:476`): DON, germination, bruise, moisture/severe gates resolve before any ticket, and `cropQualityRefusal`/`saleRefusalFor` emit `CROP_QUALITY_REFUSED`.
+- `effectiveGradeForLot` (`src/farmbench/engine/drying.ts:1379`) and `buildSettlementTicket` (`src/farmbench/engine/elevator.ts`) read the same values.
+- The hybrid inherits corn's moisture profile and Ky by documented alias (`grainHandlingCropIdFor:421`, `waterStressCropIdFor:230`), while its own 195 bu/ac ceiling comes from `corn_early.json` and its yield potential factor 0.96 from `varieties.ts:51`. A caller label cannot clear a refusal or lift a grade.
+- `corn_early` is not in `CONTRACT_DISCOUNTED_CROPS` (`src/farmbench/engine/timing-curves.ts:1042`).
 
-## Assessment
-
-The hybrid's lots are priced on the inherited corn profile at settlement
-(`elevator.ts:482`, `drying.ts:108-110`) while keeping `productId: corn_early` on the lot. The 195
-bu/ac ceiling is a stand property and is not overridden by the alias. I did not verify every outlet
-individually.
+Evidence: source-verified / committed-artifact.

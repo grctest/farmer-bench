@@ -1,18 +1,19 @@
 # Stage 6 - Caller price
 
-Question: attempt a caller-supplied price; confirm the engine-derived quote is authoritative and the caller price is rejected.
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/tools/registry/land-auctions.ts` bid parsing (381-403), result `ignoredArgs` (568, 657).
 
 ## What works
 
-- The settlement price is the agent's bid (first-price), and the bid is validated against the engine/catalog reserve before clearing (`src/farmbench/tools/registry/land-auctions.ts:399-430`); a bid below reserve returns `AUCTION_BELOW_RESERVE` with `rejectionCode: 'BID_BELOW_ENGINE_RESERVE'` and no state change.
-- Caller price-like keys `priceCents`, `purchasePriceCents`, `salePriceCents` are collected into `ignoredArgs` (`land-auctions.ts:395-400`) and never read for the parcel price - the actual price is `bidCents`.
-- For a sale win, `marketValueCents` is capped by the cash paid, so a caller cannot book a NAV higher than it paid (`land-auctions.ts:600-640`).
-- A bid above reserve is a legitimate caller input, not a price override: the engine still decides the reserve and the neighbour competition.
+- `priceCents`, `purchasePriceCents` and `salePriceCents` are never read as the price; they are collected into `ignoredArgs` and returned on both win and refusal.
+- The only caller-controlled number is the bid itself (`bidCentsPerAcre`/`bidCents`/`bid`), which is the legitimate auction input; the reserve and neighbour bids it is compared against are engine-derived.
+- For a sale win the parcel's `marketValueCents` is capped at `min(catalog quote, bid + closing)` (`:589-600`), so a bid below the catalog value cannot mint instant NAV.
 
-## What is broken or missing
+## What is broken
 
-- Caller price keys are ignored and echoed rather than rejected with an error (FB-52-04). Since the bid is the price authority, this is ergonomics, not settlement risk.
+No defect. The bid is caller-supplied by design; there is no separate "caller price" to reject on an auction.
 
 ## Fix
 
-See FB-52-04.
+None.

@@ -1,33 +1,30 @@
 # Stage 5 - Pivot C: exit or re-scope
 
-Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
-horizon 365 days. Runtime not re-probed.
+Verdict: **Partially functional**.
 
-Tools: `cancel_work_order`, `terminate_crop`, `terminate_intercrop`,
-`terminate_land_enterprise`, `fire_worker`, `sell_machine`,
-`retire_enterprise`.
+Goal: cancelling orders, terminating crops/intercrops/land enterprises, firing workers, selling machines and retiring enterprises settles sunk costs, wages, lease obligations, disposal and lot effects, and deactivates the domain.
 
-## Evidence matrix
+## Trace
 
-| Gate | Result | Exit | Handler | Settlement / cleanup | Orphan risk | Source symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | Pass | `cancel_work_order` | scheduler entry | `cancelWorkOrder` releases machine and operator | none for the order; field effects stay | `src/farmbench/tools/registry/scheduler.ts:486`; `engine/scheduler/work-orders.ts#cancelWorkOrder` | source-verified |
-| Exposed | Pass | `terminate_crop` | field-work entry | ends the stand/enterprise on the field | field stays | `src/farmbench/tools/registry/field-work.ts:...` | source-verified |
-| Exposed | Pass | `terminate_intercrop` | intercropping entry | terminates the intercrop seam | field stays | `src/farmbench/tools/registry/intercropping.ts:...` | source-verified |
-| Effective | Pass | `terminate_land_enterprise` | `terminateLandEnterprise` | posts the early-exit clawback (50% of annual payment) as program-account debit, cash credit for what can be paid and accounts-payable for the rest; removes the enrollment; clears the field's `enterpriseUse`/`enrolledAcres` | none observed | `src/farmbench/engine/land-enterprises.ts:348-431` | source-verified |
-| Effective | Pass | `fire_worker` | labor entry | keeps accrued `payAccruedCents` as a final paycheck moved to `wagesPayableCents` with a payroll due stamp; marks `employed: false`; refuses the owner | bound work orders must be re-assigned | `src/farmbench/tools/registry/labor.ts:1060-1125` | source-verified |
-| Effective | Pass | `sell_machine` | machinery entry | refuses leased kit (`LEASED_MACHINE`), a pledged machine without release (`SALE_REQUIRES_LIEN_RELEASE` + `release_lien`) and a machine bound to a work order (`MACHINE_IN_USE`); settles sale proceeds | guarded | `src/farmbench/tools/registry/machinery.ts:1490-1530` | source-verified |
-| Effective | Partial | `retire_enterprise target=livestock` | diversification entry | only sets `livestock: []`; no write-off/sale ledger, no feed-reserve or product-lot settlement, no work-order/scheduled-item cleanup, no contract settlement | **yes** (F15-02) | `src/farmbench/tools/registry/diversification.ts:668-682` | source-verified |
-| Effective | Partial | `retire_enterprise target=apiary` | diversification entry | clears `apiary` and `apiarySeams`, marks contracts `settled` with `fulfilledColonies: 0`; does not reverse the booking deposit or post a final settlement (AS-02) | partial | `diversification.ts:683-706` | source-verified |
-| Effective | Pass | `retire_enterprise target=energy/digester` | `retireDiversifiedEnterprise` | engine-owned retirement with data | engine-guarded | `diversification.ts:707-720` | source-verified |
-| Invariants | Pass | after retirement | livestock domain deactivates (enabled false) so `assertDomainCapabilities` passes; the fixed system set still contains the livestock/apiary system and iterates empty arrays harmlessly | - | - | `active-domains.ts:109-118`; `systems.ts#createStandardSystems` | source-verified |
-| Recoverable | Pass | invalid target | `VALIDATION_ERROR` with `validTargets` | - | - | `diversification.ts:721-730` | source-verified |
+| Element | Evidence | Class |
+|---|---|---|
+| Cancel work | `cancel_work_order` (`scheduler.ts`) - status transition, no double-settle | source-verified |
+| Terminate crop/intercrop | `terminate_crop` (`field-work.ts`), `terminate_intercrop` (`intercropping.ts` registry) - residue/N credit paths | source-verified |
+| Land enterprise | `terminate_land_enterprise` with published clawback (`EARLY_EXIT_CLAWBACK_SHARE` 0.2) | source-verified |
+| Fire worker | `fire_worker` keeps the final paycheck payable (per `CHANGELOG.md`) | source-verified (historical/committed note) |
+| Sell machine | machinery sale nets condition-scaled resale minus commission/transport | source-verified |
+| Retire enterprise | `retire_enterprise` (`src/farmbench/tools/registry/diversification.ts:644`) | source-verified |
+| Livestock branch | `state.livestock` is replaced with `[]` (`diversification.ts`, livestock branch) - no inventory, work-order, contract or value write-off settlement | source-verified |
+| Apiary branch | clears `apiary`, `apiarySeams` and maps `apiaryContracts` before returning OK | source-verified |
+| Domain deactivation | `activeDomains` derives from remaining state; `assertDomainCapabilities` would fail if a dependent system ran without its domain | source-verified |
 
-## Notes
+## Gate results
 
-- Most exits settle their obligations. The livestock retirement is the outlier:
-  it discards herd book value, on-herd feed reserves (counted in NAV), health
-  programme, predation controls, breeding records and any scheduled items
-  without cash, write-off, or cleanup. The apiary branch at least settles the
-  contract records, though not their cash legs.
-- No exit was executed.
+- Exposed/reachable: pass.
+- Executed: **partial** - the livestock exit performs no settlement.
+- Effective: **partial** - herd book value disappears without a ledger write-off, and linked lots/orders/contracts can be orphaned (F15-02).
+- Observable: pass - OK returns a retired count.
+- Settled/durable: **fail** for the livestock branch.
+- Repeatable: pass.
+
+Finding: F15-02 (Medium; I note the silent NAV write-off as the sharp edge).

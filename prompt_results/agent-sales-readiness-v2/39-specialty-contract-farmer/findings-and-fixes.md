@@ -1,107 +1,55 @@
-# Findings and fixes - 39 specialty-contract farmer
+# Findings and fixes — specialty contract
 
-Verdict: **partial**. Identity gates and engine pricing are enforced, caller
-price/identity marks are echoed as ignored, and cash really posts; but the
-"filed documents" requirement is a checkbox, the stewardship audit fails open,
-and isolation evidence is caller-supplied. Severities: **3 high, 6 medium,
-5 low**. Source-only audit: runtime not re-probed.
+Verdict **READY-WITH-GAPS**: caller marks are ignored and gates fail closed, but the terms are engine policy and isolation is self-certified.
 
-## High
+## F1 [Medium] Isolation evidence is caller-typed
 
-### H1 - Documents are checkbox ids and are skipped without a contract
-- Evidence: `file_specialty_document` appends only a document id
-  (`src/farmbench/tools/registry/markets-specialty.ts:566-618`); settlement
-  checks membership only (`markets-specialty.ts:1022-1038`); with a persisted
-  `specialtyIdentity` and no `contractId`, the check is skipped entirely
-  (`markets-specialty.ts:1157-1161`) while the IP premium still pays
-  (`:1384-1389`, `:1413`).
-- Fix: persist typed evidence per document and gate on it; require a signed
-  contract for every programme premium.
+- **Where:** `src/farmbench/tools/registry/markets-specialty.ts#record_isolation` (`:698-760`) →
+  `#deriveIdentityRecord` (`:299-301`) → `specialty-contracts.ts#specialtyIdentityGates`.
+- **Why:** an agent can satisfy the 50 m isolation gate by entering `50`; no geometry or inspection is consulted.
+- **Fix:** derive isolation from field/neighbour geometry or a bound inspection record.
+- **Evidence:** source-verified.
 
-### H2 - Stewardship audit gate fails open
-- Evidence: `deriveIdentityRecord` writes
-  `stewardshipAuditPassed: !audit.blocked` (`markets-specialty.ts:359`);
-  `stewardshipAudit` blocks only for saved trait seed
-  (`src/farmbench/engine/specialty-contracts.ts:398-407`), derived from a seed
-  chain that may be absent (`markets-specialty.ts:302-305`). The gate then passes
-  (`specialty-contracts.ts:1254-1256`).
-- Fix: require a persisted audit record; default `audit` to false when the
-  programme declares `requiresStewardshipAudit`.
+## F2 [Medium] Programme terms are engine code, not catalog data
 
-### H3 - Isolation evidence is caller-supplied
-- Evidence: `record_isolation` stores the caller `distanceM`
-  (`markets-specialty.ts:704-759`); the gate reads it back
-  (`markets-specialty.ts:299-301`, `specialty-contracts.ts:1222-1231`); the
-  stored `neighbouringCrop` is never checked.
-- Fix: derive the distance from field geometry and neighbour crop data (or
-  require a validated sample reference) and gate on that.
+- **Where:** `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (`:667`).
+- **Why:** documents, premiums and tolerances cannot be changed by a catalog edit, contrary to the catalog-as-data-contract principle (`lat.md/catalog-domains.md`); no schema validates the table.
+- **Fix:** move rows to a versioned catalog domain with validation, or document the exception.
+- **Evidence:** source-verified.
 
-## Medium
+## F3 [Low] `allMet` folds a string into the boolean AND
 
-### M1 - Malting settlement reports a different figure than it posts
-- Evidence: posts `maltingSettlementCents` (`markets-specialty.ts:1562-1573`)
-  but returns `settlementCents: amount` (`:1575`), with `ipSettlementCents`
-  also present (`:1585`).
-- Fix: return the posted figure and label the commodity figure separately.
+- **Where:** `specialty-contracts.ts#specialtyIdentityGates` (`:1253-1262`).
+- **Why:** `'short'`/`'no_evidence'` are truthy; correctness depends on the parallel `cleanout` boolean.
+- **Fix:** use an explicit boolean list.
+- **Evidence:** source-verified.
 
-### M2 - `specialtyContractDeadlines` is dead and duplicated
-- Evidence: no caller (`markets-specialty.ts:102-126`); `namedDeadlines`
-  rebuilds it (`src/farmbench/engine/observe-alerts.ts:577-592`).
-- Fix: delete it or call it from `namedDeadlines`.
+## F4 [Low] Variety gate is weaker than the SKU gate
 
-### M3 - `allMet` treats `cleanoutEvidence` as a boolean
-- Evidence: `Object.values(gates).every(Boolean)`
-  (`specialty-contracts.ts:1266`) accepts `'short'`/`'no_evidence'`;
-  `specialtyIdentityFailures` (`:1269-1274`) therefore never reports them.
-- Fix: exclude the string field from `allMet` and the failure list, or convert
-  it to a boolean.
+- **Where:** `markets-specialty.ts:327` (`varietyApproved ?? true`);
+  `specialty-contracts.ts#floristVarietyRecordMet` (`:1120-1130`).
+- **Why:** an absent approval flag passes; only an explicit false fails.
+- **Fix:** require a persisted approval record for florist programmes.
+- **Evidence:** source-verified.
 
-### M4 - Listed programme documents have no gate
-- Evidence: `moisture_record`, `test_weight_record`, `grade_certificate`,
-  `malting_spec`, `oil_spec`, `oil_quality_spec`, `cure_holding_log`,
-  `cool_holding_log`, `hand_harvest_labour_record`, `moisture_certificate`,
-  `delivery_slot` appear in `SPECIALTY_PROGRAMME_TERMS`
-  (`specialty-contracts.ts:669-1033`) but `specialtyIdentityGates`
-  (`:1194-1267`) implements no check for them.
-- Fix: implement one gate per document or remove the document from the terms.
+## F5 [Low] Refusal names only `sample_lot`
 
-### M5 - A premium can be paid without a signed contract
-- Evidence: with a sampled `specialtyIdentity` and no contract,
-  `usesPersistedGates` is true (`markets-specialty.ts:1157-1161`), the premium
-  is computed (`:1363-1389`) and posted (`:1611-1622`).
-- Fix: require `contract !== undefined` (or a published no-contract band) for
-  `ipPremiumCentsPerBu > 0`.
+- **Where:** `markets-specialty.ts:1217-1231`.
+- **Why:** isolation/cleanout/refuge failures need different tools.
+- **Fix:** map each failed gate to its enabling tool.
+- **Evidence:** source-verified.
 
-### M6 - Delivery window and standing consequences are not enforced
-- Evidence: settlement never compares `contract.deliveryDay`/`deliveryYearIndex`
-  with the clock (`markets-specialty.ts:1401-1408` only prices shortfall against
-  `committedQuantity`); the terms trap promises a standing hit
-  (`specialty-contracts.ts:887`) that no code applies.
-- Fix: enforce the window or charge a published late fee; apply a standing
-  delta for missed deliveries.
+## F6 [Low] Premium cap is invisible
 
-## Low
+- **Where:** `markets-specialty.ts:1358-1363`; `MAX_IP_PREMIUM_CENTS_PER_BU` (`market-sale-paths.ts:723`).
+- **Why:** at least one programme pays 800 c/bu but settles at 500 with no indication.
+- **Fix:** report the uncapped premium and a cap flag.
+- **Evidence:** source-verified.
 
-### L1 - No contract cancel/expiry; hard cap of 12
-- Evidence: signed contracts stay `signed` forever; cap at
-  `markets-specialty.ts:88`, checked at `:485-491`.
-- Fix: add cancel/expiry tools.
+## Verified working
 
-### L2 - `sample_lot` is the only gate preview and it mutates state
-- Evidence: `markets-specialty.ts:674-680` writes lot and field identity.
-- Fix: add a dry-run/read-only mode.
-
-### L3 - Premium values are engine constants without a catalog/calibration source
-- Evidence: `premiumCentsPerBu` literals in
-  `specialty-contracts.ts:669-1033`.
-- Fix: move to catalog or the provisional register with calibration bands.
-
-### L4 - Partial sales price against the whole lot quantity
-- Evidence: `settledLotPriceCents({ quantity: lot.quantity, ... })` at
-  `markets-specialty.ts:1275-1276` while a smaller `quantity` is sold
-  (`:996`).
-- Fix: pass the sold quantity.
-
-### L5 - `varietyApproved` defaults to true
-- Evidence: `markets-specialty.ts:327`.
-- Fix: default false unless a state writer stamps approval.
+- **source-verified** `deriveIdentityRecord` reads only persisted state; caller identity/grade/price marks are ignored and echoed at settlement.
+- **source-verified** Required gates with missing evidence fail closed, and a corn_early hybrid cannot pass `ip_corn` without an in-tolerance sample.
+- **source-verified** Missing documents refuse with `file_specialty_document`.
+- **source-verified** The capped premium is posted to cash by `postSpecialtySettlement` and the lot is consumed.
+- **source-verified** All six specialty tools are registered in the grid and routed.

@@ -1,29 +1,34 @@
-# Performance-budget-gate farmer - audit index
+# Performance budget gate audit
 
-Lens: performance budgets compare against a committed baseline and gate rather than emit advisory profiles.
-
-## Overall verdict
-
-**Conditional pass.** The committed p95 baseline comparison does gate the release wrapper: `comparePerformanceProfile` is called in `--collect` and its verdict is folded into `publishable` (`scripts/validity-gates.ts:661-667`), which `runReleaseWorkflow` requires to be true (`scripts/release.ts:308-312`). But the named `PERFORMANCE_BUDGETS` checks only run under `--self-check`, which is not in `RELEASE_COMMANDS`, so a tick/observation/dispatch budget breach cannot block a release; and the standalone `--profile` command exits 0 on a p95 breach because its `pass` omits the comparison verdict.
-
-## Technical result
-
-- 1 High, 3 Medium, 1 Low, 1 Info findings (see `findings-and-fixes.md`).
-- Runtime: **not re-probed**. Source-only audit; no performance suite or profile was executed.
-
-## Economic result
-
-Not applicable: this lens is release gating. For the farmer, the practical effect is that a slow season loop is not a release blocker unless it trips the p95 profile; the per-tick budgets are informational.
+Lens: performance budgets compare against a committed baseline and gate rather
+than emit advisory profiles.
 
 ## Documents
 
-- `stage-1-orientation.md` ... `stage-8-evidence-settlement.md`.
-- `findings-and-fixes.md`.
+| Stage | Document |
+|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) |
+| 2 Measure | [02-measure.md](02-measure.md) |
+| 3 Per-sample check | [03-per-sample-check.md](03-per-sample-check.md) |
+| 4 Baseline compare | [04-baseline-compare.md](04-baseline-compare.md) |
+| 5 Breach probe | [05-breach-probe.md](05-breach-probe.md) |
+| 6 Calibration gate | [06-calibration-gate.md](06-calibration-gate.md) |
+| 7 Release wiring | [07-release-wiring.md](07-release-wiring.md) |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Design docs cited
+## Verdict
 
-`lat.md/validity.md#Calibration and performance`; `lat.md/validity.md#Performance profile evidence`; `lat.md/validity.md#Publication gates`; root `README.md`.
+The p95 profile comparison against `PERFORMANCE_BASELINE` is a real gate on the
+release collection (`publishable = report.publishable && verifiersSatisfied &&
+performanceParity.pass`). The `PERFORMANCE_BUDGETS` absolute suite is not: it
+runs only in `--self-check`, and `--self-check` is not a release command. The
+non-strict comparison also silently skips labels missing from the baseline.
 
-## Source anchors
+## Sources read
 
-`src/farmbench/validity/performance.ts`, `src/farmbench/validity/calibration.ts`, `scripts/validity-gates.ts`, `scripts/release.ts`, `scripts/calibration-report.ts`.
+`lat.md/validity.md#Calibration and performance`,
+`lat.md/validity.md#Performance profile evidence`,
+`lat.md/validity.md#Publication gates`; code:
+`src/farmbench/validity/performance.ts`, `scripts/validity-gates.ts`,
+`scripts/release.ts`, `scripts/bench/check-budgets.ts`.

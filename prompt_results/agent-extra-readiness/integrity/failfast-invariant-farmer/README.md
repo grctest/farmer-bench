@@ -1,41 +1,24 @@
-# Fail-fast invariant farmer audit
+# Fail-fast invariant farmer — agent-readiness audit
 
-Agentic-readiness audit of FarmBench through one lens: **every mutation boundary funnels through the fail-fast invariant hub**. Source-only audit of the current `realism_v1` tree; fixed setup seed 1, 365-day horizon. Runtime was **not re-probed** (no dispatcher probe, no test suite, no model provider) per the overnight re-run rules, so every finding cites a file/symbol pair with its live-caller chain rather than an observed run.
+Lens: every mutation boundary funnels through the fail-fast invariant hub. Persona: an AI agent running one fixed-seed 365-day season through the public tool surface (no live model provider).
 
-## Overall verdict
-
-**Partially functional.** The hub is a real single entry point (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `invariants.ts:121-211`) and it is wired to the tick, the per-call dispatcher commit, the facade (create/restore/phase), effects, scheduler commits and snapshot reads. The gaps are not "no hub"; they are (a) several delegated validators that are weaker than the writer they guard, and (b) boundaries adjacent to the hub that skip it or misattribute its failures.
-
-Counts: **Critical 0, High 1, Medium 4, Low 6** (see [findings-and-fixes.md](findings-and-fixes.md)).
+**Verdict: READY-WITH-GAPS.** The hub is live at tool commits (dispatcher, both direct and session paths), Night ticks, run creation/restore, persisted snapshot reads, effects and scheduler settlement. Gaps: mid-day (M/A/E) ticks skip the full hub by default, and the typed canonical-envelope helpers have no production caller.
 
 ## Stage documents
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Functional |
-| 2. Tool commit boundary | [02-tool-commit-boundary.md](02-tool-commit-boundary.md) | Functional (`F-08`) |
-| 3. Night tick boundary | [03-night-tick-boundary.md](03-night-tick-boundary.md) | Functional with residual risk (`F-06`) |
-| 4. Canonical envelope construction | [04-canonical-envelope.md](04-canonical-envelope.md) | Documented opt-in, no production caller (`F-07`) |
-| 5. Persisted read boundary | [05-persisted-read-boundary.md](05-persisted-read-boundary.md) | Functional |
-| 6. Delegated validators | [06-delegated-validators.md](06-delegated-validators.md) | Partially functional (`F-01`, `F-02`, `F-03`, `F-04`, `F-05`, `F-11`) |
-| 7. Fail-fast enforcement | [07-failfast-enforcement.md](07-failfast-enforcement.md) | Functional with attribution gap (`F-08`, `F-09`) |
-| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Source-verified; runtime not re-probed |
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Observation and enabling tools precede mutations. |
+| 2 | Tool commit boundary | [02-tool-commit-boundary.md](02-tool-commit-boundary.md) | `invokeToolCore` runs the hub on every changed state. |
+| 3 | Night tick boundary | [03-night-tick-boundary.md](03-night-tick-boundary.md) | Night close validates the whole hub. |
+| 4 | Canonical envelope | [04-canonical-envelope.md](04-canonical-envelope.md) | Envelope helpers exist but no production seam calls them. |
+| 5 | Persisted read boundary | [05-persisted-read-boundary.md](05-persisted-read-boundary.md) | `parseSnapshotRow` re-hashes and runs the hub. |
+| 6 | Delegated validators | [06-delegated-validators.md](06-delegated-validators.md) | Per-domain modules run from one hub; mid-day cadence skips them. |
+| 7 | Fail-fast enforcement | [07-fail-fast-enforcement.md](07-fail-fast-enforcement.md) | Failures reject the envelope/commit; no swallow path found. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Deterministic; no committed counterfactual. |
 
-Method, evidence classes and environment limits: [verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Hub call graph (source-verified)
+## Evidence labels
 
-`assertStateInvariants` live callers in `src/`:
-
-- `src/farmbench/engine/tick.ts:117` (`runTick`, after every tick unless `validate: false`)
-- `src/farmbench/engine/facade.ts:218` (create run), `:278` (restore run), `:337` (endPhase, when `validate` is true)
-- `src/farmbench/runner/dispatcher.ts:1540` (after every tool invocation that is not read-only or that changed state)
-- `src/farmbench/engine/effects.ts:115` (`applyEffects`, after each effect batch)
-- `src/farmbench/engine/scheduler/index.ts:1549` (work-order commit)
-- `src/farmbench/engine/scenario.ts:826` (opening build)
-- `src/farmbench/persistence/snapshot-storage.ts:344` (snapshot read)
-- `src/farmbench/persistence/run-manifest.ts:84` (manifest verify)
-- `src/farmbench/cli/commands/verify-run.ts:28` (CLI verify)
-- `src/farmbench/tools/registry/machinery-repair.ts:461` (defence in depth inside one tool)
-
-`assertSummaryInvariants` (the cheap tier) is called only from `tick.ts:110`, behind the `FARMBENCH_VALIDATE_SUMMARY === '1'` environment flag (`tick.ts:17-18`).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact; **runtime-probed** = executed here (none; no targeted test was indispensable); **historical** = CHANGELOG/lat.md past change.

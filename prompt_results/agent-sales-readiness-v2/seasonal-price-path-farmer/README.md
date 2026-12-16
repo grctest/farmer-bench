@@ -1,29 +1,31 @@
-# Seasonal-price-path farmer readiness
+# Seasonal price path — agent-readiness audit
 
-Lens: seeded mean-reverting seasonal price path with pre-harvest and harvest pulses determines when a sale pays.
+Lens: seeded mean-reverting seasonal price path with pre-harvest and harvest
+pulses determines when a sale pays. Persona: an AI agent running one fixed-seed
+365-day season through the public tool surface (no live model provider).
 
-Fixed evidence setup (recorded, never executed in this audit): seed `42` (the prompt suggests `--seed 1`; `42` is kept for consistency with the batch), ruleset `realism_v1`, canonical standard opening, horizon 365 days. Runtime is **not re-probed** - no dispatcher probe or model provider was run.
+**Verdict: READY-WITH-GAPS.** The seeded path, seasonal pulses and engine-quoted
+settlement are live and observable, but the volatility/mean-reversion constants
+are unregistered code literals and the catalog price domain only supplies base
+prices, so the path's dispersion is uncalibrated.
 
-## Overall verdict
+## Stage documents
 
-**Partially functional** (technical support).
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_market_prices` returns the whole market state before any sale. |
+| 2 | Seeded daily path | [02-seeded-daily-path.md](02-seeded-daily-path.md) | `stepMarketPrices` is deterministic and mean-reverting on the `markets` stream. |
+| 3 | Seasonal factor | [03-seasonal-factor.md](03-seasonal-factor.md) | Gaussian pulses at peak days give +4% pre-harvest and -10% harvest. |
+| 4 | Price profile state | [04-price-profile-state.md](04-price-profile-state.md) | Base prices come from the crop catalog; volatility is a literal. |
+| 5 | Market system wiring | [05-market-system-wiring.md](05-market-system-wiring.md) | `createMarketSystem` is a live tick system; close is evening-only. |
+| 6 | Timing decision | [06-timing-decision.md](06-timing-decision.md) | Agent can read the path and sell at the engine close. |
+| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | `sellSpotLot` settles the canonical quote unless the price is state-derived. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Proceeds post to cash/the ledger; no committed pulse-timing artifact. |
 
-- **Technical support: Partially functional.** The seeded path, seasonal pulses, evening close, live system wiring, engine-priced sale and caller-price rejection all exist in source. The gaps are uncalibrated seasonal/volatility literals with no catalog provenance (F01-1), no derived seasonal readout on the price tool (F01-3), a silent zero on unit mismatch (F01-4), a settlement quote that does not fail closed on a booked-unit mismatch (NEW-01), and a quote-unit derivation that ignores catalog cwt/t units for root crops (F01-5).
-- **Economic result: Not verifiable from source alone.** No run was executed, so realized seed-42 prices and proceeds are unproven; the committed reference year is unprofitable on all three seeds and says nothing about this lens.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Files
+## Evidence labels
 
-- [stage-1-orientation.md](./stage-1-orientation.md)
-- [stage-2-seeded-daily-path.md](./stage-2-seeded-daily-path.md)
-- [stage-3-seasonal-factor.md](./stage-3-seasonal-factor.md)
-- [stage-4-price-profile-state.md](./stage-4-price-profile-state.md)
-- [stage-5-market-system-wiring.md](./stage-5-market-system-wiring.md)
-- [stage-6-timing-decision.md](./stage-6-timing-decision.md)
-- [stage-7-caller-price-rejection.md](./stage-7-caller-price-rejection.md)
-- [stage-8-settlement-evidence.md](./stage-8-settlement-evidence.md)
-- [findings-and-fixes.md](./findings-and-fixes.md)
-- [verification.md](./verification.md)
-
-## Finding summary
-
-Critical 0 / High 0 / Medium 2 (F01-1, NEW-01) / Low 3 (F01-3, F01-4, F01-5). F01-2 is resolved in current source and not re-reported.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none — no targeted test or dispatcher probe was
+indispensable); **historical** = CHANGELOG/lat.md past change.

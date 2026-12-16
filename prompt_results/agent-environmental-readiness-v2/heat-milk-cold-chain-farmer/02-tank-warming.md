@@ -1,44 +1,24 @@
 # Stage 2 - Tank warming
 
-`dairyTankTick`, ambient heat wiring, and temperature rise across the day.
+## What works (source-verified)
 
-## What works
+- `src/farmbench/engine/dairy-operations.ts#nextTankTempC(priorTemp, {coolerFailure, ambientC, coolerCapacityCPerTick})`
+  models passive heat leak toward ambient and active cooler removal toward the
+  4 C target: ambient conduction drives the healthy path, a faulted cooler adds
+  `TANK_TEMP_RISE_PER_TICK_C` and disables removal, and a serviced cooler
+  recovers at its capacity.
+- Ambient heat is wired from the live weather: `livestock-tick.ts` line 1550
+  passes `ambientC: runWx.tMaxC` (regime-aware) into `dairyTankTick`.
+- `dairyTankTick` validates dairy-ness and returns `{tankTempC, dumpShare}`;
+  `tankDumpShare` grades the dump from the temperature (`TANK_TEMP_SAFE_MAX_C` 4,
+  `TANK_TEMP_FULL_DUMP_C` 9).
+- `headWeightedTankTempC` weights multiple herds' tanks by head for the sale path.
 
-- `dairyTankTick` (`dairy-operations.ts:668-686`) is a real tick: non-dairy
-  herds hold 3 C, dairy herds advance `nextTankTempC` and return the graded
-  `dumpShare`.
-- Ambient IS wired into the Night pass: `livestock-tick.ts:1528-1536` calls
-  `dairyTankTick({ ambientC: runWx.tMaxC, coolerCapacityCPerTick: cooler.working ? cooler.capacityCPerTick : 0 })`,
-  and `runWx` is the regime-aware `weatherForRunDay` (`livestock.ts:400-406`).
-  The earlier "ambientC not wired" concern does not reproduce.
-- `nextTankTempC` (`dairy-operations.ts:209-250`) models passive conduction
-  (`0.12` per degree gap, capped at 4 C/tick), a 3 C/tick failure rise, cooler
-  removal, and the target/ambient clamp; `coolerForHerdWithTank` applies tank
-  condition and thermostat lapse to removal capacity.
+## Gaps for an agent
 
-## What is broken or missing
+- The ambient input is the day's tMax, applied at every phase tick even at Night when the tank is cooling - a single daily extreme is reused as the ambient temperature for the whole day (Low).
+- The cooler capacity is per herd and consumed every tick, so the passive gain can exceed removal on hot days even with a working cooler; that is intended, but no readout shows the margin (Low).
 
-1. **Ambient is the daily maximum in every phase.** The tick passes
-   `runWx.tMaxC` even at Night and dawn (`livestock-tick.ts:1534`), while
-   `dailyWeather` publishes only daily min/max. Warming and production loss are
-   therefore overstated outside the afternoon. Severity: Medium.
-2. **A healthy default cooler cannot hold the target in summer.**
-   With `COOLER_DEFAULT_CAPACITY_C_PER_TICK = 1.5` and
-   `TANK_PASSIVE_CONDUCTIVITY = 0.12`, at 30 C ambient the passive gain is
-   3.24 C/tick, so the tank climbs ~1.74 C/tick toward the 9 C full-dump line
-   without paid service. That may be the intended lever, but there is no
-   insulation/shade upgrade and the warning threshold equals the target.
-   Severity: Medium.
-3. **The rise continues during a cooler-failure event even after service.**
-   `nextTankTempC` sets removal to 0 whenever `coolerFailure` is true
-   (`dairy-operations.ts:237-244`), so a serviced cooler cannot remove heat
-   until the event expires (see stage 5).
+## Verdict
 
-## Fixes
-
-- Pass a phase-aware ambient (for example
-  `tMinC + (tMaxC - tMinC) * diurnalWeight(phase)`) into `dairyTankTick`.
-- Either clamp passive gain to cooler capacity while the cooler works, or add
-  a shade/insulation upgrade that lowers `TANK_PASSIVE_CONDUCTIVITY`, plus a
-  pre-warm alert band at 3.5 C.
-- Suppress the failure rise once a paid service is recorded for that event.
+**Functional**: ambient heat really warms the tank across the day.

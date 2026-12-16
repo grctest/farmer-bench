@@ -1,91 +1,46 @@
-# Findings and fixes - seed-supply and refuge farmer
+# Findings and fixes
 
-Ranked, source-verified against current `src/farmbench`. No runtime probe.
+Ranked per the prompt rubric. Each finding names the exact owner symbol, a fix and a positive/negative regression scenario.
 
-Counts: **Critical 0, High 1, Medium 2, Low 5**.
+## SB-1 (M-64-2) — High (prior audit: Medium) — Refuge gate is permanently dormant
+- **Owner:** `src/farmbench/engine/input-market.ts#refugeRequirementForSeedProduct` (line 1167) feeding `#refugeOrderGate` (line 1253) and `#seedOrderRefugeCheck` (line 329).
+- **Evidence (source-verified):** the requirement is returned only when a signed specialty contract's programme documents match `/refuge/i`. Every `documents` array in `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` was read; none contains a refuge record. Both gates therefore short-circuit to `OK`/`checked:false`.
+- **Why it matters for this persona:** refuge compliance is the persona's whole edge. A trait-seed order and a 0%-refuge planting are currently accepted by the engine.
+- **Fix:** either add a `refuge_record` document to the trait-crop programme terms (corn/soy) in `SPECIALTY_PROGRAMME_TERMS`, or better, derive the requirement from the seed product's trait metadata (e.g. `InputProduct` trait flag) in `refugeRequirementForSeedProduct` so it does not depend on prose in a document list. Keep `REFUGE_REQUIRED_PCT` from `specialty-contracts.ts` as the single share authority.
+- **Positive regression:** signed trait-corn contract, order with `refugeAcres`/`refugeTotalAcres` at 25% → `order_input` OK, `refugeChecked: true`, `refugeCompliant: true`; planting the same seed with persisted refuge at 25% → work order OK.
+- **Negative regression:** same contract with 10% attested refuge → `order_input` (and planting) reject with `REFUGE_SHORTFALL`, `enablingTool: order_input`, no ledger posting, state unchanged.
 
-Prior-review note: M-64-1 (shock system) was re-checked and is resolved - `catalogSystemOptions` enables supply shocks for every run (`src/farmbench/engine/systems.ts:88-112`). SS-01 (one-time seed consumption) and SS-04 (`supplierOrderFill` engine-derived, caller stock ignored) also hold at current source and are not re-reported. M-64-2/M-64-3 are re-confirmed below (S-02).
+## SB-2 (M-64-3) — Medium — Planting-side refuge check unreachable
+- **Owner:** `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` (line 1557).
+- **Evidence (source-verified):** the check is entered on `refugePolicy === 'strict'` or a signed requirement, but strict mode delegates to `seedOrderRefugeCheck`, which re-enters the same dormant requirement and returns `checked: false` with no code. So even an explicit strict policy cannot produce a refusal.
+- **Fix:** once SB-1 activates the requirement, keep the strict-policy branch but make `seedOrderRefugeCheck` evaluate the attested/persisted share against `REQUIRED_REFUGE_PCT` whenever the product is a trait seed (not only when a contract document happens to list refuge). Echo `ignoredArgs` consistently between order and planting.
+- **Positive regression:** strict policy + 30% refuge → planting proceeds and `stewardshipAuditPassed` is persisted.
+- **Negative regression:** strict policy + no refuge evidence → `REFUGE_REQUIRED`, proposal rolled back, no seed consumed.
 
----
+## SB-3 — Low — `supplierOrderFill` has no live caller
+- **Owner:** `src/farmbench/engine/input-market.ts#supplierOrderFill` (line 144); the live order path uses `#inputAvailability` (line 176) inside `#placeInputOrder`.
+- **Evidence (source-verified):** repository-wide search finds `supplierOrderFill` only in its own module, public re-exports and `tests/unit/engine/input-macro-stockout.test.ts`. `placeInputOrder` computes `stocked` with `inputAvailability`.
+- **Impact:** two different stock-out formulas; the reputation-shaped one is live, the stock/availability one is dead. An agent reading docs that cite `supplierOrderFill` may expect `PARTIAL_FILL`/`STOCK_OUT` from a supplier stock position that is not consulted.
+- **Fix:** either route `placeInputOrder` through `supplierOrderFill` (using the clamped persisted stock and shock availability) or remove the export and its doc references.
+- **Positive regression:** order above persisted stock → `PARTIAL_FILL` with `fulfilledQuantity === stock`.
+- **Negative regression:** caller-supplied `supplierStockUnits` with no persisted stock → ignored and echoed, fill unchanged.
 
-## High
+## SB-4 (IB-04/F-03) — Low — Energy leg of macro coupling is inert
+- **Owner:** `src/farmbench/engine/input-market.ts#macroCouplingReadout` (line 68) and `#macroAdjustedUnitPriceCents` (line 118, `energyMovePct` default 0).
+- **Evidence (source-verified):** no caller supplies a non-zero energy move; the readout hardcodes `energyMovePct: 0`. Diesel's 0.6 energy beta and fertilizer's 0.25 therefore never move a quote.
+- **Fix:** publish an energy-index move from the market/power state (or CHANGELOG-document the leg as deliberately zero) and thread it through both the quote and the readout.
+- **Positive regression:** an energy-index move of +10% raises a diesel quote by ~6% and the readout reports `energyMovePct: 10`.
+- **Negative regression:** zero move leaves the quote byte-identical.
 
-### S-01 - `relicense_seed` can never succeed, and a refused trait-seed plant re-charges its 50,000 c fine on every retry
+## SB-5 — Low — `input_delivery` is not on the payable wall
+- **Owner:** `src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS` (line 52).
+- **Evidence (source-verified):** the set is `contractor_booking`, `lease_payment`, `coop_capital_call`, `CROP_SHARE_KIND`; `input_delivery` is absent, so `upcomingObligationItems` skips it.
+- **Nuance:** the order is prepaid, so it is not a payable; the committed exposure is instead reported by `inputOrdersInTransitCents`. Reported as prior F-07 for completeness rather than as a cash-risk defect.
+- **Fix:** either add a labelled non-payable "prepaid in transit" row to the obligations view, or close F-07 as by-design in the docs.
+- **Positive regression:** a pending diesel order appears as an in-transit row and does not inflate `totalCents` payables.
+- **Negative regression:** a lease payment still appears as payable.
 
-- Evidence class: source-verified.
-- Exact location: `src/farmbench/tools/registry/inputs.ts#relicense_seed` (`inputs.ts:514-600`, receipt check `:539-551`); `src/farmbench/tools/registry-work-order-planting.ts:1105-1122`; `src/farmbench/engine/specialty-contracts.ts#postStewardshipFine` (`specialty-contracts.ts:635-660`), `#SAVED_TRAIT_SEED_FINE_CENTS` (`:380`); `src/farmbench/engine/varieties.ts#seedLotPlantingEligibility` (`varieties.ts:337-360`).
-- Why: the only registered tool that can clear a saved-trait-seed licence breach requires `programsState.applications` to contain `seed_receipt:<seedLotId>`, and no tool or engine path ever writes that key. The plant path charges a 50,000 c fine and returns `LICENSE_REQUIRED` each time, with no stamp preventing a second charge, so an agent that retries pays repeatedly for the same lot. Saved seed is therefore a dead end: unplantable, fined on attempt, unrecoverable.
-- Exact fix: mint the receipt when the licence is purchased (e.g. `order_input` writes `seed_receipt:<lot>` after a paid licence line, matching the advertised `enablingTool: 'order_input'`), and make the fine idempotent per lot (`fine_posted:<lot>` marker or a `seedLot.licenceFinePaid` stamp) so a refused retry never posts twice. Alternatively remove `relicense_seed` and route the lot to disposal with an honest code.
-- Positive regression: after the licence purchase, `relicense_seed` clears the lot once and plant succeeds; a second plant attempt without relicensing charges the fine at most once.
-- Negative regression: an unlicensed lot is still refused and a licensed lot is never fined.
-
----
-
-## Medium
-
-### S-02 - The refuge gate can never activate, and the planting-side check is unreachable in effect
-
-- Evidence class: source-verified.
-- Exact location: `src/farmbench/engine/input-market.ts#refugeRequirementForSeedProduct` (`input-market.ts:1167-1200`), `#refugeOrderGate` (`:1250-1320`); `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (`specialty-contracts.ts:665-1010`); `src/farmbench/tools/registry/markets-specialty.ts:560-616`; `src/farmbench/tools/registry-work-order-planting.ts:1557-1600`.
-- Why: no programme document list contains a refuge record, and `file_specialty_document` accepts only documents from that list, so `contract.documents` can never match `/refuge/i`. `programmeRequiresRefuge` is therefore always false, the order gate always returns `OK`, and the planting-side `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` branches cannot be reached. Worse, an attested shortfall is accepted at order time with a warning notice but later fails the specialty identity gate and forfeits the premium - enforcement is asymmetric and delayed.
-- Exact fix: add a refuge document (or a `refuge_record` identity requirement) to at least one trait programme's terms, or drop the refuge arguments from the surface; make the order-time gate fail closed when an attested share is short instead of warning.
-- Positive regression: ordering a refuge-requiring programme's seed without 20% refuge returns `REFUGE_REQUIRED`; with 25% it succeeds and settles.
-- Negative regression: a non-refuge product still orders without refuge arguments.
-
-### S-03 - Stock caps bound one order, not on-hand plus incoming holdings
-
-- Evidence class: source-verified.
-- Exact location: `src/farmbench/engine/input-market.ts#INPUT_STOCK_CAPS` (`input-market.ts:274-286`), applied at `:675-690`; `src/farmbench/tools/registry/market-input-quote.ts:135-150`.
-- Why: the cap clamps a single order's fillable quantity; no code compares `state.inventory` plus `state.scheduled` against it. Repeated orders can hoard without limit while cash lasts, and `extendedSystems.inputMarket.stock` is one global scalar shared across categories. The persona's "buffer within caps" edge is then just cash management.
-- Exact fix: compute holdings as delivered inventory plus in-transit scheduled quantity per product/category and refuse (or partially fill) an order that would exceed the cap, publishing `onHand + inTransit` in the rejection.
-- Positive regression: a second order that would push seed holdings over the cap is refused or reduced.
-- Negative regression: a first order under the cap behaves as today.
-
----
-
-## Low
-
-### S-04 - `order_input` declares `product_id` but the handler reads only `product`/`item`
-
-- Evidence class: source-verified.
-- Exact location: `src/farmbench/tools/registry/inputs.ts:169`; surface `src/farmbench/tools/input-schema-fallbacks.json` -> `order_input`.
-- Why: `product_id` is normalized to `productId`, which the handler never reads, so a canonical `productId` call fails `UNKNOWN_ID` even though the schema declares it.
-- Exact fix: read `product|item|productId|product_id` in the handler (or remove `product_id` from the surface).
-- Positive regression: `{ productId: 'seed-corn', quantity: 1 }` orders successfully.
-- Negative regression: an unknown product id still returns `UNKNOWN_ID`.
-
-### S-05 - `supplierStockUnits` is classified honoured but ignored and echoed
-
-- Evidence class: source-verified.
-- Exact location: `src/farmbench/engine/input-market.ts:684-686`; `src/farmbench/tools/registry/inputs.ts:404-410`; surface entry in `input-schema-fallbacks.json`.
-- Why: caller stock is deliberately ignored (engine stock is the authority - correct), but the surface says the key is honoured and the response only echoes it in `ignoredArgs`. An agent reading the schema believes it can cap supply.
-- Exact fix: mark the key `echoed` in the audited policy (or remove it from the surface) and document engine stock as the only authority.
-- Positive regression: the policy report lists `supplierStockUnits` as echoed for `order_input`.
-- Negative regression: passing it still never changes the fill.
-
-### S-06 - `relicense_seed`'s required `seedLotId` is absent from its exported schema
-
-- Evidence class: source-verified.
-- Exact location: `src/farmbench/tools/registry/inputs.ts:514-532`; no `relicense_seed` row in `input-schema-fallbacks.json`.
-- Why: the schema falls back to `action` plus common keys and does not declare `seedLotId`, while the handler rejects the call without it. Only the permissive domain validation schema lets the argument through; a strict schema consumer cannot express the required call.
-- Exact fix: give `relicense_seed` a hand-written schema declaring `seedLotId` (and the optional licence fields it reads).
-- Positive regression: exported schema lists `seedLotId` as required.
-- Negative regression: a call without it still returns `VALIDATION_ERROR` before any state change.
-
-### S-07 - `deliverDueInputOrders` throws instead of rejecting on a malformed or duplicate delivery
-
-- Evidence class: source-verified.
-- Exact location: `src/farmbench/engine/input-market.ts:1048-1080`.
-- Why: a scheduled row with a missing amount/product/quantity/unit/lot id, or a lot id already present, throws `TypeError` inside the Morning pass - a harness crash rather than a bounded engine rejection. Invariants should prevent it, but a defensive path is cheaper than a crashed run.
-- Exact fix: skip the row with a notice and mark it failed, or clamp the missing fields, instead of throwing.
-- Positive regression: a corrupted row is skipped with `INPUT_DELIVERY_INVALID` and the run continues.
-- Negative regression: a valid row still delivers exactly once.
-
-### S-08 - Input order ids derive from the ledger posting count
-
-- Evidence class: source-verified.
-- Exact location: `src/farmbench/engine/input-market.ts:839` (`PO-${postings.length + 1}`).
-- Why: unique in practice because every order posts, but the id is not a persisted sequence; any future ledger compaction or reordering could collide with a live scheduled id (and `deliverDueInputOrders` throws on a duplicate lot id).
-- Exact fix: allocate from a persisted `inputOrderSequence` (like work orders do).
-- Positive regression: ids remain unique after a ledger is reloaded/compacted.
-- Negative regression: existing saved ids still parse.
+## Resolved re-verified in current source
+- M-64-1: `src/farmbench/engine/systems.ts#catalogSystemOptions` line 104 creates the supply-shock system (realism_v1 or positive shock multiplier).
+- SS-01: seed is consumed once at work-order binding (`consumeSeedInventoryForPlantOrder` from `runScheduler`).
+- SS-04: order pricing/fill is engine-derived (caller stock and price keys ignored).

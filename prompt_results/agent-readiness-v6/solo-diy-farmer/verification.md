@@ -1,67 +1,20 @@
-# Verification
+# Verification - solo DIY farmer
 
-## Fixed evidence setup
+## Checked this session (source-verified)
 
-- Seed: `1` (persona example). Current ruleset. Opening scenario: "standard diversified
-  farm". Horizon: 365 days.
-- No dispatcher probe, harness run, `bun test`, full check chain or live model provider was
-  used. Runtime behaviour is **not re-probed**; every claim is **source-verified** from the
-  current tree.
-- No mount errors were encountered while reading this project.
+- `src/farmbench/engine/scheduler/carry-over.ts:627,640,649,756` - `sunkCostPerAcre` declared/read, `autoResumeDecision`, `applyResumeCancel`; no caller supplies the field.
+- `src/farmbench/tools/registry-work-order-activation.ts:285-313` - `OWNER_HOURS_EXCEEDED` rejection at the 12 h cap with `enablingTool: end_day`.
+- `src/farmbench/engine/scheduler/index.ts:1975-2010` - `availableOperatorIds` applies the overtime band only at Night.
+- `src/farmbench/engine/scheduler/capacity.ts:343,549,759` - `capacityResourcesForState`, `ownerHoursForState`, `schedulableCrewSlots`.
+- `src/farmbench/engine/labor.ts:508-520` - `OWNER_OPERATOR_BANDS` from catalog (12 h, 1.5x).
+- `src/farmbench/catalog/data/labour/labour.json:25` - `max_hours_per_day: 12`, `overtime_multiplier: 1.5`.
 
-## What was verified
+## Not done
 
-- Phase clock and windows: `src/farmbench/engine/clock.ts:20-60`.
-- Dispatcher day advance and horizon: `src/farmbench/runner/dispatcher.ts:1290-1450`;
-  `src/farmbench/runner/phase-controller.ts:26-110`.
-- Owner wellbeing and status: `src/farmbench/engine/wellbeing-system.ts:12`, `:389-450`;
-  `src/farmbench/engine/labor-system.ts:130-175`, `:390-430`, `:641`, `:1193`.
-- Owner hours and capacity: `src/farmbench/engine/scheduler/capacity.ts:362-440`,
-  `:500-585`, `:700-735`; `src/farmbench/engine/labor.ts:488-494`;
-  `src/farmbench/engine/scheduler/index.ts:1890-1935`.
-- Resume/cancel: `src/farmbench/engine/scheduler/carry-over.ts:640-830`;
-  `src/farmbench/engine/scheduler/index.ts:2140-2460`.
-- Work-order activation: `src/farmbench/tools/registry-work-orders.ts:2485-2635`.
-- Crew hint: `src/farmbench/engine/labour-management.ts:159-170`.
-- Observation/owner payload: `src/farmbench/engine/observe.ts:3779`, `:4042-4050`;
-  `src/farmbench/tools/registry/observe.ts:1510`, `:1703`.
+- No `bun test`, no full check, no live provider, no dispatcher probe (not authorized).
+- Direct owner-hour spending paths were not exhaustively traced; SOLO-03's third leg is stated as not re-probed.
+- No solo fixed-seed run.
 
-## What could not be verified
+## Committed-artifact evidence
 
-- The actual seed-1 solo run: hours worked, fatigue, cash, NAV. No runtime probe was authorized.
-- Machine acquisition lead times and owner installation hours.
-- The exact slip-risk consequence of fatigue.
-- Round truncation in a real plan.
-- The scripted farm-year economics.
-
-## Queries used
-
-- `grep` over `src/farmbench` for `PHASE_WINDOWS`, `parseSleepRequest`,
-  `MAX_END_DAY_TRANSITIONS`, `invokeToolCore`, `clockToolEntries`, `laborToolEntries`,
-  `advanceOwnerWellbeing`, `ownerStatusPayload`, `OWNER_OPERATOR_BANDS`,
-  `capacityResourcesForState`, `ownerHoursForState`, `schedulableCrewSlots`,
-  `autoResumeDecision`, `applyResumeCancel`, `runScheduler`, `availableToolsForState`,
-  `fieldWorkToolEntries`, `buildObservation`, `visibleProfitOpportunities`,
-  `postLedgerEntry`, `assertStateInvariants`, `scoreFarmRun`, `runScriptedFarmYears`,
-  `sunkCostPerAcre`, `crewHint`.
-- Direct reads of the cited files and of the listed `lat.md` sections.
-- `lat search` / `lat locate` returned no sections in this workspace during the run, so
-  direct reads and `grep` were used instead.
-
-## Evidence-class summary
-
-| Class | Count |
-| --- | --- |
-| source-verified | all 4 findings |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
-
-## Prior-audit notes checked
-
-- `capacityResourcesForState` and `autoResumeDecision` exist (`capacity.ts:362`,
-  `carry-over.ts:665`).
-- `ownerStatusPayload` publishes workload fields (SOLO-02 resolved half).
-- `crewHint` is honest advice: it states a solo run is viable and hiring is optional
-  (`labour-management.ts:159-170`).
-- SOLO-01 (no fixed-seed no-hire margin) remains open.
+- `docs/reference/scripted-year-baseline.json` - mixed driver, unprofitable on all three seeds.

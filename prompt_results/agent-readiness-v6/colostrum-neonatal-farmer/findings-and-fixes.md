@@ -1,33 +1,23 @@
-# Findings and fixes - colostrum and neonatal farmer
+# Findings and fixes
 
-Ranked, source-verified against current `src/farmbench`. No runtime probe.
+## CN-D — Medium — Colostrum feeding has no cash or inventory trace
+- **Owner:** `src/farmbench/engine/livestock-nutrition.ts#giveColostrum` (line 465).
+- **Evidence (source-verified):** the function only patches `herd.colostrum` (`reserveL`, `calvesFed`, `calvesMissed`, `lastFed*`). It posts no ledger entry and consumes no replacer/milk lot, while `colostrumMortalityInputs` (line 406) feeds live mortality in `src/farmbench/engine/livestock-tick.ts` (line 1290).
+- **Impact:** a survival intervention is free, so the persona's cost/benefit loop is incomplete and the economics are misleading (unlimited feeding from a non-lot reserve).
+- **Fix:** consume a colostrum/replacer inventory lot per litre and post the corresponding expense/cash (or milk inventory) entry inside the handler before committing; refuse when the lot is short, with `enablingTool: order_input`. If reserve is meant to be produced by the herd, add an explicit production posting rather than a free counter.
+- **Positive regression:** feed 4 L with a replacer lot on hand → lot quantity falls, ledger balances, `calvesFed` rises, mortality inputs improve.
+- **Negative regression:** feed with no lot → `INSUFFICIENT_INVENTORY`, state unchanged (no counter increment).
 
-Counts: **Critical 0, High 0, Medium 1, Low 1**.
+## MN-01 — Medium — Copper attribution above 100 head is capped and the group withdrawal is not persisted
+- **Owner:** `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning` (line 781), `#COPPER_DOSING_PER_HEAD_CAP` (100, line 105), `#copperAttributionDisclosure`.
+- **Evidence (source-verified):** only `min(head, 100)` animals are stamped; `attributionCapped`/`attributionDisclosure` publish the cap and a clamped group withdrawal but no group treatment record is written when individuals exist (`CopperPoisoningOutcome.treatment` is documented as present only without individuals). The sale gate therefore evaluates different withdrawal scope by detail tier.
+- **Fix:** persist one herd-level group treatment/withdrawal record whenever `capped` is true (same 28-day horizon), and have `livestockSaleGate` treat it as a herd-wide block; keep the per-head stamps as best-effort attribution. Publish `attributionCapped` with the same code at every tier.
+- **Positive regression:** 150-head sheep flock dosed with cattle mineral → 28-day herd withdrawal blocks every live/product outlet at herd, cohort and individual detail; after 28 days all clear.
+- **Negative regression:** 40-head flock → per-head stamps only, no group record, no cap flag.
 
-Prior-review note: CN-A (two-day window and yearly reset), CN-B (state-derived mineral status published), CN-C (copper risk assessment and 28-day withdrawal live), CN-E (dam-side dystocia risk published) and CN-F (weaned-head accounting) were re-checked in current source and are not re-reported. CN-D is re-confirmed.
-
----
-
-## Medium
-
-### CN-D - Colostrum feeding mutates reserve and fed counts but posts no ledger entry and consumes no replacer lot
-
-- Evidence class: source-verified.
-- Exact location: `src/farmbench/engine/livestock-nutrition.ts#giveColostrum` (`livestock-nutrition.ts:434-510`); handler `src/farmbench/tools/livestock/registry-livestock-followups.ts#colostrumFollowup` (`registry-livestock-followups.ts:910-964`); reserve minted at birth in `registry-livestock-husbandry.ts:1530-1540` and `src/farmbench/engine/livestock-tick.ts:1832-1840`.
-- Why: the survival intervention has no economic trace. The reserve is created from litter size x 2 L at calving (not bought), and feeding only decrements it; there is no ledger posting, no colostrum-replacer inventory lot and no way to buy more. An agent that misses the reserve cannot recover by purchasing replacer, and the profit comparison cannot attribute a cash cost to the intervention. It also means the intervention is strictly free, so the only cost of neglect is mortality.
-- Exact fix: model colostrum as an inventory product (or charge a per-litre replacer price) - consume a `colostrum-replacer` lot on feeding (write down value, post `veterinary`/`feed` expense), let `order_input` supply it, and publish the lot/price in the status. If free dam colostrum is intended, keep it but price purchased replacer separately and expose both.
-- Positive regression: feeding 4 L to 2 calves consumes 4 L of replacer, posts one expense, and the herd's reserve and mortality inputs match the fed count.
-- Negative regression: dam-provided colostrum stays free, and a herd with no reserve cannot feed calves without buying replacer.
-
----
-
-## Low
-
-### L-67-1 - Newborn count is derived from colostrum litres, not actual births
-
-- Evidence class: source-verified.
-- Exact location: `src/farmbench/engine/livestock-nutrition.ts#recordHerdBirth` (`livestock-nutrition.ts:410-433`).
-- Why: `newborns` increments by `round(litres / COLOSTRUM_LITRES_PER_CALF)`; callers pass `litter * 2 L`, so twins are inferred, not counted. A caller passing a different reserve (or zero, as the `calfLost` branch does) changes the tracked newborn count independently of real head born, which feeds `newbornShare` and neonatal mortality.
-- Exact fix: pass the actual newborn head into `recordHerdBirth` and store it directly; use the reserve only for litres.
-- Positive regression: a twin birth records `newborns: 2` regardless of the reserve passed.
-- Negative regression: a lost calf records zero newborns and a death movement, as today.
+## Resolved / not reproduced (re-verified in current source)
+- CN-A: `COLOSTRUM_WINDOW_DAYS = 2` and `resetColostrumForYear` exist.
+- CN-B: `mineralStatus` derives from persisted flags and is published by `herdStatus`.
+- CN-C: `assessCopperRisk` and `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28` are live.
+- CN-E: dam-side dystocia risk is published in `get_herd_status`.
+- CN-F: weaned premium feeds sale/NAV via `totalWeanedHeadPremiumCents` and lot consumption.

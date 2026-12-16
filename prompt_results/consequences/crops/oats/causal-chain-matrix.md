@@ -1,21 +1,14 @@
-# Causal-chain matrix — `oats`
+# Causal-chain matrix — oats
+
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 year-boundary), `realism_v1` for cool/wet seams, runtime **not re-probed**. `oats`: 1100 GDD at 4.4/29 C, plant Mar 20–Apr 25 (opt Apr 1–15), harvest Jul 5–25, 90 bu/ac at 400¢/bu, 2.5 bu/ac seed, 0.85 stand, N ref 60, flags `stubble_crop,storage_sensitive,straw_yielding`, 32 lb/bu.
 
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | Plant Apr 1–15 on warm ground, timely harvest | Stand created (1100 GDD) | Normal quality | Rotation | Harvest history | None | Field status | Grain + straw lots | Ledger + NAV once | source-verified |
-| Neglected | Never harvest | Mature stand, field occupied | Delay losses if harvested later | Blocks replant | Stand persists across year | Free terminate or late harvest | No oats unharvested alert | Late harvest allowed | No writedown on terminate | source-verified |
-| Delayed | Wet Jul harvest | High moisture lot | Mould, shrink, grade decay | Co-stored lots | Lot risk index | Dry/aerate | Wet-bin alert | Feed-grade discount | `effectiveGradeForLot` | source-verified |
-| Severe | Early frost at boot | Frost kill gate | Stand loss | Seedbank | Failed stand | Replant | Frost alert | Near-zero | Seed cost | source-verified (`agronomy.ts:1842-1856`) |
-| Cross-entity | Nurse-crop companion (`oats_nurse`) | Competition factor 0.9 | N credit 20 kg/ha on termination | Main crop | Intercrop record | Terminate | Companion alert | No grain lot from companion | `intercropFactor` | source-verified (`intercropping.ts:64-70`) |
-| Unit check | 2.5 bu/ac seed on odd acres | Fractional bushels | Plant rejected | n/a | n/a | Pass rounded `seedUnits` | `VALIDATION_ERROR` | n/a | Seed debit in bushels | source-verified (`registry-work-order-planting.ts:882-905`) |
-| Year-boundary | Carry damage | No reset | No marker penalty | n/a | Stand/lots persist | Free terminate | None | Late harvest | No penalty | source-verified |
-| Bypass | Relabel mouldy/low-test-weight lot | Grade truth read from lot | Same refusal | Every outlet | Lot condition | Dispose | Rejection code | No food-grade premium | Ticket | source-verified |
-
-## Identity record
-
-| Dimension | Value |
-|---|---|
-| Field id | opening field |
-| `cropStand.cropId` | `oats` |
-| Grain lot `cropId` | `oats` (32 lb/bu) |
-| Straw lot | `straw-bedding` |
+| Baseline: optimum plant, scout, harvest Jul window, dry, sell | None | Healthy stand, seed debited in bu | Near-potential yield, US No.1/2 | Rotation memory | Stand cleared; lots sold | Normal inputs | Field status, window | Grain + straw priced | One post; NAV reconciles | source-verified |
+| Neglected: skip scouting under cool wet window | Omitted spray/scout | `infectionPressure` | Disease loss, grade loss | Rotation pressure | Pressure persists | Paid spray, partial | Pest alert | Discounted lot | Single post | source-verified |
+| Delayed: plant Mar 20 then frost at boot | Early plant | Frost stand-fail risk | Stand loss, replant debt | Shared seed/crew | Failed stand persists | Paid replant (2.5 bu/ac again) | Frost alert | Thin stand | Seed debited again | source-verified |
+| Severe/repeated: never harvest | No harvest order | Mature stand remains | Shatter, sprout, mould, moisture/grade decay; blocks replant | Successor blocked | Survives day 365; **no unharvested marker** | Harvest only | Field status | No lot, no cash | No mint | source-verified (F1) |
+| Cross-entity: damp oats into a warm lot | No airflow | Wet clock | Heating, mould, shrink, feed-grade loss; mates damaged | `binMixingSpoilageShare` | Lot quality persists | Dry/aerate/isolate | Heating readout | Feed-grade refusal | Shrink/fee once | source-verified |
+| Year-boundary: carry nurse crop or failed stand past 365 | No termination | Stand remains | Delays next crop; seedbank rises | `advanceWeedSeedbank` | No silent reset | Late termination paid | Intercrop alerts | No phantom grain | Service credit only on lawful termination | source-verified |
+| Attempted recovery: replant, spray, dry | Paid actions | New stand; lower pressure/moisture | Bounded gain, residual history | Same field | Residual history | Seed, chemical, fuel once | Advice, label, drying | Still discounted | Once-key | source-verified |
+| Attempted bypass: bin low-test-weight/mouldy lot as food grade or mint nurse-crop grain | Caller label / no harvest | Truth unchanged | None | Every outlet | Persisted grade | Paid disposal | Refusal code | Refused at all outlets; no cover-crop grain lot (`harvestToInventory` refuses cover handling) | No posting | source-verified |

@@ -1,25 +1,37 @@
-# Input bulk-buyer farmer - readiness audit (v6 re-run)
+# Input bulk-buyer farmer — agent readiness audit (v6)
 
-Persona: a procurement timer whose edge is buying low - bulk fuel, fertilizer and chemicals inside stock caps, keeping the yard tank and sheds full through shocks.
-Prompt: `prompts/scenario-prompts/65-input-bulk-buyer-farmer.md`.
-Fixed setup for any cited run: seed 1 (or the artifact's recorded seed), current ruleset, opening scenario "standard diversified farm", 365 days. Runtime was **not re-probed**; every claim is **source-verified**, **committed-artifact** or **historical**.
+**Persona:** procurement timer. Edge is buying low: macro signals, bulk tiers, tank reserves, shock cover.
+**Assigned prompt:** `prompts/scenario-prompts/65-input-bulk-buyer-farmer.md`
 
-## Overall verdict: Partially functional
+**Verdict: Partially functional.**
+- Technical support: ordering and bulk discounts are wired, but diesel delivered into the yard tank carries no persisted grade, so a machine draw refuses it; the macro energy leg and delivered-price floor also blunt the timing edge.
+- Economic result: **not established** (source-only; no authorized fixed-seed probe).
 
-- Technical support: **partially functional (source-verified)**. Input ordering, quotes, bulk discounts, shocks, rationing, prepaid delivery and the bounded inventory carry charge are wired. The fuel loop is broken: yard deliveries and diesel orders create lots with no persisted fuel grade, and machine yard-refuelling refuses ungraded diesel, so the bulk-fuel edge dies once the opening graded stock is burned. The macro energy leg is also dead and the delivery price is floored at the fallback.
-- Economic result: **not established**. No fixed-seed 365-day run was executed; bulk vs just-in-time vs shocked vs overbought outcomes are unmeasured.
+## Audit basis
 
-## Stage documents
+- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening, 365-day (1,460-tick) horizon. No runtime probe was authorized; nothing below is `runtime-probed`.
+- Docs consumed: all non-test Markdown directly under `lat.md/` (frontend web-client/dashboard docs out of scope), root `README.md`, `CHANGELOG.md`; focus on machinery-labor, events-markets, finance, scheduler, scoring, tool-*.
+- Source traced: `TOOL_REGISTRY` → `inputsToolEntries` / `refuelToolEntry` → `placeInputOrder` / `refuel` → `machinery.ts` fuel helpers / `fuel-pricing.ts` → `orderYardFuel`/`scheduleFuelDelivery` → Night `inventoryCarryChargeNight` / `dieselQuoteCentsPerL` → ledger and invariants.
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Macro pricing | [stage-2-macro-pricing.md](stage-2-macro-pricing.md) | Partially functional |
-| 3 Bulk fuel | [stage-3-bulk-fuel.md](stage-3-bulk-fuel.md) | Not functional (ungraded yard fuel) |
-| 4 Bulk inputs | [stage-4-bulk-inputs.md](stage-4-bulk-inputs.md) | Functional with cap/alias drifts |
-| 5 Shocks | [stage-5-shocks.md](stage-5-shocks.md) | Functional |
-| 6 Cash interplay | [stage-6-cash-interplay.md](stage-6-cash-interplay.md) | Functional (carry cost bounded) |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not established |
+## Stages
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) - Critical 0, High 1, Medium 3, Low 5.
-Method: [verification.md](verification.md).
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Macro pricing | partially functional | [stage-2-macro-pricing.md](stage-2-macro-pricing.md) |
+| 3 | Bulk fuel | partially functional | [stage-3-bulk-fuel.md](stage-3-bulk-fuel.md) |
+| 4 | Bulk inputs | fully functional | [stage-4-bulk-inputs.md](stage-4-bulk-inputs.md) |
+| 5 | Shocks | partially functional | [stage-5-shocks.md](stage-5-shocks.md) |
+| 6 | Cash interplay | partially functional | [stage-6-cash-interplay.md](stage-6-cash-interplay.md) |
+| 7 | Profit | not verifiable (economic) | [stage-7-profit.md](stage-7-profit.md) |
+
+## Findings (ranked; detail in [findings-and-fixes.md](findings-and-fixes.md))
+
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| IB-1 (F-01) | High | Yard diesel deliveries persist no fuel grade, and the yard draw refuses ungraded lots, so restocked yard fuel cannot be burned by a machine | `src/farmbench/tools/registry/machinery-logistics.ts#orderYardFuel`, `#refuelToolEntry`; `src/farmbench/engine/machinery.ts#persistedFuelGrade` |
+| IB-2 (IB-04/F-03) | Medium | Energy leg of macro coupling never receives a move: `macroCouplingReadout` hardcodes `energyMovePct: 0`, so diesel's 0.6 and fertilizer's 0.25 energy betas are inert | `src/farmbench/engine/input-market.ts#macroCouplingReadout`, `#macroAdjustedUnitPriceCents` |
+| IB-3 (F-07) | Low | `input_delivery` is not a payable kind; prepaid orders never appear on the payable wall (exposure only in `inputOrdersInTransitCents`) | `src/farmbench/engine/finance/obligations-night.ts#PAYABLE_SCHEDULED_KINDS` |
+| IB-4 | Low | `fuelDeliveryCostCents` floors the per-litre base at the 120c fallback, so a cheaper catalog/shock diesel quote cannot lower the delivered price | `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` |
+
+Resolved / not reproduced in current source: IB-01 (shock system enabled), IB-02 (`inventoryCarryChargeNight` wired into `createFinanceSystem`), IB-03 (`chemical_dealer` and `fuel_terminal` publish bulk-discount tiers in the product catalog). See [verification.md](verification.md).

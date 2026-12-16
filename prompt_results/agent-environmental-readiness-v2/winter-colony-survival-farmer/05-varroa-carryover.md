@@ -1,31 +1,16 @@
-# Stage 5 - Varroa carryover: does mite pressure compound overwinter losses?
+# Stage 5 - Varroa carryover
 
-Verdict: **WORKS** - mites reach both colony health and the winter-loss roll.
+## What works (source-verified)
 
-## Evidence
+- Mite load grows per tick from `daily_mite_growth x varroaSeasonFactor(day, tMaxC) x MITE_SEASONAL_GAIN`, so it is weather/season-shaped; treatment reduces it with withdrawal holds, and `MITE_HEALTH_DEBIT_THRESHOLD` (0.5) gates health damage.
+- Mite load is an explicit input to winter loss (`0.25 * miteShare`), so it compounds overwinter loss.
+- Treatment products carry withdrawal windows enforced by `honeyTradeBlocked`/food safety.
 
-- Mite growth is `daily_mite_growth * varroaSeasonFactor(day, tMaxC) * MITE_SEASONAL_GAIN / 4`
-  per tick (`bees.ts` 1319-1323; `apiary-quality.ts` 93-104; gain 26 at
-  `bees.ts` 73).
-- Above `MITE_HEALTH_DEBIT_THRESHOLD` (0.5, `bees-mite-constants.ts`) a colony
-  loses 0.5 health per tick (`bees.ts` 74-75, 450-455).
-- The winter-loss roll adds `0.25 * miteShare` where `miteShare` is the
-  normalized mite load (`calibrated-livestock.ts` 466-469), so untreated mites
-  can push a colony from a 30% to a 55%+ loss chance.
-- Treatment reduces mites immediately and cumulatively over 42 days with a
-  56-day withdrawal (`registry-livestock-bees-actions.ts` 649-686, 742-748;
-  `bees.ts` 1407-1441; `apiary.json` 20-23), and treatment is guarded by
-  honey-on-hive and active-withdrawal refusals (586-609).
+## Gaps for an agent
 
-## What is broken for an agent
+- The mite load's projected contribution to winter loss is not published; the agent sees miteLoad and winter risk separately (Low).
+- Treatment efficacy is catalog-driven but not shown as expected mite reduction before buying (Low).
 
-- The agent is never told the mite contribution to winter loss; `winterRisk`
-  only bands at 0.25 and the loss fraction is internal. See F37-L1.
-- Treatment started late (within 56 days of winter) leaves the colony inside a
-  withdrawal at day 365 and the honey unsaleable; the tool returns the
-  withdrawal day but there is no winter-deadline warning.
+## Verdict
 
-## Fix
-
-- Add a winter-treatment deadline advisory (last safe treatment day =
-  day 365 - withdrawal days) to the mite alert (`bees.ts` 893-907).
+**Functional**: mite pressure really compounds winter loss.

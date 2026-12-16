@@ -1,37 +1,26 @@
 # Stage 5 - NAV check
 
-Is the recomputed NAV compared to the supplied NAV, with mismatch detected?
+## Is the recomputed NAV compared to the supplied NAV?
 
-## Trace
+**Yes.** The same comparison at baselines.ts:266 covers `measured.navCents`
+against `baseline.navCents`.
 
-Two NAV checks:
+## Heuristic NAV
 
-1. **Operator baseline NAV** - exact equality against the measured NAV, grouped with the hash check (`src/farmbench/validity/baselines.ts:265-272`).
-2. **Survivalist heuristic NAV** - `recomputeHeuristicNavs` (`:294-332`) re-runs the survivalist driver and compares the supplied value:
-   - `measured === null || !Number.isFinite(measured)` -> failure (`:316-319`).
-   - `|supplied - measured| > HEURISTIC_NAV_TOLERANCE_CENTS` (1 cent, `:104`) -> failure and the seed is not added to `verifiedNav` (`:324-329`).
-   - Otherwise `verifiedNav[seed] = measured` (`:330`), so beatability uses the measured value, not the supplied one.
+`recomputeHeuristicNavs` (baselines.ts:294-332):
 
-Then `evaluateBaselineReleaseGate` requires `heuristicNav > baseline.navCents` for every `null`/`cash_out` row (`:226-230`).
+- skips a seed not present in the supplied map (line 321-323) - it is simply not
+  copied into `verifiedNav`, so the beatability check later reports "missing
+  heuristic" for baselines on that seed;
+- fails when the recompute is unavailable (`null` or non-finite);
+- compares supplied vs measured with `HEURISTIC_NAV_TOLERANCE_CENTS = 1`
+  (baselines.ts:104) and pushes a mismatch string beyond that;
+- stores the **measured** value in `verifiedNav`, so the final beatability check
+  uses recomputed NAV, not the supplied claim (line 330).
 
-## What works
+## Verdict
 
-- A mismatched supplied NAV is detected on both paths.
-- The tolerance is applied only to the heuristic NAV, and the value used downstream is the measured one, so the tolerance cannot manufacture a win.
-- Missing heuristic NAV fails (`:221-225`).
-
-## What is broken or missing for an agent
-
-1. **The committed constant fails beatability by arithmetic.** `survivalistNavBySeed['1'] = 15_075_711` (`:132`) is not greater than `cash_out`'s `17_243_161` (`:126`). `evaluateBaselineReleaseGate(COMMITTED_BASELINE_GATE_INPUT)` therefore returns `pass: false` with `cash_out:1 heuristic 15075711c <= baseline 17243161c`. Since the recompute either reproduces that value (same failure) or deviates (heuristic mismatch), the committed gate can never pass.
-2. **The ±1-cent tolerance has no documented justification** in `lat.md/validity-evidence.md#Baselines`; it is a settlement rule that should be stated.
-3. The survivalist driver's measured NAV is not recorded in the gate result, only in failure strings on mismatch - a passing run discards the measured numbers.
-
-## How to fix
-
-- Recompute the committed values so `survivalist > cash_out` and `survivalist > null` hold, or relax the rule if beating a cash-out strategy is not intended.
-- Return the measured NAVs in `BaselineReleaseGate` for audit.
-- Document the tolerance.
-
-## Evidence class
-
-Source-verified (committed constant arithmetic). Runtime not re-probed.
+A favorable supplied NAV cannot pass: it must be within one cent of a rerun, and
+the rerun's value is what is compared against the baseline. The one-cent
+tolerance is a deliberate float-free integer allowance, not slack for
+fabrication.

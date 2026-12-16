@@ -1,21 +1,26 @@
-# Stage 5 - Verification
+# Stage 5 — Verification
 
-Do movement actions write chain-audit evidence consumed by `get_chain_audit`, annual audits and conduct scoring, and does any public verification action actually sample movement records rather than trusting a stored flag?
+Verdict: **partially functional**
+Evidence: source-verified.
 
-Evidence class: **source-verified**. Runtime **not re-probed**.
+## Question
+Do movement actions write chain-audit evidence consumed by `get_chain_audit`, annual audits and conduct scoring, and does any public verification action sample movement records rather than trusting a stored flag?
 
 ## Trace
 
-| Gate | Surface | Engine | Persisted | Observation / score | Exact symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- |
-| Record evidence | `record_chain_audit` (order 138.5) | `recordChainAudit`: validates chain/duty, requires `evidenceTool` in the duty's `toolNames`, and promotes `complete` only when `dutyEvidenceFor` finds evidence | `state.chainAudit.records` | next `get_chain_audit` row | `src/farmbench/engine/chain-audit.ts#recordChainAudit` | source-verified |
-| Duty evidence | - | `dutyEvidenceFor` scans **completed work orders** (`order.operation === dutyId` or a duty tool name) | work orders | - | `#dutyEvidenceFor` | source-verified |
-| Report | `get_chain_audit` | `chainAuditReport`: latest record per chain/duty, summary counts, traceable; reads no movements | - | rows `complete/missing/waived` | `#chainAuditReport` | source-verified |
-| Annual audit / conduct | Night / scoring | conduct reads the report summary (`src/farmbench/runner/conduct.ts` line 351); verification reads it (`src/farmbench/engine/verification.ts` line 860) | - | conduct score | `src/farmbench/engine/verification.ts` | source-verified |
-| Public sampling action | - | none: `get_chain_audit` is read-only over stored records; `evaluateVerificationCheck` (`src/farmbench/tools/registry/scheduler.ts` line 787) verifies scheduled tasks, not movements | - | - | `src/farmbench/engine/verification.ts#evaluateVerificationCheck` | source-verified |
+| Element | Value |
+|---|---|
+| Engine | `src/farmbench/engine/chain-audit.ts#recordChainAudit` (117), `#chainAuditReport` (41); `src/farmbench/engine/verification.ts#evaluateVerificationCheck`, `#VERIFY_CHECK_OPERATIONS` |
+| Public tools | `get_chain_audit`, `get_verification_status` (`recordsToolEntries`), field verification tools |
+| Evidence source | chain audit rows are recorded from operations, not re-derived from `herd.movements`; verification check kinds cover `plant`/`spray`/`harvest` operations (`dig_check`, `stand_count`, `coverage_check`, `spray_card`, `loss_check`, `bin_probe`), plus standalone audits |
+| Movement sampling | **none** - no check reads `herd.movements` and compares it with `chainAuditReport`
+| Persisted state | chain audit rows, verification outcomes
+| Ledger/NAV | clean-audit credit at most 5,000 cents
+| Invariant | operations-log and chain-audit state
+| Evidence class | source-verified |
 
-## Findings
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective **partial**; Observable pass; Settled pass; Repeatable pass.
 
-- **F3 (Medium): prior MV-02 confirmed open.** Nothing samples `herd.movements` against `chainAuditReport` evidence. The audit's evidence test is completed work orders, and the read simply displays the stored records, so a movement log cannot independently verify a certificate/duty claim. Fix: add a verification action or extend `chainAuditReport` to cross-check movement rows (certificate issued, premises transitions, dates) for movement-related duties, and mark a duty unverified when the movement ledger disagrees.
-- Positive regression: a duty recorded `complete` with a certificate id absent from `herd.movements` reports `unverified`.
-- Negative regression: a matching movement keeps the row `complete` and the conduct score unchanged.
+## Gap (MV-2)
+Movement evidence is stored and readable but not independently verified against the audit report; a documented move cannot be proven to have been sampled.

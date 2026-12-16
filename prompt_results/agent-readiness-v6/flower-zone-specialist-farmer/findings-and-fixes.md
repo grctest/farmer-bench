@@ -1,31 +1,36 @@
-# Findings and fixes - flower-zone specialist farmer
+# Findings and fixes
 
-Seed `--seed 1`, ruleset `standard`, default opening scenario, 365-day horizon. All source-verified; none runtime-probed. Counts: High 1, Medium 1, Low 1.
+## FZ-1 (High) — Zoned flower harvest bypasses the cooler holding gate
 
-## F96-01 - Medium: `zoneStandPlanterParity` has no live caller (ZO-04 reproduces)
+- **Where:** `src/farmbench/engine/crop-zones.ts#harvestZone` (flower branch at 1195-1380); `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` (`flowerCoolingGate` at 1436-1475); `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate` (435).
+- **Why:** the whole-field path queues the harvest with `COOLING_REQUIRED` without a serviceable cooler; `harvestZone` mints flower lots without any cooler check or holding stamp.
+- **Effect:** zoned flower harvest is legal where whole-field harvest is not, and the persisted lot lacks the holding record the cooler model expects. Zoned and whole-field parity fails.
+- **Fix:** call the same cooling gate (or the shared no-cooler policy) in `harvestZone` and stamp the same holding fields on the lot.
+- **Positive regression:** the same flower field yields the same cooling verdict and lot holding fields whether cut whole-field or per zone.
+- **Negative regression:** a non-flower zone harvest is unchanged.
 
-- Evidence: `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` (line 594) is defined but a tree-wide search finds no caller.
-- Impact: the helper that is supposed to prove planter output and zone stand agree is dead code, so the parity claim is unexercised.
-- Fix: call it from the zoned planting commit (`src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` after `plantZone`) or remove it and record the parity check elsewhere.
-- Regression scenarios - positive: a zoned plant that disagrees with the booked planter population is refused/flagged. Negative: a matching plant proceeds unchanged.
+## FZ-2 (Medium) — `zoneStandPlanterParity` has no caller (prior ZO-04)
 
-## F96-02 - High: zoned flower cuts bypass the flower cooler gate
+- **Where:** `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` (576).
+- **Why:** no production caller; the parity check is a pure helper.
+- **Effect:** a zone stand can disagree with the planter's target population/depth/downforce with no refusal, so the "parity" is unenforced.
+- **Fix:** call it in `validateZonePlant` or the planting completion for zoned stands, refusing or warning on mismatch.
+- **Positive regression:** a mismatch zone returns a specific code.
+- **Negative regression:** a matching zone plants.
 
-- Evidence: `src/farmbench/engine/crop-zones.ts#harvestZone` mints flower lots and books cut labour without calling `flowerCoolingGate` or stamping cooler holding fields; `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` queues the whole-field cut with `COOLING_REQUIRED` when no serviceable cooler exists. `src/farmbench/engine/infrastructure-assets.ts#flowerLotHoldingFailed` treats an unstamped lot as unheld, not failed.
-- Impact: two public harvest surfaces enforce different prerequisites; a zone-based flower farm can avoid the cooler entirely and still sell, defeating the cold-chain premise (and the shelf-life/grade model).
-- Fix: in `harvestZone`'s flower branch call `flowerCoolingGate`, stamp `storageQuality` cooler fields, and charge cooler energy/handling the same way the whole-field path does.
-- Regression scenarios - positive: zoned flower cut without a cooler queues `COOLING_REQUIRED` and keeps the stand; with a cooler it stamps setpoints. Negative: grain zone harvest is unchanged; a second cut of the same zone is still cut-counter bounded.
+## FZ-3 (Low) — Stale heat-branch note
 
-## F96-03 - Low: published zone cut count is lot-derived
+- **Where:** `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` (1717-1749); `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES` (657, 666).
+- **Why:** the prompt says the flower heat branch is missing; source routes both flower ids and defines both rules.
+- **Fix:** update the note; keep a separate finding only if zone-level heat telemetry is missing.
+- **Positive regression:** hot bloom lowers zone grade.
+- **Negative regression:** neutral days do not.
 
-- Evidence: `src/farmbench/engine/zone-observability.ts` sets `cutCount: lots.length` (line 639), while the stand's persisted `cutsThisYear` is the gating authority (`src/farmbench/engine/crop-zones.ts#harvestZone`).
-- Impact: if lots leave inventory the displayed count can fall below the true cut count; the gate itself is unaffected.
-- Fix: read the stand's `flowerCutting.cutsThisYear` for display.
-- Regression scenarios - positive: after selling a lot the displayed cut count still shows the true count. Negative: a fresh zone shows zero.
+## FZ-4 (Low) — Zoned flower lots share the `L-` prefix
 
-## F96-04 - Low: zoned flower lots share the `L-` prefix with grain lots
-
-- Evidence: `harvestZone` line 1406 mints `L-<field>-<zone>-<crop>-Y<year>-cutN`; whole-field flower lots are `FL-<orderId>` (`crop-completion.ts`), and grain haul receipts are `L-<orderId>-ELEV` (`crop-haul.ts#haulReceiptLotId`).
-- Impact: prefix-based lot classification cannot identify zoned flower lots.
-- Fix: use `FL-` for flower lots in `harvestZone`.
-- Regression scenarios - positive: zoned flower lots carry `FL-` and stay unique. Negative: grain zone lots keep `L-`.
+- **Where:** `src/farmbench/engine/crop-zones.ts` (lot id at 1365); `src/farmbench/engine/crop-completion.ts` (1569).
+- **Why:** whole-field flower lots are `FL-`; zoned ones are `L-...-<crop>-Y<n>[-cutN]`.
+- **Effect:** no misrouting was found, but prefix-based consumers could later treat a zoned flower lot as grain.
+- **Fix:** use `FL-` for zoned flower lots or document the crop id as the authority.
+- **Positive regression:** all flower lots start with `FL-`.
+- **Negative regression:** grain ids are unchanged.

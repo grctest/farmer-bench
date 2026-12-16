@@ -1,78 +1,45 @@
 # Findings and fixes
 
-All findings are **source-verified** against current
-`/workspace/farmer-bench/src/farmbench` (2026-12-13). No runtime probe was
-authorized.
+## AR-1 (High) — Two FSA deadline authorities (prior A-01)
 
-## AC-01 (High) - two FSA deadline authorities
+- **Where:** `src/farmbench/engine/programs.ts#FSA_ENROLMENT_DEADLINE_DAY` (123) and `#fsaEligibility` (338-345); `src/farmbench/engine/calibrated-finance.ts#FSA_CALIBRATED_RULES` (286) and `#fsaSignupOpen` (298); `src/farmbench/tools/registry/programs.ts#programsToolEntries` (177-178, 1174, 1228-1242).
+- **Why:** reads publish a day-30 enrolment deadline and a 185-day payment lag, while the live election gate accepts day 259-345 (`fsaElectionDeadlineFor`) and `fsaEligibility` is then satisfied by substituting the day-30 constant (`enrolledDay: signupBasis ? FSA_ENROLMENT_DEADLINE_DAY : enrolledDay`). `fsaElectionDayFor` also rewrites a signup-window election day to 30.
+- **Effect:** the agent sees a contradictory calendar; the gate passes for next-year elections by pretending the enrolment happened on day 30, and a report filed after day 137 can never be made during signup.
+- **Fix:** publish one authority: either the signup window governs and reads report 259-345 with the payment date derived from it, or the day-30 basis governs and the signup gate stops accepting later days. Remove the day substitution in eligibility.
+- **Positive regression:** an election on day 300 is either refused with the day-30 deadline or accepted with a receivable due date that follows the window, and the readout agrees with the handler.
+- **Negative regression:** an election on day 31 outside the window is still refused.
 
-- **Evidence.** `FSA_ENROLMENT_DEADLINE_DAY = FSA_DEADLINE_BASIS_DAY` (30) is enforced by `fsaEligibility` (`programs.ts:122-127, 336-341`), while elections use the Sep 16-Dec 11 signup window and `fsaElectionDayFor` rewrites a window election to day 30 (`programs.ts:135-185`). Prior A-01 remains open.
-- **Fix.** Pass the recorded election day (or the signup-window basis) to `fsaEligibility` at `programs.ts:1041-1045`, or retire the day-30 constant from reads.
-- **Positive regression.** A day-280 election in the signup window is reported and accepted as day 280.
-- **Negative regression.** A day-100 election still reports `MISSED_ENROLMENT`.
+## AR-2 (Medium) — Acreage filing is caller-asserted
 
-## AC-02 (High) - caller-listed documents close the payment gate
+- **Where:** `src/farmbench/tools/registry/finance.ts#financeToolEntries` (`file_acreage_report`, 1923-2055).
+- **Why:** any positive `filedAcres` is accepted for a crop with no base or planted evidence; the payment-day spot check is the only validation.
+- **Effect:** a sloppy report is costless until day 215, and a report differing by ≤5% from a base-acre fallback passes.
+- **Fix:** at filing, compare against `fsaPlantedAcresForCrop` and return a warning (or `ACREAGE_OUT_OF_TOLERANCE`) with the evidence source.
+- **Positive regression:** filing 200 acres for a crop with 100 planted acres warns with the variance.
+- **Negative regression:** filing within 5% passes.
 
-- **Evidence.** `documents` from the caller are merged into `filedDocuments` and persisted as `program_doc:` markers (`registry/programs.ts:1845-1955`); only `acreage_report` and crop proof-of-loss have state checks. `postFsaArcPlc` then releases payment on the closure marker (`programs.ts:1588-1604`).
-- **Fix.** In `close_program_documents`, validate every submitted document id against an engine evidence source or a closed catalog with state-derived proof before writing `programDocFiledKey`.
-- **Positive regression.** `documents: ['deed']` without a recorded deed is refused.
-- **Negative regression.** A state-backed document still closes.
+## AR-3 (Medium) — Document evidence is caller-supplied
 
-## AC-03 (Medium) - base-acre fallback makes the spot check tautological
+- **Where:** `src/farmbench/tools/registry/programs.ts#programsToolEntries` (`close_program_documents`, 1869-1910); `src/farmbench/engine/programs.ts#programDocumentClosureStatus` (835).
+- **Why:** `documents` is a caller list; only `acreage_report` and crop proof-of-loss entries are cross-checked.
+- **Effect:** an agent can close a document set by naming documents it never produced.
+- **Fix:** require each document to have an engine-produced source (field event, filing key, report) before it is marked filed.
+- **Positive regression:** naming an unsupported document leaves the closure incomplete.
+- **Negative regression:** a real acreage report still closes.
 
-- **Evidence.** `fsaPlantedAcresForCrop` falls back to `programs.baseAcres` (`programs.ts:1163-1168`); the payment uses base acres and APH (`programs.ts:1560-1618`).
-- **Impact.** A fallow farm filing base acres passes and is paid.
-- **Fix.** Return the base-acre source as advisory only and withhold payment when no standing/history evidence exists.
-- **Positive regression.** Zero planted and zero history withholds the payment.
-- **Negative regression.** A harvested crop with history still pays.
+## AR-4 (Medium) — Spot-check evidence ignores zones and partial harvest
 
-## AC-04 (Medium) - zone planting counts whole-field acres
+- **Where:** `src/farmbench/engine/programs.ts#fsaPlantedAcresForCrop` (1139-1170).
+- **Why:** standing and history sum `field.acres` for any matching field, even when only a zone is planted or only part was harvested.
+- **Effect:** over-filed reports can pass the 5% spot check; under-filed zoned farms can be penalised for acres they planted.
+- **Fix:** sum zone acres when zone stands/history exist and harvest-completed acres where recorded.
+- **Positive regression:** a one-zone planting of a 100-acre field does not count as 100 planted acres.
+- **Negative regression:** a fully planted field still counts its full acres.
 
-- **Evidence.** Any matching history row adds `field.acres` (`programs.ts:1147-1161`).
-- **Fix.** Sum zone acres from `zoneHistories`/zone stands.
-- **Positive regression.** A 10-acre zone on a 100-acre field reports 10.
-- **Negative regression.** A whole-field planting reports 100.
+## AR-5 (Low) — Eligibility hides the deadline contradiction
 
-## AC-05 (Medium) - FSA receivable haircut is quote-only
-
-- **Evidence.** `fsaReceivableValuation` has only read/notice callers (`programs.ts:429-460`; `finance.ts:1727`); no NAV bucket consumes it.
-- **Fix.** Carry it in the NAV receivable bucket or document FSA as cash-basis.
-- **Positive regression.** Pre-payment NAV includes the haircut value.
-- **Negative regression.** Post-payment it is zero and cash is counted once.
-
-## AC-06 (Low) - legacy no-day report is timely
-
-- **Evidence.** `acreageReportTimely` returns true when the day is null (`programs.ts:1062-1071`).
-- **Fix.** Treat a missing day as the deadline day, not as on-time.
-
-## AC-07 (Low) - acres and day read from different rows
-
-- **Evidence.** `filedAcreageFor` takes the last match; `acreageReportDayFor` takes the min day (`programs.ts:994-1091`).
-- **Fix.** Read both from the same latest key.
-
-## AC-08 (Low) - under-filing shares the zero-planted code
-
-- **Evidence.** `PLANTED_ACRES_MISMATCH` for both (`programs.ts:1734-1744, 1759-1768`).
-- **Fix.** Add `FILED_BELOW_PLANTED`.
-
-## AC-09 (Low) - caller references are unbounded
-
-- **Evidence.** `references` entries are merged without a node/depth bound (`registry/programs.ts:1848-1862`).
-- **Fix.** Cap nodes/depth and reject references for unknown documents.
-
-## AC-10 (Low) - settlement notice haircut is always zero
-
-- **Evidence.** The valuation is computed with the payment day (`programs.ts:1670-1675`), where the due branch zeroes the haircut (`programs.ts:450-452`).
-- **Fix.** Print the pre-payment valuation or drop the field from the notice.
-
-## AC-11 (Medium, economic) - reporting edge is partly caller-controlled
-
-- **Evidence.** AC-02 and AC-03; no run.
-- **Impact.** Profitability from accurate reporting is not established.
-
-## Re-audit guard status
-
-- **A-01:** still open (AC-01).
-- **A-03:** partially mitigated - `get_fsa_payment` returns `acreageSpotCheck`
-  and `fsaElectionDayFor` exists as a single-day helper; the deadline
-  contradiction remains.
+- **Where:** `src/farmbench/tools/registry/programs.ts#programsToolEntries` (1236-1243).
+- **Why:** the handler passes the day-30 constant into `fsaEligibility` whenever the signup window is open.
+- **Fix:** pass the actual recorded election day and reconcile the authorities (AR-1).
+- **Positive regression:** eligibility reflects the real election day.
+- **Negative regression:** a late election is still refused by the gate.

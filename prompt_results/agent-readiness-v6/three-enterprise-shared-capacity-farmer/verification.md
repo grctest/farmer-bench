@@ -1,37 +1,17 @@
-# Verification - three-enterprise shared-capacity farmer
+# Verification - three-enterprise shared capacity farmer
 
-Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days. Contended resources: labour pool, flower cooler, power budget.
+## Checked this session (source-verified)
 
-## Probed?
+- `src/farmbench/engine/scheduler/capacity.ts:340-360` - `capacityResourcesForState` derives crew from employed hands and ignores `base.crew`.
+- `src/farmbench/engine/active-domains.ts` - domain activation (per lat.md).
+- No `enterpriseId` field found in `diversified-enterprises.ts`/`finance-system.ts` postings.
 
-No. No dispatcher probe was authorized; runtime behavior is **not re-probed**. No full test suite, check chain or live model provider was run. Claims are **source-verified**.
+## Not done
 
-## Verified (source-verified)
+- No `bun test`, no full check, no live provider, no dispatcher probe (not authorized).
+- No three-enterprise 365-day run.
+- Arbitration and settlement stages were traced from lat.md owners and named symbols rather than full handler reads.
 
-- One capacity pool derived from state (`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`, `#phaseCapacity`, `#parlorHoursForState`).
-- Worker fatigue/overtime cycle (`src/farmbench/engine/labor-system.ts#dailyLaborCycle`).
-- Deterministic, enterprise-fair ranking and single binding ownership (`src/farmbench/engine/scheduler/work-orders.ts#sortWorkOrders`; `src/farmbench/engine/scheduler/index.ts`).
-- Queue reason and resume path (`src/farmbench/engine/scheduler/carry-over.ts`; `src/farmbench/engine/scheduler/index.ts`).
-- Shared cooler capacity and serviceability (`src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate`).
-- One power budget, fuel burn and wear (`src/farmbench/engine/power-system.ts#installedAutomationLoadKw`, `#advancePowerNight`; `src/farmbench/engine/automation-assets.ts#useAutomationAsset`).
-- Daylight/phase gating (`src/farmbench/engine/work-windows.ts`; `src/farmbench/engine/clock.ts`).
-- NAV buckets and forced-liquidation haircuts (`src/farmbench/engine/scoring.ts#computeNav`, `#FORCED_LIQUIDATION_HAIRCUTS`).
-- No `enterpriseId` in ledger or scoring (grep across `src/farmbench`).
+## Committed-artifact evidence
 
-## Not verified
-
-- Any runtime three-enterprise schedule, cooler contention, fuel split or NAV figure.
-- Whether a fixed-seed 365-day run reaches terminal state without harness faults.
-- Economic viability of the three-enterprise mix.
-
-## Queries used
-
-- `grep "capacityResourcesForState|availableSlotsFor|workOrders"` in `scheduler/index.ts`.
-- `grep "sortWorkOrders"`, `grep "enterpriseId"` across engine/tools.
-- `grep "dailyLaborCycle"`, `grep "flowerCoolerCapacityGate"`.
-- `grep "installedAutomationLoadKw|powerAvailable"` in `power-system.ts`.
-- Direct reads of the cited files.
-
-## Environment limitations
-
-None. No Input/output error was encountered.
+- `docs/reference/scripted-year-baseline.json` - mixed driver, unprofitable on all three seeds.

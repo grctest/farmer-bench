@@ -1,31 +1,30 @@
 # Stage 2 - Band evaluation
 
-From a `--seed 1` run, are all calibration bands actually evaluated against observed values?
+## Are all calibration bands evaluated against observed values?
 
-## Trace
+**source-verified.** `scripts/calibration-report.ts#buildCalibrationRelease`
+builds observations with `buildDefaultCalibrationObservations(root)`
+(calibration-report.ts:1306-1309), then calls
+`evaluateCalibrationBands(CALIBRATION_BANDS, observations)`. That function
+(calibration.ts:1356-1362) maps over **every** band and looks up an observation
+by id, so every band produces a result.
 
-- `scripts/calibration-report.ts#buildCalibrationRelease` (`:1306-1310`) calls `evaluateCalibrationBands(CALIBRATION_BANDS, buildDefaultCalibrationObservations(root))` and then `calibrationAcceptanceGate(acceptanceResults)`.
-- `evaluateCalibrationBands` (`src/farmbench/validity/calibration.ts:1357-1363`) maps **every** band through `evaluateCalibrationBand`, looking up the observation by band id.
-- `evaluateCalibrationBand` (`:1291-1355`) returns one of `pass`, `documented`, `incompatible-units`, `missing-observation`, applying the tolerance (`(max-min)*tolerancePct/100`) before declaring a deviation.
-- Observations come from `buildDefaultCalibrationObservations` (`scripts/calibration-report.ts`), which mixes the checked-in operator evidence file with computed weather/soil/catalog values.
+## Dispositions (calibration.ts:1290-1353)
 
-## What works
+- `pass` - observed inside `[min - tol, max + tol]`, where
+  `tol = (max - min) * tolerancePct / 100`.
+- `documented` - observed outside that widened band (a candidate waiver).
+- `missing-observation` - no observation, or a null/non-finite value.
+- `incompatible-units` - observation unit differs from the band unit.
 
-- All 68 bands are evaluated: there is no subsetting, and a missing observation yields an explicit `missing-observation` result rather than being skipped.
-- Unit mismatches are surfaced as their own disposition instead of being silently coerced.
-- The tolerance is part of the band contract, so a value just outside min/max can still be `pass`.
+Unit mismatch and missing values are hard blockers in
+`calibrationAcceptanceGate` (calibration.ts:1425-1433).
 
-## What is broken or missing for an agent
+## Coverage notes
 
-1. The evaluation is not driven by a `--seed 1` farm run: observations are catalog/operator values, not the state of a played season. The prompt's "from a --seed 1 run" framing has no wiring here.
-2. `buildDefaultCalibrationObservations` reads the operator evidence file at module load (`lat.md/validity.md:27`), so a malformed file fails at import rather than with a band-level error.
-3. `summarizeCalibrationBands` counts dispositions but nothing gates on the summary; the gate is separate.
-
-## How to fix
-
-- Add an observation source that projects a completed run's state (soil, weather, phenology) into band observations, keeping the catalog source as the second witness.
-- Fail with a named error when the operator evidence file cannot be parsed.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+- A band whose `tolerancePct` is undefined computes `NaN` tolerance, so every
+  finite observation becomes `documented`; `assertCalibrationBand`
+  (called by `evaluateCalibrationBand`) is expected to reject that, and a
+  malformed band fails the release rather than passing.
+- Observations whose ids are not in `CALIBRATION_BANDS` are silently ignored
+  (no extra-observation check).

@@ -1,63 +1,23 @@
-# Precision-agronomy / data-driven crop farmer - agentic readiness audit (v6)
+# Precision-agronomy / data-driven crop farmer - readiness audit
 
-Prompt: `prompts/scenario-prompts/08-precision-agronomy-farmer.md`
+**Overall verdict: Partially functional**
 
-Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified
-farm", horizon 365 days. **Runtime not re-probed** (no dispatcher probe authorized).
-Claims are **source-verified** unless marked otherwise.
+- **Technical support:** the information tech tree is largely real - sensors with owner hours and expiry, subscriptions, advice with lag/fidelity, soil tests with business-day turnaround and nitrate credits, management zones and prescriptions, imagery with noisy readings and real VRI writes, beneficials and wildlife controls. Two products cannot pay back inside one season as shipped (strip-trial decision, sensor noise), and direct VRI accepts unverified caller rates.
+- **Economic result:** **not established**. No fixed-seed precision-agronomy margin; whether information spending changes yield and profit is unproven and no run was made.
 
-## Overall verdict
+Context: `realism_v1`, opening `standard`, 365 days. No dispatcher probe authorized - **not re-probed**.
 
-**Partially functional.**
+## Stages
 
-- **Technical support: partially functional.** Every information tool named by the
-  persona is registered exactly once (sensors, subscriptions, consultation, scouting,
-  soil tests, management zones, variable-rate apply, imagery, VRI, beneficials,
-  wildlife, strip trials, advice, value-of-information, zone/climate reads - verified
-  by registration grep). The mechanical loop is real: sensor and subscription noise
-  multipliers feed scouting/imagery/trial noise
-  (`src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier`), soil tests create
-  zones and prescriptions (`src/farmbench/engine/soil-variable-rate.ts#buildManagementZones`,
-  `#variableRatePrescription`), imagery expires and prescriptions are refused when
-  stale (`src/farmbench/engine/imagery.ts#applyImageryPrescription`), and postharvest
-  graded lots price from lot truth. Two High gaps: strip-trial estimates cannot
-  produce a usable decision for a 1-year trial (F08-01), and
-  `set_variable_irrigation` accepts unverified caller multipliers up to 1.5 without
-  normalisation, granting up to 50% extra effective water for the same charged
-  volume (PA-03).
-- **Economic viability: not established.** No fixed-seed precision-agronomy run
-  exists or was executed, and no engine view prices information spend against
-  returns (F08-02).
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 | Invest in information | [stage-2-invest-information.md](stage-2-invest-information.md) | Partially functional |
+| 3 | Ground truth | [stage-3-ground-truth.md](stage-3-ground-truth.md) | Fully functional |
+| 4 | Imagery and prescriptions | [stage-4-imagery-prescriptions.md](stage-4-imagery-prescriptions.md) | Partially functional |
+| 5 | Targeted intervention | [stage-5-targeted-intervention.md](stage-5-targeted-intervention.md) | Fully functional |
+| 6 | Experiments | [stage-6-experiments.md](stage-6-experiments.md) | Not functional within horizon |
+| 7 | Sale and profit | [stage-7-sale-profit.md](stage-7-sale-profit.md) | Not verifiable |
 
-## Index
-
-| Document | Contents |
-|---|---|
-| `01-orientation.md` | Stage 1 - discovery and truth surfaces |
-| `02-invest-in-information.md` | Stage 2 - sensors, subscriptions, consultation |
-| `03-ground-truth.md` | Stage 3 - scouting, soil tests, zones, prescriptions |
-| `04-imagery-and-prescriptions.md` | Stage 4 - imagery, VRI, irrigation/fertigation |
-| `05-targeted-intervention.md` | Stage 5 - beneficials, wildlife, pests, labels |
-| `06-experiments.md` | Stage 6 - strip trials and results |
-| `07-sale-and-profit.md` | Stage 7 - sale outlets, NAV, repeatability |
-| `findings-and-fixes.md` | Ranked findings with exact fixes and regressions |
-| `verification.md` | Fixed setup, verified / not verified, queries, environment |
-
-## Finding counts
-
-Critical 0 - High 2 - Medium 1 - Low 0
-
-## Prior finding IDs re-checked
-
-- F08-01: **still open (High)** - `stripTrialEstimate` never labels a 1-year trial
-  higher than `low` confidence and `stripTrialVarietyDecision` requires `high`, so a
-  minimum-duration trial can never reach a decision; while the start-year season is
-  pending, `nextResultYearIndex` points at the following year
-  (`src/farmbench/engine/strip-trials.ts#stripTrialEstimate`).
-- F08-02: **noise-is-advisory half still open (Medium)** - sensors/subscriptions reduce
-  observation noise, but `get_value_of_information` is explicitly descriptive and no
-  settlement consumes sensor accuracy.
-- Prior imagery/sensor drift: **resolved** - `orderImagery` scales noise by
-  `weatherSensorMultiplier` (`src/farmbench/engine/imagery.ts#orderImagery`).
-- Prior VRI/management-zone reachability: **resolved** - live callers confirmed
-  (`water-rights.ts:1835`, `imagery.ts#applyImageryPrescription`).
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

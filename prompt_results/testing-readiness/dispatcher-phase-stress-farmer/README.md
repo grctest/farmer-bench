@@ -1,44 +1,20 @@
-# Dispatcher / phase-budget stress farmer - fresh audit
+# Dispatcher / phase-budget stress farmer - testing-readiness record
 
-Source-only audit of the tool plumbing under pressure: round budgets, phase
-windows, three-strike locks, idempotency, transactional batches, sleep/advance,
-result codes and telemetry. Evidence class: `source-verified`. Runtime was **not
-re-probed** (no test suite, dispatcher probe or model provider).
+Prompt: `prompts/testing_prompts/07-dispatcher-phase-stress-farmer.md` (file 7 of 15).
 
-Grounding documents: `lat.md/simulation.md`, `lat.md/tools.md`,
-`lat.md/tool-domains.md`, `lat.md/error-model.md`, `lat.md/runner-internals.md`,
-`lat.md/cli-and-operations.md`, `lat.md/scheduler.md`.
+## Scenario
 
-## Verdict
-
-**Largely functional with configuration and contract gaps.** Guard ordering,
-round budgets, night gates, batch rollback, sleep clamping, phase commits and
-result-code mapping are implemented and internally consistent. The main gaps are
-that the run's observability percentages are never consumed, the three-strike
-failure key can be evaded by alias spelling, batch results drop unexecuted calls,
-and a few guard/precedence details disagree with the documented contract.
-
-## Severity counts
-
-| Severity | Count |
-| --- | --- |
-| High | 0 |
-| Medium | 2 |
-| Low | 6 |
-| Info | 2 |
+- Fixed seed: `1`; drive a session through `createSession` and saturate each phase: max rounds, Night mutations, 3-strike lock, failing batches, reused `callId`s, excessive end-day transitions, multi-day sleep.
+- Evidence labels: **source-verified** (read this session), **historical** (`CHANGELOG.md`). No **runtime probe**: FarmBench requires Bun and this environment has only Node, so no dispatcher session was executed.
 
 ## Documents
 
-| File | Area |
-| --- | --- |
-| [stage-budgets-night-gates.md](stage-budgets-night-gates.md) | Round budgets, phase windows, night gates, guard precedence |
-| [stage-idempotency-batches.md](stage-idempotency-batches.md) | Idempotency keys, 3-strike locks, `invokeBatch` rollback |
-| [stage-sleep-codes-telemetry.md](stage-sleep-codes-telemetry.md) | Sleep/advance clamps, result codes, telemetry and observations |
-| [stage-replay-persistence.md](stage-replay-persistence.md) | Phase commits, replay/resume, run-store reads |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regressions |
-| [verification.md](verification.md) | Verified / not verified, queries, setup |
+| Document | Covers |
+|---|---|
+| [phase-budgets-and-night.md](phase-budgets-and-night.md) | per-phase budgets, night gates, auto phase close |
+| [idempotency-batches-sleep-commits.md](idempotency-batches-sleep-commits.md) | idempotency, batches, sleep/advance, result codes, commits |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
 
-## Fixed evidence setup
+## Headline
 
-Seed 1, single shipped ruleset, 365-day attempt, full observability unless a
-finding names a level. No live run; every claim traced to source.
+The dispatcher's budget, night and lock machinery holds up under source review. The one contract failure is batch semantics: the code applies calls independently (with no rollback) while the design docs still promise transactional rollback, and the documented 12-call round cap no longer exists.

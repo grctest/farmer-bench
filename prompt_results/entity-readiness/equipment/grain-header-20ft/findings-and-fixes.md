@@ -1,63 +1,93 @@
-# Findings and fixes - Grain header (20 ft)
+# Findings and fixes - The grain-header operator (grain_header_20ft)
 
-1 High, 3 Medium, 4 Low. No Critical. All findings are source-verified unless noted.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## GH-03 (High) - Header can be bound without an owned, delivered fleet record
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| GH-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| GH-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| GH-FLEET-RECORD | High | Historical, not re-verified | A header can be bound without an owned, delivered fleet record |
+| GH-SETTINGS | Medium | Historical, not re-verified | Setting windows are not header-specific |
+| GH-LOSS-INPUT | Medium | Historical, not re-verified | Loss input is weather-derived rather than a persisted stand condition |
 
-- Where: `src/farmbench/tools/registry/machinery-configure.ts` 172-201; `src/farmbench/tools/registry-work-order-activation.ts` 1400-1455; `src/farmbench/engine/scheduler/machine-capability.ts` 199-236; `src/farmbench/engine/machinery-system.ts#workingHeaderMachineId` 240-257.
-- Why: header resolution uses the catalog only. Unlike the attachment branch, no fleet ownership/delivery/grounding check runs, so `grain_header_20ft` can be mounted and used without the 2,800,000c / 1,470,000c purchase or 63,000c/month lease, and the 7-day lead is skipped.
-- Fix: resolve the header against `state.machinery.machines` first; refuse with `UNKNOWN_MACHINE` (enabling `buy_machine`), `MACHINE_NOT_DELIVERED`, `MACHINE_LAID_UP` or `MACHINE_OUT_OF_SERVICE` (enabling `repair_machine`/`unlay_machine`). Pass the fleet record into `machineCapabilityVerdict` so the grounded check is never skipped.
-- Positive regression: an owned, delivered header binds, is stamped on the combine and receives wear.
-- Negative regression: a catalog id with no fleet record is refused and no order is activated; cash and inventory are unchanged.
+## GH-USED-NAV - Used purchase mints NAV far below its price
 
-## GH-01 (Medium) - Combine setting windows are a module constant
+**Severity:** Medium  
+**Status:** Open
 
-- Where: `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS` 1778-1784, read by `#combineRotorLossPct` 1799-1830 and by `src/farmbench/engine/harvest.ts#combineLossFromSettings` 355-413.
-- Why: a machine model cannot publish its own band; the two loss authorities duplicate thresholds (7 vs 8 kph, 3 vs 4 mm) instead of one persisted window.
-- Fix: persist the window on the combine/model row and read it in both functions; assert `COMBINE_SETTING_WINDOWS` equals the default.
-- Positive regression: a wide-window combine at 21 mm concave is penalty-free.
-- Negative regression: a narrow-window combine at 21 mm pays the documented rotor loss.
+**Claim.** A used unit costs 1470000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 2800000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 609000c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-## GH-02 (Medium) - Header loss input is the day's weather, not a persisted stand condition
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-- Where: `src/farmbench/engine/crop-completion-harvest.ts` 817-838; `src/farmbench/engine/observe-alerts.ts` 1515-1545.
-- Why: `lodgingPct` is recomputed from current wind/rain separately at alert and settlement; nothing durable is stored, so the two can disagree and a lodged-then-dried stand is priced as standing.
-- Fix: persist lodging (or a bounded lodged state) on the stand and consume the same value in both paths.
-- Positive regression: a stand lodged on day N is still priced/visible on day N+2.
-- Negative regression: a standing stand in calm weather keeps base loss.
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-## GH-04 (Medium) - Opening NAV anchor exceeds the immediate sale quote
+**Regression scenarios.**
 
-- Where: `src/farmbench/engine/scenario.ts` 590-628 (persisted 800,000c), `src/farmbench/engine/scoring.ts` 814 (NAV), `src/farmbench/engine/machinery.ts#realisticResaleValueCents` 598-640 and `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` 127-142 (sale quote).
-- Why: opening machines bypass `withRecomputedResale`, so NAV carries 800,000c while `machineSaleQuoteCents` returns `800000 * 1 * 1 * 0.75 = 600,000c` (25% haircut). After any wear write, NAV applies the haircut too, making the opening figure transient.
-- Fix: stamp opening-fleet machines through `withRecomputedResale` or publish the haircut-adjusted anchor.
-- Positive regression: opening NAV equals the opening sale quote.
-- Negative regression: a maintained header still values above a worn one.
+- Positive: Buying a used unit at 1470000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-## GH-05 (Low) - `repairStructureToolEntries` is structure-only (prompt drift)
+## GH-COLD-CAP - No annual cap on cold-exposure condition loss
 
-- Where: `src/farmbench/tools/registry/machinery-repair.ts` 646-657.
-- Why: the prompt names it as the header repair path; it filters to exactly `repair_structure`. Header repair lives in `repair_machine` from `repairToolEntries`.
-- Fix: documentation - correct the prompt/tool map.
-- Positive regression: the filtered list has one `repair_structure`. Negative: it has no `repair_machine`.
+**Severity:** Medium  
+**Status:** Open
 
-## GH-06 (Low) - Header load does not change combine fuel burn
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-- Where: `src/farmbench/engine/machinery-system.ts` 400-420, 775-794; `src/farmbench/engine/machinery.ts#machineFuelBurnL` 1621-1649.
-- Why: the power unit burns its catalog rate; the header contributes no load term, so all headers burn the same.
-- Fix: a bounded, published header-load uplift on the power unit rate keyed by the bound header row.
-- Positive regression: a wider header raises L/h. Negative: no header leaves the base rate.
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-## GH-07 (Low) - A header acquires engine hours from wear
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-- Where: `src/farmbench/engine/machinery.ts#applyMachineWear` 320-322; opening `engine_hours: null` at `equipment.json` 1030.
-- Why: `engineHours === null ? hours : engineHours + hours` gives a header a numeric engine-hour clock, feeding service, auction hours depreciation and age proxy.
-- Fix: keep `engineHours` null for non-engine implements and track `workHours` separately.
-- Positive regression: header work hours rise. Negative: header engine hours stay null and no engine service is due.
+**Regression scenarios.**
 
-## GH-08 (Low) - Prompt misstates `binEntryAllowed` as a lot-intake gate
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
 
-- Where: `src/farmbench/engine/drying.ts#binEntryAllowed` 1865; `lat.md/machinery-labor.md` 27, 31.
-- Why: it is a confined-space human-entry procedure; intake is bounded by `storageCapacityAvailable` and `UNSAFE_STORAGE`.
-- Fix: documentation - correct the prompt.
-- Positive regression: a full bin refuses intake while entry safety can still be true. Negative: a crusted bin refuses entry without by itself refusing intake.
+## GH-FLEET-RECORD - A header can be bound without an owned, delivered fleet record
+
+**Severity:** High  
+**Status:** Historical, not re-verified
+
+**Claim.** Header configuration resolves the header from the catalog when no matching fleet record exists, so a combine can be configured with a header the farm never bought or that has not been delivered.
+
+**Evidence.** Prompt note records GH-03/GH-09 as remaining; the ownership gap is the same `fleetMachine?.equipmentId ?? attachmentArg` path verified in `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`
+
+**Regression scenarios.**
+
+- Positive: Configuring a header that is not in the fleet or not yet delivered is refused with `buy_machine` as the enabling tool.
+- Negative: An owned, delivered header still configures normally.
+
+## GH-SETTINGS - Setting windows are not header-specific
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** `COMBINE_SETTING_WINDOWS` is shared across headers, so a grain header and a corn header are judged against identical concave/fan/speed windows.
+
+**Evidence.** Prompt note records GH-01; the constant is in `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS`
+
+**Regression scenarios.**
+
+- Positive: Each header has its own published window, and a setting optimal for corn is flagged on small grains.
+- Negative: A setting inside the shared window must remain accepted.
+
+## GH-LOSS-INPUT - Loss input is weather-derived rather than a persisted stand condition
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** Lodging and wetness enter loss from generated weather rather than the persisted stand state the agent sees, so the priced loss and the observed field can disagree.
+
+**Evidence.** Prompt note records GH-02; loss is `src/farmbench/engine/harvest.ts#combineLossFromSettings` and applied by `src/farmbench/engine/machinery-system.ts#applyCombineLoss`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/harvest.ts#combineLossFromSettings`
+
+**Regression scenarios.**
+
+- Positive: A lodged stand persisted on the field raises header loss, and a clean stand does not.
+- Negative: Same-day weather alone must not change the loss of an already-cut lot.
+
+Back to the [pack index](README.md).

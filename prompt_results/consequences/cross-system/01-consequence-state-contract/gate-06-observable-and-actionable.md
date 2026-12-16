@@ -1,25 +1,13 @@
-# Gate 06 — Observable and actionable
+# Gate 6 - Observable and actionable
 
-Observation names cause, severity, affected ids, deadline and an `enablingTool` before loss is irreversible.
+**Verdict: PASS**
 
-## Trace tuple
+- Evidence class: source-verified.
+- Observation builder: `src/farmbench/engine/observe.ts#buildObservation`.
+- Alert normalisation: `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` resolves every hint through `src/farmbench/engine/enabling-tool-aliases.ts#resolveEnablingTool` and validates against installed registry names (`src/farmbench/engine/enabling-tool-integrity.ts#isRegisteredToolReference`).
+- Deadlines: `src/farmbench/engine/observe-alerts.ts#namedDeadlines` on a 60-day horizon.
+- Prompt surface: `src/farmbench/providers/prompt.ts#buildDayPrompt`, private `#selectPromptAlerts` (severity-ranked, id-deduped) and `#truncatePromptToFloor` (retains dropped critical alerts with enabling tools and nearest deadlines; publishes `droppedCriticalEnablingTools`).
+- Integrity: `src/farmbench/engine/enabling-tool-integrity.ts#assertRegisteredToolsInstalled` fails closed at install; `#validateRegisteredToolReferenceStrict` returns `UNKNOWN_TOOL`/`EMPTY_REFERENCE`.
+- Warning precedes irreversible loss in the sampled paths (withdrawal, quarantine and hold alerts are emitted while the gate is still openable). No path was found where a warning is emitted only after the enabling action is gone.
 
-- **Public tool/action and schema**: read tools returned by `enablingTool` (e.g. `get_herd_status`, `get_food_safety_status`, `get_soil_report`, `sell_product`).
-- **Registration / availability**: enabling references are validated against [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]] by [[src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict]].
-- **Handler / engine mutation**: none (observation is read-only).
-- **Scheduler/Night caller**: `observation` slot in [[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]].
-- **Persisted state read**: notices (`NoticeState`), deadlines, herd/lot/field state.
-- **Observation/alert**: [[src/farmbench/engine/observe.ts#buildObservation]] → [[src/farmbench/engine/observe-alerts.ts#noticeEnablingTool]], [[src/farmbench/engine/observe-alerts.ts#namedDeadlines]], [[src/farmbench/engine/observe-alerts.ts#herdDecisionProjection]].
-- **Recovery action**: the resolved enabling tool.
-- **Buyer/disposal gate**: n/a.
-- **Ledger/NAV settlement**: n/a.
-- **Exact source symbols**: [[src/farmbench/engine/observe-alerts.ts#noticeEnablingTool]] (`observe-alerts.ts:3954-3985`), [[src/farmbench/engine/observe-alerts.ts#salesAlertEnablingTool]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-`noticeEnablingTool` resolves an explicit notice `enablingTool` first, then the code map, then the id-prefix sales-alert map, and validates the result against the registry before exposing it. `namedDeadlines` filters advisory projections (`projection:`, `weed_projection:`, compaction projections) out of settlement inputs so a projection cannot masquerade as an actionable deadline, and validates each enabling reference.
-
-Caveat (not a finding): `salesAlertEnablingTool` returns `undefined` for unmatched ids (`observe-alerts.ts`, final `return undefined`), and `finalizeAlert` then omits `enablingTool`. Alerts that carry an explicit or `requires` reference are unaffected; an unmatched alert would be informational rather than actionable. Enumerating which live ids fall through requires runtime observation, which was not re-probed.
-
-**Result: PASS (source), with the fall-through caveat.**
+Residual: alerts carry bounded detail and the prompt slice is capped (200 tool names, 8 critical alerts, 8 nearest deadlines); see audit 12.

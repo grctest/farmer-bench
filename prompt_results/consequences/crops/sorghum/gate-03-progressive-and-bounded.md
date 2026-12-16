@@ -1,20 +1,10 @@
 # Gate 3 — Progressive and bounded (sorghum)
 
-Verdict: **Passed (source-verified) for drought/heat bounds; storage not re-probed.**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Night tick + harvest. |
-| Handler | `etDeficitYieldFactor`, `frostKillFactor`, `floweringHeatYieldFactor`. |
-| Engine mutation | Yield factor `max(0, 1 - Ky*(1 - ETa/ETp))`, bounded at 0 (`src/farmbench/engine/yield.ts:322`). |
-| Scheduler/Night caller | `agronomy.ts:1939`. |
-| Persisted state | Stand quality history; lot moisture/grade at harvest. |
-| Observation/alert | Partial (telemetry only). |
-| Recovery | Drying/aeration (not traced). |
-| Buyer/disposal gate | Not traced. |
-| Ledger/NAV | Not traced. |
-| Source symbol | `etDeficitYieldFactor` (`yield.ts:308`), `WATER_STRESS_KY` (`yield.ts:195`). |
-| Evidence class | source-verified for the curve/bounds; storage losses not re-probed. |
+- Daily quality is a geometric product of stress channels (`src/farmbench/engine/phenology.ts#dailyQualityProduct`).
+- Drought is priced by `1 − Ky·(1 − ETa/ETm)` (`src/farmbench/engine/yield.ts#etDeficitYieldFactor`); sorghum resolves to the single `overall: 0.65` band for every stage (`waterStressStageFor('sorghum') → 'overall'`, `yield.ts:282`), so the flatter curve is explicit and observable rather than an emergent fallback.
+- Heat loss applies only above the 38 °C ceiling (`floweringHeatYieldFactor` with `upper_c: 38`).
+- Harvest moisture/delay losses bounded (`src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct`); storage decay clamped at 0.95 (`advanceStoredCropQuality`, `src/farmbench/engine/crop-quality.ts`).
 
-Drought loss scales linearly with the ET deficit at Ky 0.65 and is clamped to [0,1]; it is strictly
-shallower than corn's 1.3 for the same deficit.
+Evidence: source-verified / committed-artifact.

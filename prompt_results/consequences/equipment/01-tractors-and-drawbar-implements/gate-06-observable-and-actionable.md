@@ -1,41 +1,21 @@
-# Gate 6 — Observable and actionable
+# Gate 6 - Observable and actionable
 
-`get_machinery_status`, work-order/field observations, `get_upkeep`, shop/repair
-alerts or equivalent must disclose cause, severity, asset ids, deadline and
-recovery tool in time to act.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | `get_machinery_status`, `get_upkeep`, `get_observation` |
+| Registration | observe/machinery domains, phase `*` |
+| Handler | `tools/registry/machinery.ts#get_machinery_status` (order 43), `machineryConditionRepairProjection` |
+| Engine mutation | read-only projection |
+| Persisted state | reads condition, laidUp, outOfService, grounded, downtimeDays, coldStartRiskPct |
+| Observation/alert | `SERVICE_DUE` (names `schedule_maintenance`), `MACHINE_GROUNDED` (names `repair_machine`), `IMPLEMENT_STRUCTURAL_BREAK` (names `repair_machine`), `FUEL_RESERVE_LOW` (names refuel in message), `FUEL_GELLING_RISK`, `MACHINE_COLD_EXPOSURE`, `FROZEN_GROUND`, `MACHINE_FIRE`, `MACHINE_SPILL`, `CALIBRATION_READINESS_ADVISORY` |
+| Recovery action | named in each notice (`repair_machine`, `schedule_maintenance`, `refuel`, `calibrate_equipment`, `manage_work_windows`) |
+| Buyer/disposal gate | sale view reads the same condition |
+| Ledger/NAV | readout only |
+| Exact source symbol | `machinery-system.ts#runScheduledMaintenance`; `machinery.ts#machineryConditionRepairProjection` |
+| Evidence class | source-verified |
 
-**Gate verdict: PASS for wear/fuel/service/breakdown/cold/fire/lay-up; PARTIAL
-for calibration due-levels; FAIL for cleaning and machine spill.**
-
-## Observation inventory
-
-| Consequence | Observation | Cause/severity/ids/deadline/recovery | Source |
-|---|---|---|---|
-| Condition, hours, outOfService, readyTick, parts, downtime, resume list | `get_machinery_status` | ids + condition + readyTick; recovery tool not always named in the row | [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]] |
-| 100 h/500 km service due | `get_machinery_status` `hoursUntilService`, `dueInKm`; `SERVICE_DUE` notice names `schedule_maintenance` | yes | same; machinery-system |
-| Low fuel | `usableFuelL`, `lowFuelReserve`, `FUEL_RESERVE_LOW` notice | yes | same |
-| Cold start | `coldStartRiskPct`, `freezing`, `coldExposureApplicable`; `COLD_START_REFUSED` activation code names `refuel` | yes | same; machine-capability |
-| Breakdown/grounding | Order pause reason + `MACHINE_GROUNDED` notice names `repair_machine` | yes | machinery-system |
-| Structural implement break | `IMPLEMENT_STRUCTURAL_BREAK` notice with enablingTool `repair_machine` | yes | machinery-system |
-| Fire | `MACHINE_FIRE` notice: condition before→after, readyTick, repair tool, posted loss | yes | machinery-system |
-| Cold exposure | `MACHINE_COLD_EXPOSURE` notice with temperature and lay-up advice | yes | machinery-system |
-| Lay-up | `laidUp`, `layUpYearIndex/Day`, `sprayerLayUp`; `MACHINE_LAID_UP` gate names `unlay_machine` | yes | machinery status; machine-capability |
-| Calibration | raw `calibrationDays` map only; overdue must be derived by the agent from `CALIBRATION_INTERVAL_DAYS`; per-cause notices (`TYRES_UNCALIBRATED`, `CULTIVATOR_DEPTH_UNCALIBRATED`) exist but only inside the guarded loop | partial | machinery-system |
-| Cleaning/fouling | no public notice or field; `machineSpillObservation`/`machineFireObservation` are not wired into status | **fail** | machinery-logistics |
-| Machine spill | notice only exists once a spill exists; it cannot be created | **fail** | machinery-system |
-
-## Gaps
-
-- **F2/F3/F4:** no observation can disclose cleaning fouling, machine spill or
-  on-board fuel contamination because no writer/registry entry exists.
-- `get_machinery_status` does not publish `spill`, `lastFireEventId` or
-  `fuelContaminationPct`, and the dedicated observation helpers
-  ([[src/farmbench/engine/machinery.ts#machineSpillObservation]],
-  [[src/farmbench/engine/machinery.ts#machineFireObservation]]) have no caller.
-- Calibration due is derivable but not stated; a never-calibrated machine shows
-  an empty map, which is also the "no routine" shape.
-
-## Evidence
-
-Source-verified. Whether a human agent actually notices these notices at seeds
-1/2/3: **not re-probed**.
+**Verdict: PASS with a caveat.** Alerts disclose cause, severity, machine ids
+and an enabling tool before irreversible loss. Caveat: the `FUEL_RESERVE_LOW`
+notice id is not day-stamped (`NOTICE-FUEL_RESERVE_LOW-<machineId>`), so the
+same id is emitted once for the whole run; after a refuel and a second dry-down
+the agent gets no new notice (see findings F-01-04).

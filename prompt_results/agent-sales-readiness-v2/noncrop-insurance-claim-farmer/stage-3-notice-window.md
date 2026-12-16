@@ -1,33 +1,17 @@
 # Stage 3 - Notice window
 
-Does `claimNoticeMet` enforce 30 days, with a caller attestation unable to waive the
-deadline?
+- Status: **works**.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `non-crop-insurance.ts#CLAIM_NOTICE_DAYS` (98), `#claimNoticeMet` (101), `#nonCropObservedLoss`, `src/farmbench/tools/registry/insurance.ts:1174`, `:1566`, `:1600`.
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, record an incident on day
-  10, claim on day 35 (inside) and day 50 (outside), passing `lossDay: 40` and
-  `reportedDay` overrides.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (source-only).
+## What works
 
-## Source symbols inspected
+`claimNoticeMet(lossDay, reportedDay, 30, alreadySettled)` requires `reportedDay - lossDay <= 30`, refuses a report before the loss, and refuses an already-settled claim. The claim tools derive `reportedDay` from the clock and the loss day from the observed loss record (`nonCropObservedLoss`), ignoring a caller `reportedDay` (echoed in `ignoredArgs`); a caller `lossDay` is only reported back as `callerLossDay`. A caller cannot waive the deadline or backdate the report.
 
-- `src/farmbench/engine/non-crop-insurance.ts#CLAIM_NOTICE_DAYS` :100,
-  `#claimNoticeMet` :103-117.
-- `src/farmbench/tools/registry/insurance.ts#nonCropObservedLoss` :134-173,
-  `#claim_non_crop_loss` :1446-1685, `#get_non_crop_insurance` :1119-1250.
+## What is broken
 
-## Verdict: works
+No defect: the window is state-derived and enforced before payout.
 
-- The notice clock runs from the **recorded** incident/event day
-  (`incident.openedYearIndex/openedDay`, or the event start tick converted to a clock),
-  using absolute `year*365 + day` ordinals, so a year boundary is handled.
-- A caller `lossDay` is echoed in `ignoredArgs`, never used; a caller `reportedDay` is
-  validated (must equal the current day) and also echoed. Both claim paths derive
-  `noticeMet` from state.
-- `claimNoticeMet` refuses a claim reported before the loss and one older than 30 days;
-  `alreadySettled` short-circuits to false.
-- A late claim returns `CLAIM_DENIED` with `noticeDays: 30` and a named reason.
+## Fix
 
-No defect found in this stage.
-
-Findings: none.
+None.

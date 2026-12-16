@@ -1,34 +1,28 @@
-# Stage 3 - Completeness
+# Stage 3 — Completeness
 
 Question: trace `traceabilityComplete`; does an incomplete chain change buyer acceptance or price?
 
-## Evidence chain
-
-- Authority: `src/farmbench/engine/food-safety.ts#traceabilityComplete` (`food-safety.ts:388-411`) requires a stable id/product and one origin reference: `seedLotId`, `processedFromLotId`, `seedLot`, `harvestReport`, a string `origin`, or a typed `origin.herdId`.
-- Lot-consumption gate: `lotConsumptionBlock` (`food-safety.ts:861-905`) returns `TRACEABILITY_INCOMPLETE` with `enablingTool: 'record_chain_audit'` unless `requireTraceability: false`.
-- Where it is enforced:
-  - animal-product sale: `registry-livestock-sales.ts:767-782` refuses residue-tested products with untraceable lots (`TRACEABILITY_INCOMPLETE`);
-  - finished goods: `finishedGoodSaleGate` (`value-added-processing.ts:536-552`);
-  - spot/forage: `markets-tool-sell-spot.ts:417-426` and `markets.ts:737-745` pass `requireTraceability: residueTestRequired(lot.productId)`;
-  - donation/neighbour: `community.ts:1462` uses the default (required).
-- Farm-level chain audit is a different authority: `chainAuditReport(state).traceable` (`chain-audit.ts:41-98`) is used by `neighbourSaleBlock` (`community.ts:398`) and verification.
-
 ## What works
 
-For residue-tested products and finished/donated goods, an incomplete lineage is a hard refusal with an enabling tool. For grain spot sales the lineage gate is deliberately relaxed, as the function docstring states (`food-safety.ts:375-387`).
+- **source-verified** `traceabilityComplete(lot)` (`src/farmbench/engine/food-safety.ts:379`)
+  requires a stable lot/product id plus at least one origin marker: `seedLotId`,
+  `processedFromLotId`, `seedLot`, `harvestReport`, string `origin`, or `origin.herdId`.
+- **source-verified** It is a hard gate on livestock product sales: an untraceable lot returns
+  `TRACEABILITY_INCOMPLETE` with `enablingTool: 'manage_livestock action:inspect'` before any
+  residue draw (`src/farmbench/tools/livestock/registry-livestock-sales.ts:743-757`).
+- **source-verified** It is a hard gate on value-added processing: a batch whose source lot is
+  missing lineage is refused (`src/farmbench/engine/value-added-processing.ts:641`).
+- **source-verified** Finished-good sales consult `finishedGoodSaleGate`, whose
+  `TRACEABILITY_INCOMPLETE` block is reported at the sale path
+  (`src/farmbench/engine/food-safety.ts:404-409`, consumed in `value-added-processing.ts`).
 
-## What is broken or missing
+## What is broken
 
-- **For the primary grain sale, lineage changes nothing.** `residueTestRequired` is false for grain crops, so `requireTraceability` is false and no price or acceptance term reads `traceabilityComplete`. The lens ("lineage reduces sale risk") holds only for animal products, finished goods and donation.
-- The enabling tool named by the block is `record_chain_audit`, which repairs chain-duty records, not a lot's origin fields; an untraceable lot cannot be fixed by the suggested tool (see stage 7).
-- `traceabilityComplete` accepts a bare string `origin` indefinitely ("legacy saves"), so the documented "typed herd reference" rule is not enforced for string origins.
+- **source-verified** Ordinary crop spot/elevator/direct/forward sales do not consult
+  `traceabilityComplete`; a grain lot with no origin fields still sells. The gate applies to
+  animal-product and finished-good outlets only.
+- **source-verified** An incomplete chain does not change the *price* anywhere; it only blocks or
+  lets the sale through. There is no traceability premium.
 
-## Agent impact
-
-An agent selling grain gets no benefit from lineage records; an agent selling animal products must have lineage and is pointed at a tool that cannot create it.
-
-## Fix
-
-- If lineage is meant to matter for grain, apply a bounded premium or rejection-risk factor in `settledLotPriceCents` from `traceabilityComplete` (state-derived, not caller).
-- Change the enabling tool in `lotConsumptionBlock` to the actual origin writer (e.g. the harvest/processing tool that stamps `harvestReport`/`processedFromLotId`), or add a `record_lot_origin` tool.
-- Migrate legacy string origins and then remove the string branch.
+Fix direction: if lineage is meant to reduce rejection risk generally, route the same gate into the
+grain outlets (or document that it is deliberately animal/finished-good-only).

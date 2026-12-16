@@ -1,61 +1,93 @@
-# Findings and fixes - Corn header (8-row)
+# Findings and fixes - The corn-header operator (corn_header_8row)
 
-1 High, 3 Medium, 4 Low. No Critical. Source-verified unless noted.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## GH-09 (High) - Header can be bound without an owned, delivered fleet record
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| CH8-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| CH8-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| CH8-FLEET-RECORD | High | Historical, not re-verified | A header can be bound without an owned, delivered fleet record |
+| CH8-SETTINGS | Medium | Historical, not re-verified | Setting windows are not header-specific |
+| CH8-LOSS-INPUT | Medium | Historical, not re-verified | Loss input is weather-derived rather than a persisted stand condition |
 
-- Where: `src/farmbench/tools/registry/machinery-configure.ts` 172-201; `src/farmbench/tools/registry-work-order-activation.ts` 1400-1455; `src/farmbench/engine/scheduler/machine-capability.ts` 199-236; `src/farmbench/engine/machinery-system.ts#workingHeaderMachineId` 240-257.
-- Why: header resolution is catalog-only. The attachment branch requires a fleet record; the header branch does not. `corn_header_8row` can be mounted and used without purchase/lease and without the 7-day lead; it also accrues no wear.
-- Fix: resolve the header against `state.machinery.machines` (machineId or equipmentId), require delivered and serviceable, and return `UNKNOWN_MACHINE` (enabling `buy_machine`), `MACHINE_NOT_DELIVERED`, `MACHINE_LAID_UP` or `MACHINE_OUT_OF_SERVICE` (enabling `repair_machine`/`unlay_machine`).
-- Positive regression: owned, delivered header binds, stamps the combine, and wears.
-- Negative regression: catalog-only header id is refused; no activation; cash and inventory unchanged.
+## CH8-USED-NAV - Used purchase mints NAV far below its price
 
-## GH-01 (Medium) - Fixed setting windows; no corn-header-specific settings
+**Severity:** Medium  
+**Status:** Open
 
-- Where: `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS` 1778-1784, `#combineRotorLossPct` 1799-1830; `src/farmbench/engine/harvest.ts#combineLossFromSettings` 355-413.
-- Why: the windows are a frozen literal duplicated in two loss authorities with drifting thresholds; there is no snap-roll, head-height or gathering-chain setting for this header at all.
-- Fix: persist a per-model window read by both functions, and add published header-specific settings priced in `combineLossFromSettings`.
-- Positive regression: a wide-window combine at 21 mm concave is penalty-free; a low snap-roll reduces down-corn loss.
-- Negative regression: out-of-window settings still pay the documented penalty.
+**Claim.** A used unit costs 1155000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 2200000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 478500c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-## GH-03 (Medium) - Loss input is the day's weather, not a persisted stand condition
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-- Where: `src/farmbench/engine/crop-completion-harvest.ts` 817-838; `src/farmbench/engine/observe-alerts.ts` 1515-1545.
-- Why: `lodgingPct` is independently recomputed at alert and settlement from the current day's wind/rain; no durable lodged state exists, so they can disagree and earlier lodging is forgotten.
-- Fix: persist lodging on the stand and consume it in both paths.
-- Positive regression: a stand lodged on day N is still priced/visible on day N+2.
-- Negative regression: an upright stand in calm weather keeps base loss.
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-## GH-04 (Medium) - Opening NAV anchor exceeds the immediate sale quote
+**Regression scenarios.**
 
-- Where: `src/farmbench/engine/scenario.ts` 590-628 (persisted 700,000c), `src/farmbench/engine/scoring.ts` 814, `src/farmbench/engine/machinery.ts#realisticResaleValueCents` 598-640, `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` 127-142.
-- Why: opening machines bypass the condition write, so NAV carries 700,000c while a same-day sale pays `700000 * 0.75 = 525,000c`.
-- Fix: stamp opening fleet through `withRecomputedResale` or publish the adjusted anchor.
-- Positive regression: opening NAV equals opening sale quote.
-- Negative regression: a maintained header still values above a worn one.
+- Positive: Buying a used unit at 1155000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-## GH-05 (Low) - `repairStructureToolEntries` is structure-only (prompt drift)
+## CH8-COLD-CAP - No annual cap on cold-exposure condition loss
 
-- Where: `src/farmbench/tools/registry/machinery-repair.ts` 646-657.
-- Why: the prompt names it as the header repair path; it filters to `repair_structure`. Header repair is `repair_machine` in `repairToolEntries`.
-- Fix: documentation. Positive regression: one `repair_structure`. Negative: no `repair_machine`.
+**Severity:** Medium  
+**Status:** Open
 
-## GH-06 (Low) - Header load does not change combine fuel burn
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-- Where: `src/farmbench/engine/machinery-system.ts` 400-420, 775-794; `src/farmbench/engine/machinery.ts#machineFuelBurnL` 1621-1649.
-- Why: only the power unit burns its catalog rate; the 8-row header contributes no load term.
-- Fix: bounded published header-load uplift keyed by the bound header row.
-- Positive regression: a wider header raises L/h. Negative: no header leaves the base rate.
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-## GH-07 (Low) - A header acquires engine hours from wear
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-- Where: `src/farmbench/engine/machinery.ts#applyMachineWear` 320-322; `equipment.json` 1035 (`engine_hours: null`).
-- Why: a null engine-hour value becomes worked hours, feeding service, auction hours depreciation and age.
-- Fix: keep `engineHours` null for non-engine implements and track `workHours`.
-- Positive regression: header work hours rise. Negative: engine hours stay null and no engine service is due.
+**Regression scenarios.**
 
-## GH-08 (Low) - Prompt misstates `binEntryAllowed` as a lot-intake gate
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
 
-- Where: `src/farmbench/engine/drying.ts#binEntryAllowed` 1865; `lat.md/machinery-labor.md` 27, 31.
-- Why: it is a confined-space human-entry procedure; intake is bounded by `storageCapacityAvailable` and `UNSAFE_STORAGE`.
-- Fix: documentation. Positive regression: a full bin refuses intake while entry safety can be true. Negative: a crusted bin refuses entry without by itself refusing intake.
+## CH8-FLEET-RECORD - A header can be bound without an owned, delivered fleet record
+
+**Severity:** High  
+**Status:** Historical, not re-verified
+
+**Claim.** The configure handler prefers a fleet record but accepts a bare catalog attachment id, so an unowned or undelivered header can be mounted.
+
+**Evidence.** Source-verified path in `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` (`fleetMachine?.equipmentId ?? attachmentArg`); prompt note records it as remaining High. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`
+
+**Regression scenarios.**
+
+- Positive: An unowned header is refused and an owned delivered one configures.
+- Negative: A header in the fleet but not delivered is still refused.
+
+## CH8-SETTINGS - Setting windows are not header-specific
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** `COMBINE_SETTING_WINDOWS` is shared, so corn and grain headers are judged against identical windows.
+
+**Evidence.** Prompt note records GH-01; constant in `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/machinery.ts#COMBINE_SETTING_WINDOWS`
+
+**Regression scenarios.**
+
+- Positive: A corn-specific snap-roll window exists and an optimal corn setting is not flagged on wheat.
+- Negative: In-window settings remain accepted for both headers.
+
+## CH8-LOSS-INPUT - Loss input is weather-derived rather than a persisted stand condition
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** Lodging and wetness reach loss from generated weather rather than the persisted stand the agent observes.
+
+**Evidence.** Prompt note records GH-03; `src/farmbench/engine/harvest.ts#combineLossFromSettings` and `src/farmbench/engine/machinery-system.ts#applyCombineLoss`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/harvest.ts#combineLossFromSettings`
+
+**Regression scenarios.**
+
+- Positive: A persisted lodged stand raises loss and a clean stand does not.
+- Negative: Weather on a later day must not rewrite an already-settled lot.
+
+Back to the [pack index](README.md).

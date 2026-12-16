@@ -1,48 +1,17 @@
-# Stage 4 - Slots
+# Stage 4 — Slots
 
-Does `processorDeliverySlots` actually constrain how many deliveries can be
-booked?
+Question: does `processorDeliverySlots` actually constrain how many deliveries can be booked?
 
 ## What works
 
-- `processorDeliverySlots` (`src/farmbench/engine/livestock-processing.ts:806-876`)
-  assigns entries to days within a horizon, respecting `dailyCapacityHead`,
-  priority and welfare order, and reports accepted/queued/deferred/overflow.
-- `send_to_processing` refuses when the requested pickup day is not the
-  assigned slot (`src/farmbench/tools/registry/markets.ts:1559-1592`,
-  `NO_DELIVERY_SLOT`).
-- Daily capacity is herd-scale derived and at least the largest herd
-  (`livestock-processing.ts:75-97`), so a single herd delivery always fits.
-- `PROCESSOR_CAPACITY_OVERFLOW` is the published overflow code
-  (`livestock-processing.ts:56`).
+- **source-verified** `processorDeliverySlots` sorts pending entries by ready day, priority, welfare and id, and assigns each to the earliest day within a 7-day horizon with `usedToday + head <= dailyCapacityHead` (`src/farmbench/engine/livestock-processing.ts:807-870`).
+- **source-verified** `send_to_processing` calls it with the herd's own entry and the remaining capacity `dailyCapacityHead - usedToday` (`markets.ts:1550-1575`), and refuses `NO_DELIVERY_SLOT` if the requested pickup day is not the assigned day.
+- **source-verified** `processorDeliveryAcceptance` re-checks the persisted slot ledger (`bookedHead + requestedHead > dailyCapacityHead` → `'processor capacity booked'`, `livestock-processing.ts:987-1000`), and the slot usage is keyed by `processorSlotLedgerKey` so a retry cannot double-book (`lat.md/finance.md:89`).
+- **source-verified** The queue read exposes remaining capacity (`get_processor_queue`).
 
-## What is broken or missing
+## What is broken
 
-- **Capacity for a requested future day is computed from today's usage.**
-  `send_to_processing` calls the planner with
-  `dailyCapacityHead: max(0, dailyCapacityHead - usedToday)` and
-  `day: state.clock.day` (`markets.ts:1559-1571`), where `usedToday` comes from
-  `processorCapacityForState` for the *current* day
-  (`livestock-processing.ts:146-176`). Deliveries already booked for the
-  future pickup day are not subtracted.
-- **The slot ledger records the wrong day.**
-  `withProcessorSlotBooking(... state.clock.yearIndex, state.clock.day, headCount)`
-  (`markets.ts:1905-1911`) books today, not `slot.slotDay`; the acceptance
-  read then checks today's booked head (`:1715-1720`). Two loads can be booked
-  into the same future day beyond capacity.
-- **Capacity depends on the herd you are sending.** `processorDailyCapacity`
-  is 60% of current total herd head (capped at 500, floored at the largest
-  herd; `livestock-processing.ts:75-97`). Sending animals reduces `totalHerdHead`,
-  so the processor's capacity shrinks after each delivery - the opposite of a
-  fixed processor term.
-- **The catalog processor id is only used for the standing key and the default
-  slot id** (`markets.ts:1399`, `1714`); capacity is not read from the catalog.
+- **source-verified** The plan is computed for a single entry at the tool call, so concurrency across herds relies on the persisted booked-head check rather than a reservation in the plan itself (the second check closes the gap).
+- **source-verified** The horizon is 7 days; a requested pickup beyond it falls to `NO_DELIVERY_SLOT` with no explicit "horizon" reason.
 
-## How to fix
-
-1. Compute remaining capacity for `requestedPickupDay` from
-   `processorBookedHead(state, processorId, pickupYear, pickupDay)`, not today.
-2. Book the slot ledger on `slot.slotDay`.
-3. Derive processor capacity from the processor catalog (or a published
-   constant), not from the farm's current herd size.
-4. Add a regression with two loads booked into the same future day.
+Fix: report the horizon in the refusal and reserve the slot atomically with the scheduled item.

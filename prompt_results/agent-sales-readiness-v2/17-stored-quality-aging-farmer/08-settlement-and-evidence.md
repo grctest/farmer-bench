@@ -1,25 +1,23 @@
-# Stage 8 - Settlement and evidence: where storage-aging value lands
+# Stage 8 — Settlement and evidence
 
-## What the loop needs
+**Question:** does a fixed-seed 365-day year show the value landing in cash,
+receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-Losses from aging should appear in cash, NAV, ledger and persisted records so the season can be audited.
+## What the source shows
 
-## Source trace
+- The regraded grade flows into `settledLotPriceCents` and the elevator ticket, which post cash; storage shrink removes quantity; drying costs post to cash.
+- Unsold lots are marked at graded value in NAV, so the nightly mutation is visible even before a sale.
+- The aging clock and market path are deterministic per seed.
+- No committed `--seed 1` artifact isolates aging vs. drying; no targeted probe was run here.
 
-- **Cash at sale:** `src/farmbench/engine/markets.ts#sellSpotLot` and `settle_elevator` price the aged grade; the loss versus early sale is realized on the sale.
-- **Nightly ledger loss:** `src/farmbench/engine/market-system.ts#postMarketRealizedLoss` posts storage/heating loss to `inventory` (lines 767-779), and `realizedLossReport` reports the realized cents with `enablingTool` (lines 180-207).
-- **NAV:** `src/farmbench/engine/scoring.ts#computeNav` reads inventory `valueCents` and cash; nightly shrink writes the value down, but the malting/feed regrade does not (F-17-04).
-- **Persisted evidence:** `lot.storageQuality {storedYearIndex, storedDay, storageLossPct, ...}`, `lastMarketGradeAgeOrdinal`, notices (`SILO_HEATING`), and `harvestSummaries` rows.
+## Verdict
 
-## What works
+**Not cosmetic.** Source-verified transmission from nightly mutation to cash. Evidence gap: no committed timing comparison, and F1's double-writer ambiguity is unresolved by artifact.
 
-The physical shrink loss is posted to the ledger and reported; the lot's storage record persists the entry date and loss share, so the aging is replayable.
+## Evidence
 
-## What is broken or missing
-
-- NAV can lag realizable value for malting/feed lots (F-17-04).
-- No persisted record says *which* grade ladder step was applied on which day; `lastMarketGradeAgeOrdinal` covers only one writer (F-17-03).
-
-## Fix
-
-Persist a single `lastGradeAge {ordinal, fromGrade, toGrade, source}` on the lot and include the storage realized-loss report in the season evidence.
+Source-verified: `engine/crop-quality.ts#advanceStoredCropQuality`,
+`engine/market-system.ts#ageStoredGrainGradesNight`,
+`engine/markets.ts#sellSpotLot`.
+Committed-artifact: `lat.md/crops.md` "Crop quality and rotation memory".
+Runtime-probed: none.

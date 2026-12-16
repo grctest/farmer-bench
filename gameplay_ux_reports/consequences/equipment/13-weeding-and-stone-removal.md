@@ -6,6 +6,43 @@
 
 Partially supported - the Stone and weed pass planner is one of the strongest guided surfaces, with a load-versus-ceiling meter, a 3 ac/h time cost, go/wait refusals and a crop-injury warning, but it shows neither the weed bank behind the stage nor the compaction cost of a wet pass, and depth calibration, implement wear and harvest dockage are not connected to it.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/13-weeding-and-stone-removal.e2e.ts` · 7 expected · 5 unexpected · 0 flaky · 113 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The field card shows stone load and seedbank before the first pass | gap holds | gap: the stone load is shown against tolerance, but the weed card shows only a bounded stage band - the raw seedbank is deliberately withheld and no projection stands in for it (report; weedManagementAlerts does publish seedbank and resistance alerts engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Wrong-stage and wet-ground passes show their consequences before commit | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--175e8-consequences-before-commit-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--175e8-consequences-before-commit-/error-context.md) |
+| Seed return from a seeded weed persists into the next season | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--4453f-sists-into-the-next-season-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--4453f-sists-into-the-next-season-/error-context.md) |
+| A stone load is traceable to harvest bruise dockage | gap holds | gap: post-pass bruise risk is shown, but nothing reads it at harvest or links the settled dockage back to the stone load (report; gate 4 proves stone load feeds harvest stone dockage and seeded harvester repair engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Implement wear, repair and crop sales reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--36b9c-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--36b9c-concile-once-in-the-ledger-/error-context.md) |
+| No raw implement id, tool name or JSON appears on a player surface; the implement and… | UNEXPECTED FAIL | Error: the tool name "get_nutrient_status" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "get_nutrient_status" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing… (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--4ac84-nd-pass-are-named-in-words-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-13--4ac84-nd-pass-are-named-in-words-/error-context.md) |
+| Depth and acres are bounded, unit-labelled and defaulted; an unpublished value reads… | gap holds | gap: the planner has no depth or acres controls at all, so nothing is bounded, unit-labelled or defaulted (report; F3: none of the three implements has a calibration routine - calibrate_equipment refuses CALIBRATION_NOT_APPLICABLE) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The pass dialog shows the deal (expected control, stone removed, compaction risk, fuel,… | gap holds | gap: the stone-pick dialog is the generic action form - no deal block with expected control, stone removed, compaction risk, fuel or cash before -> after, and no in-dialog receipt [assertion: Error: expect(locator).toBeVisible() failed] |
+| The pass dialog is 360 px overflow-free and axe serious/critical clean, and stage and… | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Wrong-stage and wet-ground passes show their consequences before commit` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') resolved to 3 elements:.
+- **New truth** - `Seed return from a seeded weed persists into the next season` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Weed window') resolved to 3 elements:.
+- **New truth** - `Implement wear, repair and crop sales reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+- **New truth** - `No raw implement id, tool name or JSON appears on a player surface; the implement and…` fails before its gap marker: Error: the tool name "get_nutrient_status" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "get_nutrient_status" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing….
+- **New truth** - `The pass dialog is 360 px overflow-free and axe serious/critical clean, and stage and…` was marked as a known gap but now passes; re-verify the surface and remove the marker.
+
+
+
+### Notes
+
+- Strict-mode ambiguity in 2 tests: `getByText('Weed window')` matched 3 elements (the "Stone load against tolerance, weed window and cro…" paragraph, the "Weed window" heading and "No weed window reported.").
+- Strict-mode ambiguity: `getByText('Year boundary')` matched 2 elements (the heading and the "No carryover is reported yet…" paragraph).
+- `plainLanguage` found the tool name `get_nutrient_status` in the Crop desk's Loss explanations alert: "F-001 nutrient pools have a runoff/sufficiency concern; call get_nutrient_status and get_nitrogen_balance" (not in KNOWN_TOOL_NAME_LEAKS).
+- The known-gap test passed with no error (the `pass.getByText(/tolerance/i).first()` assertion was satisfied), so its `test.fail` marker is stale.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The baseline: stone picker, mechanical weeder and row hoe condition, hours, service, depth calibration, tractor pairing; field stone load, weed seedbank and stage, soil compaction and moisture, crop stage.

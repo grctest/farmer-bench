@@ -1,18 +1,19 @@
 # Stage 8 - Settlement and evidence
 
-Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+- Status: **works** (not cosmetic).
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `land-auctions.ts` win branches, `src/farmbench/engine/scoring.ts#computeNav` (land bucket via `landMarketValueCents`), `src/farmbench/season/manifests.ts`.
 
-## What works (static evidence)
+## What works
 
-- Wins settle real value: rent wins create a lease + parcel + field (annual rent obligation), sale wins post cash and a land asset capped at cash paid (`src/farmbench/tools/registry/land-auctions.ts:480-681`). NAV land reads `landMarketValueCents` from the parcel, so a won sale is visible in the score.
-- Reserve and neighbour clearing are deterministic functions of persisted state (`lease-engine.ts:756-1000`), so a fixed seed cannot change them (there is no RNG in this path).
-- Reserve failures leave state untouched and are explicit.
+- A sale win moves cash and adds a parcel whose `marketValueCents` enters the land NAV bucket; a rent win adds a lease and parcel with an annual rent that the Night lease pass charges. Both are auditable state changes, not notices.
+- NAV cannot be inflated by a cheap win because the parcel mark is capped by the cash paid (`:593-600`).
+- Manifests record the terminal state and score, so a fixed-seed season shows the auction outcome in persisted evidence.
 
-## What is not established
+## What is broken
 
-- **No runtime probe was authorized** for this batch. No `--seed 1` bid was dispatched and no cash/NAV/lease delta was measured. Runtime not re-probed.
-- Whether an auction-driven strategy is profitable (bid vs parcel value) is not asserted; the NAV cap at cash paid means no instant NAV mint.
+No settlement defect. The reserve/unit documentation issues (stages 3-5) are observability problems: an agent can mis-derive a bid, but any accepted bid is settled correctly.
 
-## Fix / next step
+## Fix
 
-When probing is authorized, on `--seed 1`: bid below reserve and assert no state change; bid above the top neighbour and assert cash falls by bid + closing costs, the parcel/field/lease appear, and the lot is `won`; attempt a second bid and assert `AUCTION_CLOSED`.
+See findings F52-1 and F52-2.

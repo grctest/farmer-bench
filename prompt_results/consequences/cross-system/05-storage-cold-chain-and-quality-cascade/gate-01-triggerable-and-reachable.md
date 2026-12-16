@@ -1,24 +1,9 @@
-# Gate 01 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-A public intake, store, dry, cool, collect or Night path can create the storage failure.
+**Verdict: PASS**
 
-## Trace tuple
-
-- **Public tool/action and schema**: `store_grain`, `manage_storage`, `store_root_crop`, `hold_produce`, `configure_root_store`, `manage_dairy`, `bale_forage`, `collect_waste`, `sell_product`, `process_livestock`.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]], [[src/farmbench/tools/registry.ts#availableToolsForState]].
-- **Handler**: storage/dairy/forage registry handlers.
-- **Engine mutation**: lot moisture/temperature/hold, tank temperature, forage storage.
-- **Scheduler/Night caller**: `agronomy`, `livestock`, `markets` slots in [[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]].
-- **Persisted state**: `InventoryLotState`, `HerdState.tankTempC`/`pickupMisses`, `WasteState`.
-- **Observation/alert**: storage/cold-chain notices.
-- **Recovery action**: dry, aerate, cool, clean, dispose.
-- **Buyer/disposal gate**: [[src/farmbench/engine/drying.ts#effectiveGradeForLot]], [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]].
-- **Exact source symbol**: [[src/farmbench/engine/tick.ts#runTick]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-Each storage failure is reachable: wet intake and undried holding (grain), warm tank and missed pickup (milk), uncooled flowers, overheld produce, wet bales, held honey, liened fish. No prose-only path was needed.
-
-**Result: PASS.**
+- Evidence class: source-verified.
+- Intake tools: harvest (`src/farmbench/engine/harvest.ts#harvestToInventory`), storage (`src/farmbench/tools/registry/storage.ts#storageToolEntries`), drying (`dry_batch` -> `src/farmbench/engine/drying.ts#dryGrainLot`), milk collect (`src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`), honey harvest (`src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney`), fish harvest (`src/farmbench/engine/animal-enterprises.ts#harvestFishPond`), flower hold (`src/farmbench/tools/registry/storage.ts#holdFlowers`).
+- Night degradation: `src/farmbench/engine/market-system.ts#createMarketSystem` (grade aging, co-stored stamps), `src/farmbench/engine/forage.ts#advanceForageNight`, `src/farmbench/engine/postharvest.ts#advancePostharvestNight`, `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`, `src/farmbench/engine/dairy-operations.ts#dairyTankTick`.
+- Registry admission: `src/farmbench/tools/registry.ts#availableToolsForState`.
+- Every failure class has a public intake or a Night path.

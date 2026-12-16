@@ -1,60 +1,46 @@
-# Findings and fixes
+# Findings and fixes — burn thresholds
 
-Severity-ranked. Evidence is source-only (no dispatcher probe; runtime **not re-probed** per `_rerun/RULES.md`).
+Verdict **READY-WITH-GAPS**: the burn math is one shared authority and is per-cell, but the
+agent cannot observe per-cell state or the burn receipt, and zone cell listings are wrong.
 
-## High
+## F1 [Medium] `get_zone_detail` lists every field cell as the requested zone
 
-### H1. Fertilizer applications never reach the grid N/P/K rasters the burn evaluation reads
+- **Where:** `src/farmbench/tools/registry/observability.ts:1310-1330` builds
+  `cells = Array.from({ length: totalCells }, (_, i) => ({ cellIdx: i, zoneId }))` from the whole-field grid.
+- **Why:** the real zone cell set comes from zone strips/column slices (`engine/scheduler/work-orders.ts#coverageColumnSlices`); the readout misattributes all cells to one zone, so an agent inspecting a zone sees the whole field.
+- **Fix:** derive the zone's real cells (or publish `columnSlice` and per-zone `totalCells`), and paginate over that set.
+- **Evidence:** source-verified.
 
-- **Where:** `src/farmbench/engine/crop-zone-commit.ts#writeZonePlots` writes only `field.zoneSoils` and `zone.sprayDamage`; `src/farmbench/engine/spatial/grid-tick.ts#allocSoilsForField` + `allocFieldGrid` seed raster N/P/K once from `field.soil` (`grid-tick.ts:356,481`); the only later raster N/P/K writes are uptake debits at `grid-tick.ts:819-831`.
-- **Live chain:** `applyFertilizerToZones` (`spatial-nutrients-spray-health.ts:523`) ← `applyZoneDECommit` (`crop-zone-commit.ts:1392`) ← `runScheduler` (`scheduler/index.ts:1157,2586`) ← scheduler tick ← `runTick`. `nutrientCellTick` ← `updateDirtyChunks` ← `applyGridTickToState` ← agronomy tick (`agronomy.ts:2219`).
-- **Effect:** a 2× over-application cannot raise a cell's N ratio above 1.4, so `burnFactorsForSoil` never fires from agent work. The burn mechanic is unreachable in a live run.
-- **Fix:** give the grid tick a per-zone soil-commit delta: on `ZONE_COMPLETE`/D-E commit, copy `zoneSoils[zoneId]` into the N/P/K (and pH/OM) raster cells of that zone's strips for dirty chunks; or have `writeZonePlots` emit a `gridDelta` applied by `applyGridTickToState`. Add a parity test that a half-field 2× pass produces a burn in the worked strip and none in the untouched strip.
+## F2 [Medium] No per-cell nutrient/spray/qDay readout
 
-### H2. Zone spray damage never reaches grid `damage01`, `sprayDeposit` or field quality
+- **Where:** the `cells` rows carry only `cellIdx`/`zoneId` (observability.ts:1319-1324); the burn receipt (`GridBurnReceipt`, grid-tick.ts:221-237) has no reader outside `grid-tick.ts`.
+- **Why:** the agent cannot see the burn it is causing, only whole-field soil; the per-cell guarantee is unobservable.
+- **Fix:** add per-cell `N/P/K`, `sprayDeposit`, `damage01`, `qDay` (paginated) and the per-zone burn receipt to the zone/field status tools.
+- **Evidence:** source-verified.
 
-- **Where:** `applySprayToZones` (`spatial-nutrients-spray-health.ts:812-926`) writes `zone.sprayDamage`; `layers.sprayDeposit` is only ever written from its own prior value (`grid-tick.ts:856-863`); `writeZonePlots` never writes `field.sprayDamage`; `rollupZoneScalars.sprayDamage` (`field-zones.ts:253`) is consumed only by `describeFieldZones` (`field-zones.ts:557`), a `get_zones` reader.
-- **Live chain:** spray order → `applyZoneDECommit` → `applySprayToZones`; grid close → `updateDirtyChunks` → `closeNightChunks` → `gridQualityFactorFor` → harvest/NAV.
-- **Effect:** over-rate phytotoxicity is an advisory zone record. It cannot change `q_day`, yield or NAV.
-- **Fix:** seed `layers.sprayDeposit` from the work order's deposit for covered chunks (rate vs label), let `sprayDepositCell` accrue `damage01`, and either roll `zone.sprayDamage` into the field scalar used by `agronomy.ts:1783` or price it directly in harvest settlement. Add a settlement test.
+## F3 [Low] Threshold table prose can drift from the constants
 
-## Medium
+- **Where:** `spatial-nutrients-spray-health.ts#spatialNutrientSprayThresholdTable` (:110-160).
+- **Why:** rows are hand-written strings; the test only checks presence.
+- **Fix:** build strings from the constants and assert them.
+- **Evidence:** source-verified.
 
-### M1. `spatialNutrientSprayThresholdTable` has no live caller
+## F4 [Low] Cell-level gating is documented only in internals docs
 
-- **Where:** `spatial-nutrients-spray-health.ts:117`; only tests import it.
-- **Fix:** expose it through `get_crop_protection_label` or `get_grid_status` diagnostics, or delete it and reference the constants.
+- **Where:** `gridTickEnabled` (spatial/grid-tick.ts) requires a grid ref + zones; the fertilize/spray tool descriptions do not mention it.
+- **Fix:** state it in the tool descriptions and drop the legacy `standard` branch if unreachable.
+- **Evidence:** source-verified + committed-artifact (lat.md/spatial-realism.md).
 
-### M2. `qDayForCell` is a dead duplicate of the live `closeDayCell`
+## F5 [Low] No half-field parity test
 
-- **Where:** `spatial-nutrients-spray-health.ts:1164`; no caller. Live close: `src/farmbench/engine/spatial/kernels.ts#closeDayCell` from `grid-tick.ts#closeNightChunks`.
-- **Fix:** make `closeDayCell` delegate to `qDayForCell` (single authority) or remove `qDayForCell`.
+- **Where:** no committed test compares a half-field high-rate pass with the whole-field scalar result at equal total rate.
+- **Why:** the parity claim is documented (`lat.md/spatial-internals.md#Cell nutrient and spray health`) but not executed.
+- **Fix:** add the comparison test on a fixed seed.
+- **Evidence:** committed-artifact (test inventory).
 
-### M3. `applyCropNutrientUptakeToCell` has no live caller
+## Verified working
 
-- **Where:** `spatial-nutrients-spray-health.ts:314`; no caller in `src/`, `scripts/` or `tests/` beyond none.
-- **Fix:** wire it into the zone crop advance or delete it; a published per-cell uptake that nothing uses undermines the per-cell claim.
-
-### M4. Partial lime passes ignore `workedFraction`
-
-- **Where:** `applyLimeToZones` (`spatial-nutrients-spray-health.ts:1116`) has no `workedFraction` input; `crop-zone-commit.ts:1363` passes it in a spread, which TypeScript does not excess-property-check.
-- **Fix:** add `workedFraction?: number` to the input and apply `coverageCappedRate(tonsPerAcre, workedFraction)`; add a test that a half pass applies half the lime.
-
-### M5. No per-cell nutrient/spray observability
-
-- **Where:** `get_zone_detail` returns synthetic `{cellIdx, zoneId}` rows (`observability.ts#getZoneDetail`); `get_field_status` has no `cellM`; only zone `sprayDamage` appears as alert text (`zone-observability.ts`).
-- **Fix:** add a bounded per-cell summary (N/P/K means, deposit, damage, burn factor) to `get_grid_status` or `get_zone_detail`, capped and paged like the existing readers.
-
-## Low
-
-### L1. Partial coverage is implemented as a uniform rate cap, not per-cell application
-
-- **Where:** `coverageCappedRate` (`spatial-nutrients-spray-health.ts:492`) in `applyFertilizerToZones:544`, `applySprayToZones:821`, `applyManureToZones:1029`; the fraction is `zoneProgress/100` (`crop-zone-commit.ts:163`), not the coverage mask.
-- **Effect:** a 2× half pass becomes a 1× whole-zone pass; no cell ever experiences the over-rate, so local burn cannot be observed by design.
-- **Fix:** apply per worked cell using the raster mask (already built in `work-orders.ts`), keeping the full-rate-equivalent cap as a separate guard; document the chosen semantics.
-
-### L2. `zoneWorkedFraction` is undefined for fanned-out unzoned orders
-
-- **Where:** `crop-zone-commit.ts:163-169`; `scheduler/index.ts:2586` fans an unzoned D/E order to every zone with no `zoneProgress`.
-- **Effect:** full rate to every zone with no coverage cap.
-- **Fix:** derive the fraction from the order's `doneAcres/order.acres` when per-zone progress is absent.
+- **source-verified** the scalar agronomy path and the grid kernel call the same `burnFactorsForSoil` (crop-nutrients.ts:284; kernels.ts:129), so the thresholds are one authority.
+- **source-verified** burn is evaluated per cell from that cell's soil pools, never as a field-wide mean (kernels.ts:100-140).
+- **source-verified** untouched cells keep the neutral qDay 1 at allocation (`spatial/layers.ts:189`), so zone rollups are not diluted by zeros.
+- **source-verified** the threshold table has a live dashboard consumer (`_elysia/app/src/sessions/observation.ts:4279`).

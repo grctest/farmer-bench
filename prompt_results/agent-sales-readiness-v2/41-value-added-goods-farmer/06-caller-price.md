@@ -1,38 +1,16 @@
-# Stage 6 - Caller price
+# Stage 6 — Caller price
 
-Is a caller-supplied price rejected in favour of the engine-published price?
+Question: is a caller-supplied price rejected in favour of the engine-published price?
 
 ## What works
 
-- `FINISHED_GOOD_PRICE_ARGS` (`src/farmbench/tools/registry/markets.ts:142-150`)
-  lists `price`, `priceCents`, `price_cents`, `priceCentsPerKg`, `pricePerKg`,
-  `unitPriceCents`.
-- The finished-good branch of `sell_product` echoes every supplied price-like
-  key (plus `IGNORED_SALE_PRICE_ARGS` and `grade`) as `ignoredArgs`
-  (`markets.ts:941-948`), and the price used is `finishedGoodPriceCentsPerKg`
-  (`markets.ts:171`).
-- `sell_direct` also lists finished-good and generic price args as ignored
-  (`src/farmbench/tools/registry/market-channels.ts:919-929`) and echoes them
-  (`:1369`).
-- `sellSpotLot` is called with the engine price and `priceIsStateDerived=true`
-  plus an authoritative reference (`markets.ts:247-260`).
+- **source-verified** The price is always `finishedGoodPriceCentsPerKg(product)` (or the flower grade-adjusted value); the tool never reads a caller price for settlement (`src/farmbench/tools/registry/markets.ts:172-203`).
+- **source-verified** Caller keys in `FINISHED_GOOD_PRICE_ARGS`, `IGNORED_SALE_PRICE_ARGS` and `grade` are reported in `ignoredArgs` (`markets.ts:932-937`).
+- **source-verified** `sellSpotLot` is called with `priceIsStateDerived = true` and `authoritativePriceCentsPerUnit = priceCentsPerKg`, so the anti-mint clamp uses the same register price (`markets.ts:245-260`).
+- **source-verified** The direct-channel finished-flower path also prices from the register, not from the caller (`market-channels.ts` finished branch).
 
-## What is broken or missing
+## What is broken
 
-- **Schema acceptance is inconsistent.** `sell_direct`'s fallback schema does
-  not declare price fields but the handler tolerates them; `sell_product`'s
-  schema accepts them only through extra args. Whether a caller price reaches
-  the handler depends on schema validation, not a documented contract.
-- **`grade` is ignored for non-flower finished goods** (`markets.ts:196-205`)
-  but not echoed as ignored in `sell_direct` if it was consumed by the lot grade
-  path; the `ignoredArgs` list can under-report what was dropped.
-- **No test-visible assertion in this audit** that a caller price is echoed
-  (source-only, no probe).
+- **source-verified** The caller price is ignored, not rejected: the tool returns `OK` and echoes `ignoredArgs`. An agent that supplied a price gets no error, only the echo.
 
-## How to fix
-
-1. Declare the price-like args explicitly in both schemas so the ignored-echo
-   path is guaranteed.
-2. Always include `grade` in `ignoredArgs` when it is not used.
-3. Add a seeded regression asserting `ignoredArgs` contains every supplied
-   price key and that cash equals `enginePrice * quantity`.
+Fix: return `INVALID_SALE` naming the price field, as the livestock product path does.

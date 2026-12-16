@@ -6,6 +6,43 @@
 
 Partially supported - the Weather strip already publishes the climate regime, the heat-dome arming counter and the heat-spike probability, and the apiary hive index folds drought and smoke into its forage value, but the Apiary desk has no regime banner, no per-crop bloom-heat row, no contract heat risk, no harvest dialog and no season chart, and the drought gauge lives only on the water desk.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/34-drought-heat-at-bloom-farmer.e2e.ts` · 9 expected · 5 unexpected · 0 flaky · 199 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The regime is visible with drought severity before hives are committed | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-2027a-before-hives-are-committed-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-2027a-before-hives-are-committed-/error-context.md) |
+| The heat dome shows its hot-day counter and forecast uncertainty | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-420b3-r-and-forecast-uncertainty-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-420b3-r-and-forecast-uncertainty-/error-context.md) |
+| A dry regime visibly reduces nectar, with the desiccation floor explained | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Engine forage index') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Engine forage index') resolv… (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-bd8e9-esiccation-floor-explained-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-bd8e9-esiccation-floor-explained-/error-context.md) |
+| Each flowering crop shows its heat threshold and whether heat kill occurred | gap holds | gap: no bloom heat row exists on the field card; no crop heat threshold or blasted/at-risk/safe result is rendered - results stage 4 has per-crop rules (corn 32 °C for 1 hot day, sorghum 38 °C, sunflower 36 °C) but only a crop-side alert reaches the player [assertion: Error: expect(locator).toBeVisible() failed] |
+| Heat-scaled pollination appears on contracts only where the engine publishes it;… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') resolv… (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-f5359-n-honest-unavailable-state-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-f5359-n-honest-unavailable-state-/error-context.md) |
+| Harvest reflects drought-depressed nectar | gap holds | gap: the harvest action has no drought-depressed honey estimate; the apiary only publishes a total honey weight, and results stage 6 finds drought lowers stores before harvest while the harvest itself never reads drought (F34-01 leaves heat out of grade entirely) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Hive, site, feed amount, frames and regime are bounded controls with units; the dome… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-1493b-unter-is-text-not-an-input-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-34-d-1493b-unter-is-text-not-an-input-/error-context.md) |
+| The bloom heat row shows each crop's threshold and result, with a reason on… | gap holds | gap: no bloom heat row exists; nothing shows a crop threshold, a blasted/spared result or a "below threshold - no heat kill" reason, and F34-05 adds that the apiary has no heat alert at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| The hedge preview shows the desiccation estimate, contract risk and cost before… | gap holds | gap: there is no hedge preview combining a desiccation estimate, contract risk and cost, and no settled receipt to compare it with; results stage 7 finds a hedging reward not proven because the severity ladder (F34-02) and the missing ET0 uplift (F34-03) misprice the hedge [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the banner, dome card and hive cards have no horizontal overflow, with 44 px… | gap holds | gap: the shared button height is 32 px (h-8), below the 44 px target the prompt promises for Feed, Move and Harvest [assertion: Error: every action target is at least 44 px tall] |
+| Axe reports no serious or critical violations with the harvest dialog open | gap holds | gap: there is no harvest dialog to open, so axe can only run over the Apiary desk [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The regime is visible with drought severity before hives are committed` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
+- **New truth** - `The heat dome shows its hot-day counter and forecast uncertainty` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
+- **New truth** - `A dry regime visibly reduces nectar, with the desiccation floor explained` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Engine forage index') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Engine forage index') resolv….
+- **New truth** - `Heat-scaled pollination appears on contracts only where the engine publishes it;…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') resolv….
+- **New truth** - `Hive, site, feed amount, frames and regime are bounded controls with units; the dome…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
+
+
+
+### Notes
+
+- 3 tests fail at `getByLabel('Weather strip')` because the strip `<div class="pt-1 font-sans" aria-label="Weather strip">` is in the DOM but `hidden` (43 retries, 20 s timeout) inside the collapsed `Run details` `<details>` (farm-summary.tsx:267), so it never appears in the ARIA snapshot.
+- 2 tests fail on strict-mode ambiguity: `getByText('Engine forage index')` matches the card title plus `<p>These are the settled day values the engine forag…</p>`, and `getByText('Pollination overlap')` matches the card title plus `<p>No pollination overlap is published. Weather risk…</p>`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The dry-hot regime, drought severity and heat outlook with uncertainty visible before hives are committed.

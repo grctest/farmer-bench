@@ -1,20 +1,11 @@
 # Gate 7 — Recoverable at real cost (sunflower)
 
-Verdict: **Partial (helpers exist, end-to-end not re-probed).**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Replant / hive booking / spray / drying / disposal. |
-| Handler | `replantEconomics` (`src/farmbench/engine/timing-curves.ts`); drying (`drying.ts`). |
-| Engine mutation | Cash debit, stand reset, moisture removal. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | Cash, stand, lot. |
-| Observation/alert | Not traced. |
-| Recovery | Bounded by helper design. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | Replant/drying cash. |
-| Source symbol | `replantEconomics`, `clearWetClockIfDry` (`drying.ts:119`). |
-| Evidence class | source-verified helpers. |
+- Replant: paid and only on a failed stand (`replantTriggered`/`replantEconomics`, `src/farmbench/engine/timing-curves.ts`; guard `src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Hive booking/placement: paid capacity action (`manage_bees`); raises pollination but cannot retroactively pollinate a closed bloom window.
+- Corrective spray: public with label checks (`applySprayLabelChecks`, `src/farmbench/tools/work-order-label-checks.ts`); reduces but does not erase Sclerotinia pressure.
+- Drying/aeration: rewrites lot moisture and restarts aging with once-only fuel/fee (`dryGrainLot`, `dryerBatchOnceKey`, `src/farmbench/engine/drying.ts`).
+- Refused lots: shared zero-value disposal fallback; no free restoration.
 
-Sunflower is an `oilseed` profile, so its wet-holding clock can clear when dried below the 10% safe
-ceiling (`drying.ts:126`, `grain-handling.json:240`).
+Evidence: source-verified.

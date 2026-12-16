@@ -6,6 +6,38 @@
 
 Partially supported - the dashboard already puts due work, deadlines, care chips, withdrawal clocks, tank temperature, service hours and waste duties on screen, but it does not show compounding debt as a bounded band, does not say what a chore will fail to erase, and has no condition trend, owner-wellbeing chip on the board, or year-carry receipt for missed sessions.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/02-neglect-and-omission-clock.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 215 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every clock shows last done, due, overdue and the next consequence | gap holds | gap: a deadline row shows its kind, days and severity, but never last done, the due day or the next consequence - the Today board rows carry only a detail string [assertion: Error: expect(locator).toBeVisible() failed] |
+| A single later chore does not erase accumulated neglect debt | gap holds | gap: no row states the debt a single chore will not erase, and no penalty band is shown as compounding - the care wizard preview never says which penalty the chore leaves behind; F1 also suppresses the vet penalty while tick reserves exist, and a missed milking costs 15% per session (cap 3) that a double session cannot recover [assertion: Error: expect(locator).toBeVisible() failed] |
+| Repeating a chore or a fine is exactly-once and says so | UNEXPECTED FAIL | Error: the replay did not advance the clock again · expect(received).toBe(expected) // Object.is equality · Expected: "afternoon" · Received: "evening" (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--344aa-s-exactly-once-and-says-so-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--344aa-s-exactly-once-and-says-so-/error-context.md) |
+| The nearest irreversible deadline stays visible on a busy day | verified | passed end to end |
+| Clocks and debt survive the year boundary | gap holds | gap: no deadline row shows a carried clock or carried debt from a prior year, and the carryover card flattens entries into generic rows - gate 5 confirms care stamps, paused orders, machine hours and waste stamps use absolute ordinals [assertion: Error: expect(locator).toBeVisible() failed] |
+| No countdown promises more time than the engine will give | gap holds | gap: the row shows daysUntil only, not the exact tick that posts the fine, so a countdown can say one day while a posting happens tonight [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears as a label; entity ids stay in a title | gap holds | gap: a deadline row prints the enabling tool name raw in an "Open <tool>" button [assertion: Error: the tool name "report_crop_loss" must not appear] |
+| Quantities are bounded with unit chips and sensible defaults; every day count is… | gap holds | gap: no unscheduled clock says "not scheduled" in words - a clock with no due day is simply absent, and the day counts carry no unit chip [assertion: Error: expect(locator).toBeVisible() failed] |
+| The confirm states the price, the clock it resets and the penalty it will not erase,… | gap holds | gap: the chore confirm states no price, no clock it resets and no penalty it will not erase - the receipt shows the outcome only [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled chore states its reason in text; a test names that the reason is visible and… | gap holds | gap: a disabled chore explains itself only through its title attribute - the reason is not written beside the button and no next action is offered in text [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the board has no horizontal overflow and keeps the nearest deadline visible;… | verified | passed end to end |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Repeating a chore or a fine is exactly-once and says so` fails before its gap marker: Error: the replay did not advance the clock again · expect(received).toBe(expected) // Object.is equality · Expected: "afternoon" · Received: "evening".
+
+
+
+### Notes
+
+- Replaying a repeated chore or fine advances the session phase (`afternoon` -> `evening`); the spec expects the clock not to advance on a replay.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Every clock visible with last done, due, overdue and the next consequence: feed, water, bedding, vet, milking, service, calibration, harvest window, waste pickup and owner rest.

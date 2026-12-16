@@ -1,40 +1,34 @@
-# Findings and fixes - 51 structure-land-sale farmer
+# Findings and fixes - structure and land sale
 
-| id | Severity | Title |
-|---|---|---|
-| FB-51-01 | Low | Structures observation names a read-only enabling tool instead of `sell_structure` |
-| FB-51-02 | Low | `sell_structure` measures gain/loss against its own quote, so a gain is impossible and the recorded basis can linger |
-| FB-51-03 | Low | Below-basis land sale leaves unabsorbed land basis and books no loss |
+Severity: Critical / High / Medium / Low. Every finding cites a file/symbol pair and caller chain. No runtime probe was executed; probe convention `--seed 1`.
 
----
+## Medium
 
-## FB-51-01 - Low - Structures observation names a read-only enabling tool instead of `sell_structure`
+### F51-1 - sell_land removes fields but leaves field-bound structures and enterprise seams
+- `src/farmbench/tools/registry/leases.ts#sell_land` filters `state.land.parcels` and `state.fields` (`:1266-1271`) but never touches `state.structures`, protected-cultivation structures, ponds, perennial blocks, `landEnterprise` enrollments, intercrops or zones.
+- Caller chain: `leasesToolEntries` -> `sell_land` -> success state; `sell_structure` is a separate tool that also requires the structure to be idle.
+- Effect: a grain bin, barn, orchard block or easement can remain in state after its land is sold, and their NAV keeps counting a parcel the farm no longer owns.
+- Fix: in `sell_land`, before mutation, refuse with an enabling tool while any of those seams is bound to a field on the parcel; otherwise clear them atomically with the field removal.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/observe-views.ts:1438-1444` sets `enablingTool: 'get_structure_status'`; the sale tool is `sell_structure` (`src/farmbench/tools/registry/structures.ts:176`).
-- **Why:** the observation slice is explicitly "Resale quotes and cost basis for land, structures and machines" (`src/farmbench/engine/observe.ts:2109`), so its enabling tool should be the sale outlet. An agent that follows it only reads status.
-- **Exact fix:** set `enablingTool: 'sell_structure'` (optionally add `statusTool: 'get_structure_status'`).
-- **Positive regression scenario:** an agent seeing a structure resale in observation is pointed at a tool that can actually sell it.
-- **Negative regression scenario:** the status tool remains available under its own name.
+### F51-2 - Loss on a land sale is silently dropped
+- `src/farmbench/engine/parcel-transfers.ts#parcelCapitalGainCents` (`:91-102`) returns `max(0, sale - basis)`; `leases.ts:1170-1246` credits `land` only `min(basis, salePrice)` and posts no loss.
+- Effect: when sale < basis, the unrecovered basis remains on the `land` ledger account forever and no disposal loss reaches the income statement; the ticket still reports `capitalGainCents: 0`.
+- Fix: credit `land` by the full basis and post the negative difference to `losses`; report signed `gainCents`/`lossCents`.
 
----
+## Low
 
-## FB-51-02 - Low - `sell_structure` measures gain/loss against its own quote, so a gain is impossible and the recorded basis can linger
+### F51-3 - sell_structure credits the structures account by gross, not carrying basis
+- `src/farmbench/tools/registry/structures.ts:261-308`: `bookValueCents = grossCents`, so the `structures` credit always exceeds net proceeds and every sale books a mechanical loss equal to commission + transport while over-crediting the asset account.
+- Fix: use the structure's carrying basis for the credit and derive the disposal result from proceeds - basis.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/structures.ts:236-300` (`bookValueCents = grossCents`; entries credit `structures` by the quote).
-- **Why:** since `proceeds = gross - commission - transport < gross = book`, `gainCents` is always 0 and `lossCents` is always exactly the fees. A structure whose resale exceeds its recorded cost never books a gain, and if the `structures` account holds the original build cost, the uncredited remainder stays on the books after the asset is gone.
-- **Exact fix:** read the recorded structure basis (ledger `structures` balance attributed to the asset, or the persisted basis) for the credit and post the true gain/loss; if the quote is deliberately the book value, then also write off any residual structures basis to `losses` in the same entry.
-- **Positive regression scenario:** selling a structure credits the structures account to zero and reports a gain when the quote exceeds basis.
-- **Negative regression scenario:** a fully depreciated structure still reports the friction loss.
+### F51-4 - Parcel sale quote in observation omits the crop block
+- `src/farmbench/engine/observe-views.ts:1864-1866` publishes the net quote with `enablingTool: 'sell_land'` but no block state, while `sell_land` can refuse on `CROP_STAND_BLOCKS_SALE`.
+- Fix: add `blockedByCropStand`/`enablingTool` beside the quote.
 
----
+## Passing checks (no finding)
 
-## FB-51-03 - Low - Below-basis land sale leaves unabsorbed land basis and books no loss
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/leases.ts:1166-1170` (`bookBasisCents = min(costBasis, salePrice)`), `1220-1260` (land credit `bookBasisCents`, gain-only `other_income`); `src/farmbench/engine/parcel-transfers.ts#parcelCapitalGainCents` (93-104) floors at zero.
-- **Why:** when the engine quote is below the recorded cost basis, the remaining basis is neither credited nor expensed, so the `land` account keeps value for a parcel that no longer exists and the loss never appears in the books.
-- **Exact fix:** credit the full `costBasisCents` to `land` and debit the shortfall to a land-disposal loss account (keeping the entry balanced), or explicitly write off the residual in the same transaction.
-- **Positive regression scenario:** a sale below basis zeroes the parcel's land basis and reports the loss.
-- **Negative regression scenario:** an above-basis sale keeps the current gain posting.
+- `sell_structure` is exposed, reachable and settles real cash (`structures.ts:195-310`).
+- `sell_land` is exposed, reachable and settles real cash (`leases.ts:1048-1310`); scripted driver calls it (`runner/scripted.ts:1294`).
+- Growing-crop block is explicit and names both remedies (`leases.ts:1100-1121`).
+- Caller prices rejected/echoed on both tools (`IGNORED_STRUCTURE_PRICE_ARGS`; `leases.ts:1085-1093`).
+- Structures NAV bucket is realizable through the sale tool (`scoring.ts:431-458`, `:790-796`).

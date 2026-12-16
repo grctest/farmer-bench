@@ -6,6 +6,38 @@
 
 Partially supported - the field card shows stage, GDD progress, soil water, temperature and stand readings, the harvest card labels its moisture estimate, and the year index is visible in the shell and in the rotation table, but the 600-hour vernalization meter, the two-year ribbon, the Feekes window, the Day-365 boundary diff and the straw settlement have no surface, and the vernalization fraction the engine publishes on every field is read by nothing.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/04-winter-wheat.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 218 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The vernalization meter shows hours against the 600-hour requirement and the gated stage | gap holds | gap: Gate 6 (pass with one gap) - no vernalization meter exists: vernalizationFraction and photoperiodFactor are projected for every stand but no desk reads them, and the 600-hour requirement is never shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every ticket carries the year it settles in | gap holds | gap: WW-H2 - the year index is only a Y1 shell label and a rotation-table column; no harvest, grain or straw ticket carries the year it settles in, and a 365-day run accepts winter wheat that can never be harvested [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Day-365 boundary shows a diff and no silent reset | gap holds | gap: Gate 5 (pass for the stand, chill and lots; partial for carryover evidence) - there is no boundary card or diff: the season recap exists but it is not a Day-365 snapshot compared with the state after [assertion: Error: expect(locator).toBeVisible() failed] |
+| A failed stand cannot mint grain or straw | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('button', { name: /Replant this field/ }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-004/consequences-crops-04-wint-7a99a-cannot-mint-grain-or-straw-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-004/consequences-crops-04-wint-7a99a-cannot-mint-grain-or-straw-/error-context.md) |
+| Grain and straw settle once each, at their own truth | gap holds | gap: Gate 8 (pass for grain and straw truth; one DON-channel gap) - straw is invisible: strawFate is published but unread, and no panel ties a straw lot to its harvest or its own settlement line [assertion: Error: expect(locator).toBeVisible() failed] |
+| Top-dress N is bounded to 0-90 lb/ac with a unit chip and a default, and Review is… | gap holds | gap: Gate 7 (pass with a caveat) - the rate is a generic "0 or more" field with no 0-90 bound, no shortfall default and no protein/cost preview; Review stays disabled until a product is typed in [assertion: Error: expect(locator).toHaveAttribute(expected) failed] |
+| The boundary diff closes on Escape and returns focus to the boundary card | gap holds | gap: the action dialog does return focus on Escape, but there is no boundary card or boundary diff to open and close [assertion: Error: expect(locator).toBeVisible() failed] |
+| An untested DON value renders "not tested", never 0, at every outlet | gap holds | gap: WW-H1 - no DON row exists on the bin, field or sale gate, so an untested value has no "not tested" state to render, and the whole-field harvest path never stamps donRiskPct [assertion: Error: expect(locator).toBeVisible() failed] |
+| Grain and straw each end in their own in-dialog receipt carrying the year index | gap holds | gap: Gate 9 (pass, source-derived) settles grain and straw once, but the harvest dialog is a generic tool form - no grain or straw receipt, and no year index on either. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The ribbon and boundary card have no horizontal overflow at 360 px and no serious or… | gap holds | gap: neither the two-year ribbon nor the boundary card exists, so their 360 px reflow and axe state cannot be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A failed stand cannot mint grain or straw` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('button', { name: /Replant this field/ }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The failed-stand test failed before its gap marker: no `Replant this field` button is offered in the farm office dialog.
+- `A failed stand cannot mint grain or straw`: a replant button is present but its accessible name is `Replant F-001` (visible text `Replant this field`), so `getByRole('button', { name: /Replant this field/ })` matches nothing.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline on both sides of the boundary: field id, stand GDD, vernalization hours, autumn plant date, soil and weeds, seed stock, year index and opening NAV.

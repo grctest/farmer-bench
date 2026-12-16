@@ -1,39 +1,19 @@
 # Stage 8 - Evidence and settlement
 
-Does a fixed-seed 365-day year produce observable evidence that freshness is
-distinguishable, or is the mechanic cosmetic?
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; committed-artifact: lat.md; runtime-probed: none.
 
-No 365-day run was performed: the batch rules forbid dispatcher probes and
-source-only audits must not run the app, so every runtime statement here is
-*not re-probed*.
+## What works
 
-## What the source supports
+- The boundary is deterministic and cheap to test: `infoNotExpired` is pure over two dates, `imageryDaysToExpiry` is pure, and `imageryAlerts` reads only state and the clock.
+- A fixed-seed season can order imagery, advance days, and read the alert at days -1/0/1/2/3 relative to expiry, proving the warning window and the inclusive boundary.
+- Sensor noise is observable through the info tool and the observation's precision label.
 
-- **Determinism**: imagery values are drawn with `normal(seed, 'imagery',
-  clock.day, phase, index, ...)` on the dedicated stream
-  (`src/farmbench/engine/imagery.ts:160-192`,
-  `src/farmbench/core/rng.ts:73`), so the same seed/day/field reproduces the
-  same reading.
-- **Distinguishability**: `get_imagery_status` per order publishes
-  `expiresAt`, `daysToExpiry`, `fresh` and `advice`
-  (`src/farmbench/tools/registry/imagery.ts:88-96`), and the observation
-  carries the stale/expiring alerts (`observe-views.ts:4404`). Fresh and stale
-  are therefore readable before acting, on the same inclusive boundary as
-  `infoNotExpired`.
-- **Real settlement**: a prescription writes VRI factors consumed by
-  irrigation delivery (`water-rights.ts:1848`), not just a notice.
-- **Cross-program evidence**: an unexpired current-year imagery order is
-  accepted as evidence by ecosystem markets
-  (`src/farmbench/engine/ecosystem-markets.ts:345-355`).
+## What is broken or missing
 
-## What is cosmetic or fragile
+- No committed test pins `infoNotExpired`'s inclusive boundary, the imagery warning window, or the 0.15 sensor floor. A future off-by-one would pass unnoticed because no artifact records it.
+- The season reference does not exercise imagery at all.
 
-- After 12 lifetime orders the refresh loop is dead (SO-01), so a long season
-  cannot keep producing fresh readings.
-- Severity labels do not rank stale above expiring (SO-02), so a truncating
-  prompt cap can hide the unusable reading first.
+## Fix
 
-## Verdict
-
-**Not cosmetic, but not durable across a season.** Freshness is observable and
-settles; the retained-order cap is the limit on a 365-day evidence chain.
+- Add unit tests: `infoNotExpired(expiry, expiry)` true and `(expiry, expiry+1)` false; `imageryAlerts` at days 2/0/-1; `sensorNoiseMultiplier` with all devices installed equals the 0.15 floor.

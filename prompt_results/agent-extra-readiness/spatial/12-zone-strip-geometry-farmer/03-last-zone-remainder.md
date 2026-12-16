@@ -2,16 +2,19 @@
 
 Question: does the final zone take the leftover rows so no cell is dropped or duplicated?
 
-## What the source shows
+## What works
 
-`zoneStripsForField` (`src/farmbench/engine/spatial/grid-tick.ts:420-430`) assigns each zone exactly its largest-remainder allocation and advances `row += rows`. The **final zone does not absorb the remainder**: rows beyond `usableRows` are never assigned to any zone. The doc comment states this explicitly: "no zone (including the last) can absorb another zone's rows or the headland. Remainder rows for a partially zoned field stay unassigned (headland) at the tail" (`grid-tick.ts:367-375`), matching `lat.md/spatial-realism.md#Field zones` ("leaving remainder rows at the tail as headland").
+- **source-verified** `usableRows` is fully allocated: the floors plus the largest-remainder loop consume exactly `usableRows` rows (`grid-tick.ts:599-614`), and the running `row` cursor advances by each allocation so strips tile `[0, usableRows)` without gaps or overlaps (`:615-625`).
+- **source-verified** a dropped/duplicated cell would require a negative or missing allocation; the remainder loop breaks when `remainder <= 0`, and allocations only increase.
 
-No cell is dropped from the covered region and no cell is assigned twice: the strips are disjoint by construction (`row` only advances).
+## Gaps
 
-## Reconciliation with the prompt
+- The prompt's framing ("the final zone takes the leftover rows") is not what the code does: the remainder goes to the zones with the largest fractional parts, which may not be the last zone. This is a deliberate, fairer rule, but the documented expectation differs from the implementation.
 
-The stage asks for the opposite behavior (final zone takes the remainder), which would double-count headland as cropped zone. The documented contract — and the implementation — deliberately keep the remainder as headland, consistent with stage 4. I treat the implementation as correct here and the stage wording as the thing that needs correcting.
+## Fix
 
-## Verdict
+- Update the docs to state largest-remainder distribution (or change the code if last-zone remainder was intended).
 
-**PASS** (docs-consistent): remainder stays headland, allocations sum to `usableRows`, no overlap.
+## Evidence
+
+source-verified.

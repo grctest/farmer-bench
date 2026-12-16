@@ -1,43 +1,18 @@
 # Stage 2 — Renamed tool list
 
-Does `perturbedToolList` give the model consistent renamed names for the phase's tools?
+Question: does `perturbedToolList` give the model consistent renamed names for the phase's tools?
 
-**Partially.** The rename map is simple and reversible (`<name>_v2`,
-`runner/perturbation.ts:46-55`, `111-142`), and it is applied to:
+## What works
 
-- the `Available tools:` text line, through `applyPromptPerturbation`
-  (`perturbation.ts:214-220`), and
-- the native tool schemas, through `providerToolsForSession`
-  (`providers/prompt.ts:1076`).
+- `perturbedToolName` appends the profile suffix (`_v2` for `renamed`) and `perturbedToolList` maps it over the supplied names in stable order (source-verified, lines 107–140).
+- `canonicalToolName` is the exact inverse: it strips the suffix only when the name ends with it and is longer than it, so a canonical name is never mangled for the other profiles.
+- `perturbedToolList` is also used by `src/farmbench/runner/play.ts` (line 132) for the interactive surface.
 
-It is **not** applied to other places where the same tool names appear in the model input:
+## What is broken or missing
 
-- the core tool argument cheat-sheet: `renderCoreToolSignatures` receives the perturbation
-  but renders `${name}(${args})` with the canonical `name`
-  (`providers/prompt.ts:945-990`, used at `641-648`);
-- alert `enablingTool`, `requires`, opportunity `tool` and work-order hints embedded in the
-  observation (`engine/observe.ts#AlertObservation`, `#OpportunityObservation`);
-- `PROMPT_TEMPLATE_LINES` protocol hints that name tools (`sell_spot`,
-  `schedule_maintenance`, `repair_machine`, `activate_work_order`, `get_replant_advice`,
-  `get_machinery_status`; `providers/prompt.ts:140-152`);
-- the previous-batch summary and today transcript, which record canonical names.
+- The rename is name-only: argument field names and enum labels are not renamed, so "renamed-tool/label perturbation" is only half implemented (F2).
+- Two names differing only after stripping would collide; no canonical tool ends in `_v2`, so this is safe today but unasserted (low).
 
-## Impact
+## Evidence
 
-Translation is permissive: `canonicalToolName` strips `_v2` when present and otherwise
-returns the name unchanged (`perturbation.ts:132-141`), so a canonical name from an alert
-still dispatches correctly and an aliased name from the available-tools list also
-dispatches. The defect is experimental validity, not a broken call: a `renamed` run is not
-actually exposed to a consistently renamed interface, so it cannot measure the model's
-ability to use renamed tools. An agent that mixes `plant_field` from the cheat-sheet with
-`plant_field_v2` from the list sees two names for one tool.
-
-## Fix
-
-Route every model-visible tool mention through one render-time alias function:
-`renderCoreToolSignatures` should use `perturbedToolName(name, perturbation)`, and the
-observation/enabling-tool strings should be aliased (and translated back) or explicitly
-excluded and documented. Add a prompt-level test that no canonical tool name appears in the
-`renamed` prompt when it is not also a canonical alias.
-
-**Runtime not re-probed.**
+- Source-verified: `perturbation.ts` lines 107–140; `play.ts` line 132.

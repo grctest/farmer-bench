@@ -1,39 +1,23 @@
-# flower_field_zones verification
+# Verification and limits — flower field zones
 
-## Method
+## Checked
 
-Source-first audit of the current `src/farmbench` tree; `lat.md/*.md` read as intent only. No `bun test`, no full check chain, no live provider, no dispatcher probe, no app run.
+- `src/farmbench/engine/crop-zones.ts` (GDD tables and fallbacks, `microclimateForField`, harvest/zone paths), `src/farmbench/engine/crop-completion.ts:1436`, `field-zones.ts`, `field-history.ts`, `zone-fanout.ts`, `crop-zone-commit.ts`, `flower-contract.ts`, `flower-quality.ts`, `scheduler/work-orders.ts`, `tools/work-order-label-checks.ts`, `observe.ts`, `state/invariants.ts`, `lat.md/flowers.md`, shared `lat.md/` documents.
+- No repository file outside this output folder was written.
 
-## Persona record
+## Not run
 
-- **Seed / ruleset / scenario / horizon:** none executed. Intended: seed 1, `realism_v1`, opening scenario, one flower field with 2-6 zones, 365-day horizon, four cuts per zone, second season for persistence. Plan only.
-- **Runtime:** `not re-probed` everywhere.
-
-## Sources read
-
-- `src/farmbench/engine/crop-zones.ts`, `crop-zone-commit.ts`, `field-zones.ts`, `field-history.ts`, `flower-contract.ts`, `flower-quality.ts`, `flower-enterprise.ts`, `phenology.ts`, `agronomy.ts`, `timing-curves.ts`, `grade-discounts.ts`, `infrastructure-assets.ts`, `crop-completion.ts`, `crop-completion-harvest.ts`, `zone-fanout.ts`, `zone-observability.ts`, `realism/zone-nav.ts`, `realism/zone-observation.ts`, `scheduler/work-orders.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `scheduler/carry-over.ts`, `state/invariants.ts`, `state/invariants-advanced-systems.ts`, `state/invariants-extra.ts`, `state/field-state.ts`, `state/realism-contracts.ts`, `labor.ts`, `observe.ts`, `observe-views.ts`.
-- Tools: `registry-work-order-harvest.ts`, `registry-work-order-planting.ts`, `registry-work-orders.ts`, `registry-work-order-zones.ts`, `registry/advanced-systems.ts`, `registry/observability.ts`, `registry/harvest-logistics.ts`.
-- Catalog: `src/farmbench/catalog/schemas.ts`, `catalog/data/crops/`.
-- Tests read as committed evidence (not run): `tests/unit/flowers.test.ts`, `tests/unit/runner/zone-tools.test.ts`, `tests/unit/engine/field-zones.test.ts`, `zone-persistence.test.ts`.
+- No `bun test`, check chain, model provider or dispatcher probe (no operator authorization). Runtime **not re-probed**. Persona record: seed `1`, `realism_v1`, `--cellM 10`, `standard` opening scenario, 365-day horizon.
 
 ## Evidence classes
 
-- **source-verified** for every stage claim; catalog facts are **committed-artifact**.
-- **runtime-probed:** none.
-- **historical:** prior IDs F-07/F-08/F-11 and the prompt's "CROP_IDS lacks flowers" claim.
+| Class | Used |
+|---|---|
+| source-verified | All stage claims and findings |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | Prompt notes F-07/F-08/F-11/FFZ-01/FFZ-03 (cross-checked) |
 
-## Prior items checked against current source
+## Confidence
 
-- F-07 "cut lot ids omit the cut ordinal": **resolved** - `harvestZone` mints `...-Y<year>-cut<cutNumber>` (1395-1396) and stamps `cutNumber` on the lot (1430).
-- F-08 "no flower-cut work order/crew binding": **resolved** - `cut_flowers` is a work-order operation (`work-orders.ts:93`), maps to `flower_cutter` (`scheduler/index.ts:267`), and hand-cut labour is published and posted per zone.
-- F-11 "flower zones fall back to generic GDD/temperature": **partially stands** - the zone GDD tables lack flower entries (FFZ-04) though the commit path passes catalog values.
-- The prompt's claim that `CROP_IDS` lacks the flower ids is **stale**: both are present (`catalog/schemas.ts:59-60`).
-
-## Unverified claims / uncertainty
-
-- Runtime behaviour of zone flower cuts, cooler gating, grade derivation and NAV.
-- Whether shared field weather for zones and the missing quality bundle are intentional simplifications; no source comment says so.
-
-## Probes not performed
-
-- No fixed-seed run, no `invokeTool` probe, no `bun test`, no full check chain.
+High on F-11a and FFZ-03 (direct table/function reads); high on FFZ-01 (call-site grep); low on economics.

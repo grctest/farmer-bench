@@ -6,6 +6,37 @@
 
 Partially supported - the Perennials desk shows peach blocks with bearing state, crop load against the engine target, the wrap prune window, frost warnings, fruit lots and prune/thin/harvest shortcuts, but the early thin window is not distinguished from the others, the thin dialog has no 60% target or load preview, the four-slot yield history is not projected, and the no-cold-chain fact is never stated on the lot card.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/20-peach-orchard.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 177 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The three-year bearing wait and run horizon are stated before establishment | gap holds | gap: the establish step carries no three-year bearing wait and no run-horizon note; the horizon is only a tooltip on a disabled Harvest button after a block exists, while the engine discloses bearsWithinHorizon: false for a 365-day run [assertion: Error: expect(locator).toBeVisible() failed] |
+| The early thin window is flagged and reachable before it closes | gap holds | gap: windowAlerts sorts every prune, thin and harvest row by days left, so peach day 90-150 looks like every other alert - nothing marks it as the earliest orchard window or counts it down separately [assertion: Error: expect(locator).toBeVisible() failed] |
+| A skipped prune or an overload visibly lowers the harvest factor | gap holds | gap: crop load is a text line with an over-target warning, not a meter, and no harvest-factor change from a skipped prune or an overload is shown - the engine applies x0.85 for a missed prune and an overload penalty inside the 0.6-1.2 clamp [assertion: Error: expect(locator).toBeVisible() failed] |
+| A refused or liened lot cannot be sold, and disposal posts once | UNEXPECTED FAIL | Error: POST /sessions/625ce462-d011-4fe1-addc-a28f144e77b0/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_3f97a0d0-736f-4adc-9a1d-ecd0dab19251","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte… (artifact: ux_playwright/.campaign/artifacts/chunk-007/consequences-crops-20-peac-cfbd8-ld-and-disposal-posts-once-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-007/consequences-crops-20-peac-cfbd8-ld-and-disposal-posts-once-/error-context.md) |
+| Stamps, yield history and structure value survive the year boundary | gap holds | gap: yieldHistory is not projected and no structure panel shows condition or resale, so stamps, the four yield slots and structure value have no year-boundary surface on the desk - gate 5 confirms they persist in state [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears on a player surface; block and lot ids stay in a… | verified | passed end to end |
+| Thin is bounded to the early window with a previewed load change; load, chill hours,… | gap holds | gap: PE-01 - the thin form offers a bare cropLoadPct number with no 60% target, no bounds and no resulting-load line, and chill hours toward 800 never render because the field projection omits them [assertion: Error: expect(locator).toBeVisible() failed] |
+| Each care action ends in an in-dialog receipt with the posted stamp; a disabled action… | gap holds | gap: the receipt stage renders a code and money lines only - no posted prune/thin stamp or load change - and a disabled care action states its reason only in a title attribute [assertion: Error: expect(locator).toBeVisible() failed] |
+| The pre-harvest grade is marked as an estimate until the lot settles, and a missing… | gap holds | gap: no pre-harvest grade is shown at all, so it cannot be labelled an estimate - the lot simply appears after harvest [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px there is no horizontal overflow and axe is clean of serious or critical… | verified | passed end to end |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A refused or liened lot cannot be sold, and disposal posts once` fails before its gap marker: Error: POST /sessions/625ce462-d011-4fe1-addc-a28f144e77b0/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_3f97a0d0-736f-4adc-9a1d-ecd0dab19251","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte….
+
+
+
+### Notes
+
+- `sell_perennial_fruit` is called with `lotId`, which the tool rejects as an unknown argument (`TURN_INVALID`), so the refused/liened-lot test never reaches its assertions.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A peach card: age, "juvenile - first crop in N years" or bearing, load against 60%, chill hours toward 800, structure condition, lien chip.

@@ -1,42 +1,24 @@
 # Stage 4 - Stale alert timing
 
-Does `imageryAlerts` fire only after expiry, before it, or only at expiry?
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
-## Contract
+## What works
 
-`lat.md/crops.md#Precision imagery and decision support`:
-`IMAGERY_EXPIRY_WARNING_DAYS` (2) alerts *before* expiry so the reading can be
-refreshed rather than silently going stale.
+`src/farmbench/engine/imagery.ts#imageryAlerts` (imagery.ts:364-380):
 
-## What the source shows (verified)
+- computes `days = imageryDaysToExpiry(order, now)` with `now = infoDate(clock.yearIndex, clock.day)`;
+- keeps an order when `days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS` (2);
+- message: "expires in N day(s)" when 0 <= days <= 2, "is stale" when days < 0;
+- severity `low` while expiring, `medium` once expired.
 
-`imageryAlerts` (`src/farmbench/engine/imagery.ts:364-379`):
+So the alert fires *before* expiry (a warning window), not only at or after expiry. The prompt's suspicion that it fires only after expiry does not reproduce. The alert is recomputed each build from the order list, so it clears when the reading is refreshed.
 
-```
-days = imageryDaysToExpiry(order, now)   // expiry - now
-filter: days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS
-```
+## What is broken or missing
 
-- Fires at `days = 2, 1, 0` and any negative value. So it fires **before**
-  expiry (the suspected failure mode - "only after expiry" - is disproven), on
-  the expiry day, and after it.
-- The `infoNotExpired` boundary agrees: a reading with `days = 0` is still
-  fresh (inclusive), and the alert says "expires in 0 day(s)".
-- Wiring: `imageryAlerts` is included in `buildObservation`
-  (`src/farmbench/engine/observe-views.ts:4404`) and in
-  `get_imagery_status` (`src/farmbench/tools/registry/imagery.ts:97`).
+- On the expiry day itself (`days === 0`) the message says "expires in 0 day(s)" while `infoNotExpired` still treats it as valid - the wording reads as expired but the artifact is still usable; only `days < 0` is stale.
+- No alert is raised for an order whose noise/cloud confidence is poor but which is not near expiry.
 
-## Defect
+## Fix
 
-- **SO-02 (Low)** - severity is inverted: an expired reading (unusable for a
-  prescription) is `low`, while a still-usable soon-to-expire reading is
-  `medium` (`imagery.ts:376`). The `stale` count in `get_imagery_status`
-  (`registry/imagery.ts:97`) is `imageryAlerts(...).length`, so it counts
-  expiring-but-fresh orders as stale too. Because the prompt alert cap sorts by
-  severity (`src/farmbench/providers/prompt.ts:217`,
-  `src/farmbench/engine/observe-alerts.ts:4073-4075`), the truly stale alert is
-  the first to be truncated.
-
-## Verdict
-
-**Timing is correct; severity and labelling are not.**
+- Word day 0 as "expires today (still usable)" and add a confidence-based advisory using the stored noise/cloud fields.

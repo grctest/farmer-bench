@@ -1,35 +1,28 @@
 # Stage 2 - Input parse
 
-Trace parsing the baseline gate input; are NAV and finalHash treated as claims to verify?
+## Are NAV and finalHash treated as claims to verify?
 
-## Trace
+**By the recomputed gate, yes; by the parser, they are just data
+(source-verified).**
 
-`parseBaselineGateInput` (`src/farmbench/validity/baselines.ts:147-203`):
+`parseBaselineGateInput` (baselines.ts:147-203):
 
-- Requires a JSON object, a `baselines` array and a `survivalistNavBySeed` object (`:151-166`).
-- Each baseline must have `driverId` in `null`/`cash_out`, a non-empty seed, a finite numeric `navCents`, a string `finalHash` and a string `outcome` (`:167-192`).
-- Each survivalist NAV must be a finite number (`:193-201`).
-- It returns the values unchanged - as claims.
+- requires a `baselines` array and a `survivalistNavBySeed` object;
+- per row, requires `driverId` to be `null` or `cash_out` (after an audited
+  cast), non-empty `seed`, finite `navCents`, string `finalHash`, string
+  `outcome`;
+- per seed, requires a finite survivalist NAV;
+- otherwise throws `TypeError` (fail closed).
 
-## What works
+It does not validate hash format, sign of NAV, or that the seed is one the
+engine supports. `evaluateRecomputedBaselineReleaseGate` re-runs the drivers and
+compares the supplied values with measured ones, so a malformed-but-parseable
+claim fails there (see stages 3-5) rather than being trusted.
 
-- Malformed evidence throws instead of passing (`:151-166,179-189,197-199`).
-- The parsed values are not used as truth by the strict gate: `evaluateRecomputedBaselineReleaseGate` re-runs the drivers and uses its own measured values for beatability (`:245-291`).
-- Callers: `scripts/validity-gates.ts:623` and `scripts/baseline-emit.ts:68-71,83`; tests exercise null/empty inputs (`tests/unit/validity/scoring-validity.test.ts:496-499`).
+## The bypass surface
 
-## What is broken or missing for an agent
-
-1. `finalHash` is only required to be a string, not a non-empty hex digest; a garbage hash is accepted at parse and then fails at recompute (fail-closed, but a late and less specific failure).
-2. Duplicate `(driverId, seed)` rows are accepted and re-run twice.
-3. Unknown extra keys are ignored, so a misspelled field silently becomes missing (e.g. `survivalistNavByseed` -> TypeError, fine; but `finalhash` -> "baseline is invalid").
-4. `parseBaselineGateInput` is exported but no production caller feeds it from `farmbench` itself - only scripts (stage 1).
-
-## How to fix
-
-- Validate `finalHash` as a 64-char lowercase hex string and `outcome` against the known outcome union.
-- Reject duplicate `(driverId, seed)` pairs.
-- Reject unknown keys.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+`evaluateBaselineReleaseGate` (baselines.ts:210-237) accepts the same input and
+only checks `heuristicNav > baseline.navCents`. It is exported on the ops
+validity barrel (`src/farmbench/public/ops-validity.ts`), so a consumer can
+still get a pass from supplied numbers without any rerun. Its only in-repo
+caller is the recomputed gate (baselines.ts:281).

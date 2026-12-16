@@ -1,45 +1,32 @@
-# 28 - NAV / forced-liquidation farmer
+# NAV and forced liquidation — agent-readiness audit
 
-Lens: book value buckets and bankruptcy haircuts must agree with what sales actually realize.
+Lens: book-value buckets and bankruptcy haircuts must agree with what sales actually realize.
+Persona: an AI agent running one fixed-seed 365-day season through the public tool surface (no live
+model provider).
 
-**Verdict: works with gaps.** NAV is one reconciled fold with a holding basis and a forced-liquidation basis that differ only by the published haircut table, and the forced basis drives a real terminal settlement waterfall. The gaps are that the haircuts are policy marks over book values rather than outlet quotes (machinery is knowingly over-marked), and the scored NAV carries an NPC adjustment the published NAV readout does not.
+**Verdict: READY-WITH-GAPS.** NAV and forced NAV are one parameterized fold over real asset sums,
+and the score always carries both marks. Gaps: some forced-liquidation buckets have no sale outlet
+(growing crops, perennial stands, environmental quality) so their haircuts are policy marks rather
+than realizable proceeds, and a completed run is ranked on the holding basis, where the forced
+haircuts never apply.
 
-## Method
+## Stage documents
 
-Source-only audit. No runtime probe, no dispatcher run, no full test/check chain (batch rules). Claims are file/symbol traces; runtime behaviour is "not re-probed". Docs read: `lat.md/scoring.md`, `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`, `README.md`.
-
-## Documents
-
-| # | Stage | Document |
-|---|-------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) |
-| 2 | Raw buckets | [02-raw-buckets.md](02-raw-buckets.md) |
-| 3 | Growing and perennial value | [03-growing-and-perennial.md](03-growing-and-perennial.md) |
-| 4 | Ecosystem value | [04-ecosystem-value.md](04-ecosystem-value.md) |
-| 5 | Forced liquidation | [05-forced-liquidation.md](05-forced-liquidation.md) |
-| 6 | NAV agreement | [06-nav-agreement.md](06-nav-agreement.md) |
-| 7 | Outcome | [07-outcome.md](07-outcome.md) |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
-
-## Scorecard
-
-| Stage | Exposed | Reachable | Functional |
-|-------|---------|-----------|------------|
-| 1 Orientation | yes (`get_nav_breakdown`, observation) | yes | yes |
-| 2 Raw buckets | yes | yes | yes - all owned asset seams, no double count found |
-| 3 Growing/perennial | yes | yes | yes via harvest, not direct sale |
-| 4 Ecosystem | yes | yes | yes - settles at programme price; report double-counts settled rows |
-| 5 Forced liquidation | yes | yes | yes - drives terminal payout, but marks are policy |
-| 6 NAV agreement | yes | yes | partial - NPC adjustment only in scoring |
-| 7 Outcome | yes | yes | yes - completed/bankrupt rankable |
-| 8 Settlement/evidence | partial | yes | terminal payout real; no sale-quote reconciliation |
-
-## Severity summary
-
-- High: 0
-- Medium: 4
-- Low: 2
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | NAV components and both bases are published. |
+| 2 | Raw buckets | [02-raw-buckets.md](02-raw-buckets.md) | `collectRawSums` is one pass over real assets. |
+| 3 | Growing/perennial | [03-growing-and-perennial.md](03-growing-and-perennial.md) | Marks enter NAV; stand itself is unsaleable. |
+| 4 | Ecosystem value | [04-ecosystem-value.md](04-ecosystem-value.md) | Verified unsettled credits net of fee; full-price outlet. |
+| 5 | Forced liquidation | [05-forced-liquidation.md](05-forced-liquidation.md) | Haircut table applied once per bucket. |
+| 6 | NAV agreement | [06-nav-agreement.md](06-nav-agreement.md) | Same fold, two tables; both marks always carried. |
+| 7 | Outcome | [07-outcome.md](07-outcome.md) | Completed→holding, bankrupt→forced; both rankable. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Haircut vs realized price differ per bucket. |
 
 See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Evidence labels
+
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

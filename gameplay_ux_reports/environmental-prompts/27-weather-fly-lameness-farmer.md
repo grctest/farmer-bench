@@ -6,6 +6,38 @@
 
 Partially supported - the engine runs real fly, lameness and hygiene penalties with paid relief and publishes a per-herd fly band, but the band appears only in a sheep-oriented panel, the lameness pressure is never published, and the footbath and fly-control verbs have no guided entry or membership dialog.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/27-weather-fly-lameness-farmer.e2e.ts` · 12 expected · 2 unexpected · 0 flaky · 70 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Fly pressure and lameness pressure appear as separate named lines with their drivers | UNEXPECTED FAIL | Error: the herd read carries the fly band and condition trend · expect(received).toMatch(expected) · Expected pattern: /flyRiskBand\|bcsTrend/ · Received string: "{\"turnId\":\"87783a2e-e075-4a23-b220-97ed7091aa40\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-27-w-2fb6a-d-lines-with-their-drivers-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-27-w-2fb6a-d-lines-with-their-drivers-/error-context.md) |
+| Shearing shows its heat and fly relief and how long it lasts before confirmation | gap holds | gap: shearing has no relief countdown even though the engine gates relief on days since shear - daysSinceShear is shown but not what it buys, and no heat-recovery share is previewed (FL-07: relief is a flat 120 days ignoring the published relief months; FL-05: the published heat-recovery constant is dead) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The footbath dialog lists every herd that will be opted into the programme before it is… | gap holds | gap: footbath is only a manage_livestock action enum - there is no guided verb and no membership list, so no herd list is shown before a dip (FL-01: a footbath-only programme silently suppresses the fly-strike and lice/mange hazards) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Barn hygiene shows its band and the effect of cleaning | gap holds | gap: barn hygiene (bedding condition, pest count, overdue days) is engine state in the predation seam and the Animals desk shows no hygiene band or cleaning effect (FL-02: hygiene never reaches lameness or husbandry penalties) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A penalty event names its pressure, its size and the herd | gap holds | gap: herd alerts and welfare components exist, but no event names a fly-strike or lameness penalty with its size and herd (FL-01: a footbath-only programme removes the fly-strike penalty entirely) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Condition drift is attributed to managed or unmanaged pressure | UNEXPECTED FAIL | Error: the condition trend is published · expect(received).toContain(expected) // indexOf · Expected substring: "bcsTrend" · Received string: "{\"turnId\":\"ff7bb759-266b-4885-b7e3-78e6d3e1152b\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-27-w-77a00-aged-or-unmanaged-pressure-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-27-w-77a00-aged-or-unmanaged-pressure-/error-context.md) |
+| Herd, crew, solution and day are pickers; the footbath herd membership is a… | gap holds | gap: no footbath form exists with a solution select and a herd membership multi-select defaulting to none - the programme state is invisible [assertion: Error: expect(locator).toBeVisible() failed] |
+| Shearing shows relief duration in days and its cost on the preview, and the receipt… | gap holds | gap: the shearing preview shows no relief duration in days and no relief cost, and no receipt records an expiry day (FL-07: the relief window ignores the published relief months) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled footbath or shearing option states its reason and links to the enabling… | gap holds | gap: no footbath option exists, and the shearing dialog states no ineligibility reason with a link to the enabling action [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the health card and dialogs have no horizontal overflow, and the pressure… | gap holds | gap: there is no health card and no pressure meter, so neither the 360 px fit nor a name with value and threshold can be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+| Axe reports no serious or critical violations with the footbath dialog open | gap holds | gap: there is no footbath dialog to open, so axe cannot be run against it [assertion: Error: no serious or critical axe violations] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Fly pressure and lameness pressure appear as separate named lines with their drivers` fails before its gap marker: Error: the herd read carries the fly band and condition trend · expect(received).toMatch(expected) · Expected pattern: /flyRiskBand|bcsTrend/ · Received string: "{\"turnId\":\"87783a2e-e075-4a23-b220-97ed7091aa40\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}".
+- **New truth** - `Condition drift is attributed to managed or unmanaged pressure` fails before its gap marker: Error: the condition trend is published · expect(received).toContain(expected) // indexOf · Expected substring: "bcsTrend" · Received string: "{\"turnId\":\"ff7bb759-266b-4885-b7e3-78e6d3e1152b\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}".
+
+
+
+### Notes
+- 2 tests share one cause: `get_herd_status` returns no `details` - `/flyRiskBand|bcsTrend/` and `"bcsTrend"` are absent from results `[{"ok":true,"name":"get_herd_status"}]`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The month's heat and wet profile and the fly and lameness pressure on the herd card before penalties land.

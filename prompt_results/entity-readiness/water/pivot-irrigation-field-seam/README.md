@@ -1,39 +1,21 @@
-# Pivot by water right by field seam - entity readiness
+# Pivot × water-right × field seam — audit
 
-Entity: the interaction where a serviced pivot machine, a legal water right and
-field soil water must agree before an irrigation pass writes persisted water or
-energy cash.
+Prompt: `prompts/plan-prompt/water-07-pivot-irrigation-field-seam.md`. Snapshot `04d291f4c`.
 
-## Overall verdict: **Fully functional**
+## Verdict
 
-Technical support: the order-time gate and the settlement path read the same
-right/well/burst authorities, the zone settlement consumes the right's litres
-with state-derived energy, and the pivot machine is refused when out of service.
-The water-budget view is read-only. Low gaps are the order-time commit of
-normalized water state, the acreage re-check at settlement, and the pivot's NAV
-riding machinery value only.
+| Axis | Verdict |
+|---|---|
+| Overall | **Partially functional** |
+| Technical support | **Partially functional** — machine service, feasibility gate, read-only budget view, zone settlement and settlement writer exist; feasibility can create/normalize water state, settlement does not re-check acreage, and the pivot has no NAV of its own. |
+| Economic viability | **Not verifiable** — no authorized fixed-seed run. |
 
-Economic result: **not established** - no runtime run was made and one seed
-cannot establish profitability.
+Persona record: seed `1`, default ruleset, `standard` opening scenario, 365-day horizon. No probe; runtime **not re-probed**.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard
-diversified farm", horizon 365 days. Runtime **not re-probed**.
+## Documents
 
-## Files
-- [stage-01-machine-authority.md](stage-01-machine-authority.md)
-- [stage-02-feasibility-gates.md](stage-02-feasibility-gates.md)
-- [stage-03-view-vs-writer.md](stage-03-view-vs-writer.md)
-- [stage-04-zone-settlement.md](stage-04-zone-settlement.md)
-- [stage-05-recovery-nav.md](stage-05-recovery-nav.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+[stage-1-machine-authority.md](stage-1-machine-authority.md) · [stage-2-feasibility-gates.md](stage-2-feasibility-gates.md) · [stage-3-view-versus-writer.md](stage-3-view-versus-writer.md) · [stage-4-zone-settlement.md](stage-4-zone-settlement.md) · [stage-5-recovery-and-nav.md](stage-5-recovery-and-nav.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Findings
+## Anchors
 
-| # | Finding | Severity |
-|---|---|---|
-| SEAM-01 | Order-time feasibility gate persists normalized/lazily-created water state; a cancelled order keeps it | Low |
-| SEAM-02 | Settlement re-checks volume and well capacity but not `right.acres` (order-time only) | Low |
-| SEAM-03 | The pivot has no NAV of its own; only a machinery record is priced | Low |
-
-Counts: **0 Critical · 0 High · 0 Medium · 3 Low**.
+`water-rights.ts#checkIrrigationFeasibility` · `#pivotUniformityFactor` · `#applyIrrigateCompletion` · `#fieldWaterBudgetView` · `variable-irrigation.ts#settleVariableIrrigation` · `water-operations.ts#servicePivot` · `#applyReplantFieldCompletion`.

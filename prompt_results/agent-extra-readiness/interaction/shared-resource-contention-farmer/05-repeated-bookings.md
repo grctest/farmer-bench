@@ -1,34 +1,37 @@
-# Stage 5 - Repeated bookings: are additional bookings bounded by the remaining pool?
+# Stage 5 - Repeated bookings
 
-## Design intent
-
-Book the same week again; the second reservation must be limited by what the first left, not by a fresh pool.
-
-## What the code does
-
-- Each successful booking is a scheduled item; `bookedCrewDaysForWeek`
-  (`src/farmbench/tools/registry/machinery/hire-contractor.ts:108-131`) sums them
-  and `bookContractor` subtracts them from the pool
-  (`src/farmbench/engine/contractor-capacity.ts:388-395`).
-- There is also a hard booking-count bound:
-  `FOUNDATION_BOUNDS.maxContractorTerms` produces `BOOKING_LIMIT_EXCEEDED`
-  (`hire-contractor.ts:479-489`).
-- Overlapping bookings for the same field/service are refused with
-  `WINDOW_OVERLAP` (`:437-460`), so repeats must target different fields or windows.
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-Within one year, repeats are genuinely bounded: the second booking's `availableCrewDays` is computed from the pool minus everything already booked that week, including NPC demand. The count bound and overlap check prevent unbounded stacking. There is no "stale availability pointer" - the context is recomputed from state on every call, so this part of the suspicion is refuted.
+- Repeated bookings in one week are bounded: each call recomputes
+  `bookedCrewDays` from all persisted bookings for that week
+  (hire-contractor.ts:106-146) and `bookContractor` refuses when
+  `crewDays > availableCrewDays`, where
+  `src/farmbench/engine/contractor-capacity.ts#contractorAvailableCrewDays`
+  takes the minimum of reputation-adjusted and physically free days
+  (contractor-capacity.ts:464-477).
+- Reputation cannot oversell: `contractorAdjustedRemainingPct` applies standing,
+  but `contractorAvailableCrewDays` caps at the physical free percentage
+  (contractor-capacity.ts:445-477).
+- A refusal returns `CONTRACTOR_UNAVAILABLE` with `nextAvailableWeek` verified
+  by `nextWeekWithCapacityFor` to absorb the request
+  (contractor-capacity.ts:418-435, 254-280), plus a notice naming
+  `get_contractor_market` (hire-contractor.ts:514-518).
 
 ## What is broken or missing
 
-- Across a year boundary the bound can leak (F2): bookings stored for the next year are excluded from the drawdown while being quoted against the next year's pool.
-- The pool is per service, so repeats in a different service are not bounded by the same pool (by design, stage 2).
+- Concurrency: two dispatcher calls in the same tick both read the pre-booking
+  state (the session commits state after each call, but `bookOnly` scheduled
+  items are the only reservation record); if batches were ever applied against
+  one snapshot, both could pass. `invokeBatch` applies calls sequentially in this
+  codebase (per CHANGELOG "Batched tool calls now apply independently in order"),
+  so this is a latent risk, not an observed bug.
+- There is no per-enterprise fairness: a first enterprise can book the entire
+  week's pool, leaving a second enterprise with `CONTRACTOR_UNAVAILABLE`.
 
-## How to fix
+## Fix
 
-Year-scope the drawdown (F2). For evidence, a fixed-seed probe booking the same week twice is described in stage 8.
-
-## Runtime status
-
-Not re-probed.
+- If fairness matters, cap one enterprise's share of a week's pool (for example
+  by enterprise id) and disclose the cap in the market readout.

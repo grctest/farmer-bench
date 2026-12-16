@@ -1,33 +1,38 @@
-# Findings and fixes
+# Findings and fixes — standard flag neutrality
 
-Severity-ranked. Source-only evidence; runtime **not re-probed** per `_rerun/RULES.md`.
+Verdict **READY-WITH-GAPS**: explicit defaults are hash-neutral, but two spatial flags are hashed
+without effect and one selection is ignored.
 
-## Medium
+## F1 [Medium] `zonesEnabled`/`gridEnabled` change the hash but gate no physics
 
-### M1. `spatial.gridEnabled`/`zonesEnabled` are hashed but have no physics consumer
+- **Where:** persisted in `FarmState.runConfig.spatial` (`run-config.ts:82-86,112-124,232-240`; `invariants-advanced-systems.ts:388-410`); `spatial/grid-tick.ts#gridTickEnabled` (:545-549) never reads them, and grep of `src/` finds no other consumer.
+- **Why:** an explicit `gridEnabled: false` (or `zonesEnabled: false`) changes `stateHash` while the grid/zone tick keeps running - equal physics, different hash, the opposite of flag neutrality and a comparability hazard.
+- **Fix:** consume the flags in the grid/zone gates, or drop them from hashed state.
+- **Evidence:** source-verified (grep of consumers).
 
-- **Where:** `SpatialConfig` (`src/farmbench/engine/state/advanced-systems-state.ts:26-30`); resolved at `run-config.ts:118-132`; stamped into state at `run-config.ts:472`; validated at `invariants-advanced-systems.ts:408-409`; `gridTickEnabled` ignores them (`grid-tick.ts:344-350`). Only a comment mentions `gridEnabled:false` (`work-orders.ts:1120`).
-- **Effect:** a caller passing `gridEnabled:false` changes `stateHash` (config is canonical state) while the grid tick keeps running and NAV is unchanged. That is exactly "different hashes with identical NAV", and the flag's name promises an opt-out it does not deliver.
-- **Fix:** either gate `gridTickEnabled`/zone creation on the flags (real opt-out with matching physics) or drop them from `SpatialConfig` and the stored config so they cannot drift the hash.
+## F2 [Medium] `livestockDetail` selection is accepted and ignored
 
-### M2. No public surface to pass spatial flags
+- **Where:** `RunConfigSelection.livestockDetail` (`run-config.ts:22`) is never read by `resolveRunConfig`, which hardcodes `livestock: { detail: 'individual' }` (:235); `resolveLivestockDetail` (:128-140) is called only by `tests/unit/w1-run-config-detail.test.ts`.
+- **Why:** an explicit flag does nothing and is not disclosed.
+- **Fix:** consume it and refuse non-default values under realism, or remove it.
+- **Evidence:** source-verified.
 
-- **Where:** no CLI flag or tool argument for `cellM`/`zonesEnabled`/`gridEnabled`; only `RunConfigSelection.spatial` in code (`run-config.ts:24`). `STANDARD_SPATIAL`/`REALISM_SPATIAL`/`parseRulesetId` do not exist.
-- **Effect:** the agent persona cannot perform the "explicit standard flags" action at all.
-- **Fix:** if the comparison is still wanted, add an explicit run option (and a second reference run) or document that spatial fidelity is fixed and remove the persona premise from the benchmark.
+## F3 [Low] No explicit-default hash-neutrality test
 
-## Low
+- **Where:** no committed test compares `stateHash` for implicit vs explicit-default spatial config.
+- **Fix:** add the facade-level two-run equality test at a fixed seed.
+- **Evidence:** committed-artifact (test inventory).
 
-### L1. The session entry path changes the hash with no NAV change
+## F4 [Low] Spatial overrides are not reachable from tools
 
-- **Where:** `createSession` (`src/farmbench/runner/dispatcher.ts#createSession`) applies `enableMarketRhythm` to a copy of opening state; documented in `lat.md/design-decisions.md#Immutable state`.
-- **Fix:** keep `marketRhythm` outside `FarmState` (as `entryPath` metadata already is) or make it a neutral, canonically omitted default.
+- **Where:** `facade.ts:153,190-195` and runner options are the only entry; the CLI parser was removed and no tool arg exists.
+- **Why:** an agent cannot exercise the override path, only embedders can.
+- **Fix:** document it as an embedder option and add a `get_run_config` read tool.
+- **Evidence:** source-verified + committed-artifact (`lat.md/design-decisions.md#Realism behind data presence`).
 
-### L2. Stale `standard`-ruleset prose in grid comments
+## Verified working
 
-- **Where:** `src/farmbench/engine/spatial/grid-tick.ts:17-18` says the gate checks "the run ruleset is not `standard`"; the code checks only `gridRef` + zones, and no `standard` ruleset exists.
-- **Fix:** update the comment to describe the actual gate.
-
-## Premise correction
-
-The named `STANDARD_SPATIAL`, `REALISM_SPATIAL` and `parseRulesetId` symbols are absent; there is a single realism ruleset. The audit is against the surviving `SPATIAL_DEFAULTS`/`resolveSpatialConfig` surface.
+- **source-verified** `SPATIAL_DEFAULTS` is the constant consumed by `resolveSpatialConfig` (`run-config.ts:82-86,115-123`).
+- **source-verified** `resolveRunConfig` always stamps `realism_v1` and the realism spatial/livestock fields (`run-config.ts:202-250`).
+- **source-verified** `cellM` is consumed at run creation (`facade.ts:192-195`).
+- **source-verified** no flag adds or drops a tick system; the canonical set is asserted every phase (`tick.ts:26-43,104-215`).

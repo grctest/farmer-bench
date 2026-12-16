@@ -6,6 +6,32 @@
 
 Partially supported - beets can be planted, lifted into a clamp, protected and delivered through generic actions, and the storage passport shows the clamp condition, but sugar and tare, the value factor, the 10-30 day clamp clock, the protection price against projected loss and the coop delivery gate are never shown, so the two numbers that decide the load's pay stay hidden.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/13-sugar-beet.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 242 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| GDD and frost risk are visible before the roots are lost | gap holds | gap: Gate 6 (supported with one missing channel) - GDD is only a percentage chip and frost risk has no beet row; neither is tied to root loss or a lift deadline. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Clamp days and temperature are shown with a sugar-loss projection | gap holds | gap: SB-2 - sugar and tare are not in the storage lot projection, there is no 10-30 day clamp clock or sugar-loss projection (only days held on the passport and a post-hoc over-30 alert), and root storage grants protected clamp status for free. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The protection price is shown against the projected loss before purchase | gap holds | gap: SB-2 - protect_clamp hides inside a manage_storage select and the price is never shown against the projected sugar loss before paying; storage grants the protected status without the paid service. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every outlet consumes the same sugar and tare truth; no relabel lifts a sample lot | gap holds | gap: SB-3 and Gate 8 (partial) - sugar and tare are invisible on every surface, so no outlet can consume them and no relabel guard can be shown, and a value factor above 1 can never lift cash. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Feed diversion posts once and leaves no saleable lot | gap holds | gap: Gate 7 (supported) prices diversion, but there is no feed-diversion flow for a beet clamp, so neither the single posting nor the removal of the saleable lot is shown. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Clamp state, rotation pressure and the plow obligation survive the year boundary | gap holds | gap: SB-1 and Gate 5 (supported for state persistence; partial for obligation enforcement) - the plow obligation only exists as an alert, it is bypassable through the default zoned planting path, and no clamp-state or receivable carry line is shown across the year boundary. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Protection is one confirmed paid action per lot with its receipt and no repeat charge | gap holds | gap: SB-2 - protection has no dedicated action, receipt or repeat-charge guard on the clamp board. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The delivery quote is labelled an estimate, shows the value-factor band and never… | gap holds | gap: SB-3 - no delivery quote surface exists: sugar, tare and the value factor are never previewed, so neither a band nor a cap can be shown, and the >1 factor never raises cash. [assertion: Error: expect(locator).toBeVisible() failed] |
+| A clamp lot without a temperature reading shows "unavailable", never 0 °C | gap holds | gap: Gate 6 gap - optional lot fields render as nothing when absent, so an unread clamp looks safe instead of saying "unavailable". [assertion: Error: expect(locator).toBeVisible() failed] |
+| The protect dialog shows the price against projected sugar loss before Confirm | gap holds | gap: SB-2 - no protect dialog exists on the clamp board, so price-versus-loss cannot be shown before Confirm. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The clamp board and delivery gate are 360 px overflow-free and axe serious/critical… | gap holds | gap: the Storage desk has a serious axe violation (label-content-name-mismatch) and there is no clamp board or delivery gate to check. [assertion: Error: no serious or critical axe violations] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the baseline: field id, stage/GDD, soil tare estimate, defoliation and lifter work orders, clamp lots, plow obligation, coop contract and opening NAV.

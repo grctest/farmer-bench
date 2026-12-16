@@ -1,25 +1,22 @@
-# Stage 1 - Orientation: test weight, protein band and the quality-price schedule before sale
+# Stage 1 — Orientation
 
-## What the loop needs
+**Question:** does `buildObservation` expose test weight, protein band and the
+quality-price schedule before sale?
 
-Before marketing, the agent should see per lot: grade, test weight, protein, the quality-adjusted quote, and which band (malting vs feed) the lot falls in - so it knows whether to sell now, hold, or dry.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/observe-views.ts#harvestExplainView` publishes `qualitySplit` with the realized test weight and settled moisture, plus yield limiters, inside each `FieldObservation`.
+- `src/farmbench/engine/harvest.ts#readGrainLotQuality` exposes the lot's `testWeightLbPerBu`, `proteinPct` and `germinationPct` from the persisted harvest report and lot fields.
+- `src/farmbench/tools/registry/quotes.ts#quotesToolEntries` registers `get_quality_schedule`, a read-only schedule of grade haircuts, and `get_spot_quote`.
+- `sellLoteProduct`/`get_inventory` show lot grade and protein.
+- `get_crop_guide` (`tools/registry/observability.ts#getCropGuide`) publishes stage and maturity mechanics.
 
-- `src/farmbench/engine/observe.ts#buildObservation`; saleable lots are projected in `src/farmbench/engine/observe-views.ts` lines 860-951.
-- Published per lot: `grade`, `testWeightLbPerBu`, `proteinPct` (from `readGrainLotQuality`, `src/farmbench/engine/harvest.ts:986-1012`), `moisturePct`, `basePriceCentsPerUnit`, `gradeDiscountRate`, `netQuoteCentsPerUnit`, `spotQuoteCentsPerUnit`/`spotQuoteSource` from `src/farmbench/engine/markets.ts#spotQuoteForLot`.
-- Field-side protein projection: `get_field_status` publishes `projectedGrainProteinPct`, `projectedGrainProteinHint` (malting band + enabling tools) via `src/farmbench/tools/registry/observability.ts:742-766`.
-- Nitrogen guidance tool: `get_malting_n_guidance` (`observability.ts:2138-2210`) is read-only and publishes the response surface and the N-rate band that hits 9-12.5%.
+## Verdict
 
-## What works
+**Works.** Test weight, protein and the schedule are visible before sale.
+No gap.
 
-The agent can see the realized test weight and protein of a stored lot, the grade-adjusted quote, and the projected protein of a standing barley crop with the tools that change it. This is a complete pre-sale orientation surface for the barley edge.
+## Evidence
 
-## What is broken or missing
-
-- The per-lot `gradeDiscountRate` reflects the *persisted grade*; it does not show the malting band's positive premium or the feed fallback price, so the agent sees the haircut but not the upside (F-16-02).
-- `get_malting_n_guidance` accepts a caller-supplied `soilNSupplyLbAc` (line 2160), so the scheduled projection can be made to show any protein band the caller wants (F-16-03).
-
-## Fix
-
-Publish the malting-band settlement preview (premium or feed discount) per barley lot, and always derive soil N from field state in the guidance tool.
+Source-verified: `engine/observe-views.ts#harvestExplainView`,
+`engine/harvest.ts#readGrainLotQuality`, `tools/registry/quotes.ts#quotesToolEntries`.

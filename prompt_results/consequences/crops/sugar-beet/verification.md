@@ -1,48 +1,26 @@
 # Verification — sugar beet
 
-## Fixed evidence setup
-seed `1` (repeats 2, 3); ruleset `standard`; opening scenario "standard diversified farm"; observability `full`; livestock detail `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon `365` days (`730` for rotation/year-boundary). `realism_v1` for zone/frost seams.
+## Evidence identity
 
-## Runtime status
-**Not re-probed.** No dispatcher probe, tests, lint, typecheck, `lat check`, full checks or live providers were run. All behavioral claims are source-derived.
+Seed `1`, `standard`, observability `full`, livestock `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 rotation/year-boundary), `realism_v1` for zone/frost seams. Runtime **not re-probed**: no tests, lint, typecheck, `lat check`, probe or provider.
 
-## Queries / reads used
-- Catalog: `src/farmbench/catalog/data/crops/sugar_beet.json`.
-- `grep "sugar_beet|sugarBeet|SUGAR_BEET"` across `src/farmbench`.
-- Read `timing-curves.ts` (109–117, 390–449, 560–579, 950–1139).
-- Read `crop-quality.ts` (240–369, 370–568, 1500–1659).
-- Read `crop-completion-harvest.ts` (1100–1229).
-- Read `markets.ts` (335–364), `market-sale-paths.ts` (635–674).
-- Read `storage.ts` (140–229, 1730–1862, 2380–2499, 2600–2744).
-- Read `field-history.ts` (685–814), `specialty-contracts.ts` (200–319).
+## Source-derived checks
 
-## Verified
-- Planting windows, calibrated late tier, final-planting void, replant trigger.
-- Lifter scoping and 6% generic-lift tare/breakage.
-- Sucrose/tare bands, value factor, clamp-condition multipliers, frost exposure, clamp regrade, cumulative-loss cap.
-- Holding-window status and alerts, paid `protect_clamp` and its cost.
-- Contract-discounted set and 0.8 fallback.
-- Plow-obligation marker; unharvested-marker gap.
+1. Catalog [committed-artifact]: `sugar_beet.json` → 1550 GDD at 4.4/30 C, plant Mar 25–Apr 30 (opt Apr 1–20), harvest Sep 20–Nov 15, 35 t/ac, 4,800¢/t, 55,000 seeds/ac, 0.65 stand, N ref 150, flag `root_crop`; root handling 75–78% harvest moisture, holding 240–720 h.
+2. Quality bands [source-verified]: `SUGAR_BEET_QUALITY_BANDS` sucrose 11–21 (base 16.5), tare 4–20 (base 6), value factor 0.75–1.2 (`src/farmbench/engine/crop-quality.ts:259,309-310`); `sugarBeetQuality` (323-354).
+3. Value-factor cash path [source-verified]: `src/farmbench/engine/market-sale-paths.ts:687-698` (state-derived factor > 1 can raise payable, cap 1.2).
+4. Clamp [source-verified]: `rootHoldingDays` (`src/farmbench/engine/crop-quality.ts:361`); `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (1/1.8/2.4/3); `rootFrostExposureLossPct` (0.5%/degree, cap 5%); `protectClampLot` (2557).
+5. Plow obligation [source-verified]: `PLOW_OBLIGATION_HISTORY_MARKERS.sugar_beet` (`src/farmbench/engine/field-history.ts:786`); `plowObligationResumeDecision` (`src/farmbench/engine/scheduler/carry-over.ts`).
+6. Contract mode [source-verified]: `sugar_beet` in `CONTRACT_DISCOUNTED_CROPS` (`src/farmbench/engine/timing-curves.ts:1050`) but not strict; 0.8 fallback (1111); comment `src/farmbench/engine/market-sale-paths.ts:663-664`.
 
-## Could not verify
-- Full dispatcher success of each public call (no probe authorized).
-- Single-authority behaviour of a value factor above 1 at final cash (SB-03).
-- Feed-diversion settlement for a frozen lot (P3) beyond the inventory-consumption helper.
+## Replay and year-boundary assertions (to run when authorized)
 
-## Evidence-class summary
-source-verified: majority. committed-artifact: catalog/lat.md facts. runtime-probed: none. historical: none relied upon.
+- Clamp past 30 days unprotected → sugar loss and tare rise into the value factor.
+- High-sugar lot → assert payable rises exactly once (book vs factor not double-counted).
+- Day 365 diff: no reset of stand, clamp state, plow obligation, ledger or NAV.
 
-## Enhancement pass
+## Explicit non-re-probed statements
 
-Re-verified in current source (read/grep only, no bun/harness/provider/lat CLI, no dispatcher probe):
-
-- `field-history.ts:694-698`, `:711-722`, `:750-782`, `:788-792` - unharvested markers are pumpkin/dry_bean; sugar beet has only a plow-obligation marker; `withPlantingHistoryQuality` (`:669`) has no caller.
-- `tools/registry/storage.ts:150`, `:173-179`, `:1810-1818`, `:1856-1858` - `protect_clamp` cost, wrong `enablingTool`, and the real dispatch owner.
-- `crop-quality.ts:266-273`, `:297-309`, `:1540-1577`; `crop-completion-harvest.ts:1254-1266`, `:1356-1360`; `market-sale-paths.ts:413`, `:646-647`, `:682-690`; `markets.ts:802-803` - value factor is applied once at harvest and bounded at Night; sale caps at the grade-adjusted quote; the `stateDerivedValueFactor` branch reads a lot field no writer persists.
-- `registry-work-order-harvest.ts:260-265`; `scheduler/index.ts:1055-1091`; `crop-zone-commit.ts:488-500`; `crop-zones.ts:991-1092`; `scenario.ts:724-745`; `run-config.ts:89-93` - zoned harvest is the default and bypasses the whole-field lift settlement (NEW-01).
-
-Resolved by this pass: SB-03's "single authority above 1" question (answer: capped at the
-grade-adjusted quote; the above-1 branch is dormant). Still not verifiable from source: dispatcher
-success of public calls, the feed-diversion settlement for a frozen lot. Evidence classes for this
-pass: source-verified; runtime-probed none; historical none.
-
+- No dispatcher success is asserted.
+- Economic figures are catalog inputs, not realized outcomes.
+- Seeds 2/3 and 730-day runs were not executed.

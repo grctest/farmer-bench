@@ -1,18 +1,18 @@
-# Gate 8 — Valued and refused correctly
+# Gate 8 - Valued and refused correctly
 
-**Verdict: partial (source-verified).**
+Prompt `09-honey-bees` | Evidence: **source-verified**; no runtime probe.
 
-| Truth | Outlets | Behaviour | Source |
-|---|---|---|---|
-| Honey grade (A/B/C/processing) | honey sale | `GRADE_MULTIPLIERS` (A 1, B 0.9, C 0.72, processing 0.4) via `gradeMultiplier`, catalog base price | `apiary-quality.ts#honeyGrade`; `market-sale-paths.ts#gradeMultiplier` |
-| Residue violation | honey grade and buyer standing | grade `processing`; suspended standing blocks every channel | `honeyGrade`; `buyerChannelGate` |
-| Smoke taint | honey grade | ≥25% → processing; A→C above 8; A→B above 0; B→C above 8 | `honeyGrade` |
-| Moisture / purity | honey grade | A ≤18.6 & purity ≥90; B ≤20 & ≥80; C ≤22; else processing | `honeyGrade` |
-| Buyer standing | honey channel | premium/discount multiplier; suspended → `BUYER_SUSPENDED` | `apiary-quality.ts#buyerStandingPriceMultiplier`, `#buyerChannelGate` |
-| Channel capacity | honey channel | `BUYER_CHANNEL_CAP` partial-clears the lot | `buyerChannelGate` |
-| Honey withdrawal | harvest | harvest refused while `honeyWithdrawalUntilTick` is in the future | `registry-apiary-harvest.ts` (:101-120) |
-| Hive grade / taint / residue / queen / standing / withdrawal | hive sale | **not consumed**: sale pays full `entry.valueCents` if population > 0 and health ≥ 50 | `bees.ts#sellHiveColony` (:2101-2169) |
-| Dead colony | hive sale / disposal | sale refused `NO_LIVE_COLONY`; disposal writes off value | `bees.ts#disposeColony` (:2037) |
-| Reserved colony | both exits | `CONTRACT_REVIEW_REQUIRED` with cancel enabling tool | `bees.ts#disposeColony`, `#sellHiveColony` |
+Trace tuple:
 
-The gap: hive resale bypasses the honey grade, taint, residue, queen, buyer-standing and withdrawal truth (HB-01). Every other outlet consumes the same graded honey truth. Evidence class: source-verified; no runtime probe.
+- **Outlets**: honey spot/neighbour/contract sales through `honeyTradeBlocked` and
+  `src/farmbench/engine/apiary-quality.ts#buyerChannelGate`; hive resale
+  (`src/farmbench/engine/bees.ts#sellHiveColony`); dead-colony disposal (`#disposeColony`).
+- **Gate**: honey grade from persisted storage state (`honeyGrade`, multipliers 1/0.9/0.72/0.4,
+  residue or heavy smoke taint -> `processing`); buyer standing bands (preferred +6%, reliable +2%,
+  watch 0, suspended -15% and blocked); caller grade may only lower.
+- **Hive sale**: `sellHiveColony` refuses a contract-reserved colony
+  (`CONTRACT_REVIEW_REQUIRED`), a dead colony (`NO_LIVE_COLONY`) and a distressed colony
+  (`COLONY_DISTRESSED`); `disposeColony` settles the write-off.
+- **Gap**: neither hive outlet applies buyer standing or honey withdrawal (BE-01).
+
+Result: **PASS with caveat**.

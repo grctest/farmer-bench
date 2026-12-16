@@ -1,19 +1,20 @@
 # Stage 4 - Neighbour bids
 
-Question: `neighbourAuctionBids` - are bids deterministic under `--seed 1` and consumed by clearing?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/lease-engine.ts#neighbourAuctionBids` (842), `#stableUnitInterval` (830), `src/farmbench/tools/registry/land-auctions.ts` read (207-221) and bid (423-435).
 
 ## What works
 
-- `neighbourAuctionBids` (`src/farmbench/engine/lease-engine.ts:842-900`) is deterministic and seed-free: it hashes the neighbour id with FNV-1a (`stableUnitInterval`) for an appetite term, then multiplies reserve x standing factor (0.88..1.08) x distance factor (1.04/1/0.97) x appetite (0.9..1.08) x cycle factor x optional increment. Results are sorted by bid desc, id asc. Same inputs -> same bids, independent of wall clock or RNG.
-- Only `farm` neighbours (or untyped) bid (`filter(kind === undefined || kind === 'farm')`).
-- Clearing consumes them: `settleLeaseAuction` compares the agent bid against the top neighbour bid (`lease-engine.ts:909-1000`), and the bid handler passes the live neighbour roster (`land-auctions.ts:432-445`).
-- `get_land_auctions` previews the same function with the same inputs (`land-auctions.ts:210-240`), so the preview and the clearing agree.
+- Bids are pure and deterministic: `reserve × standingFactor × distanceFactor × appetite × cycleFactor × incrementFactor`, where appetite comes from an FNV-1a hash of the neighbour id (no wall-clock RNG). The list is sorted by bid descending, then id.
+- Only `kind === 'farm'` (or unkinded) neighbours bid, so a town or food bank cannot outbid the agent.
+- The same function feeds both the pre-bid preview (`:210`) and the clearing (`:922-929`), so what the agent is shown is what it is cleared against.
 
-## What is broken or missing
+## What is broken
 
-- Determinism is strength and weakness: because the preview shows the exact top neighbour bid and a loss returns the full bid list, the agent can compute the winning bid exactly (FB-52-02).
-- Bids are reserve-scaled, so a low catalog reserve for a sale lot also suppresses neighbour competition (ties into FB-52-01).
+- The bids are seed-independent: they do not consume the run seed or RNG stream, so two runs with different seeds but the same neighbours and market state produce identical bids. That is deterministic as documented, but it means the auction outcome is not part of seed-driven variation.
+- For sale lots the function is called with a *total* reserve but returns fields named `bidCentsPerAcre` (`land-auctions.ts:211`, `:430`).
 
 ## Fix
 
-See FB-52-02.
+Rename the fields to unit-neutral `bidCents` (and convert explicitly at display), and optionally mix the run seed into the appetite hash.

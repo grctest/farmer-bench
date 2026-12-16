@@ -1,20 +1,19 @@
 # Stage 6 — Delta determinism
 
-Question: drive `encodeDelta`; are bytes sorted and checksummed so coarsened deltas cannot drift between runs?
+Question: are `encodeDelta` bytes sorted and checksummed so coarsened deltas cannot drift between runs?
 
-## What the source shows
+## What works
 
-- `encodeDelta` (`src/farmbench/engine/spatial/parallel/snapshot-delta.ts:48`) copies the dirty list, sorts ascending, concatenates chunk slices in that order, emits little-endian Float32 bytes (host `Float32Array` view), base64 via `Buffer` or `btoa`, and an FNV-1a checksum over the payload (`hashBytes`, `snapshot-delta.ts:127`). No timestamps or wall-clock input.
-- `kind: 'grid-delta-v1'` records `cells`, `chunkCells`, sorted `dirtyChunks`, `payloadB64`, `checksum` (`snapshot-delta.ts:10-17`).
-- Live caller: `encodeChunkSlices` inside `encodeGridChunkDelta` (`src/farmbench/engine/spatial/grid-tick.ts:1568-1583`), reached from `encodeFieldDelta` (`grid-tick.ts:1600`) and `encodeRecordFieldDelta` (`grid-tick.ts:1636`). The latter is called for every layer by `persistGridSnapshots` (`src/farmbench/persistence/grid-snapshots.ts:53-84`), which is fed by `snapshotSessionGrid` (`src/farmbench/runner/session-commit.ts:29-41`) on phase commits.
+- **source-verified** `snapshot-delta.ts#encodeDelta` serializes a `grid-delta-v1` record: chunk ids sorted ascending, little-endian Float32 payload in base64, and an FNV-1a checksum; no timestamps or wall-clock input, so the bytes are deterministic.
+- **source-verified** the grid-tick wrapper `encodeChunkSlices`/`encodeFieldDelta` (`grid-tick.ts:1950-2000`) packs dirty chunk slices into one vector with explicit `chunkLens` and calls the shared codec, so edge chunks at 5/10 m do not under/overflow.
+- **source-verified** `encodeAllLayerDeltas` sorts layer names (`grid-snapshots.ts:72-83`) and the persisted JSON is canonical with a sha256 hash.
+- **source-verified** `decodeDelta` verifies the checksum before overlaying onto a copy of the base.
 
 ## Gaps
 
-- The checksum covers only the packed float bytes. The header (`dirtyChunks`, `chunkCells`, `cells`) is unauthenticated: a tampered header with an intact payload passes `decodeDelta`'s checksum check.
-- Sortedness is imposed on encode, but `decodeDelta` does not require the stored list to be sorted or unique.
-- Determinism assumes a little-endian host; there is no byte-order assertion.
-- `encodeDelta` does not validate chunk ids; a negative or oversized id yields a negative total and a `RangeError` from `new Float32Array(total)`.
+- The in-record FNV checksum is weaker than the surrounding sha256 record hash, and `Buffer`/`btoa` selection depends on the runtime (documented to work in both).
+- The codec is only exercised on the persisted path through `decodeFieldDelta`; `encodeDelta` direct callers are the grid-tick wrappers and tests.
 
-## Verdict
+## Fix
 
-**Determinism: PASS** for a fixed host and honest input (sorted, no clock, stable checksum). **Integrity of the record as a whole: partial** (payload-only checksum). Runtime byte-equality across runs was not re-probed under the batch rules.
+- None for determinism; keep the payload free of runtime-dependent fields (it is).

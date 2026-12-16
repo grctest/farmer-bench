@@ -2,13 +2,21 @@
 
 Question: under `--seed 1`, does the agent see each zone's acres, grid dimensions and strip row ranges before it acts?
 
-## What the source shows
+## What works
 
-- Field observation publishes per-zone `id`, `acres`, `standStage`, `gddAccrued`, `gddTarget`, `status` (`src/farmbench/engine/observe.ts:3718-3737`).
-- `get_grid_status` (`src/farmbench/tools/registry/grid.ts:57-101`) publishes `grid` geometry (cellM, width/height cells, chunk cells), each zone's `strips` as `{ startRow, startCol, rows, cols, coveredCells }` and `headlandRows = grid.rows − Σ strip.rows`.
-- The strips come from `zoneStripsForField(entry.field, field.acres, zones)` (`registry/grid.ts:67`; `src/farmbench/engine/spatial/grid-tick.ts:376`).
-- The opening field has two full-width strips with `stripWidthM` (`src/farmbench/engine/scenario.ts:318-363`, `src/farmbench/engine/crop-zones.ts:230-267`), i.e. zones are *width* strips, but the published strip ranges are row bands.
+- **source-verified** `get_grid_status` (`tools/registry/grid.ts:60-100`) publishes, per field,
+  `zoneStrips` as `{ startRow, startCol, rows, cols, coveredCells }` for each zone, plus `cellM`,
+  rows/cols and the covered-row count (`liveGridSummary`, grid.ts:75-100).
+- **source-verified** `get_zone_detail` publishes each zone's acres and the grid geometry
+  (`observability.ts:1290-1370`), and `zoneStripsForField` is the function that produced the strips.
+- **source-verified** the strips are derived from `field.acres` and the zone acreage list
+  (`grid-tick.ts:571-627`).
 
-## Verdict
+## Gaps
 
-**Partial.** Acres and row ranges are visible, but the row ranges describe a row-band partition that does not match the zone's actual width-strip geometry (see `02-proportional-mapping.md`). The agent sees numbers, not correct geometry.
+- The grid status block reports strip rows/cols but not the headland exclusion (the rows beyond `usableRows`), so the agent cannot see which rows are unworked.
+- `get_zone_detail`'s cell listing does not use the strips; it lists all field cells labelled with the requested zone.
+
+## Fix
+
+- Add `headlandRows`/`headlandCells` to `liveGridSummary`, and reuse `zoneStripsForField` in `get_zone_detail` so both reads agree.

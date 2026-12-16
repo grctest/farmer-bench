@@ -1,38 +1,21 @@
-# Tile drainage system - entity readiness
+# Tile drainage system (`DEFAULT_TILE_SYSTEM`) — audit
 
-Entity: one field's tile drainage system (`DEFAULT_TILE_SYSTEM`: 15 m spacing,
-1.1 m depth, 12 mm/day coefficient, 95,000 c/acre) - install, daily drainage,
-waterlogging relief, trafficability gain, condition decay, blowout/blocked
-outlet, storm blowout, 8%-of-install repair, annual maintenance and NAV.
+Prompt: `prompts/plan-prompt/water-06-tile-drainage-system.md`. Snapshot `04d291f4c`.
 
-## Overall verdict: **Partially functional**
+## Verdict
 
-Technical support: the tile grid is real persisted state, installs and charges
-once, drains the same soil water the irrigation writes, decays annually, is
-maintained at Night, blows out under seeded storm risk and repairs at a
-source-derived 8% cost. Gaps: the installed capital never enters NAV, one
-persisted stamp has no reader, and the winterisation alert fires on dryland.
+| Axis | Verdict |
+|---|---|
+| Overall | **Partially functional** |
+| Technical support | **Partially functional** — validated install at catalog cost, drainage coefficient, waterlogging/trafficability relief, decay, blowout/blocked-outlet derates, 8% repair and Night effects are live; installed tile capital is absent from NAV, inspection state has no reader, maintenance has no cash guard, and design args are ignored. |
+| Economic viability | **Not verifiable** — no authorized fixed-seed run. |
 
-Economic result: **not established** - costs are source-derived, the
-waterlogging/trafficability benefit is real but unmeasured, and no runtime run
-was made.
+Persona record: seed `1`, default ruleset, `standard` opening scenario, 365-day horizon. No probe; runtime **not re-probed**.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard
-diversified farm", horizon 365 days. Runtime **not re-probed**.
+## Documents
 
-## Files
-- `stage-01-identity-field-state.md` ... `stage-12-profit-invariants-repeatability.md` - one document per prompt stage
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+[stage-1-identity-and-field-state.md](stage-1-identity-and-field-state.md) · [stage-2-installation-and-validation.md](stage-2-installation-and-validation.md) · [stage-3-drainage-feasibility.md](stage-3-drainage-feasibility.md) · [stage-4-waterlogging-trafficability.md](stage-4-waterlogging-trafficability.md) · [stage-5-condition-maintenance-decay.md](stage-5-condition-maintenance-decay.md) · [stage-6-yield-effect-and-uniformity.md](stage-6-yield-effect-and-uniformity.md) · [stage-7-blowout-repair-waterway.md](stage-7-blowout-repair-waterway.md) · [stage-8-setbacks-and-environment.md](stage-8-setbacks-and-environment.md) · [stage-9-drainage-interaction.md](stage-9-drainage-interaction.md) · [stage-10-observation-and-alerts.md](stage-10-observation-and-alerts.md) · [stage-11-ledger-nav-settlement.md](stage-11-ledger-nav-settlement.md) · [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Findings
+## Anchors
 
-| # | Finding | Severity |
-|---|---|---|
-| TD-01 | Installed tile capital (95,000 c/acre + repairs) never enters NAV | Medium |
-| TD-02 | Winterisation overdue alert/observation count includes fields with no irrigation system | Medium |
-| TD-03 | `lastTileInspectionDay`/`lastTileInspectionYear` have a writer but no reader and no inspection action | Low |
-| TD-04 | Annual drainage maintenance posts with no cash check or uncovered-obligation path | Low |
-| TD-05 | `install_tile` exposes design arguments it ignores while the engine supports a design band | Low |
-
-Counts: **0 Critical · 0 High · 2 Medium · 3 Low**.
+`src/farmbench/engine/tile-drainage.ts#DEFAULT_TILE_SYSTEM` · `#validateTileSystem` · `#installTile` · `#dailyTileDrainageMm` · `#effectiveDrainageCoefficientMmPerDay` · `#drainedWaterloggingFactor` · `#drainageTrafficabilityGain` · `#decayTileCondition` · `#tileBlowoutProbability` · `#applyTileBlowout` · `#repairTileBlowout` · `#drainageNightEffects` · `#tileAnnualMaintenanceCents` · `src/farmbench/tools/registry/field-work.ts#install_tile` · `src/farmbench/tools/registry/infrastructure.ts#repair_tile` · `src/farmbench/engine/scoring.ts#computeNav`.

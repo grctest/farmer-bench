@@ -21,8 +21,8 @@ export default defineConfig({
   use: {
     baseURL,
     trace: 'retain-on-failure',
-    // Chromium runs as root in the dev container.
-    launchOptions: { args: ['--no-sandbox'] },
+    // Chromium runs as root in the dev container; Docker's /dev/shm is tiny.
+    launchOptions: { args: ['--no-sandbox', '--disable-dev-shm-usage'] },
   },
   webServer: {
     command: 'PATH=/workspace/.bun/bin:$PATH bun run dev -- --host 127.0.0.1',

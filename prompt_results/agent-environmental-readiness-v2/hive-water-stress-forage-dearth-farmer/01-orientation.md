@@ -1,40 +1,18 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Does the apiary readout expose colony water reserve, dearth floor and the next enabling
-water action?
+Question: does the apiary readout expose colony water reserve, dearth floor and the next enabling water action?
 
-**Verdict: PARTIAL.** Water reserve, stress flag and the enabling tool are exposed. The
-dearth floor is only partially exposed, and heat-driven demand is not modelled at all.
+## What works
 
-## What is exposed
+- **source-verified** `colonyWaterObservation(colony)` publishes `waterL` and `waterStressed` (reserve below one tick's draw), and `get_apiary_quality` includes them in each colony row (the interface augmentation at `bees.ts:153-158`).
+- **source-verified** the apiary desk in the web client has a hive water readout (`apiary-plan.ts`), and the `manage_bees` action `water` is registered with `colonyWaterHaulCostCents` as its price helper.
+- **source-verified** `forageIndex` (apiary-quality) exposes the bloom/weather forage read, and a drought raises dearth (severity ≥ 0.6).
 
-- Per-colony apiary view (`src/farmbench/engine/observe-views.ts`, lines 3809-3813):
-  `waterL`, `waterStressed`, and `enablingTool: 'manage_bees action=water'` when stressed.
-- Colony projection (`src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection`,
-  lines 1249-1264): `waterL`, `waterStressed`, `forageDearthTicks`, `forageDearth`,
-  `forageIndex`, `honeyGrade`, `nectarWindow`.
-- Herd-care slice (`src/farmbench/engine/observe-views.ts`, lines 839-842): a farm-wide
-  `waterStressed` boolean.
-- `manage_bees` status (`src/farmbench/tools/livestock/registry-livestock-bees.ts`, lines
-  183-200) returns each colony's `condition.waterL` and the projection.
+## Gaps
 
-## What is missing or inconsistent
+- The reserve is shown in litres but the tank maximum (`maxWaterL`) and the litres needed to fill it are not on the readout, so an agent cannot tell how much to haul.
+- `waterStressed` is a boolean at one tick's draw; there is no projected days-of-water.
 
-- `waterL` in the status path is `entry.colony.waterL ?? 0`
-  (`registry-livestock-bees.ts`, line 196), while the engine treats an unrecorded reserve
-  as `COLONY_WATER_DEFAULT_L = 4` (`src/farmbench/engine/bees.ts`, line 85 and
-  `consumeColonyWater`, line 130). The agent sees an empty tank when the engine has four
-  litres (HWS-02).
-- The dearth "floor" itself (`FORAGE_DEARTH_FLOOR = 0.3`,
-  `src/farmbench/engine/apiary-quality.ts`, line 45) is not published; the agent sees a
-  dearth boolean only after the grace window, plus a high-severity starvation alert
-  (`src/farmbench/engine/bees.ts`, lines 956-963) that points at feeding rather than water.
-- No remaining-days-of-water figure: the reserve is litres, the draw is a hidden constant.
-- Water demand does not respond to heat, drought or colony size (HWS-04), so a hot dry
-  period does not read as more water stress than a mild one.
+## Fix
 
-## References
-
-- Design intent: `lat.md/livestock.md#Apiary`, `lat.md/weather.md#Daily weather`.
-- Source: `src/farmbench/engine/bees.ts#colonyWaterObservation`,
-  `src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection`.
+- `src/farmbench/engine/bees.ts#colonyWaterObservation`: add `maxWaterL`, `daysOfWater` and `haulsToFull` so the refill quantity is discoverable.

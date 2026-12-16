@@ -6,6 +6,34 @@
 
 Partially supported. The engine drains a colony's water reserve each tick, imposes real health and nectar penalties when it runs dry, prices a haul at 2 cents a litre under an idempotency key, and raises a water alert; the Apiary desk shows the litre count and a stress chip, but there is no draw, no days of cover, no dearth badge, and the haul verb is missing from the bee action form entirely.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/73-hive-water-stress-forage-dearth-farmer.e2e.ts` · 14 expected · 1 unexpected · 0 flaky · 295 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The water card shows reserve, draw and days of cover per hive | gap holds | gap: the hive card shows a single water litres fact - there is no Water card with reserve, draw and days of cover per hive; HWS-07: the reserve is never published as days remaining, and HWS-04: the draw is a flat 1 L/tick regardless of heat, drought or colony size [assertion: Error: expect(locator).toBeVisible() failed] |
+| The reserve falls with the draw each day | gap holds | gap: no daily draw is published and no day-over-day reserve history is shown, so the reserve cannot be seen falling; HWS-04: the draw is flat, so even a published number would not respond to a heat wave [assertion: Error: expect(locator).toBeVisible() failed] |
+| A dry colony in dearth shows health and nectar penalties | gap holds | gap: a water-stressed hive shows only the chip "Water stressed"; no health or nectar penalty is attributed to the water deficit and no dearth state is on the card; HWS-01: the 0.5/tick health debit is cancelled by the generic +1/tick recovery, and HWS-05: the dearth severity differs between the tick and the observation [assertion: Error: expect(locator).toBeVisible() failed] |
+| The haul action restores the reserve once, charges its cost, and can be repeated | gap holds | gap: there is no haul water action - "Manage bees" opens a generic tool form with no litres, cost or reserve preview, and the bee action list omits Water entirely; HWS-02: a 1 L haul to a never-watered colony cuts its effective reserve from 4 L to 1 L, and HWS-03: the cost is charged on the requested volume, not the delivered litres [assertion: Error: expect(locator).toBeVisible() failed] |
+| Water stress is shown where published and honestly unavailable where not | gap holds | gap: the summary prints "Water stressed 0" whether no hive is stressed or the stress state is unpublished - there is no unavailable state distinct from zero; HWS-02: the status readout prints waterL ?? 0, so an unrecorded reserve looks like an empty one [assertion: Error: expect(locator).toBeVisible() failed] |
+| The season summary compares watered and unwatered outcomes | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-73-h-ea425-red-and-unwatered-outcomes-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-73-h-ea425-red-and-unwatered-outcomes-/error-context.md) |
+| No raw tool name, JSON or hive id appears on the Water card or haul dialog; the hive is… | gap holds | gap: no water card or haul dialog exists, and hive cards print the raw colony id in mono rather than a picker with colony state [assertion: Error: expect(locator).toBeVisible() failed] |
+| Litres are bounded by the free capacity, unit-labelled and defaulted; the total cost… | gap holds | gap: no litres input exists, so it has no free-capacity bound, unit chip, default or live total cost; HWS-03: the engine itself charges the requested volume, so a bound at the input would not match the charge until it is fixed [assertion: Error: expect(locator).toBeVisible() failed] |
+| The haul dialog shows litres, cost and days of cover after before Confirm, and the… | gap holds | gap: there is no haul dialog previewing litres, cost and days of cover after, and no receipt; the tool does return newWaterL, costCents and the idempotency key, so the receipt has real values to repeat [assertion: Error: expect(locator).toBeVisible() failed] |
+| Days of cover is labelled an estimate; "empty" and "unavailable" are distinct states,… | gap holds | gap: days of cover is not shown at all, so it is neither labelled an estimate nor distinguished from an unavailable reserve; HWS-07: the draw constant is in no readout, so cover cannot be derived without inventing a basis [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the… | gap holds | gap: no haul water dialog exists to open, and the shared button size is h-8 (32 px), below the 44 px target [assertion: Error: every target is at least 44 px tall] |
+| A test names the behaviour: one haul restores the reserve once, charges its cost, and a… | gap holds | gap: no haul action exists, so there is no order id, no cost charge and no guard against a second confirm; the engine is idempotent per colony and day, but HWS-03 shows a second confirm under a new id can overcharge [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The season summary compares watered and unwatered outcomes` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A Water card per hive: litres in reserve, the daily draw, days of cover and a stress state.

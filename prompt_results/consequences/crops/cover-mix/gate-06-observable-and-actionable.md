@@ -1,15 +1,11 @@
-# Gate 6 — Observable and actionable (cover mix)
+# Gate 6 — Observable and actionable (cover_mix)
 
-Verdict: **Partial** (source-verified).
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public observation | `get_intercrop_status` (read-only) returns per-field `companionId`, `ageDays`, `forageKgHa`, `nitrogenCreditKgHa`, `restDays`, `parasiteLoad`, `minimumTerminationAgeDays`, `terminationEligible`, `qualityFactor`, and an alert count (`src/farmbench/tools/registry/intercropping.ts:135-191`). |
-| Alert producer | `intercropAlerts` (`intercropping.ts:515-568`): `intercrop:<field>` "still standing" severity `low`, enabling `terminate_intercrop`; below-floor graze alert severity `medium` enabling `get_intercrop_status`; no-herd alert severity `medium` enabling `buy_livestock`. |
-| Enabling-tool resolution | `terminate_intercrop`, `get_intercrop_status`, `buy_livestock` all exist in the registry. |
-| Field-status surface | `buildObservation`/`observe-views.ts` exposes cover-mix stage separately (`observe-views.ts:2382`, `:2844`). |
+- `intercropAlerts` (`src/farmbench/engine/intercropping.ts:510`) surface termination and grazing state; `get_intercrop_status` reads it.
+- `get_field_status`/`buildObservation` show the cover stand and biomass-related stage (`src/farmbench/engine/observe.ts`).
+- Termination gating (`coverTerminationReady`, 478) discloses the minimum age before the action is allowed.
+- The service credit is auditable beside profit in the score object (`serviceCreditCents` in `src/farmbench/engine/scoring.ts:1133-1153`), never as an advisory label.
+- Enabling-tool hints resolve (`noticeEnablingTool`, `src/farmbench/engine/enabling-tool-integrity.ts`).
 
-Gaps: there is no termination deadline, no seed-set risk alert, no frost alert and no biomass/GDD progress alert for a cover stand. Severity never rises above `low` for "still standing", even after the planting window of the following spring crop. A `frost` event could kill the stand through `crop-kill-gates` but no cover-specific alert precedes it.
-
-Exact source symbols: `intercropAlerts`, `get_intercrop_status`, `buildObservation`.
-Evidence class: source-verified.
+Gap: no seed-set-risk alert or clock exists for an unterminated cover, so the "termination deadline" warning the prompt expects is only the generic stand/age readout. Evidence: source-verified.

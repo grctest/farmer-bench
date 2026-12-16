@@ -18,6 +18,7 @@ import type {
   RunManifestView,
   SeasonAttemptView,
   SeasonListItem,
+  ServerSettingsView,
 } from './protocol.ts';
 import { encodeRunRef } from './run-ref.ts';
 
@@ -47,6 +48,7 @@ export function configView(
   settings: FarmBenchSettings,
   version: string,
   providerKeys: ProviderKeysView,
+  serverSettings?: ServerSettingsView,
 ): ConfigView {
   return {
     dataDir: settings.dataDir,
@@ -54,6 +56,13 @@ export function configView(
     logLevel: settings.logLevel,
     providerKeys,
     ollamaBaseUrl: settings.ollamaBaseUrl,
+    ...(serverSettings === undefined
+      ? {}
+      : {
+          ollamaBaseUrlSource: serverSettings.ollamaBaseUrlSource,
+          ollamaContextTokens: serverSettings.ollamaContextTokens,
+          ollamaContextTokensSource: serverSettings.ollamaContextTokensSource,
+        }),
     opencodeBaseUrl: settings.opencodeBaseUrl,
     maxParallelRuns: settings.maxParallelRuns,
     observability: settings.observability ?? null,

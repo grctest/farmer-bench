@@ -1,29 +1,41 @@
-# hill_quarter_160 findings and fixes
+# Findings and fixes — `hill_quarter_160`
 
-All findings **source-verified**; no runtime probe.
+Re-derived from commit `04d291f4c`; parcel-family findings instantiated here.
 
-## HQ-01 (Medium) - Published auction rent is not the bid gate
+## LAND-A — High [source-verified] — acquisition drops parcel features
 
-- **Where:** `src/farmbench/tools/registry/land-auctions.ts` (`get_land_auctions`/`bid_on_land_auction` reserve branches); `src/farmbench/engine/lease-engine.ts#leaseAuctionReserveCentsPerAcre`.
-- **Why:** The rent lot publishes 28,000¢/ac, but the C-class engine reserve is `340,000 × 0.032 × 0.82 × cycle ≈ 8,922` at cycle 1 (range 5,353-12,491 across 0.6-1.4). The two numbers differ 3.1× at cycle 1.
-- **Fix:** Publish the authoritative reserve with each lot and mark the catalog rent advisory when the engine reserve gates.
-- **Positive regression:** the displayed rent equals the minimum accepted bid.
-- **Negative regression:** a no-purchase-price parcel still gates on catalog rent.
+- Where: `tools/registry/land-auctions.ts#fieldForParcel` builds fields without `parcelFeatures`; only the starting field receives them (`scenario.ts:714`).
+- Why: engine irrigation/setback/program reads lose the parcel identity after a buy or auction win.
+- Fix: pass and persist `parcel.features`.
+- Positive regression: buying a featured parcel keeps its features and engine behavior.
+- Negative regression: no feature is copied from another parcel.
 
-## HQ-02 (Low) - C-class weakness is spread across several reads
+## LAND-B — Medium [source-verified] — starting-lease buyout from another parcel's minimum
 
-- **Where:** `src/farmbench/engine/soil-grading.ts#soilClassYieldMultiplier` / `#SOIL_CLASS_YIELD_MULT`, `#soilClassYieldTableProvenance` (external review pending); `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`; `src/farmbench/engine/lease-engine.ts#LEASE_AUCTION_PRICING.soilRentMultiplier`.
-- **Why:** An agent sees a lower yield multiplier, lower rent multiplier, NAV write-down and texture-driven erosion separately; no single explanation ties them to "C ground".
-- **Fix:** Add a status note summarizing the class's yield/rent/NAV treatment (as done for flood risk), not a new mechanic.
-- **Positive regression:** field status names the C-class effects.
-- **Negative regression:** other classes are unchanged.
+- Where: `tools/registry/leases.ts#startingLeaseBuyoutPricePerAcreCents`.
+- Fix: publish an explicit buyout term.
+- Positive regression: the quote comes from this parcel.
+- Negative regression: another parcel's price change has no effect.
 
-## HQ-03 (Low) - Documented dead helpers have advisory callers
+## LAND-C — Medium [source-verified] — published rent vs bid gate
 
-- **Where:** `src/farmbench/tools/registry/leases.ts` ~1861, ~2103, ~2117; `src/farmbench/tools/registry/observability.ts` ~622-630.
-- **Fix:** Update docs to "advisory quote".
+- Where: `land-auctions.ts#bid_on_land_auction` vs `get_land_auctions`.
+- Fix: publish the exact reserve used by the gate.
+- Positive regression: display equals `suggestedBidCents`.
+- Negative regression: below-reserve still refuses.
 
-## HQ-04 (Low) - Private constants cited as public
+## LAND-D — Medium [source-verified] — parcel↔field invariant gap
 
-- **Where:** `src/farmbench/engine/lease-engine.ts` (`SOIL_RENT_MULTIPLIER` etc. are private aliases; `LEASE_AUCTION_PRICING` is public).
-- **Fix:** Cite the public table or export the aliases.
+- Where: `state/invariants.ts#assertLand`.
+- Fix: assert field existence, acreage and feature parity.
+- Positive regression: parcel features imply field features.
+- Negative regression: mismatched acres throw.
+
+## LAND-E — Low [source-verified] — advisory-only land quotes
+
+- Where: `drainageAssessmentCents`, `seedProductionContractCents`, `practicePremiumCentsPerAcre`, `leaseEarlyTerminationCents`, `leaseImprovementCompensationCents`.
+- Fix: label `advisory: true` or wire settlement.
+- Positive regression: an advisory quote posts nothing.
+- Negative regression: a settling tool posts once.
+
+C-class economics are not established; no fixed-seed run was authorized.

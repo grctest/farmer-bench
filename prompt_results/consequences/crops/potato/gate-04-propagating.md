@@ -1,19 +1,12 @@
 # Gate 4 — Propagating (potato)
 
-Verdict: **Partial (source-verified function).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Harvest/rotation, shared cellar. |
-| Handler | `rotationPathogenPressure` (`crop-quality.ts:1685`), `potatoBlightPressure` (`agronomy.ts:1487`), `binMixingSpoilageShare`. |
-| Engine mutation | Rotation factor; blight pressure. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | `fieldHistory`, cellar lots. |
-| Observation/alert | Not traced. |
-| Recovery | Blight spray. |
-| Buyer/disposal gate | Grade downgrade. |
-| Ledger/NAV | Not traced. |
-| Source symbol | `rotationPathogenPressure`, `potatoBlightPressure`. |
-| Evidence class | source-verified. |
+- Solanaceous rotation: `solanaceousSuccessorPressure` (`src/farmbench/engine/crop-quality.ts`) and `refinedRotationQualityFactor` carry late-blight/PVY/blackleg pressure across the three-year potato rotation interval.
+- Shared cellar: `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts`) prices a rotten lot damaging its neighbours.
+- Weed seedbank (`advanceWeedSeedbank`, `src/farmbench/engine/soil.ts`) carries to successors.
+- Next-season plow obligation: `PLOW_OBLIGATION_HISTORY_MARKERS.potato` (`src/farmbench/engine/field-history.ts:785`) is resumed by `plowObligationResumeDecision` (`src/farmbench/engine/scheduler/carry-over.ts`), holding a paused follower plant.
+- Shared machines/crew: crop-scoped machines are capacity-bound.
+- Adjacency alone spreads nothing (`OFF_FARM_SPREAD_SCOPE`).
 
-Potato shares a solanaceous host group; a tight rotation raises blight/PVY pressure.
+Evidence: source-verified.

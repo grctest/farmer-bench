@@ -1,15 +1,18 @@
 # Stage 5 — Zero-GDD fallback
 
-Question: freeze a March day (no GDD); does `q_day` stay finite via the unweighted thermal sum/count instead of collapsing to zero?
+Question: on a frozen March day with no GDD, does `q_day` stay finite via the unweighted thermal sum/count instead of collapsing to zero?
 
-## What the source shows
+## What works
 
-- `accumulateQualityTick` always adds `clampQuality(thermalQuality)` to `running.thermalUnweighted` and +1 to `weight.thermalCount`, independent of GDD (`src/farmbench/engine/spatial/kernels.ts:263-266`).
-- `closeDayCell` (`kernels.ts:283-287`): for the thermal channel it uses `sum / thermalW` when `thermalW > 1e-9`, else `thermalUnweighted / thermalCount` when samples exist, else 0. So on a zero-GDD day (base 10 °C crop, frozen March) the thermal channel is the unweighted mean rather than 0/0.
-- The unweighted arrays are per-entry (`GridFieldEntry.thermalUnweighted/thermalCount`, `grid.ts`-adjacent entry type in `grid-tick.ts:169-180`), persisted in `GridTickSnapshot` and restored by `restoreFieldGrid` (`grid-tick.ts:1470-1520`), so the fallback survives replay.
-- `gddTick` is 0 when the mean temperature is at or below the base temp (`grid-tick.ts:832-838`), which is exactly the frozen-March case.
-- If no samples at all exist for a cell, the thermal mean is 0 and the product is 0 by design (`kernels.ts:276-277` doc).
+- **source-verified** `accumulateQualityTick` adds `thermalQuality * gddTick` to the weighted thermal sum and always adds `thermalQuality` to `thermalUnweighted` plus one `thermalCount` (`kernels.ts:214-226`).
+- **source-verified** `qualityChannelMean` for `thermal` divides by the thermal weight when it is > 1e-9, otherwise by `thermalCount` from the unweighted sum (`kernels.ts:234-248`), so a zero-GDD day yields the mean thermal quality, not 0.
+- **source-verified** `thermalFallbackUsed` (`:251-253`) reports the fallback and the close records `thermalFallbackCells` in its receipt (`grid-tick.ts:1390-1396`).
+- **source-verified** the unweighted thermal arrays survive snapshot/restore (`grid-tick.ts` snapshot fields; `lat.md/spatial-realism.md#Grid snapshots`).
 
-## Verdict
+## Gaps
 
-**PASS structurally.** The fallback cannot divide by zero and preserves the unweighted mean across persistence. I could not run the frozen-March probe under the batch rules, so the numeric result is not re-probed; the code path is complete and correct by inspection.
+- A day with zero GDD but also zero accumulated ticks would return thermal 0 (no count); that cannot happen for dirty cells because every processed cell increments the count.
+
+## Fix
+
+None.

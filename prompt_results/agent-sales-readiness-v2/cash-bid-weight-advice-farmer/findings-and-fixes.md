@@ -1,60 +1,46 @@
-# Findings and fixes - cash-bid-weight-advice farmer
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. All findings are source-verified; no runtime probes were run. Line numbers are from this checkout.
+Severity: **High** = blocks or mints value; **Medium** = reachable but wrong or
+unobservable; **Low** = advisory/provenance/evidence debt.
 
-Summary: Critical 0 / High 1 (F03-1) / Medium 1 (F03-2) / Low 3 (F03-3, F03-4, F03-5).
+## F1 (Low) — Cash-bid and weight routes are advisory-only
 
-## F03-1
+- **Where:** `src/farmbench/tools/registry/market-rhythm.ts#marketRhythmToolEntries`
+  (`action: 'bid'`, `action: 'weight'`), backed by
+  `src/farmbench/engine/market-rhythm.ts#cashBidCents` and `#weightClassAdvice`.
+- **Observed:** both branches return the input state unchanged; they mutate no
+  inventory, cash or standing. `lat.md/events-markets.md` documents them as
+  advisory, but under this audit's rule an advisory-only helper is a finding.
+- **Fix:** keep them read-only (a bid must not move cash) but make the read
+  connective: return a pre-built `place_limit_order` argument set (crop, lotId,
+  quantity, limit = bid) so the advisory can be executed in one step, and label
+  it `advisory: true`.
 
-- **Severity: High**
-- **Title: the cash bid is advisory noise with no execution path and is not labelled non-executable**
-- **Evidence class: source-verified**
-- **Location:** `src/farmbench/engine/market-rhythm.ts#cashBidCents` (268-291); consumers `src/farmbench/tools/registry/market-rhythm.ts:115,152-170`; sale settlement `src/farmbench/tools/registry/markets-tool-sell-spot.ts` and `src/farmbench/engine/markets.ts#sellSpotLot`.
-- **Why it matters:** the persona's edge is "read the bid, decide to sell", but no sale handler consumes the bid: `sell_spot` settles at the close. An agent that sells when the bid is above the close still receives the close. The tool description says "noisy daily cash bid" and `bidBasis` explains the anchor, never that it cannot be executed.
-- **Exact fix:** either (a) add an execution path that fills at `cashBidCents` for a named buyer/lot with the bid persisted and gated like a limit fill, or (b) relabel it explicitly as a non-executable informational index in the description and payload (`executable: false`, `settlePriceSource: 'market-close'`). Option (b) matches the documented advisory design.
-- **Positive regression:** after a bid above the close, the payload states `executable: false` (or a sale pays the bid).
-- **Negative regression:** a caller price is still rejected and settlement never exceeds the engine quote.
+## F2 (Medium) — Weight advice is unpriced at the sale outlet
 
-## F03-2
+- **Where:** `src/farmbench/engine/market-rhythm.ts#weightClassAdvice` →
+  `registry/market-rhythm.ts` (`enablingTool: 'send_to_processing'`).
+- **Observed:** the advice says `sell` but publishes no expected payout;
+  processing prices are state-derived elsewhere
+  (`src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`,
+  `#cullSettlementCents`), so the agent must guess whether selling pays.
+- **Fix:** include the herd's current cull/processor quote in the `weight`
+  result (reuse `src/farmbench/tools/livestock/registry-livestock.ts#cullQuoteForHerd`
+  and the processor acceptance readout), and name the exact tool + arguments.
 
-- **Severity: Medium**
-- **Title: weight-class advice has no economic channel**
-- **Evidence class: source-verified**
-- **Location:** `market-rhythm.ts#weightClassAdvice` (294-309); tool `tools/registry/market-rhythm.ts:173-268`; no consumer in `livestock-processing.ts`.
-- **Why it matters:** the advice returns a class and label (plus a `send_to_processing` hint on sell) but does not affect processing price, eligibility or slot capacity. Following "sell" versus "wait" changes nothing economically beyond the agent's own choice.
-- **Exact fix:** feed the weight class into processor settlement as a documented finish premium/discount or slot eligibility and echo the applied class on the receipt; otherwise label it purely advisory in the docs and payload.
-- **Positive regression:** a target-class herd receives a documented price or eligibility difference versus a light-class herd.
-- **Negative regression:** an unknown species still returns `VALIDATION_ERROR` and no price is fabricated.
+## F3 (Low) — No committed signal-vs-naive sale artifact
 
-## F03-3
+- **Where:** `docs/reference/scripted-year-baseline.json` lens set.
+- **Observed:** the execution path is deterministic, but nothing committed shows
+  a bid/advice-timed sale outperforming an untimed one.
+- **Fix:** add a paired lens through
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`
+  (arm A parks a limit at the bid, arm B sells at the prior close) and regenerate
+  the reference artifact.
 
-- **Severity: Low**
-- **Title: read-only `bid`/`weight` routes do not signal non-executability**
-- **Evidence class: source-verified**
-- **Location:** `tools/registry/market-rhythm.ts` bid branch (79-172) and weight branch (173-268).
-- **Why it matters:** both return the input state unchanged; an agent may assume a successful bid call placed or reserved something.
-- **Exact fix:** add `mutated: false` / `executable: false` to both payloads and say so in the tool description.
-- **Positive regression:** the payload contains `executable: false`.
-- **Negative regression:** the state object is identical after the call.
+## Non-findings (checked, no defect)
 
-## F03-4
-
-- **Severity: Low**
-- **Title: the bid draw (and the report step draw) omit the year index**
-- **Evidence class: source-verified**
-- **Location:** `market-rhythm.ts#cashBidCents:283-289` (`uniform(seed,'markets.report', state.clock.day, 'bid:<crop>', 0)`) and `#reportStepBps:84` (day only).
-- **Why it matters:** the same crop gets identical noise on the same day of every year, and - more than the advisory bid - every year repeats the identical report shock on real prices.
-- **Exact fix:** include the year (or an absolute day `yearIndex * 365 + day`) in both coordinates, ideally through one shared helper, and pin it with a test.
-- **Positive regression:** day 100 differs between year 0 and year 1.
-- **Negative regression:** the same seed/year/day reproduces exactly.
-
-## F03-5
-
-- **Severity: Low (premise correction, not a code defect)**
-- **Title: limit orders DO have a live executor**
-- **Evidence class: source-verified**
-- **Location:** `market-system.ts#settleLimitOrdersNight` (1685+), called at `market-system.ts:559`.
-- **Why it matters:** the prompt's suspect seam says `place_limit_order` is intent-only. The executor exists and fills at the authoritative quote (`quoteCents >= limitCents`, then `sellSpotLot(..., quoteCents, ...)`), so later audits should not repeat the stale claim.
-- **Exact fix:** none in code; correct any audit/design text that calls limit orders intent-only.
-- **Positive regression:** a resting order whose quote crosses its limit fills and posts cash at Night.
-- **Negative regression:** a crossing order expires with a notice and no cash.
+- Bid is anchored to a real close/lot quote and seeded on `markets.report`.
+- Weight advice is threshold-driven, not constant.
+- `place_limit_order` moves no cash; `settleLimitOrdersNight` executes at the
+  canonical quote.

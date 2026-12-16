@@ -1,0 +1,14 @@
+# Causal-chain matrix — apple orchard
+
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 for bearing/removal), `realism_v1` for weather seams, runtime **not re-probed**. Profile `apple`: 900 chill, dormancy days 350–70 (wrap), thinning 100–160, bearing age 4, biennial 0.18, target load 65%, establishment 1,800,000¢/ac, prune 24,000, thin 32,000, 20,000 lb/ac at 45¢/lb.
+
+| Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Baseline: establish, prune/thin annually, harvest at bearing age | None | Block + NAV structure | Yield factor near profile | None | Care stamps and history persist | Normal paid care | Status shows bearings and windows | Fruit lot at book value | Establishment/sale post once | source-verified |
+| Neglected: skip a bearing-year prune | Omitted care | No stamp | ×0.85 at harvest; overdue alert | None | Factor drag persists via stamp | Paid prune next window | `perennial:prune` alert | Lower lot value | Care cost once | source-verified |
+| Delayed: thin after the 100–160 window | Late care | Rejected by `inWindow` | Load stays high → overload penalty | None | Load persists | Thin next year | Window alert | Lower grade | No charge on rejection | source-verified |
+| Severe/repeated: overload + biennial carry-over | Thin above 65% or skip | Load penalty | `×(1 − min(0.25, Δ×0.005))` then `×0.82` biennial | None | History ≤4 persists | Paid thin, partial | Status load/target | Lower yield/grade | Bounded 0.6–1.2 | source-verified |
+| Cross-entity: move disease from one block to another | Diseased predecessor | `diseasePressurePct` recorded | Replant succession pressure at establishment | `orchardReplantSuccessorPressure` only | Pressure persists | Establish elsewhere | Status disease pressure | Lower factor | No in-season spread | source-verified (F2) |
+| Year-boundary: skip harvest in a bearing year | No harvest order | No lot | `recordBlockSkippedYear` marker; no carry cost | None | Marker persists; block remains NAV asset | Harvest next year | Status shows skip history | No cash, no penalty | No phantom revenue | source-verified |
+| Attempted recovery: paid prune/thin/harvest/sell | Paid actions | Stamps/load fixed | Bounded factor improvement | None | Residual history | Per-acre costs once | Status | Improved lot | Posted once | source-verified |
+| Attempted bypass: `plant_crop` with `apple`, advisory yield inflation, relabel liened lot, remove at undepreciated cost | Invalid action | Rejection | None | None | Block unchanged | None | Error code | No sale; `INVALID_SALE`/lien refusal | No mint | source-verified |

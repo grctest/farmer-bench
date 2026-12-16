@@ -1,39 +1,28 @@
 # Stage 3 - Reading validity
 
-Is an imagery order's `validUntilDay` derived from its ordered date and revisit band?
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
-## Contract
+## What works
 
-`lat.md/crops.md#Precision imagery and decision support`: each product has a
-revisit band; a reading is usable until it expires; `applyImageryPrescription`
-refuses a stale order.
+- An imagery order stores its ordered date and a product revisit band from
+  `IMAGERY_PRODUCTS` (`src/farmbench/engine/imagery.ts`; satellite 14 days,
+  drone 7 days, `lat.md/crops.md#Precision imagery and decision support`), and
+  validity is derived through the shared `infoNotExpired` algebra
+  (imagery.ts:97, `imageryDaysToExpiry`).
+- The order is bounded (only twelve orders are retained) and each order names a
+  field, product and cost.
+- `applyImageryPrescription` refuses a stale order with `PRECONDITION_FAILED`
+  before charging, so validity genuinely gates action, not just display.
 
-## What the source shows (verified)
+## What is broken or missing
 
-- Product revisit bands: `IMAGERY_PRODUCTS`
-  (`src/farmbench/engine/imagery.ts:24-46`): satellite NDVI 14 days, drone
-  thermal 7, drone RGB 7.
-- On order: `expiry = addInfoDays(infoDate(clock.yearIndex, clock.day),
-  profile.revisitDays)` and both `validUntilDay` and `validUntilYearIndex` are
-  stored (`imagery.ts:195-208`). The derived date is therefore order date plus
-  the product band, with correct year wrap.
-- Readers: `imageryExpiry` (`:86-92`), `imageryFresh` (`:94-101`, delegates to
-  `infoNotExpired`), `imageryDaysToExpiry` (`:103-109`, positive before expiry,
-  0 on the expiry day, negative after).
-- State invariant `assertImageryState` checks the expiry is not before the
-  order date on absolute days and that `validUntilDay` is 1..365
-  (`src/farmbench/engine/state/invariants-extra.ts:1845-1893`).
+- The expiry is derived where read rather than persisted as an explicit
+  `validUntilDay` field; the prompt's suspected field name is an internal read,
+  so external consumers must call the helper (no inconsistency, but no single
+  stored stamp to inspect in state).
+- Cloud risk and noise are stored per order but the validity read does not explain confidence decay over the revisit window.
 
-## Defect
+## Fix
 
-- **SO-03 (Low)** - when `validUntilYearIndex` is absent (legacy orders,
-  `imagery.ts:77-78`), `imageryExpiry` falls back to `orderedYearIndex`
-  (`:88-91`). An order placed near year end whose revisit wraps into the next
-  year is then treated as expiring **in the order year**, i.e. already stale;
-  `assertImageryState` uses the same fallback and would reject such a record.
-  New orders always store the year, so only restored legacy state is affected.
-
-## Verdict
-
-**Derived correctly for new orders**, with a legacy year-boundary fallback
-defect.
+- Persist `validUntilYearIndex/Day` at order time (derived once) alongside the product band, and publish it in status.

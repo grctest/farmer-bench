@@ -6,6 +6,40 @@
 
 Partially supported - a guardian-dog herd gets a Protection tab with the predation band, protection share and recovery steps, a species-chore card for the walk, yard repair and yard water, and the herd page correctly withholds every sale verb, but the yard state, walk freshness, guardian assignment, predator controls and bite liability have no guided card, and `manage_predation` is Manual-only.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/animals/08-guardian-dogs.e2e.ts` · 14 expected · 1 unexpected · 0 flaky · 245 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| A dog with a stale walk provides zero cover and the UI says so | gap holds | gap: GD-04/GD-06 - walk freshness is never projected: the player sees the aggregate protection share without the walk stamp or days of cover, one GUARDIAN_WALK_STALE code hides the yard/water prerequisites, and a walk pays no credit unless the dog already has its own predation seam [assertion: Error: expect(locator).toBeVisible() failed] |
+| A bad yard fails closed and penalizes welfare | gap holds | gap: GD-01 (High) - yardSiting (secured, sheltered, water) is stored on the herd but not published, so a persistently unsecured yard is invisible; a range-housed dog with no structure is permanently unprotectable and only the chore that failed shows [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unfit or dead dog cannot be assigned | gap holds | gap: GD-03 and GD-06 - there is no assignment picker at all: assign_guardian lives only in the Manual manage_predation form, even that carries no fitness metadata, and dead guardian ids consume the assignment cap with no unlink tool [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dog has no saleable product and every sale attempt is refused | gap holds | gap: GD-05 and Gate 8 (partial) - the no-sale claim is a static note on the guardian Protection tab, which the opening flock does not even offer; a working dog can still be sold through the generic live-head outlet and no sale attempt teaches it with a refusal receipt and a dispose path [assertion: Error: expect(locator).toBeVisible() failed] |
+| Predation losses reach the protected herds and their sale value | gap holds | gap: GD-07 and Gate 4 (pass to protected herds and disease/liability; neighbour spread documented as a gap) - predation risk is not projected per protected herd in the desk and the Protection panel is not in the sheep or opening tab set [assertion: Error: expect(locator).toBeVisible() failed] |
+| A bite liability posts once and survives reassignment | gap holds | gap: GD-02 - bite liability is only a journal notice: the readout and the Night poster use different triggers, and no card shows the amount, the incident or that it persists through reassignment [assertion: Error: expect(locator).toBeVisible() failed] |
+| A replacement does not restore a dead dog's protection for free | gap holds | gap: no replacement flow exists, so the protection reset and its cost cannot be shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| The walk receipt shows the freshness and the herd cover; a sale attempt is refused in… | gap holds | gap: the generic chore receipt carries no walk freshness and no cover per herd [assertion: Error: expect(locator).toBeVisible() failed] |
+| The assignment picker disables unfit or stale-walk dogs with the reason visible, and… | gap holds | gap: no assign-guardian action exists in the Guided catalog, so there is no dog picker with fitness reasons and no cover-before/after preview [assertion: Error: expect(locator).toBeVisible() failed] |
+| Feed and water are bounded, unit-labelled and defaulted to the reserve gap | gap holds | gap: the feed form has no bounded kg or L inputs and no reserve-gap default - only the herd target is offered [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dog page at 360 px has no horizontal overflow and 44 px action targets | UNEXPECTED FAIL | Error: expect(received).toBe(expected) // Object.is equality · Expected: "WORKING_DOG_LIMIT_EXCEEDED" · Received: "TOOL_FAILED" · 242 \| ]); (artifact: ux_playwright/.campaign/artifacts/chunk-003/consequences-animals-08-gu-cdae3-w-and-44-px-action-targets-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-003/consequences-animals-08-gu-cdae3-w-and-44-px-action-targets-/error-context.md) |
+| Axe reports no serious/critical violations with the assignment and liability dialogs… | gap holds | gap: the surface has serious axe violations (color-contrast) and there is no assign-guardian card and no liability card to open [assertion: Error: no serious or critical axe violations] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The dog page at 360 px has no horizontal overflow and 44 px action targets` fails before its gap marker: Error: expect(received).toBe(expected) // Object.is equality · Expected: "WORKING_DOG_LIMIT_EXCEEDED" · Received: "TOOL_FAILED" · 242 | ]);.
+
+
+
+### Notes
+
+- Buying 6 beef head through the turn API is refused with `TOOL_FAILED` -> `VALIDATION_ERROR` -> `INVARIANT_VIOLATION: farm state embeds 6 catalog object reference(s)`; reproduced on a fresh server with no browser.
+- The 360 px test expects `WORKING_DOG_LIMIT_EXCEEDED` but receives `TOOL_FAILED`; the same mismatch appears on the feedlot, layer, broiler, sheep, swine and guardian-dog specs, so the cap refusal is not reachable behind the invariant.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the baseline: dog ids, head, health, care ages, last walk stamp, yard siting, assigned protected herds, predator controls, owner fatigue and mortality debt.

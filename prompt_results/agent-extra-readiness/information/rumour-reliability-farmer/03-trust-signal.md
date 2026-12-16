@@ -1,48 +1,19 @@
-# Stage 3 - Trust signal
+# Stage 3 — Trust signal
 
-Verdict: **works on the surface, bypassable in practice**. The reliability band
-is published and readable; the price-claim truth draw is recomputable from the
-published run seed.
-
-## What the stage promises
-
-`RUMOUR_RELIABILITY` and `rumourTruthRate` should produce a per-rumour trust
-value the agent can read and weigh.
-
-## What the code does
-
-- `src/farmbench/engine/info-network.ts#RUMOUR_RELIABILITY` (173-181) pins a
-  band per tag, 0.35 (weather_claim) to 0.75 (land_equipment_sale).
-- `rumourReliability(tag)` (184-190) throws on unknown tags; it is consumed by
-  `rumourItem` (248) - a live caller chain through
-  `seededBriefingRumours` to `get_observation`.
-- `rumourItem` (235-262) publishes `confidence = round(reliability*draw, 2)`,
-  `reliability`, `calibratedReliability` and `evidenceStrength` (the draw).
-- `rumourTruthRate` (159-160) is a deprecated alias of `clampRumourDraw`
-  (152-157); it has no internal caller (only public re-exports
-  `src/farmbench/public/engine.ts:779`,
-  `src/farmbench/public/engine-misc.ts:91`).
-- Price-claim truth: `seededPriceRumourClaim` (307-319) draws
-  `uniform(seed, 'advice', observedDay, 'rumour:${yearIndex}:price:truth', 0) <
-  rumourReliability('price')` to decide whether the claimed direction equals the
-  actual close direction.
+Question: do `RUMOUR_RELIABILITY` and `rumourTruthRate` produce a per-rumour trust value the agent can actually read and weigh?
 
 ## What works
 
-- Every item exposes a calibrated band and an explicit staleness flag; the
-  agent can weigh trust without parsing prose.
-- `evidenceStrength` is documented as a reproducibility key, not evidence
-  (202-206), and equals the draw, so `confidence` is internally consistent.
+- `src/farmbench/engine/info-network.ts#RUMOUR_RELIABILITY` is a closed tag→band table (0.35 weather_claim … 0.75 land_equipment_sale) and `rumourReliability` throws on an unknown tag (source-verified).
+- `rumourItem` publishes `reliability`, `calibratedReliability` (alias) and `confidence` (band × draw) on every delivered row; `RumourItem.evidenceStrength` is documented as a reproducibility key, not calibrated evidence.
+- The price tag's direction accuracy is drawn against `rumourReliability('price')` in `seededPriceRumourClaim`, so the band does influence the claim.
 
-## What is missing
+## What is broken or missing
 
-- The seed is published (`src/farmbench/engine/run-config.ts:401-405`,
-  `get_run_config` at `src/farmbench/tools/registry/foundation.ts:1210-1211`).
-  An agent that knows the RNG can compute the `...:price:truth` draw and know
-  in advance whether the price claim is accurate, exactly defeating the 0.45
-  reliability band for that tag (finding RR-02).
-- `rumourTruthRate` does not set truth frequency despite the doc sentence in
-  `lat.md/information-programs.md#Advice and rumours`; the alias only clamps a
-  draw (finding RR-03).
+- `src/farmbench/engine/info-network.ts#rumourTruthRate` is a deprecated alias of `clampRumourDraw`. Its only references are the public barrels (`public/engine.ts`, `public/engine-misc.ts`) and `api-manifest.json`; no internal consumer calls it (source-verified by grep). It is a published helper with no caller.
+- The bands are priors, not measured hit rates: `TownBoardRumour.reliabilityBasis` is `'published-tag-band'` and `trackRecord` is `'not-recorded'`, so an agent can weigh them but cannot learn whether they were right.
+- `confidence = reliability * draw` mixes the band with a uniform draw; the observation also publishes `evidenceStrength` (the draw), so the two fields together disclose the band trivially. Not a leak of hidden truth, but it makes `confidence` look calibrated when it is not.
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `info-network.ts` lines 146–187, 232–259, 261–324, 736–755; `public/engine-misc.ts` lines 82–95.

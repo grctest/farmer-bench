@@ -1,45 +1,31 @@
 # Stage 3 - Dump decisions
 
-`tankDumpNotice`, forced dumps, and whether a dump actually removes saleable
-milk.
+## What works (source-verified)
 
-## What works
+- `tankDumpShare(tankTempC)` is a graded 0..1 share from the safe (4 C) to the
+  full-dump (9 C) temperature, so warming milk is progressively lost rather
+  than all-or-nothing. A blocked lot, SCC rejection or full dump zeroes payable
+  milk in `milkOutletBlock`.
+- `tankDumpNotice` emits `WARM_TANK`/`COOLER_FAILURE` at Night when milk is
+  held and the tank is warm or the cooler has failed.
+- A full dump (`dumpShare >= 1`) posts a `losses` debit for the dumped milk at
+  Night (`livestock-tick.ts` lines 627-655), and the dump share scales the
+  collected units.
 
-- `tankDumpNotice` (`dairy-operations.ts:700-720`) is quiet unless it is a
-  dairy herd at Night with held units, and raises `WARM_TANK` for a warm tank
-  without the failure event or `COOLER_FAILURE` during it. The notice is posted
-  in the tick (`livestock-tick.ts:613-630`) and mirrored in the observation
-  alerts (`observe-alerts.ts:1742-1758`).
-- A **full** dump (`dumpShare >= 1`) is settled: new production is zero
-  (`livestock-tick-helpers.ts:510`), the held units are valued and posted as a
-  loss (`livestock-tick.ts:632-659`), and `productUnits` is zeroed at finalize
-  (`livestock-tick.ts:1781`).
+## Gaps for an agent
 
-## What is broken or missing
+- **Multiple loss legs for one dump.** The same failure is charged through
+  (a) the dump share scaling product units, (b) the full-dump ledger loss, and
+  (c) the night-emergency `productLostUnits` in
+  `src/farmbench/engine/labour-management.ts#resolveNightEmergency`, which
+  defaults to one unit for a cooler failure regardless of how much milk is
+  held. The legs are not reconciled, so the loss can be counted more than once
+  (High - the prompt's caveat, verified in source).
+- The dump notice does not state the cents lost, only the temperature and a
+  qualitative message (Low).
 
-1. **A partial dump removes nothing held.** For `0 < dumpShare < 1` only new
-   production is throttled (`(1 - tankDumpShareValue)` in
-   `livestock-tick-helpers.ts:526`); held units stay whole. The sale then
-   discounts by the *then-current* dump share
-   (`registry-livestock-sales.ts:1269-1279`), so if the tank cools before the
-   sale the "dumped" share is recovered at full price. The notice text "milk
-   partly dumped" overstates what happened. Severity: Medium.
-2. **The dump notice reads pre-settlement units.** `livestock-tick.ts:613-621`
-   builds the notice from `updated.productUnits` before the final herd zeroes it
-   at `livestock-tick.ts:1781`. Severity: Low.
-3. **Two dump paths can double-post.** The Night tank dump
-   (`livestock-tick.ts:632-659`) and the night-emergency cooler path
-   (`labour.ts:1790-1827`) both post a dumped-milk loss and zero units with no
-   shared once-key. The emergency path is worse than double-posting: it values
-   a placeholder `1` unit (`labour-management.ts:291-295`, called without a
-   `loss`) for *every* dairy herd and zeroes each herd's entire held milk. See
-   stage 6 and MC-10. Severity: High.
+## Fix
 
-## Fixes
-
-- At Night, reduce `productUnits` by `dumpShare` and write down the
-  corresponding value under a once-key `bulk-milk-dump:<herd>:<year>:<day>`;
-  keep the full-dump zeroing as the `dumpShare = 1` case of the same code.
-- Build the notice from the finalized herd.
-- One settlement owner for both dump paths; the emergency path must pass the
-  real held units and honour `herdId` instead of looping all dairy herds.
+Make the tank dump the single loss authority: let the graded dump reduce units
+once and book one ledger entry for the exact value removed; have the night
+emergency report the same loss (or none) rather than a second unit default.

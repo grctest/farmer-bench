@@ -1,35 +1,31 @@
-# Stage 1 - Orientation: does the agent see cap headroom and strike status before acting?
+# Stage 1 - Orientation
 
-## Design intent
-
-The agent should know the ancillary phase cap, the remaining season headroom and its strike status before it starts farming the cap
-(`lat.md/enterprise-economics.md#Ancillary income`).
-
-## What the code does
-
-- `get_observation` (`src/farmbench/engine/observe.ts#buildObservation`, `:3336`) has no ancillary field: grep for `ancillary` in
-  `observe.ts` returns nothing. The owner block only carries fatigue/stress and `ownerHoursUsed/Budget` (`:3946-3955`).
-- `get_owner_status` (`src/farmbench/tools/registry/observe.ts:1695-1710`) returns `ownerStatusPayload` - hours worked, fatigue, stress, band -
-  not the ancillary allowance or cap.
-- The cap and remaining headroom are returned only *after* a settlement, in the tool result data (`finance.ts:2931-2948`, `:3095-3112`).
-- Strike state lives in `SessionOperatorTelemetry.phaseLocks` (`src/farmbench/runner/dispatcher.ts:555-625`), which is operator telemetry, not a tool result; the agent
-  sees `phaseLockRecovery` only inside a `LIMIT_REACHED` rejection (`dispatcher.ts:1248-1260`).
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-Notices are visible in the observation once emitted (`ANCILLARY_DOMINANCE` notice, `src/farmbench/engine/finance-system.ts:61`, appended at `finance.ts:3052`), and the
-settlement result is self-describing.
+- `record_ancillary_income` is a provider-visible finance tool (order 59,
+  `M/A/E`, finance.ts:2746-2752) and its description states that phase/season
+  caps truncate gross income (finance.ts:2747-2751).
+- Successful calls return `phaseCapCents`, `remainingPhaseCapCents`,
+  `seasonIncomeCents`, `seasonCapCents`, `remainingSeasonCapCents`,
+  `dominanceTripped` and `dominanceBlocked` (finance.ts:3204-3220), so cap
+  headroom is visible after each call.
+- A dominance notice is emitted once per phase when the ceiling is reached
+  (finance.ts:3153-3170).
 
 ## What is broken or missing
 
-The agent cannot see the cap, headroom or strike count before calling (F5). It has to reason from prior results or docs, and a near-lockout is invisible until the
-third rejection.
+- Cap headroom and strike status are not visible *before* the call: no
+  observation field or read tool publishes `extendedSystems.ancillary` or the
+  phase cap table. The agent learns the cap only from a prior result.
+- The three-strike lock state is in dispatcher session telemetry
+  (`sessionOperatorTelemetry`, runner internals), not in the observation the
+  agent reads.
 
-## How to fix
+## Fix
 
-Add an `ancillary` block to the observation (cap per phase, recorded this phase, season total, remaining season cap, dominance flag) and a `strikes` summary from
-`session.failureCounts`/`lockedCalls` (or expose `sessionOperatorTelemetry` through a read tool). Both are already computed in the dispatcher.
-
-## Runtime status
-
-Not re-probed.
+- Surface `ancillaryIncome: { phaseCapCents, seasonIncomeCents,
+  remainingSeasonCapCents, dominanceBlocked }` in the observation (or
+  `get_owner_status`) and include phase-lock state in the round-budget advisory.

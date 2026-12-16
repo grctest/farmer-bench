@@ -1,48 +1,20 @@
-# Stage 4 - Refill
+# Stage 4 — Refill
 
-Does the water action restore the reserve once with a real cost, and can it be repeated
-under a unique id?
+Question: does the water action restore the reserve once with a real cost, and can it be repeated under a unique id?
 
-**Verdict: YES for cost and idempotency, with two consistency defects.**
+## What works
 
-## Source path
+- **source-verified** `manage_bees action=water` hauls `quantityL` at `colonyWaterHaulCostCents` (2 cents/L, capped at 300 L per call), posts a balanced `utilities`/`cash` entry, checks cash, and refuses an inactive colony.
+- **source-verified** the posting carries an idempotency key `colony-water-haul:<year>:<day>:<colonyId>:<actionId>`, so a repeat on the same day is `ALREADY_APPLIED`, while a new `actionId` (or a new day) allows another haul - idempotent and repeatable.
+- **source-verified** the haul is a direct-charge chore with apiary chore capacity accounting.
 
-`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesWater`
-(lines 434-560), reached by `manage_bees action=water`
-(`registry-livestock-bees.ts`, line 210).
+## Gaps
 
-- Cost: `colonyWaterHaulCostCents(quantityL)` at `WATER_HAUL_CENTS_PER_L = 2`
-  (`src/farmbench/engine/bees.ts`, lines 160-164), capped at 300 L (600 cents), posted as
-  `utilities` debit / `cash` credit with a once key (lines 529-538).
-- Idempotency: key `colony-water-haul:<year>:<day>:<colonyId>:<actionId|default>`
-  (lines 486-492); a repeat with the same key returns `ALREADY_APPLIED` before any posting
-  (lines 493-509).
-- Capacity: `newWater = min(300, (waterL ?? 0) + quantityL)` (line 523).
-- Guards: active colony, worker chore capacity (`beeChoreBlocked(state, 'water', ...)`),
-  funds, quantity bounds.
+- **source-verified** `costCents` is computed from the requested `quantityL`, but the stored water is `min(maxWaterL, current + quantityL)` (`registry-livestock-bees-actions.ts:525`). A near-full tank charges for litres it cannot hold (prompt caveat confirmed).
+- There is no automatic water source (pond, trough, stream) for the apiary - every litre is hauled at a flat rate regardless of water proximity, even though a `water_point` site is scored as nearby water.
+- The price is a flat constant, not tied to distance or source.
 
-## Defect 1 - implicit reserve is dropped
+## Fix
 
-The engine consumes from `waterL ?? 4` (`consumeColonyWater`, `bees.ts`, line 130) but the
-refill adds to `waterL ?? 0` (line 523) and the status readout shows `waterL ?? 0`
-(`registry-livestock-bees.ts`, line 196). Hauling 1 L to a never-watered colony takes it
-from an effective 4 L to 1 L. This is HWS-02.
-
-## Defect 2 - paying for water that is not delivered
-
-The cost is computed from the requested `quantityL`, not from the headroom
-`min(quantityL, 300 - current)`. A colony at 295 L that requests 100 L pays 200 cents and
-receives 5 L. This is HWS-03.
-
-## Repeatability
-
-A second haul on the same day succeeds only with a different `actionId`; without one the
-default key blocks it. That is a deliberate idempotency choice, but it means the same-day
-repeat is controlled by an opaque caller string rather than by need, and multiple hauls can
-be charged against a nearly full tank under distinct ids.
-
-## References
-
-- Design intent: `lat.md/livestock.md#Apiary`.
-- Source: `src/farmbench/engine/bees.ts#colonyWaterHaulCostCents`,
-  `src/farmbench/engine/bees.ts#WATER_HAUL_CENTS_PER_L`.
+- Charge on `newWater − current` (the litres actually added), or refuse a request above remaining capacity with the max.
+- Credit free/natural refill when the colony sits near a water body or a filled trough, using the geography basis already computed at placement.

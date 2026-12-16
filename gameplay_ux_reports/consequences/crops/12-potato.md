@@ -6,6 +6,30 @@
 
 Partially supported - the root-lot storage passport already names the 4-10 °C band, a cure sentence and the 10-30 day window, and a blight pest chip exists, but the potato field card, cure forecast, cellar 30-day loss projection, machine binding and processor/food-hub/CSA gate are missing, and the harvest gauge talks about drying tubers like grain.
 
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/12-potato.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 222 s · server default seed, Guided Farm, slot 3
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| Guided Farm reads as plain language | verified | passed in 2.7 s |
+| Expensive action previews before confirm | verified | passed in 3.4 s |
+| Turn result visible in the journal | verified | passed in 3.3 s |
+| Field card shows blight pressure and frost risk | gap holds | `text /blight/i` never renders on the Crops desk - "Field conditions" is there, but a fresh farm has no blight chip and no frost row tied to tuber loss |
+| Cellar card shows days held, temperature, 30-day loss | gap holds | `text /30-day loss/i` not found; the structure list and `LOT PASSPORT` render |
+| Sample or bruised lot earns less at every outlet | gap holds | `region /grade matrix|outlets/i` not found on the Storage desk |
+| Cure, sort and cool-cellar recovery charged once | gap holds | `text /residual damage/i` not found; no recovery record reconciles one charge |
+| Rotation pressure, cellar state and plow obligation survive | gap holds | `text /plow obligation/i` not found; the Rotation timeline renders |
+| Cure days bounded 10-14 with the 13-16 °C band | gap holds | `text /13-16 °C/` not found; "Bins & dryer" renders but there is no cure-days control |
+| Cellar temperature and humidity bounded | gap holds | no `spinbutton /temperature/i` exists on the Storage desk |
+| Machine scope reason in text | gap holds | the harvest dialog offers `Planter (8-row)` enabled - no crop-scope disable or reason |
+| 30-day loss labelled estimate, settled grade | gap holds | `text /estimate/i` not found on the Storage desk |
+| 360 px overflow and axe | gap holds | no horizontal overflow at 360 px, but axe reports a serious `label-content-name-mismatch` on the Storage desk |
+
+- **New truth** - the cellar board passes the 360 px overflow check but fails axe with a serious `label-content-name-mismatch`; the report only asked for the check, not the violation.
+- **New truth** - the harvest dialog lists `Planter (8-row)` as an enabled machine for potatoes, so the crop-scope mismatch is reachable from a normal harvest, not only through a generic digger.
+- **New truth** - on a fresh farm the Crops desk shows "Field conditions" but no blight text at all, so the pest chip the report credits appears only once a potato field exists.
+
 ## What the prompt asks for
 
 - See the stand honestly: field id, stage and GDD toward 1,350, seed-piece lot, hilling and spray history, bound planter and harvester, cellar lots, plow obligation and opening NAV.

@@ -1,152 +1,67 @@
-# Findings and fixes
+# Findings and fixes - sunlight and day length
 
-Severity-ranked, source-only findings for the sunlight/day-length lens. No runtime
-probe was run.
+Severity-ranked, source-verified unless labelled otherwise. No runtime probe.
 
----
+## Critical
 
-## L-1 - [Critical] Winter wheat cannot mature inside the 365-day scored year
+### C1. The only light-sensitive crop cannot mature in one crop year, so photoperiod/vernalization are inert
 
-**Where:** `src/farmbench/catalog/data/crops/winter_wheat.json` (planting window Aug
-25-Oct 5, harvest window Jul 5-20 with `year_offset: 1`, GDD target 1650) plus
-`src/farmbench/engine/phenology.ts#stageForStandGdd` and
-`src/farmbench/engine/agronomy.ts#quarterlyCropGdd`.
+- Evidence: `lat.md/crops.md#Crop development` records that winter wheat is the
+  only light-sensitive (long-day) crop and that "in-year maturity on seed 1
+  remains unreachable"; the prompt's Critical caveat repeats it.
+  `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` is
+  600 h and the long-day gate requires `WINTER_WHEAT_CRITICAL_DAY_HOURS`
+  (source-verified in `agronomy.ts#quarterlyCropGdd`), while the calendar is a
+  365-day March-February year.
+- Impact: the light-paced tech tree has no settleable outcome in the scored
+  horizon; an agent that plants winter wheat cannot reach harvest.
+- Fix: recalibrate the winter-crop requirements (chilling hours, critical day
+  length, planting window) so a fall planting matures within 365 days on a
+  typical seed, or explicitly mark winter wheat as a non-harvestable cover/forage
+  in-year with a field-status flag and price it accordingly. Add a light-driven
+  counterfactual lens (`COUNTERFACTUAL_LENSES` in
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts`) that varies
+  photoperiod/vernalization and asserts a positive delta.
 
-**What happens:** Winter wheat is the only crop with `vernalization_included: true`,
-so it is the only crop that exercises the vernalization and photoperiod gates. A run
-starts Jan 1 and ends Dec 31. Planting happens in the fall of the run year; harvest is
-scheduled for July of the following year. The stand can never reach `mature` before the
-year ends, so the light-gated cycle never yields revenue. There is also no
-light-driven counterfactual test proving what the gate is worth.
+## Medium
 
-**Exact fix (choose one, in order of preference):**
+### M1. Solar radiation modifies GDD for one response class only
 
-1. Add a benchmark-mode spring-plantable vernalizing cereal (or allow winter wheat to
-   be spring-planted in the benchmark ruleset) whose harvest window is inside the same
-   year, so the gate can complete and be scored.
-2. If the two-year cycle is intentional, score winter crops over a two-year horizon and
-   say so in the run configuration, rather than silently ending the run before harvest.
-3. Add a counterfactual test in `tests/unit/engine/` that runs the same seed with
-   `WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY = 0` (day-neutral) and asserts a different
-   flowering day and GDD trajectory.
+- Evidence: `src/farmbench/engine/agronomy.ts#quarterlyCropGdd` passes the
+  solar input only in the `long_day` branch (lines 1387-1389); other classes
+  accumulate pure thermal GDD. `src/farmbench/engine/phenology.ts#solarGddModifier`
+  is otherwise general.
+- Fix: supply the solar input for every class with class-specific sensitivity
+  from `SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS` (day-neutral can use a small
+  value), or state in the readout that solar pacing is winter-wheat-only.
 
-**Positive regression scenario:** a vernalizing crop planted in-window reaches
-`mature`, is harvestable, and its harvest day moves when the photoperiod sensitivity
-is changed.
+### M2. Photoperiod context is not exposed to the agent
 
-**Negative regression scenario:** a day-neutral crop's harvest day is unchanged when
-photoperiod sensitivity is changed, proving the gate is scoped.
+- Evidence: no tool output includes response class, critical day length or the
+  current photoperiod factor; the field observation shows stage and GDD only.
+- Fix: add `photoperiodResponseClass`, `criticalDayLengthHours`,
+  `dayLengthHours` and `photoperiodFactor` to the stand readout in
+  `src/farmbench/engine/observe-views.ts`, labelled `advisory-projection`.
 
----
+## Low
 
-## L-2 - [High] Solar GDD scaling is passed only for long-day stands
+### L1. Two constants for one chilling requirement
 
-**Where:** `src/farmbench/engine/agronomy.ts#quarterlyCropGdd` call site (passes
-`{ seed, solarMj: weather.solarMj }` only when
-`#photoperiodResponseClassForStand(...) === 'long_day'`), with
-`#SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS` (long_day 0.15, day_neutral 0.1) and
-`src/farmbench/engine/phenology.ts#solarGddModifier`.
+- Evidence: `WINTER_WHEAT_CHILLING_HOURS` in `agronomy.ts` and
+  `VERNALIZATION_REQUIRED_CHILLING_HOURS` in `phenology.ts`.
+- Fix: derive one from the other (or import the phenology constant).
 
-**What happens:** `cropSolarForDay` accepts any response class, and a day-neutral
-sensitivity is published, but no day-neutral stand ever receives a solar input. Solar
-radiation therefore paces only winter wheat, which cannot be harvested in-year (L-1).
-For every harvestable crop, development is temperature-only.
+### L2. Latitude basis undisclosed and 0.03 N off the anchor
 
-**Exact fix:** In `quarterlyCropGdd`, always build the solar input from the realized
-daily solar (`{ seed, solarMj: weather.solarMj }`), and keep only the vernalization and
-photoperiod gates conditional on `long_day`. `cropSolarForDay` already selects the
-class sensitivity. If the current behavior is intentional, delete the `day_neutral`
-sensitivity entry and document solar as winter-wheat-only so the capability is not
-advertised as general.
+- Evidence: `DAYLIGHT_LATITUDE_DEG` (42) vs `AMES_ANCHOR.latitudeDeg` (42.03).
+- Fix: use the anchor constant and publish it in the field status.
 
-**Positive regression scenario:** corn on a fixed seed with solar halved accumulates
-at most 10% less GDD (day_neutral sensitivity 0.1), and winter wheat is unchanged.
+## Checked and working
 
-**Negative regression scenario:** a stand with zero solar input still accrues thermal
-GDD (the modifier floors at 1 - sensitivity, never zero).
-
----
-
-## L-3 - [Medium] Observation publishes winter-wheat vernalization/photoperiod numbers for every crop
-
-**Where:** `src/farmbench/engine/observe-views.ts` field blocks: `vernalizationFraction`
-uses `WINTER_WHEAT_CHILLING_HOURS`, and `photoperiodFactor` uses
-`WINTER_WHEAT_CRITICAL_DAY_HOURS` / `WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY` regardless of
-crop.
-
-**What happens:** A day-neutral crop (most of the catalog) shows a vernalization
-fraction and a photoperiod factor that no engine path applies to it
-(`quarterlyCropGdd` gates them on `long_day`). An agent can plan around a response that
-does not exist.
-
-**Exact fix:** Gate both fields on the stand's response class
-(`photoperiodResponseClassForStand`), or publish them with
-`applied: false` plus the reason, and use the crop's own requirement when one exists
-instead of the winter-wheat constant.
-
-**Positive regression scenario:** winter wheat shows a fraction and factor that match
-the applied GDD scaling; corn shows no photoperiod field (or `applied: false`).
-
-**Negative regression scenario:** a day-neutral crop's GDD is bit-identical with and
-without the published factors.
-
----
-
-## L-4 - [Medium] `get_climate` exposes no day length, solar, GDD or base temperature
-
-**Where:** `src/farmbench/tools/registry/advanced-systems.ts#getClimate`.
-
-**What happens:** The prompt's orientation stage names `get_climate`, but the tool
-returns only the regime, history and catalog definition. The light facts exist in the
-observation (`observe-views.ts`) and forecast tools, not here, so an agent that trusts
-the tool name is blind to its whole edge.
-
-**Exact fix:** Add a `growingConditions` block to `getClimate` (or add a
-`get_growing_conditions` read) with `dayLengthHours`, `latitudeDeg`, `solarMjToday`,
-`solarAnchorGapMj`, and per-stand `baseTempC`/`upperTempC`/`gddFraction`/
-`photoperiodApplied`. It is a read-only projection; no state change.
-
-**Positive regression scenario:** `get_climate` on a fixed seed returns the same
-`dayLengthHours` as `dayLengthHours(clock.day, AMES_ANCHOR.latitudeDeg)` and the same
-`solarMjToday` as the weather view.
-
-**Negative regression scenario:** an empty farm returns the climate fields with no
-stand rows and does not throw.
-
----
-
-## L-5 - [Low-Medium] `photoperiodFactor` ceiling differs by call site
-
-**Where:** `src/farmbench/engine/phenology.ts#effectiveGddForDay` (`allowCeiling`),
-`src/farmbench/engine/agronomy.ts#quarterlyCropGdd` (ceiling only when solar is
-present), `src/farmbench/engine/crop-zones.ts` (no ceiling), and the observation read
-(no ceiling).
-
-**What happens:** The same helper can return a factor above 1 or be capped at 1 for
-the same day length. The observed number can therefore disagree with the applied one.
-
-**Exact fix:** Make `allowCeiling` a required, explicit argument at each call site,
-and publish the applied factor (not a recomputed one) in the field block.
-
-**Positive regression scenario:** the observation's `photoperiodFactor` equals the
-factor multiplied into GDD for that stand and day.
-
-**Negative regression scenario:** with the ceiling disabled, a 15-hour day returns exactly 1.
-
----
-
-## L-6 - [Low] Two constants for one chilling requirement
-
-**Where:** `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` and
-`src/farmbench/engine/agronomy.ts#WINTER_WHEAT_CHILLING_HOURS`.
-
-**What happens:** Both are 600 today. A future change to one silently changes field
-status but not the gate (or vice versa).
-
-**Exact fix:** Have `agronomy.ts` re-export the phenology constant (like it already
-re-exports the photoperiod constants) instead of deriving its own.
-
-**Positive regression scenario:** changing the phenology constant changes the gate, the
-observation fraction and the zoned path together.
-
-**Negative regression scenario:** no behavior change at the current value.
+- `gddForDay` is real daily thermal time with base and upper cutoff.
+- `stageForGdd`/`stageForStandGdd` drive stage state that gates kill, pest and
+  harvest windows.
+- `vernalizationProgress` and `photoperiodFactor` gate the long-day crop in the
+  live tick, with cumulative chill persisted.
+- `solarGddModifier` is called in the live degree-day path for the long-day
+  class.

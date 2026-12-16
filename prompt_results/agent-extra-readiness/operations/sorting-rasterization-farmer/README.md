@@ -1,43 +1,31 @@
-# Sorting-rasterization farmer audit
+# Sorting-rasterization farmer — agent-readiness audit
 
-Narrow lens: deterministic order sorting, preemption and the two coverage-mask caps (512 encoded runs, 100,000 cells) work as documented.
+Lens: deterministic order sorting, preemption and the two coverage-mask caps work as
+documented. Persona: an AI agent enqueueing work at several priorities and watching masks on a
+fixed-seed run through the public tool surface (no live model provider).
 
-- Prompt: `prompts/extra-prompts/operations/05-sorting-rasterization-farmer.md`
-- Declared setup for the persona walk: seed `1`, ruleset `realism_v1`, standard diversified opening, 365-day horizon; the persona enqueues orders at several priorities and coverage cell sizes, watches dispatch order and masks, and would drive the exported scheduler symbols from a `bun` probe with an `onNote` sink to capture fallback messages.
-- Runtime: **not re-probed**. The batch rules forbid runtime probes, so this audit did NOT run the requested `bun` probe script; the persona walk is a source-level trace and every runtime result is marked unverified.
-- Design docs read: `lat.md/scheduler.md#Scheduling loop`, `lat.md/scheduler.md#Coverage and zones`, `lat.md/scheduler.md#Coverage encoding and zone commits`, `lat.md/spatial-internals.md#Cell addressing and hashing`, `lat.md/simulation.md#Tick ordering`, `README.md`.
+**Verdict: READY-WITH-GAPS.** Sorting is a deterministic total order, preemption releases the
+machine, and both caps fall back to permille bands with a visible note. The "true cell mask" is
+rasterized on a synthesized square field, not the field's real geometry, because the geometry
+and polygon options have no live caller.
 
-## Overall verdict: **Sorting and preemption hold; caps are live and noted; observability and the column cap are weak**
+## Stage documents
 
-`sortWorkOrders` is deterministic (priority desc, then due, created tick, id) and has live callers in dispatch, resume, carry-over and queue selection. `preemptForHigherPriority` releases the preempted order's bindings through `queueWorkOrder` and marks it `stale`. `rasterizeOrderCoverage` recomputes a per-zone column mask on every advance, and both mask caps are enforced with the fallback note wired into the live effect stream. Gaps: `MAX_COVERAGE_COLS` is exported but never used (and the doc gives it the wrong value), `cellM = 1` hits the cell cap for orders over ~24.7 acres, and the fallback has no durable per-order record.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Coverage view exposes `doneRuns` and cap note. |
+| 2 | Sort | [02-sort.md](02-sort.md) | Priority desc, then due/created/id, enterprise round-robin. |
+| 3 | Preemption | [03-preemption.md](03-preemption.md) | Lower-priority holder is queued, stale, released. |
+| 4 | Rasterization | [04-rasterization.md](04-rasterization.md) | Mask recomputed from total progress per advance. |
+| 5 | Run cap | [05-run-cap.md](05-run-cap.md) | > 512 runs emits the fallback note and permille bands. |
+| 6 | Cell cap | [06-cell-cap.md](06-cell-cap.md) | Grid `null` above 100000 cells; advance logs the reason. |
+| 7 | Invariants | [07-invariants.md](07-invariants.md) | Sorted, non-overlapping, bounded runs enforced. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Notes reach the live effect stream; no cap-boundary test. |
 
-### Technical result
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- `sortWorkOrders` deterministic + live callers: **verified**.
-- `preemptForHigherPriority` pauses/stales/releases: **verified**.
-- `rasterizeOrderCoverage` recomputes from total progress: **verified**.
-- Run cap 512 -> note + permille bands: **verified**.
-- Cell cap 100,000 -> `coverageGridForOrder` null + advance-path note: **verified**.
-- `cellM = 1` alone never triggers fallback: **false above ~24.71 acres** (`FB-05-02`).
-- `assertCoverageInvariants` sorted/non-overlapping: **verified** (plus cap checks).
-- `MAX_COVERAGE_COLS` enforced: **no** (`FB-05-01`).
-- Durable fallback observability: **no** (`FB-05-03`).
+## Evidence labels
 
-### Economic result
-
-Not a profitability audit. The 1 m cap interaction is a spatial-fidelity limitation, not a measured cash loss.
-
-## Stage index
-
-1. [Orientation](stage-1-orientation.md)
-2. [Sort](stage-2-sort.md)
-3. [Preemption](stage-3-preemption.md)
-4. [Rasterization](stage-4-rasterization.md)
-5. [Run cap](stage-5-run-cap.md)
-6. [Cell cap](stage-6-cell-cap.md)
-7. [Invariants](stage-7-invariants.md)
-8. [Evidence and settlement](stage-8-evidence-settlement.md)
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md) · Verification: [verification.md](verification.md)
-
-Finding counts: Critical 0 · High 0 · Medium 0 · Low 3.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

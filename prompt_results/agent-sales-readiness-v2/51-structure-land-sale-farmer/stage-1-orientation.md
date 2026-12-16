@@ -1,18 +1,19 @@
 # Stage 1 - Orientation
 
-Question: does `buildObservation` surface parcels, structures, growing crops and any sale tool before a decision?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (parcel rows ~1864), `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/tools/registry/structures.ts#structuresToolEntries`, `src/farmbench/tools/registry/leases.ts#leasesToolEntries`.
 
 ## What works
 
-- `buildObservation` publishes `assetSales` with owned parcels (`parcelId`, `acres`, `quoteCents`, `basisCents`, `netCashCents`, `enablingTool: sell_land`) and structures (`id`, `resaleValueCents`, `condition`, `enablingTool`) (`src/farmbench/engine/observe-views.ts:1405-1455`).
-- Growing crops are visible through field/stand observation and through the land-sale rejection payload (`standStage`, `clearedStands`), so an agent can see what blocks a sale.
-- `get_structure_status` (`src/farmbench/tools/registry/infrastructure.ts:448-450`) gives per-structure condition/service state, and `get_lease_status` covers parcels.
+- Field/parcel observations expose parcels with tenure, acres, rent and market value, plus the parcel sale quote: `parcelSaleNetCashCents(quote)` with `enablingTool: 'sell_land'` (`observe-views.ts:1864-1866`).
+- Structures are visible through the structure records and the `sell_structure` entry, which is also listed as a profit opportunity (`profit-opportunities.ts:348-350`, `:471`).
+- Growing crops are visible on the field observation (stand, stage, valuation kind), so an agent can see the block before attempting a sale.
 
-## What is broken or missing
+## What is broken
 
-- The structures slice names `enablingTool: 'get_structure_status'` - a read-only tool - rather than the actual sale tool `sell_structure`. An agent following the enabling tool cannot sell. See FB-51-01.
-- The parcel slice truncates to `SALES_SLICE_LIMIT` after sorting; with many parcels, some sale candidates are not shown (bounded observation is by design, but worth noting).
+Nothing at the orientation stage. The observation shows the net quote but not the growing-crop block; the block is only discovered by calling `sell_land`.
 
 ## Fix
 
-Set `enablingTool: 'sell_structure'` for the structures slice (optionally listing the status tool separately).
+Optionally publish `blockedByCropStand` beside the parcel sale quote so the refusal is visible before the call.

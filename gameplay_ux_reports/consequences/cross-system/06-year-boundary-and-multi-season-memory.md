@@ -6,6 +6,38 @@
 
 Partially supported - the Finance desk reopens an itemized carryover ledger with a NAV delta table, the Work Orders and Integrity desks surface paused orders, and a season recap exists at season end; but there is no New Year briefing, no source-year attribution, no carried-versus-advisory split and no per-item enabling action, and the carryover record is a bounded, silently truncated engine blob.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/06-year-boundary-and-multi-season-memory.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 245 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every carried item names its source year, current effect and enabling action | gap holds | gap: rows are labelled by path only ("Money · Loan · Principal") - no source year, source record id, current effect or enabling action is carried [assertion: Error: expect(locator).toBeVisible() failed] |
+| Advisory projections are visually and verbally distinct from persisted damage | gap holds | gap: no projection chip or "does not change your farm" note separates advisory rows from persisted ones - rows are grouped only as money/count/state/other [assertion: Error: expect(locator).toBeVisible() failed] |
+| No carried field resets silently at day 365 | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Year-boundary carry-over' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--673b4-resets-silently-at-day-365-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--673b4-resets-silently-at-day-365-/error-context.md) |
+| The closing and opening NAV reconcile on one basis | gap holds | gap: the "Opening change" table compares two finance projections from the same observation - a projection cross-check, not a closing-to-opening reconciliation with bucket deltas linked to records [assertion: Error: expect(locator).toBeVisible() failed] |
+| A carried obligation posts once, with no duplicate charge | gap holds | gap: no payable row shows a once-only boundary posting or a duplicate-charge guard, and no interest-saved preview exists - gate 9 confirms postUncoveredObligation posts once per year through the once-keyed ledger [assertion: Error: expect(locator).toBeVisible() failed] |
+| A carried hold or quarantine still refuses a sale in the new year | gap holds | gap: the briefing shows no carried hold or quarantine and no refused outlet - there is no carried-hold banner anywhere, although gate 8 confirms a carried disease, withdrawal or hold still blocks the sale gate [assertion: Error: expect(locator).toBeVisible() failed] |
+| The briefing filters by section, source year and carried versus advisory without hiding… | gap holds | gap: there is no New Year briefing and no section, source-year or carried-versus-advisory filter - the Records dialog filters by search and kind only [assertion: Error: expect(locator).toBeVisible() failed] |
+| A payment amount is bounded to the outstanding principal, defaults to the full balance… | gap holds | gap: no payable payment dialog previews the interest saved or bounds the amount to the principal - obligations are a flat deadline row list [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every pre-boundary fix dialog shows current value, cost, expected reduction and… | gap holds | gap: no rip, prune, treat, pay or renew dialog is offered with current value, cost, expected reduction and residual carry [assertion: Error: expect(locator).toBeVisible() failed] |
+| The New Year briefing has no horizontal overflow at 360 px and every row action is a 44… | gap holds | gap: there is no New Year briefing with row actions, so its 44 px targets cannot be verified [assertion: Error: expect(locator).toBeVisible() failed] |
+| Axe reports no serious or critical violations on the briefing and the payable wall | verified | passed end to end |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `No carried field resets silently at day 365` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('heading', { name: 'Year-boundary carry-over' }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The `Year-boundary carry-over` heading is absent from the desk.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A carried ledger, not a fresh start: every legacy item with its source year and its current effect.

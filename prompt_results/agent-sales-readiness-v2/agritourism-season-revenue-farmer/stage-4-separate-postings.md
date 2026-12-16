@@ -1,35 +1,20 @@
 # Stage 4 - Separate postings
 
-Do the owner-hour conflict and the balanced labour posting settle separately from the
-revenue?
+- Status: **works**, with a Medium capacity gap.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `hostAgritourism` ledgers (`diversified-enterprises.ts:578-603`), `src/farmbench/engine/ancillary-income.ts#ownerHourConflict` (83), `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState`.
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, host `harvest_dinner`
-  with enough heads to exceed the 8 owner-hour daily cap, and inspect the ledger legs for
-  the revenue and labour memos.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (source-only).
+## What works
 
-## Source symbols inspected
+- Revenue posts `cash` debit / `other_income` credit.
+- Labour posts `custom_work` debit / `cash` credit - a second, balanced entry, so the net cash is revenue minus labour and the two effects are separable in the journal.
+- Standing is adjusted on the neighbour through `adjustNeighbourStanding`.
 
-- `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` :539-564 (owner-hour
-  cap), :573-604 (two balanced postings), :611-619 (event record).
-- `src/farmbench/engine/ancillary-income.ts#ownerHourConflict` :87-94; callers
-  `src/farmbench/engine/custom-job-market.ts:381` and
-  `src/farmbench/tools/registry/finance.ts:2779`.
-- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`
-  :150-190.
+## What is broken
 
-## Verdict: works
+- Owner hours are only checked against a private daily constant (`MAX_AGRITOURISM_OWNER_HOURS_PER_DAY`), not against the farm's shared owner-hour budget (`ownerHoursForState`/`ownerHourConflict`). Agritourism can therefore consume owner time already committed to field work without a conflict.
+- The labour leg debits `custom_work`, an income account, rather than a labour expense account.
 
-- The event books revenue and labour as two separate balanced entries: cash debit /
-  `other_income` credit for revenue, then `custom_work` debit / cash credit for labour
-  (`hostAgritourism` :579-604). Cash is rebalanced from the ledger afterwards.
-- The owner-hour cap is enforced on the aggregate of the day's hosted events against the
-  published 8-hour budget (:539-564), and the shared `ownerHourConflict` helper is live in
-  the custom-work and ancillary paths, so the farm's owner hours are one budget.
-- The labour cost must be affordable before hosting (`INSUFFICIENT_FUNDS`, :576-578).
-- The event record persists `revenueCents` and `labourCostCents` separately (:611-619).
+## Fix
 
-No defect found in this stage.
-
-Findings: none.
+Charge the owner hours through the scheduler capacity authority (`ownerHourConflict` against `ownerHoursForState`) and debit `labor` instead of `custom_work`.

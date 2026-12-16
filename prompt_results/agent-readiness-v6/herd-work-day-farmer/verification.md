@@ -1,45 +1,29 @@
-# Verification - herd-work-day farmer
+# Verification - herd-work-day-farmer
 
-## What was done
+## Method
 
-- Read the non-test `lat.md/` design docs plus `README.md` and `CHANGELOG.md`.
-- Traced the muster loop in current source from the tool registry through the handler, engine helper, Night pass, observation, ledger and invariants.
-- Re-derived every prior finding; HWD-05 was dropped as resolved, the rest were kept with current evidence.
+- Current source first; design docs as context; prompt notes as leads.
+- Traced registry -> schema -> validation -> dispatcher -> handler -> engine -> Night -> observation -> ledger/NAV -> invariants.
+- Runtime: **not probed** (no dispatcher run, no tests, no check chain, no provider; probe not authorized).
+- Hypothetical run basis: seed `1`, `realism_v1`, default opening scenario, 365 days.
 
-## What was not done (and why)
+## Proved by source
 
-- No `bun test`, no full `check` chain, no `lat check` (re-run rules).
-- No live model provider and no dispatcher probe. Runtime behavior is **not re-probed**.
-- No source, test, catalog, config or `lat.md/` edits; only this target folder was written.
+| Claim | Class |
+|---|---|
+| `schedule` posts cash before any session work | source-verified |
+| Caller skill args are echoed only on rejection | source-verified |
+| Weigh uses species-specific cull weight fallback | source-verified |
+| Drench withdrawal propagates through the sale gate | source-verified |
+| `advanceHerdWorkNight` runs from `createLaborSystem` | source-verified |
+| `bodyConditionScore`/`conditionDrift` have production callers | source-verified |
 
-## Fixed setup record
+## Not proved
 
-Seed `1`; ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`); canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`); 365-day / 1,460-tick horizon (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `#TICKS_PER_CROP_YEAR`). Recorded for a future authorized probe; none was run.
+- Dispatcher success of each herd-work action (runtime).
+- Actual weight/condition changes from a session.
+- Profitability of the muster program.
 
-## Evidence classes
+## Minimal probe (if later authorized)
 
-- **source-verified** - every stage row and finding here.
-- **committed-artifact**, **runtime-probed** - none.
-- **historical** - prior audit ids used only as hints.
-
-## Environment limitations
-
-No mount `EIO` was encountered on the paths read or written.
-
-## Source map
-
-- `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries`
-- `src/farmbench/engine/herd-work.ts#HERD_WORK_KINDS`, `#MAX_HERD_SESSIONS`, `#scheduleHerdWorkDay`, `#runWeighSession`, `#runHoofTrimSession`, `#runDrenchDecision`, `#advanceHerdWorkNight`, `#herdWorkAlerts`, `#recordDirectHerdChore`, `#herdWorkCompletionGate`, `#pruneCompletedHerdSessions`
-- `src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy`
-- `src/farmbench/engine/livestock-husbandry.ts#drenchEfficacy`, `#TREATMENT_PRODUCT_RULES`
-- `src/farmbench/engine/livestock-health.ts#recordTreatment`, `#withdrawalTicksRemaining`
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`
-- `src/farmbench/engine/livestock-breeding.ts#DEFAULT_CULL_WEIGHT_KG`, `#defaultCullPriceCentsPerHead`
-- `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (weight/growth block), `src/farmbench/engine/livestock-tick-helpers.ts#bodyConditionScore` caller
-- `src/farmbench/engine/labor-system.ts#runNightDomainPasses`
-- `src/farmbench/engine/state/invariants-extra.ts#assertHerdWorkState`
-- `src/farmbench/tools/registry/animal-care.ts#animalCareEntries` (vaccinate, welfare, track_condition), `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic`
-
-## Not covered
-
-Runtime dispatcher behavior, seed-level profitability and full-year completion were not probed.
+Seed 1, realism ruleset: book a session and never run it; verify cash is debited (HW-01). Then run it and verify the response lacks `ignoredArgs` when `skill` was supplied (HW-02).

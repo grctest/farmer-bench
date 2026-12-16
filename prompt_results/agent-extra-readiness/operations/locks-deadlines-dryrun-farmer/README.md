@@ -1,25 +1,31 @@
-# Locks, deadlines and dry-run farmer - agentic readiness audit
+# Locks-deadlines-dryrun farmer — agent-readiness audit
 
-Narrow lens: **phase locks, deadline visibility and dry-run previews protect the agent** across the public tool surface and the 365-day season.
+Lens: phase locks, deadline visibility and dry-run previews protect the agent. Persona: an AI
+agent provoking the three-strike lock, reading deadlines and previewing actions on a fixed-seed
+run through the public tool surface (no live model provider).
 
-- **Verdict:** all three protections are live and agent-visible: the three-strike lock returns `LIMIT_REACHED` with `lockedUntilPhase` + clearing phase/tick, named deadlines reach the observation with validated enabling tools, and dry-run previews run on cloned state. Three defects were found: an unfaithful (and round-free) `advance_one_day` preview, a documented-but-missing `rest_until_fit` tool, and lock counting that ignores boundary rejections.
-- **Severity counts:** Critical 0, High 0, Medium 1, Low 4. See [findings-and-fixes.md](findings-and-fixes.md).
-- **Evidence style:** source-only (symbol + live-caller chain). No dispatcher or `--seed 1` runtime probe was executed in this batch; runtime behaviour is **not re-probed** (see [verification.md](verification.md)).
+**Verdict: READY-WITH-GAPS.** The three-strike lock returns `lockedUntilPhase`, deadlines are
+published as typed observations, and dry runs clone state and return the original untouched.
+Active locks are not visible before the agent trips them, the lock horizon is a string rather
+than a tick, and dry-run isolation does not cover the mutable grid/rollup context.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md) - deadlines and active locks before acting.
-2. [Tool invocation](stage-2-tool-invocation.md) - documented codes for blocked/locked calls.
-3. [Lock metadata](stage-3-lock-metadata.md) - `lockedUntilPhase` and clearing tick.
-4. [Dry-run support](stage-4-dry-run-support.md) - `toolAcceptsDryRun` admission.
-5. [Dry-run wrapper](stage-5-dry-run-wrapper.md) - `withDryRun` no-live-mutation guarantee.
-6. [Dry-run invoke](stage-6-dry-run-invoke.md) - `invokeDryRun` preview fidelity.
-7. [Observation rebuild](stage-7-observation-rebuild.md) - `buildObservation` after each call.
-8. [Evidence and settlement](stage-8-evidence-settlement.md) - is the protection observable all year.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Deadlines visible; active locks not. |
+| 2 | Tool invocation | [02-tool-invocation.md](02-tool-invocation.md) | Documented codes per blocked call. |
+| 3 | Lock metadata | [03-lock-metadata.md](03-lock-metadata.md) | `lockedUntilPhase: 'next phase'`, per failure key. |
+| 4 | Dry-run support | [04-dry-run-support.md](04-dry-run-support.md) | Domain allowlist, not per-tool safety. |
+| 5 | Dry-run wrapper | [05-dry-run-wrapper.md](05-dry-run-wrapper.md) | `withDryRun` swaps in cloned state/args. |
+| 6 | Dry-run invoke | [06-dry-run-invoke.md](06-dry-run-invoke.md) | Preview digest and changed sections. |
+| 7 | Observation rebuild | [07-observation-rebuild.md](07-observation-rebuild.md) | Deadline slice rebuilt per observation. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Unit coverage exists; no lock/deadline probe. |
 
-## Design sources
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- `lat.md/error-model.md#Tool result codes`
-- `lat.md/tool-domains.md#Dry run`
-- `lat.md/tools.md#Observations`
-- `README.md` (root)
+## Evidence labels
+
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

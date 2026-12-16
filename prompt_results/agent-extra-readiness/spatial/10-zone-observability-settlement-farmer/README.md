@@ -1,38 +1,28 @@
-# 10 — Zone observability & settlement farmer (agentic-readiness audit)
+# Zone-observability-settlement farmer — agent-readiness audit
 
-Lens: **zonal crop lifecycle and per-zone settlement settle each planted zone exactly once under realism** for a 365-day, fixed-seed (`--seed 1`) AI farmer on the public tool surface.
+Lens: zonal crop lifecycle and per-zone settlement settle each planted zone exactly once under
+realism. Persona: an AI agent planting and harvesting a multi-zone field through the tools and
+driving the zone helpers from a bun probe at a fixed seed (no live model provider).
 
-Audit mode: **source-only** (per `_rerun/RULES.md`). No `bun` probe, dispatcher run, full test suite or live model provider was executed; runtime behavior is **not re-probed**. Findings cite file/symbol pairs and their live-caller chains.
+**Verdict: READY-WITH-GAPS.** The fanout planners enumerate each target zone once with explicit skip lines, the agronomy tick advances every zone once, and zone commits are idempotent. Zone-level engine refusals still throw `TypeError` (a harness fault at the tool boundary), and whole-field skips live only in the tool result, not in persisted notices.
 
-## Verdict
+## Stage documents
 
-**Partial.** The zonal lifecycle is real and wired: planting, advancing and harvesting each target exactly one zone, fan-out plans enumerate targets without duplicates, and C-owned zone commits are idempotent through commit bits. The exactly-once *settlement* claim is weaker than documented:
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Zone crop state is visible per zone. |
+| 2 | Plan fanout | [02-plan-fanout.md](02-plan-fanout.md) | Deduped target list with per-zone outcome lines. |
+| 3 | Mixed-field notice | [03-mixed-field-notice.md](03-mixed-field-notice.md) | Skips headlined with codes. |
+| 4 | Plant | [04-plant.md](04-plant.md) | One `plantZone` per planned zone. |
+| 5 | Advance | [05-advance.md](05-advance.md) | `advanceAllZones` maps every zone once. |
+| 6 | Harvest | [06-harvest.md](06-harvest.md) | One `harvestZone` per planned zone. |
+| 7 | Settlement | [07-settlement.md](07-settlement.md) | Commit bit makes completion idempotent. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Exactly-once holds; notices not persisted. |
 
-- `applyZoneCompletion` sets the commit bit and emits `ZONE_COMPLETE` **before** `applyZoneDECommit` can refuse to settle (harvest not ready / PHI / already-standing plant), and the refusal leaves no durable notice;
-- the mixed-field skip notice lives only in the tool response payload, and when **no** zone passes its gate the order books every requested zone anyway;
-- per-zone observation exposes only stage/GDD/status, not crop identity or harvest readiness.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Severity counts: **2 high, 2 medium, 3 low** (see `findings-and-fixes.md`).
+## Evidence labels
 
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) |
-| 2. Plan fanout | [02-plan-fanout.md](02-plan-fanout.md) |
-| 3. Mixed-field notice | [03-mixed-field-notice.md](03-mixed-field-notice.md) |
-| 4. Plant | [04-plant.md](04-plant.md) |
-| 5. Advance | [05-advance.md](05-advance.md) |
-| 6. Harvest | [06-harvest.md](06-harvest.md) |
-| 7. Settlement | [07-settlement.md](07-settlement.md) |
-| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
-| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
-| Verification notes | [verification.md](verification.md) |
-
-## Design context used
-
-- `lat.md/spatial-realism.md#Field zones`
-- `lat.md/engine-support.md#Zone commits and spatial health`
-- `lat.md/crops.md#Crop development`
-- `lat.md/simulation.md#Phase clock`
-- `README.md`
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

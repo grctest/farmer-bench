@@ -1,81 +1,32 @@
-# Findings and fixes - hunting lease / conservation easement
+# Findings and fixes - hunting lease and easement
 
-Severity counts: **High 1 / Medium 1 / Low 2**. Source-verified from the current tree; no
-dispatcher probe was run (`--seed 1` intended, not executed), so no runtime ledger delta is
-claimed.
+Severity: Critical / High / Medium / Low. Every finding cites a file/symbol pair and caller chain. No runtime probe was executed; probe convention `--seed 1`.
 
-Defect classes ranked separately: mint defect, inert gate, dead/missing driver,
-notice-only gate, silent default, caller-supplied authority.
+## High
 
----
+### F67-1 - Repeatable enroll-then-terminate cash mint
+- `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` (`:200-260`) posts the whole prorated annual payment to cash immediately.
+- `#terminateLandEnterprise` (`:342-430`) claws back only `annualPaymentCents × EARLY_EXIT_CLAWBACK_SHARE` (0.2, `:354-356`).
+- The re-enroll guard (`:189-196`) checks only live enrollments, so the same field can be enrolled again right after termination; `expiresYearIndex` is the current year.
+- Caller chain: `landEnterpriseToolEntries` -> `enroll_land_enterprise`/`terminate_land_enterprise`.
+- Effect: each cycle keeps ~80% of the prorated payment; repeating it within one year mints cash without acres staying committed.
+- Fix: claw back the unearned prorated amount plus the penalty, persist a per-field-year terminated marker that blocks re-enrollment, and pay the annual amount at `paymentDueDay` (or in installments) rather than up front.
 
-## F67-01 - High - Mint defect: enroll/terminate cycles repeat the annual payment
+## Low
 
-`enrollLandEnterprise` books a prorated annual payment immediately
-(`src/farmbench/engine/land-enterprises.ts:204-246`) with the once key
-`land-payment:<enrollmentId>`. `terminateLandEnterprise` claws back only 20%
-(:360-366) and deletes the enrollment (:401-413). Enrollment only rejects a field with an
-**active** enrollment (:193-200), and each enrollment id increments
-(:209-211, :274-280), so the once key never repeats. A loop
-`enroll -> terminate -> enroll` on one field nets 80% of the payment per cycle, unbounded
-within the 40-event/record caps (which do not apply because terminated rows are removed).
+### F67-2 - Partial enrollment only scales quality, not worked acres
+- `agronomy.ts:1239` multiplies quality by `croppingAcres / field.acres`; whole-field operations still work the whole field, spending inputs and hours on enrolled acres. Only a fully committed field is skipped (`agronomy.ts:1250`).
+- Fix: fan whole-field work out to the uncommitted zones (the zone ids already exist via `croppingAcresZoneIds`).
 
-Live-caller chain: `enroll_land_enterprise` (`tools/registry/land-enterprises.ts:20-62`)
--> `enrollLandEnterprise` -> ledger; `terminate_land_enterprise` (:64-93) ->
-`terminateLandEnterprise` -> ledger.
+### F67-3 - Clawback preview not published in status
+- `landEnterprisesToolEntries` `get_land_enterprise_status` (`:126`) omits `landEnterpriseClawbackPreviewCents` (`:643-702`).
+- Fix: include it per enrollment.
 
-Fix: persist a per-field/kind/year payment marker and refuse re-enrollment after
-termination in the same year (or claw back 100% inside a minimum holding period).
+## Passing checks (no finding)
 
----
-
-## F67-02 - Medium - NAV double count: the settled annual payment is booked again as an asset
-
-`landEnterpriseNavBucket` (`land-enterprises.ts:736-745`) sums `annualPaymentCents` for
-active enrollments. `scoring.ts:856` feeds it into the `landEnterpriseReceivable` line
-(:979, :1029). The payment already settled to cash at enrollment and the enrollment
-expires in the same year, so there is no receivable left - the same cents count in cash
-and as an asset. After the cash is spent, the phantom asset remains.
-
-Fix: remove the line, or recognize only an actual unpaid receivable with a matching
-ledger balance.
-
----
-
-## F67-03 - Low - Dead field: `paymentDueDay` is published but never read
-
-`LAND_ENTERPRISES` stores `paymentDueDay` (30 for easements, 60 for hunting leases) and
-`publishedLandEnterpriseBands` exposes it (`land-enterprises.ts:63-107`), but the payment
-posts at enrollment and no driver reads the due day. `paymentAuthority: 'enrollment'`
-documents the immediate mode, leaving the day field decorative and able to mislead an
-agent planning around it.
-
-Fix: drop the field or schedule the payment on the due day through a Night driver.
-
----
-
-## F67-04 - Low - Partial enrollment does not commit the field for planting
-
-`enrollLandEnterprise` sets `enterpriseUse` only when the enrolled acres fully consume the
-field (`land-enterprises.ts:247-263`), and planting gates on `enterpriseUse`
-(`tools/registry-work-order-planting.ts:624-632`). A partial enrollment leaves the field
-plantable, so the same acres can carry a stand and an easement payment; enrollment also
-does not check for an existing stand.
-
-Fix: refuse enrollment on a field with a live stand, and gate planting on
-`croppingAcresForLandEnterprise(field) > 0` with a named reason.
-
----
-
-## What already works (not findings)
-
-- Two published bands with named ledger accounts and prorated engine payment
-  (`land-enterprises.ts:63-107, :204-246`).
-- Duty due days, acknowledgement, overdue refusal, Night breach and clawback with notice
-  (`land-enterprises.ts:433-607`; caller `events.ts:1237`).
-- Acre commitment reaches agronomy and zone fanout
-  (`agronomy.ts:1212, :1221-1222, :2061`; `zone-fanout.ts:45, :67`).
-- Status view publishes bands, enrollments, alerts and enrolled/croppable acres
-  (`land-enterprises.ts:697-724`).
-- Termination clears the field and carries any unpaid clawback to `accounts_payable`
-  (`land-enterprises.ts:348-431`).
+- Enrollment posts real cash to named accounts and mutates the field (`:225-260`).
+- Per-acre payment comes from the profile; no caller rate exists (`:200-203`).
+- Acres are consumed by agronomy/zone helpers (`agronomy.ts:1239-1250`, `:2107`; `zone-fanout.ts:38-60`).
+- Duties and alerts reach the agent with an enabling tool (`:604-641`).
+- Termination posts clawback to cash/payable and clears the field (`:342-430`).
+- NAV counts the enrollment once (`scoring.ts:822`).

@@ -1,39 +1,24 @@
-# Verification - term loan
+# Verification and limits — term loan
 
-Source-only audit; runtime **not re-probed**. No test suite, check chain,
-dispatcher probe or live provider was run, per the batch rules.
+## Checked
 
-## Fixed inputs
+- `src/farmbench/engine/finance.ts` (`issueTermLoan`, `serviceDueTermLoans`, `accrueTermLoanInterest`, `settleDueCreditDisbursements`, `repayOperatingLine`), `src/farmbench/engine/credit.ts` (`creditDecision`, `creditRateBps`, `lenderStandingTermFactor`, `recordLoanDefaultConsequences`), `src/farmbench/engine/lender.ts` (covenants, rollover, lien guard), `src/farmbench/engine/finance/lending-night.ts`, `src/farmbench/tools/registry/finance.ts` (`request_credit`, `repay_term_loan`, `refinance_loan`, `get_credit_status`), `src/farmbench/tools/registry/finance-credit.ts`.
+- Shared `lat.md/` finance documents (read once for the whole batch).
+- No repository file outside `prompt_results/entity-readiness/finance/term-loan/` was written.
 
-| Item | Value |
-| --- | --- |
-| Seed | `audit-tl-1` (framing only; no run) |
-| Ruleset | `standard` |
-| Opening scenario | default opening (no term loans, 5,000,000c operating line) |
-| Horizon | 365 days |
+## Not run
 
-## Method
+- No `bun test`, full check chain, model provider or dispatcher probe (no operator authorization). Runtime behavior is **not re-probed**; persona record for a future probe is seed `1`, default ruleset, standard opening scenario, 365-day horizon.
 
-Read the relevant non-test `lat.md/` documents plus root `README.md` and
-`CHANGELOG.md`; re-derived status from current source along registry ->
-availability -> handler -> engine -> Night -> observation -> ledger/NAV ->
-invariants. Claims are labelled source-verified / committed-artifact /
-runtime-probed / historical; none is runtime-probed.
+## Evidence classes
 
-## Files and symbols read
+| Class | Used |
+|---|---|
+| source-verified | All stage claims and findings |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | Prompt notes TL-01..TL-06 (cross-checked, not trusted) |
 
-- `src/farmbench/engine/finance.ts#issueTermLoan`, `#accrueTermLoanInterest`, `#serviceDueTermLoans`, `#settleDueCreditDisbursements`, `#requestEmergencyMicro`, `#termLoanDefaultSettled`
-- `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`
-- `src/farmbench/engine/credit.ts#CREDIT_PRODUCTS`, `#CREDIT_PRODUCT_TERM_DAYS`, `#CREDIT_PRODUCT_CAPS_CENTS`, `#creditDecision`, `#creditRateBps`, `#lenderStandingTermFactor`, `#hasPendingCreditDisbursement`, `#recordLoanDefaultConsequences`, `#pledgedCollateralValueCents`
-- `src/farmbench/engine/lender.ts#COVENANT_CHECK_DAY`, `#COVENANT_THRESHOLDS`, `#checkLenderCovenants`, `#covenantRemedy`, `#lienSaleGuard`, `#borrowingBaseCents`
-- `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `#LENDER_REPUTATION_KEY`, `#reputationTermsMultiplier`, `#recordDefaultReputation`
-- `src/farmbench/tools/registry/finance.ts#get_credit_status`, `#refinance_loan`, `#get_lender_status`, `#get_insolvency_status`, `#repay_operating_line`
-- `src/farmbench/tools/registry/finance-credit.ts#request_credit`, `#pledge_collateral`, `#release_lien`, `#pay_off_lien`
-- `src/farmbench/tools/registry/machinery.ts#buy_machine` (financed path)
-- `src/farmbench/engine/scoring.ts#collectRawSums`, `#assembleNav`, `#computeNav`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts`
+## Confidence
 
-## Limitations
-
-No runtime execution; the amortisation claim is source-only; economics not
-established; 365-day repeatability unverified.
+High on TERM-B (permanent marker) and TERM-D (zero-rate acceptance); medium on TERM-A (intent for lender-approved debt is ambiguous); low on economics.

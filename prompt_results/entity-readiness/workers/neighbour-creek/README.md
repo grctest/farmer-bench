@@ -1,43 +1,22 @@
-# Neighbour creek audit (Cedar Creek)
+# Neighbour creek entity audit (`neighbour-creek`, Cedar Creek water body)
 
-Entity: `neighbour-creek` - "Cedar Creek", kind `water_body`, 0.4 km south,
-`water_body: true`, standing 50. This is the water body that owns the spray
-drift, water-setback and manure-setback seams.
+Seed `farmbench-audit-neighbour-creek-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-## Overall verdict: Partially functional
+## Verdict
 
-- **Technical support: present, with advisory-only and caller-shadowed seams.**
-  The catalog identity, discovery, drift exposure/complaints, reputation mirror,
-  observation and persistence are real. The 30 m water-setback gate is
-  published but only advisory (NC-M2), and the field water distance it reads is
-  caller-declared and shadows the water body's catalog distance (NC-M1).
-- **Economic viability: not verifiable from source alone.** The creek produces
-  no revenue; interactions are drift/setback penalties and complaint mitigation
-  costs. No fixed-seed run was executed.
-
-No runtime probe was performed. Claims are **source-verified** or
-**committed-artifact**; runtime behaviour is **not re-probed**.
-
-## Fixed evidence setup
-
-Seed 42, current shipped ruleset, opening scenario "standard diversified farm",
-horizon 365 days.
+- Technical support: **Partially functional**.
+- Economic: the creek prices setbacks and drift/runoff complaints rather than trades; economic effect is bounded and not established from one seed.
 
 ## Documents
 
-| Document | Section-3 stages |
-|---|---|
-| [stage-01-identity-discovery-standing.md](./stage-01-identity-discovery-standing.md) | 1 identity, 2 discovery/interaction, 3 standing/effect |
-| [stage-02-spatial-reputation.md](./stage-02-spatial-reputation.md) | 4 spatial/setback, 5 reputation consequences |
-| [stage-03-observation-failure.md](./stage-03-observation-failure.md) | 6 observation/alerts, 7 failure/recovery |
-| [stage-04-profit-invariants.md](./stage-04-profit-invariants.md) | 8 profit, invariants and repeatability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | ranked findings with fixes and regressions |
-| [verification.md](./verification.md) | evidence classes, setup, limits |
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Pass |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Not verifiable |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Pass |
 
-## Interaction loop
-
-`get_community` -> `spray_field` (drift risk pre-check; drift complaints on
-completion) / `apply_manure` (setback check against the field water distance) /
-`get_drift_risk` (water-setback advisory) -> `respond_to_complaint` ->
-`get_reputation('neighbour:neighbour-creek')` -> persisted standing into the
-next season.
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

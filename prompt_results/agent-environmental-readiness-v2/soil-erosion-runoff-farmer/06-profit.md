@@ -1,27 +1,27 @@
 # Stage 6 - Profit
 
-Does a fixed-seed 365-day year make erosion and runoff costly, or is the
-externality cosmetic?
+## Assessment
 
-## Evidence
+- Erosion and runoff have three real profit channels: nutrient and organic
+  matter loss (lower yield, more replacement fertilizer), neighbour standing
+  (market terms 0.95-1.05 and complaint response work), and drainage asset
+  condition. All settle through the ordinary ledger and NAV paths
+  (source-verified stages 3-5).
+- The conservation response is priced: no-till/conservation tillage policies
+  carry lower erosion multipliers, cover crops cost seed and passes but build
+  residue and N credit, and a maintained waterway reduces sediment loss.
+- The prompt's implementation note says the published lens remains a
+  starting-pool soil proxy and the three reference seeds are unprofitable
+  (`docs/reference/scripted-year-baseline.json`). So the committed evidence
+  cannot show an erosion-responsive strategy beating a naive one; there is no
+  erosion-specific profit lens (committed-artifact / historical).
+- No fixed-seed 365-day run was executed for this audit.
 
-- `committed-artifact`: the published scripted-year reference is unprofitable
-  on seeds 1-3 (`README.md`; `docs/reference/scripted-year-baseline.json`).
-- `source-verified`: erosion is not cosmetic - it debits soil N/P/K/OM, drags
-  yield through `soilMemoryYieldFactor`, lowers the soil-quality NAV bucket,
-  and drives recurring neighbour complaints with standing debits that raise
-  local terms (the standing band feeds `communityTermsMultiplier`,
-  `src/farmbench/engine/community.ts:150-153`).
-- `source-verified`: the cost is asymmetric and partly avoidable - strip/no-till
-  clear the complaint threshold while conventional/reduced cannot, and paid
-  mitigation is a sunk cost that does not fix the cause.
-- `not re-probed`: no seed was run, so there is no measured profit delta
-  between conventional, strip-till and no-till policies.
+## Assessment of the edge
 
-## Verdict
-
-Inconclusive, leaning "externality is costly". The mechanism prices loss and
-standing, so conservation should pay, but the reference year is unprofitable
-and the complaint calibration makes the penalty near-constant rather than
-responsive. The agent's rational move is no-till plus ignoring complaints,
-which is not the intended "watch, prevent, respond" loop.
+The externality is not cosmetic - it moves pools, yield, standing and cash. But
+an agent optimizing profit under the current readouts will struggle to see the
+erosion cost early enough to act, because (a) bare fields are exempt, (b) the
+rate is not projected per field, and (c) the debit is silent. The first fix
+(exempt bare ground) also matters for the benchmark: it currently rewards
+leaving ground bare.

@@ -1,69 +1,15 @@
-# Findings and fixes
+# Findings and fixes - forged-raster and tool-ref farmer
 
-Ranked by severity. Every finding is source-verified against the current
-checkout; none is runtime-probed.
+Ranked by severity; all evidence source-verified in this checkout. No runtime
+probe was possible (Bun is not installed in this environment).
 
-## F-40-1 (Low) - tool references validate the name but not the action
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F1 | Low | `lat.md/spatial-internals.md#Cell kernels` says `sprayDepositCell` is "advisory-only - no live engine system calls it", but `src/farmbench/engine/spatial/grid-tick.ts:1090` calls it in the default per-cell loop and writes `damage01`, which enters `physicalQuality`; deposits are written on the live path by `src/farmbench/engine/crop-zone-commit.ts:1592`. The claim also predates the default path reading `sprayDeposit`. | Update the lat.md sentence: the kernel is live in the default grid tick (and in the opt-in reserved-kernel seam); state that deposit comes from zone-commit deltas and damage is bounded above 1.5x label. If it really should be advisory, remove the default-path call instead. |
+| F2 | Info | `validateRegisteredToolReference` silently accepts every reference before `installRegisteredToolNames` runs; only the strict variant fails closed. A caller that never imports the registry gets no validation. | Where correctness matters, prefer `validateRegisteredToolReferenceStrict`; document the permissive window in `lat.md/scoring.md#Schema, observation and NAV`. |
 
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: [[src/farmbench/engine/enabling-tool-integrity.ts#validateToolReference]]
-  (enabling-tool-integrity.ts:58-85),
-  [[src/farmbench/engine/enabling-tool-integrity.ts#parseToolReference]]
-  (enabling-tool-integrity.ts:32-43); documented in
-  [[lat.md/tools.md#Tool contracts and perception]].
-- Why: `parseToolReference` extracts `tool action: <value>`, but
-  `validateToolReference` checks only `toolSource.has(parsed.tool)`. A hint
-  such as `manage_bees action: nonsense` validates as ok, so a text-only agent
-  can follow a phantom action.
-- Exact fix: resolve the action against the tool's advertised action set
-  (from the registry entry) and return a new `UNKNOWN_ACTION` reason when it
-  does not resolve; keep `UNKNOWN_TOOL` for the tool itself.
-- Positive regression: `manage_bees action: nonsense` fails validation, while
-  `manage_bees action: feed` passes.
-- Negative regression: a reference with no action still passes on a known
-  tool.
+## What held
 
-## F-40-2 (Low) - empty references pass before the registry is installed
-
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: [[src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReference]]
-  (enabling-tool-integrity.ts:158-171).
-- Why: the pre-install branch returns `ok: true` without the
-  `EMPTY_REFERENCE` check that `validateToolReference` applies. An empty or
-  whitespace reference therefore validates before install and fails after -
-  an order-dependent verdict on an input that needs no registry.
-- Exact fix: run the empty check first (`normalizeToolReference(reference).tool
-  .length === 0` -> `EMPTY_REFERENCE`), then the pass-through.
-- Positive regression: `isRegisteredToolReference('')` is false both before and
-  after installation.
-
-## F-40-3 (Low) - the `sprayDepositCell` documentation contradicts the live call
-
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: [[src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState]]
-  (grid-tick.ts:856-867, import :96);
-  [[src/farmbench/validity/authority-map.ts]] (authority-map.ts:102-110, stale
-  `grid-tick.ts:712`); documented in [[lat.md/spatial-internals.md#Cell kernels]].
-- Why: the design doc says no live engine system calls `sprayDepositCell`, but
-  the default grid tick calls it and writes `damage01` into the quality
-  accumulation. In practice the deposit layer is never seeded by any other
-  module, so deposit and damage stay zero - the outcome the test wants, for a
-  different reason than the doc states.
-- Exact fix: correct the doc and the authority-map line reference, and either
-  document the fixed-point-at-zero behavior or remove the write path if the
-  layer is meant to stay inert.
-- Positive regression: a doc/authority check that the cited line calls the
-  function.
-
-## Notes (not findings)
-
-- `get_grid_status` is read-only and returns the input state on every branch;
-  no summary field is a handler argument.
-- Settlement prices read `state.gridQuality` (`gridQualityFactorFor`), not the
-  live summary.
-- Reinstalling the registry overwrites the module-level name set, so a reload
-  cannot widen validation; the set is process-global, and callers needing
-  isolation can pass an explicit `toolSource`.
+- `get_grid_status` is a read-only projection; no tool schema accepts a grid summary, so a forged summary has no settlement seam.
+- Zone commits and sale pricing read persisted order/lot/grid state.
+- Once registry names are installed, unknown references return `UNKNOWN_TOOL`; validation is pure and the installed set is single-sourced and overwritten on reload.

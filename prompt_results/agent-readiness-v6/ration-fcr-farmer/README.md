@@ -1,30 +1,29 @@
-# Ration-and-FCR farmer (feed-efficiency nutritionist) - agent-readiness v6 re-audit
+# Ration-FCR farmer - FarmBench agentic readiness audit
 
-Persona: an agent whose edge is the ration - phased mixes scored against needs, heat-adjusted intake, bunk-space discipline, and switch penalties managed so every kilogram of feed becomes gain.
+Prompt: `prompts/scenario-prompts/49-ration-fcr-farmer.md` (v6 contract).
+Opening scenario: default starting farm, ruleset `realism_v1`, fixed seed (e.g. `--seed 1`), 365-day / 1,460-tick horizon. No runtime run was executed; runtime behavior is **not re-probed** (probe not authorized).
 
-Fixed setup for every claim: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm" (`buildStartingState`), horizon 365 days. No fixed-seed dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified**, **committed-artifact** or **historical**, as labeled.
+## Overall verdict
 
-## Overall verdict: Partially functional
+**Partially functional.**
 
-- **Technical support: Partially functional.** The feeding loop is live: `manage_livestock action=feed` debits real kg from real lots with integer shares and short-lot rejection, credits the herd reserve, persists the ration card, and the Night herd pass prices completeness, phase misses, sorting waste, bunk crowding, heat intake and ration-switch acidosis; `mix_tmr` builds a persisted TMR lot through a serviceable mixer; water fill/test/treat/thaw/repair run through real infrastructure status; and feed hazards, copper poisoning and material-vector exposure settle into the sale gate. Remaining defects: the "seven-day transition" is a caller declaration that waives the acidosis penalty rather than a staged change; the paid water test accepts caller-declared nitrate/salinity as quality; a declared feed phase can only hurt; and multi-component feeds with fewer kilograms than components debit zero kg for some declared components while still counting them as fed.
-- **Economic result: Not established.** No 365-day run was executed. The mechanics are priced (feed lots, treatment, vet fees, water fees, mixer fuel/wear), but feed-conversion profitability was not measured.
+- Technical support: ration scoring, TMR mixing, feeding, water, growth and minerals are registered and consumed by the herd tick; feed-hazard recognition covers only two SKUs and the feed handler is a private tool-layer function rather than an engine owner.
+- Economic viability: **not established**. Feed cost versus gain is real, but no fixed-seed FCR lane measures it.
 
-## Index
+## Stage documents
 
-| Document | Scope |
-| --- | --- |
-| [01-orientation.md](./01-orientation.md) | Stage 1: orientation reads |
-| [02-mix-design.md](./02-mix-design.md) | Stage 2: ration acquisition, mixing, feeding |
-| [03-weather-water.md](./03-weather-water.md) | Stage 3: heat intake and water |
-| [04-delivery-discipline.md](./04-delivery-discipline.md) | Stage 4: shares, tiers, bunk, waste, transitions |
-| [05-growth.md](./05-growth.md) | Stage 5: growth, weight, condition, detail |
-| [06-hazards.md](./06-hazards.md) | Stage 6: feed hazards, minerals, copper, sale gates |
-| [07-profit.md](./07-profit.md) | Stage 7: profit and repeatability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
-| [verification.md](./verification.md) | Source map, evidence classes, limitations |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Mix design | [stage-2-mix-design.md](stage-2-mix-design.md) | Fully functional |
+| 3 Weather adjustment | [stage-3-weather-adjustment.md](stage-3-weather-adjustment.md) | Fully functional |
+| 4 Delivery discipline | [stage-4-delivery-discipline.md](stage-4-delivery-discipline.md) | Fully functional |
+| 5 Growth | [stage-5-growth.md](stage-5-growth.md) | Fully functional |
+| 6 Hazards | [stage-6-hazards.md](stage-6-hazards.md) | Partially functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
-Finding counts (this re-audit): **Critical 0, High 0, Medium 4, Low 5**.
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Reproducibility: [verification.md](verification.md).
 
-## Prior-audit state
+## Evidence labels
 
-RF-03 is preserved and re-verified as open (hazard recognition is thin). RF-01, RF-06 and RF-07 are confirmed resolved in current source (`feedLivestock` integer component debits and short-lot rejection; `mineralBalancingDose` callers; `assessBunkSpace` consumed in `herdDiscipline`).
+**source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. This folder contains no runtime-probed claims.

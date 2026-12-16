@@ -1,49 +1,36 @@
-# Grain dryer (`grain_dryer`) - individual-entity readiness audit
+# The grain-dryer operator (grain_dryer) - entity readiness audit
 
-Prompt: `prompts/plan-prompt/equipment-35-grain-dryer.md`
-Evidence base: **source-only** (no runtime probe, no test suite, no live model provider).
-Recorded context: seed `gd-audit-2026`, ruleset `standard`, standard opening scenario, 365-day horizon. No run executed.
+**Overall verdict: Partially functional**
 
-## Overall verdict
+| Result | Summary |
+|---|---|
+| Technical support | Batch planning, capacity/fuel per point, safe moisture, equilibrium, 60 C heat damage, mycotoxin threshold, wet-holding clocks, commercial fee alternative and controller automation are source-wired; the dryer asset itself has no acquisition, sale, wear or weather exposure. |
+| Economic viability | Not established: the dryer is a fixed asset the agent cannot acquire or sell, and no fixed-seed drying year was executed. |
 
-**Partially functional.**
+One fixed asset: the `DryerState` grain dryer plus the `grain_dryer_controller` automation asset. Bin handoff and commercial drying are in scope only as drying depends on them. No runtime probe was performed.
 
-Batch planning, the engine bushel cap, calibrated fuel rate, moisture shrink, heat damage, wet-holding, destination capacity/safety, commercial-fee comparison and the Night `grain_dryer_controller` are implemented with live callers. But the `grain_dryer` fixed asset itself has no acquisition, repair/service or disposal tool: `state.dryer` is never created in a standard run, drying runs on the provisional fallback, the controller idles with `AUTOMATION_NO_DRYER`, and the asset is absent from NAV, observation, weather/flood exposure and invariants. There is also no wear/hazard pass.
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: High 1, Medium 2.
 
-Technical support: **partial**. Economic viability: **not established** (no fixed-seed 365-day run).
+## Stage index
 
-## Stage matrix
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-| # | Stage | Verdict | Findings |
-|---|---|---|---|
-| 1 | Identity, catalog and acquisition | Partially functional | **GD-06** |
-| 2 | Capability and compatibility | Fully functional | - |
-| 3 | Best and worst conditions | Fully functional | - |
-| 4 | Settings and calibration | Partially functional | GD-01 |
-| 5 | Operation and capacity | Fully functional | - |
-| 6 | Wear, service and breakdown | Partially functional | GD-05 |
-| 7 | Repair and parts | Partially functional | GD-07 |
-| 8 | Winter, cold and storm exposure | Partially functional | GD-07 |
-| 9 | Crops, livestock and storage interaction | Fully functional | - |
-| 10 | Resale, auction and NAV | Partially functional | GD-06 |
-| 11 | Failure modes and recovery | Partially functional | GD-06, GD-07 |
-| 12 | Profit, invariants and repeatability | Not verifiable | - |
+## Companion documents
 
-Findings: **0 Critical, 1 High, 3 Medium, 1 Low** - see [findings-and-fixes.md](findings-and-fixes.md).
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-## Stage documents
 
-1. [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
-2. [stage-02-capability-compatibility.md](stage-02-capability-compatibility.md)
-3. [stage-03-best-worst-conditions.md](stage-03-best-worst-conditions.md)
-4. [stage-04-settings-calibration.md](stage-04-settings-calibration.md)
-5. [stage-05-operation-capacity.md](stage-05-operation-capacity.md)
-6. [stage-06-wear-service-breakdown.md](stage-06-wear-service-breakdown.md)
-7. [stage-07-repair-parts.md](stage-07-repair-parts.md)
-8. [stage-08-winter-cold-storm.md](stage-08-winter-cold-storm.md)
-9. [stage-09-crop-storage-interaction.md](stage-09-crop-storage-interaction.md)
-10. [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md)
-11. [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md)
-12. [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
-
-Verification and evidence basis: [verification.md](verification.md).

@@ -1,36 +1,29 @@
-# Burn-threshold farmer audit
+# Burn-threshold farmer — agent-readiness audit
 
-Lens: per-cell burn thresholds match the legacy scalars and never mean-dilute partial coverage, across the public tool surface and a 365-day season.
+Lens: per-cell burn thresholds match legacy scalars and never mean-dilute partial coverage.
+Persona: an AI agent applying fertilizer and spray through work orders and comparing a
+half-field high-rate pass with the legacy whole-field result on a fixed-seed run (no live model
+provider).
 
-**Verdict: NOT READY** (2 High, 5 Medium, 2 Low)
+**Verdict: READY-WITH-GAPS.** The scalar and cell paths share one `burnFactorsForSoil` authority, the constants are locked, and per-cell burn does not dilute across unworked cells. The agent cannot see per-cell nutrient/spray/qDay state or the burn receipt, and the zone-detail cell listing labels every field cell as the requested zone.
 
-Evidence policy: source-only audit. No dispatcher probe, app run, full test suite or live model provider was used, per `_rerun/RULES.md`. Every finding cites a file/symbol pair and its live-caller chain; runtime behavior is marked **not re-probed**.
+## Stage documents
 
-## Documents
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Cell geometry visible; per-cell values not. |
+| 2 | Threshold table | [02-threshold-table.md](02-threshold-table.md) | Table consumed by the dashboard, not by math. |
+| 3 | Burn evaluation | [03-burn-evaluation.md](03-burn-evaluation.md) | Per-cell burn, not a field mean. |
+| 4 | Partial coverage | [04-partial-coverage.md](04-partial-coverage.md) | Unworked cells stay neutral 1, not diluted down. |
+| 5 | Live callers | [05-live-callers.md](05-live-callers.md) | Grid tick and scalar agronomy both call it. |
+| 6 | Ruleset gating | [06-ruleset-gating.md](06-ruleset-gating.md) | Grid requires grid ref + zones. |
+| 7 | Damage settlement | [07-damage-settlement.md](07-damage-settlement.md) | Burn lowers qDay and field quality. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Burn receipt computed but not agent-visible. |
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: what the agent can see about cell nutrient/spray state |
-| [stage-2-threshold-table.md](stage-2-threshold-table.md) | Threshold table versus legacy scalar triggers |
-| [stage-3-burn-evaluation.md](stage-3-burn-evaluation.md) | Burn evaluation on a half-covered, over-rate pass |
-| [stage-4-partial-coverage.md](stage-4-partial-coverage.md) | Partial coverage and `workedFraction` |
-| [stage-5-live-callers.md](stage-5-live-callers.md) | Live callers of the burn helpers |
-| [stage-6-ruleset-gating.md](stage-6-ruleset-gating.md) | Ruleset/data-presence gating |
-| [stage-7-damage-settlement.md](stage-7-damage-settlement.md) | Burn/spray damage to quality, yield and NAV |
-| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Evidence a fixed-seed year can produce |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
-| [verification.md](verification.md) | What was verified, what was not re-probed |
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Core reading
+## Evidence labels
 
-- `lat.md/spatial-internals.md#Cell nutrient and spray health`
-- `lat.md/spatial-realism.md#Grid truth`, `#Level of detail`
-- `lat.md/simulation.md#Tick ordering`
-- `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`
-- `src/farmbench/engine/spatial-nutrients-spray-health.ts`
-- `src/farmbench/engine/spatial/grid-tick.ts`
-- `src/farmbench/engine/spatial/kernels.ts`
-
-## Headline
-
-The threshold magnitudes are a single shared authority and the grid `q_day` rollup does reach harvest valuation. The break is upstream: neither per-zone fertilizer nor per-zone spray damage is ever written into the grid rasters or the quality accumulators that the burn evaluation reads, so a tool-driven over-application cannot produce a per-cell burn in a live run.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

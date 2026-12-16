@@ -1,28 +1,17 @@
-# Stage 5 - Dual-path probe
+# Stage 5 — Dual-path probe
 
-Hit both paths on one verified record and count the cash credits and ledger postings.
+Question: hit both paths on one verified record and count the cash credits and ledger postings.
 
-## Probe design (static; runtime not re-probed)
+## What works (reasoned probe, source-verified)
 
-The intended `--seed 1` sequence is: enroll and verify one ecosystem record; call `settle_ecosystem_credits`; advance phases to a Night close where both `advanceFinancialLifecycles` and `expireEcosystemRecordsForState` run; then read the ledger for `Ecosystem` memos and the record's marker.
+- Order A (tool first): the tool posts one cash/other_income pair with once-key `ecosystem:<id>` and writes the marker. On the next Night after expiry, `financial-lifecycle` sees `ecosystemCreditsSettled` true and only flips the status to `expired`; no second posting, no settlement notice.
+- Order B (Night first): the Night pass posts with the same once-key and marks the record `expired` plus settled. A later tool call fails `record.status !== 'verified'` (`NOT_VERIFIED`); even if the status were still verified, `ecosystemCreditsSettled` and `hasLedgerOnceKey` both return `ALREADY_SETTLED`.
+- In both orders exactly one cash credit and one `other_income` credit exist for the record.
 
-Expected from source:
+## What is broken or missing
 
-1. The explicit tool posts exactly one `Ecosystem credits <id>` entry and writes the note (`advanced-systems.ts:2169-2189`).
-2. At Night, Path A sees the note and only expires the record (`financial-lifecycle.ts:249-252`); Path B returns early because nothing newly expired, or skips a settled record (`ecosystem-markets.ts:674-690`).
-3. Ledger search for memos containing `ecosystem` finds exactly one post per record id; `other_income` and `cash` each move once.
+- The dual-path probe was not executed: the Bun runtime is not installed in this environment, and no committed harness exists for it.
 
-Reverse order (let Night settle first, then call the tool): the record is `expired` after Night, so the tool returns `NOT_VERIFIED` and posts nothing (`advanced-systems.ts:2148-2150`).
+## Evidence
 
-## What is missing
-
-- The probe was not executed (overnight rules). No test currently pins "two paths, one payment" for this record type; the repo tests exercise each path separately.
-- `E-03`: because the two Night passes use different notice ids, a ledger/notice scan must match on the record id, not the notice id.
-
-## Exact fix
-
-Add a regression test: settle explicitly, close the Night, assert one ledger posting for the record and one marker; then repeat with Night first and assert `NOT_VERIFIED`.
-
-## Verdict
-
-Source-verified as at-most-once; runtime not re-probed.
+- Source-verified reasoning over `advanced-systems.ts` lines 2206–2290 and `financial-lifecycle.ts` lines 244–300.

@@ -1,28 +1,32 @@
-# Stage 2 - Product existence: catalogued and reachable by a public sale tool
+# Stage 2 — Product existence
 
-## What the loop needs
+**Question:** verify each documented product is in the catalog and reachable by a
+public sale tool; a documented-but-missing product is a finding.
 
-Every documented product should be in the catalog and sellable; a documented-but-missing product is a finding.
+## What the source shows
 
-## Source trace
+- Catalogued animal products include `wool`, `lamb`, `pork`, `meat-chicken`,
+  `graded-carcass` and `beef-calf` under `src/farmbench/catalog/data/products/`.
+  These are saleable through `sell_product` (`tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`)
+  or the wool path in `tools/registry/animal-care.ts`.
+- **Fish is different:** `src/farmbench/engine/animal-enterprises.ts#harvestFishPond`
+  mints an inventory lot with `productId: 'fish'`, `unit: 'lb'`, a grade and
+  `sourcePondId`, but there is no `fish` row in the product catalog. The sole
+  lawful outlet is `tools/registry/crop-animal-expansion.ts` `sell_fish` →
+  `animal-enterprises.ts#sellFish`, which prices from `fishProvisionalPrice()`
+  (the `fish-cents-per-lb` provisional register row) and
+  `FISH_GRADE_MULTIPLIER`, not from `settledLotPriceCents`'s catalog base.
 
-| Product | Catalog row | Public sale tool |
-| --- | --- | --- |
-| `wool` | yes, `src/farmbench/catalog/data/products/livestock.json` (113 c/lb) | `sell_product` / `sell_direct` -> `sellLivestockProduct` (species mapping `wool` -> sheep) |
-| `graded-carcass` | yes | `sell_product` and processor delivery (`markets.ts:1660-1667`) |
-| `lamb` | yes | `sell_product`; live-head `manage_livestock sell` |
-| `fish` | **no product row** | dedicated `sell_fish` (`crop-animal-expansion.ts:659-696`) |
+## Verdict
 
-Fish's price authority is the provisional register row `fish-cents-per-lb` read by `src/farmbench/engine/animal-enterprises.ts#fishProvisionalPrice` (80-107); `lat.md/livestock-systems.md` documents the aquaculture cycle as provisional. `sell_fish` is documented as the sole fish outlet ("no catalog fish buyer lane exists").
-
-## What works
-
-Every documented product is reachable by a public tool. Fish is not orphaned.
-
-## What is broken or missing
-
-Fish has no product-catalog row, so it bypasses the standard product/grade/market pipeline and its provenance is one provisional register entry (F-21-05). That is acknowledged in code and docs but means fish cannot participate in generic outlets (donation, insurance, collateral) that key on product ids.
+**Gap (F1, Low).** Every documented product is reachable, but fish is a non-catalog product reachable only through its dedicated tool; generic sale/observation surfaces cannot price it (`sell_product` would return a redirect or `NOT_FOUND`). The `sell_fish` tool description states this explicitly.
 
 ## Fix
 
-Add a `fish` product row to the livestock product catalog (unit `lb`, provisional price) and route `sell_fish` through the shared cattle-product settlement, keeping its own grade table.
+Either add a `fish` row to the product catalog (with lb unit and the provisional price) so the shared gates and NAV read it uniformly, or document in the fish status/observation that `sell_fish` is the only outlet.
+
+## Evidence
+
+Source-verified: `engine/animal-enterprises.ts#harvestFishPond`, `#sellFish`;
+`tools/registry/crop-animal-expansion.ts` (`sell_fish`);
+`catalog/data/products/*.json`.

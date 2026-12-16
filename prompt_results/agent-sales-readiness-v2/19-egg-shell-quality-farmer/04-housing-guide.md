@@ -1,27 +1,26 @@
-# Stage 4 - Housing guide: do `HOUSING_GUIDE_MATRIX` and `eggPremiumMultiplier` pay?
+# Stage 4 — Housing guide
 
-## What the loop needs
+**Question:** find live callers of `HOUSING_GUIDE_MATRIX` and
+`eggPremiumMultiplierFor`; does guide compliance pay?
 
-If the housing guide advertises an egg premium for a housing kind, a flock housed that way should receive it at settlement.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/housing.ts#HOUSING_GUIDE_MATRIX` publishes per-kind feed, egg premium, welfare points, mortality and cost bands; `#eggPremiumMultiplierFor(kind)` is the single accessor.
+- Callers:
+  - `src/farmbench/tools/livestock/registry-livestock-sales.ts#eggHousingPremiumMultiplier`
+    (used at line ~1215 in settlement) resolves the herd's housing kind and
+    returns `eggPremiumMultiplierFor('freerange')` or `('confinement')`;
+  - `src/farmbench/engine/grazing.ts#RANGE_EGG_PREMIUM_PCT` is defined as
+    `eggPremiumMultiplierFor('freerange') - 1` and applied to pasture egg value at
+    line ~1055;
+  - the housing readout (`getHousingGuide`) lists the matrix for the agent.
 
-`src/farmbench/engine/housing.ts#HOUSING_GUIDE_MATRIX` (193-290): `freerange` has `eggPremiumMultiplier: 1.12` plus a health bonus and 20 welfare points; `confinement` is 1.0 with ventilation cost and higher outbreak mortality. `#eggPremiumMultiplierFor(kind)` (304-306) is the single read.
+## Verdict
 
-Live callers:
+**Works.** The guide premium is not paper-only: it reaches both the product sale and the pasture egg accrual.
 
-- `src/farmbench/engine/grazing.ts:122` derives `RANGE_EGG_PREMIUM_PCT` (test fixture only - Stage 5).
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#eggHousingPremiumMultiplier` (310-324) resolves the laying herd's facility kind (or her housing seam) and returns `eggPremiumMultiplierFor('freerange'|'confinement')`; it is applied at line 1242 for every egg sale.
-- `src/farmbench/engine/livestock-welfare.ts:120` reads `welfareHousingPoints`, which feeds the welfare score and premium at sale (`welfarePremiumMultiplier`, `registry-livestock-sales.ts:1084-1085`).
+## Evidence
 
-## What works
-
-Guide compliance pays twice and both are live: the 1.12 egg premium and the welfare premium. A confinement facility gets neither range premium.
-
-## What is broken or missing
-
-The housing premium is resolved from **one** herd - the first egg lot's origin herd (`eggSourceHerd`, lines 732-750) - while the sale can consume several lots from different flocks. A shipment mixing range and confined eggs pays the range premium if the first lot is range (F-19-02).
-
-## Fix
-
-Resolve the housing premium over every contributing lot's origin herd and take the minimum (worst-case), consistent with `worstGrade` for the grade.
+Source-verified: `engine/housing.ts#HOUSING_GUIDE_MATRIX`,
+`#eggPremiumMultiplierFor`, `engine/grazing.ts#RANGE_EGG_PREMIUM_PCT`,
+`tools/livestock/registry-livestock-sales.ts#eggHousingPremiumMultiplier`.

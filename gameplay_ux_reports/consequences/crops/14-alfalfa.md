@@ -6,6 +6,31 @@
 
 Partially supported - alfalfa can be seeded, mown, raked, baled, stored and sold, and the Equipment desk already shows a curing windrow with moisture, quality, rain hits and a bale-window estimate, but there is no stand card with age and cuts, no cut planner, no follower preview, and the crop catalog labels the perennial stand "Annual".
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/14-alfalfa.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 239 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Each cut lot is graded independently and the stand visibly regrows | gap holds | gap: AL-2 and Gate 3 (supported for bounds; partial for stand-age accounting) - the stand card renders no stand age, cut index or forage stage, so a cut cannot be shown as a regrowing cycle with an independent grade per lot, and the stand-age factor is applied twice at harvest. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Bale moisture is shown against the safe band before storage | gap holds | gap: the bale decision lacks its bands - the 22% severe/combustion threshold is never shown and there is no bale-specific card on the Crops desk; the catalog publishes 14-16% ideal, 15-18% safe and 22% severe while the gauge targets 18%. [assertion: Error: expect(locator).toBeVisible() failed] |
+| A sample or wet lot earns less at processor, feed mill and coop alike | gap holds | gap: Gate 8 (supported) consumes the same grade and moisture truth in the engine, but the buyer gate has no alfalfa grade rows (US No. 1/No. 2/sample), moisture discount or identity-preserved programme, so no outlet comparison exists. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Stand age, thinning and missed cuts survive the year boundary | gap holds | gap: AL-1/AL-3 and Gate 5 (supported, the central multi-year test) - stand age is engine-persisted but no stand summary survives on screen, no thinning or missed-cut carry line exists, and the late-seeding penalty compares a run day to a Jan-based day. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Terminate-and-rotate is charged once and passes the rotation credit exactly once | gap holds | gap: Gate 4 (supported for the follower rotation credit; partial for stand decline) - the follower preview is absent: the rotation hint reduces the +2% quality credit to a generic legume note, the ledger is not published, and AL-4 means cutting pressure never thins the stand. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Bale moisture is bounded, unit-labelled, defaults to 15% and cannot pass storage above… | gap holds | gap: there is no bale-moisture input on the desk; the target is engine-owned (forage.ts), and storage is not blocked above the 22% severe band. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The bale dialog closes on Escape and returns focus to the bale card with the draft… | gap holds | gap: the action dialog does return focus on Escape, but there is no bale dialog or bale card with a moisture draft to keep. [assertion: Error: expect(locator).toBeVisible() failed] |
+| A missing moisture reading blocks storage and reads "unavailable", never 0 | gap holds | gap: no bale card reads moisture at all, so a missing reading can neither block storage nor say "unavailable". [assertion: Error: expect(locator).toBeVisible() failed] |
+| The cut receipt shows tonnes, grade and moisture before the next cut is offered | gap holds | gap: the harvest dialog is a generic tool form - no cut receipt with tonnes, grade and moisture exists. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The hay store at 360 px has no horizontal overflow and no serious or critical axe… | gap holds | gap: there is no hay-store card or dialog with bale lots, heating risk and days stored to render. [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the baseline: stand id, stand age, cuts this year, GDD per cut toward 1,000, soil pH, cutting work orders, hay lots with moisture, follower field and opening NAV.

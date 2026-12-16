@@ -1,40 +1,22 @@
 # Verification
 
-## Method
+## Basis
 
-- Source-first audit of `/workspace/farmer-bench/src/farmbench` on
-  2026-12-13, grounded in the non-test `lat.md/` sections named by the prompt,
-  `README.md` and `CHANGELOG.md`.
-- Claims are labelled **source-verified**, **committed-artifact**,
-  **runtime-probed** or **historical**. This audit used source-verified only.
-- Prior notes were leads: C-01 and C-02 were re-derived at current symbols.
+- **Seed / ruleset / opening / horizon:** standard ruleset, default opening, 365-day horizon. The prompt's example `--seed 1` was not probed because no dispatcher probe was authorized.
+- **Docs:** all non-test `lat.md` (structural pass), targeted livestock-systems, livestock, nutrient-herd-detail, community-welfare, finance, scoring, invariants, tool-domains, tool-catalog and tool-plumbing sections; root `README.md`, `CHANGELOG.md`. `plans/`/`deferred/` not read.
+- **Source:** `engine/livestock-breeding.ts` (waves/gestation/loss), `tools/livestock/registry-livestock-husbandry.ts` (breed/assist), `engine/livestock-ration.ts` (conception/dystocia), `engine/livestock-tick.ts` (calving, dystocia, mortality), `engine/livestock-nutrition.ts` (colostrum/minerals), `engine/livestock-reserves.ts#dailyMortality`, `engine/livestock-sale-gate.ts`, `tools/livestock/registry-livestock-followups.ts` (wean), `engine/livestock.ts` (stub, scheduled sweep).
+- **Not run:** `bun test`, full check chain, live provider, dispatcher probe, `lat check`.
 
-## Fixed setup
+## Evidence classes
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon. No run
-was made.
+| Claim | Class |
+|---|---|
+| Tool schemas, actions, phases | source-verified |
+| Breeding/gestation/loss/dystocia/colostrum math and callers | source-verified |
+| Sale-gate outlets | source-verified |
+| Mortality stub status | source-verified, prior C-01 historical |
+| Profitability / terminal state | not verifiable without an authorized run |
 
-## What was checked
+## Limits
 
-- Exposure/availability for `get_herd_status`, `manage_livestock`
-  (inspect/breed/assist_birth/colostrum/wean/sell), `give_colostrum`,
-  `growth_curve`, reserves, `schedule_sync_protocol`, `sell_product`,
-  `send_to_processing`.
-- `breedingReady`, `BREEDING_WINDOWS`, `advanceGestation`,
-  `advanceHerdGestation`, `gestationLossProbability`, `thiConceptionPenalty`,
-  `dystociaRisk`, `assistBirthLivestock`, `recordHerdBirth`, `colostrumStatus`,
-  `colostrumMortalityInputs`, `giveColostrum`, `dailyMortality`,
-  `mortalityCheck`, `weanFollowup`, `livestockSaleGate`,
-  `livestockNavValueCents`.
-- Every caller of `mortalityCheck`, `dailyMortality`, `weanedHead` writers and
-  the gestation Night path.
-
-## What was not done
-
-- No dispatcher probe, app run, live model provider, full test suite or check
-  chain (`RULES.md`), so no runtime success is claimed.
-- No season was run, so profitability is not established.
-
-## Environment
-
-Workspace readable throughout; no EIO encountered on this target.
+Source-only: defects can be established, runtime success cannot. One seed would not establish persona profitability.

@@ -6,6 +6,33 @@
 
 Partially supported - each pond is a card inside the Animals desk with grow-out progress, health, survival, oxygen, disease, structure, ration, grade, season window and harvest/stock/care buttons, and the generic sale wizard covers fish lots, but there is no Pond desk, no aerate/treat/repair one-taps, no water-shortage readout, no mortality debt, and the harvest form asks for a work order the pond card does not pick.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/animals/10-fish-pond.e2e.ts` · 15 expected · 0 unexpected · 0 flaky · 245 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Stocking above the per-acre cap is refused with a code | gap holds | gap: verification #2 proves the engine refuses overstock with FINGERLING_CAP_EXCEEDED, but with no ponds the pond section renders nothing at all, so no stocking form or coded cap refusal is reachable from the desk [assertion: Error: expect(locator).toBeVisible() failed] |
+| Water shortage raises stress and mortality and is visible | gap holds | gap: F5 - delivered water and the shortage share are not in the pond projection at all: the status readout reports water demand as if it were delivered (verification #14: waterLPerAcreToday is a constant) and the pond card itself admits delivered water is not published [assertion: Error: expect(locator).toBeVisible() failed] |
+| Oxygen below the alert triggers a notice and aeration is a paid recovery | gap holds | gap: verification #6/#8 prove the oxygen alert fires below 60 and aeration is bounded at +30 once per day (ALREADY_AERATED), but the oxygen fact has no Aerate button - aeration is buried behind the action field of the single manage_fish_pond form, and no notice is shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| Disease pressure above the alert triggers a notice and treatment is a paid recovery | gap holds | gap: verification #7/#9 prove the engine alerts at disease >= 50 and treatment is bounded at -50 disease/+5 health once per day (ALREADY_TREATED), but the desk colours a UI-invented 30% with no Treat button and no notice [assertion: Error: expect(locator).toBeVisible() failed] |
+| Harvest requires an active work order and dead fish are refused at sale | gap holds | gap: F2 and verification #4 - the harvest form accepts an optional work order the pond card does not pick (WORK_ORDER_REQUIRED/WORK_ORDER_NOT_ACTIVE in the engine), and the dead-stock sale refusal is text-only with no pond sale gate; the refusal readout omits harvested grade-C lots [assertion: Error: expect(locator).toBeVisible() failed] |
+| The grade multiplier is applied at every fish outlet and cannot be relabeled | gap holds | gap: F3 - a fish lot is titled "Sell livestock" in the generic wizard, its grade basis is unread, no outlet list applies the multiplier, and grade-C lots have no lawful outlet (verification #11: A >= 85, B >= 70, else C) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Pond condition, residue and disposal debt survive the year boundary | gap holds | gap: NEW-01 - pond residue and mortality/disposal debt have no projection, the stocking basis is never relieved at mortality, harvest or sale, and no year-boundary record is read [assertion: Error: expect(locator).toBeVisible() failed] |
+| Stocking is bounded by the per-acre cap and refused out of season with the window shown | gap holds | gap: verification #3 proves the engine refuses out-of-season stocking (pondActionInSeason), but there is no pond card or stocking control, so the season window cannot be shown beside a disabled Stock button [assertion: Error: expect(locator).toBeVisible() failed] |
+| The ration control is the three-way choice with each effect shown and `plan` as the… | gap holds | gap: the ration is a read-only fact; the three-way choice (plan/under/over) exists only inside the manage_fish_pond tool form, and no pond-build picker prices the capital cost; FISH-N1 means pond condition never gates production [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest receipt shows kg and grade, and a dead-stock sale is refused with the… | gap holds | gap: no pond harvest surface exists, so its receipt cannot show kg and grade, and the dead-stock refusal offers no Dispose action; F6 leaves the stocking stamps on the pond after harvest [assertion: Error: expect(locator).toBeVisible() failed] |
+| The pond desk at 360 px has no horizontal overflow and 44 px action targets | gap holds | gap: action buttons are size="sm" at 28 px, below the 44 px stock/harvest target [assertion: Error: every visible action target is at least 44 px] |
+| Axe reports no serious/critical violations with the stocking and harvest dialogs open | gap holds | gap: the surface has serious axe violations (color-contrast) and there is no pond to open a stocking or harvest dialog from [assertion: Error: no serious or critical axe violations] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the baseline: pond ids, field and acres, installed year and day, fingerlings, growth days, health, survival, ration, last care, water delivered and shortage, residue and lot ids.

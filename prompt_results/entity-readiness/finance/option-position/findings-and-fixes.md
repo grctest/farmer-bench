@@ -1,49 +1,26 @@
-# Findings and fixes - option position
+# Findings and fixes — option position
 
-Fresh source audit. Ids are this run's. Severity per the prompt rubric.
+Re-derived from commit `04d291f4c`.
 
-## OP-1 - Medium - Open option positions are marked in state but absent from NAV
+## OPT-A — Medium [source-verified] — premium priced from the processor's standing
 
-- Evidence: `src/farmbench/engine/market-system.ts#markOptionsToMarket` persists
-  `pnlCents`/`marginFloorCents`, and `src/farmbench/engine/options.ts#optionMarkValueCents`
-  prices the mark, but `src/farmbench/engine/scoring.ts#collectRawSums` adds only
-  `futuresMarginAssetCents`; `NAV_BUCKET_PRODUCERS` has a `margin` seam and no
-  option-value seam.
-- Impact: a long option's remaining value and a short option's liability are
-  invisible to NAV, so the score ignores open risk and value (only posted margin
-  is counted at par).
-- Fix: add a signed `optionPositions` NAV bucket that sums long marks and
-  subtracts short liabilities from the same `optionMarkValueCents`/`optionNightMark`
-  authority, with a producer entry and a forced-basis haircut.
-- Regression (positive): a long option with a positive mark raises NAV by that
-  mark (and the forced basis by its haircut).
-- Regression (negative): after settlement no option bucket remains and NAV
-  equals cash + margin.
+- Where: `src/farmbench/tools/registry/advanced-systems.ts#open_option` → `getReputationScore(state, COUNTERPARTY.processor)` → `src/farmbench/engine/options.ts#standingPriceFactor`.
+- Why: the option instrument has no counterparty of its own; a meat processor's standing changes option premiums and option trading never improves the score it consumes.
+- Fix: add an options-broker key to `COUNTERPARTY` (and seed it), pass that score, and document it in `lat.md`.
+- Positive regression: broker score 85 yields a lower premium than score 50 for the identical contract/strike/close.
+- Negative regression: a processor default does not change the option premium.
 
-## OP-2 - Medium - No sell-to-close; early exercise forfeits time value
+## OPT-B — Low [source-verified] — short-option margin calls lack a cure tool
 
-- Evidence: the only option tools are `open_option` and `settle_option`
-  (`src/farmbench/tools/registry/advanced-systems.ts`). `settle_option` derives
-  exercise from `#optionInTheMoney` and calls `#settleOptionPosition`, which pays
-  intrinsic only for a long. `#shouldExerciseOption` documents a "rational
-  holder" but checks moneyness only.
-- Impact: an agent holding an in-the-money long option cannot realise its time
-  value; the only exit pays intrinsic, silently destroying the remaining
-  premium, while the observation names `settle_option` as the exit.
-- Fix: add a `close_option` action that settles at the engine mark
-  (`optionMarkValueCents`) and keep exercise as an explicit separate action; or
-  refuse early exercise when time value remains and explain the loss.
-- Regression (positive): closing a long option credits its full mark.
-- Regression (negative): exercising early warns/refuses when the mark exceeds
-  intrinsic.
+- Where: `src/farmbench/engine/market-system.ts#postOptionMarginCalls` and `src/farmbench/engine/financial-lifecycle.ts` post the call straight from cash.
+- Why: a cash-poor farm is pushed negative and silently swept by the operating line; there is no `deposit_option_margin`-style top-up.
+- Fix: expose a margin-deposit tool (or name `borrow_operating_line` in the notice) and add regressions for a covered and an uncovered call.
+- Positive regression: a shortfall is posted once and the notice names the cure tool.
+- Negative regression: a second Night pass charges nothing more.
 
-## OP-3 - Low - `shouldExerciseOption`'s documented "rational holder" ignores time value
+## Resolved / not re-reported
 
-- Evidence: `src/farmbench/engine/options.ts#shouldExerciseOption` returns true
-  whenever a long is in the money.
-- Impact: the helper's contract overstates its rationality test; callers that
-  trust it destroy time value.
-- Fix: require intrinsic to exceed the mark (or add an explicit
-  `exerciseRational` check) and update the doc.
-- Regression (positive): an ITM option with large time value returns false.
-- Regression (negative): an option at expiry with intrinsic > 0 returns true.
+- OP-01 caller expiry/floor/volatility/exercise: now rejected or echoed (`ignoredArgs`).
+- OP-02 stored premium includes the standing factor: source shows the premium is computed with `standingScore` before posting.
+- OP-03 fractional quantity: caught as `VALIDATION_ERROR`, not a harness error.
+- OP-04 floor on a plain option: intentionally echoed; documented Low limitation.

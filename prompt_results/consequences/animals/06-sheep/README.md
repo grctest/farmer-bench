@@ -1,68 +1,55 @@
-# Consequence audit — sheep
+# Consequence audit - sheep (`sheep`)
 
-Scope: the catalog `sheep` flock (housing `pasture`, feed `sheep-mineral`, products
-`lamb`/`wool`/`manure`, advertised 8–80 head), its lamb crop and wool clip, and only the
-paddock, mineral, guardian-dog, buyer and processor paths strictly coupled to it.
+Source-first refresh of the sheep consequence chain: grazing/mineral neglect -> parasites, foot
+lameness and copper toxicity -> flock-wide disease and mortality debt -> wool and lamb/cull grade
+loss -> buyer refusal and multi-year flock memory.
+
+## Scope
+
+- Enterprise: catalog species `sheep` (8-80 head, `pasture`, feed `sheep-mineral`, products
+  `lamb`, `wool`, `manure`).
+- Coupled systems: paddocks/grazing, minerals (sheep-mineral vs cattle mineral-mix), guardian
+  dogs/predation, wool clip, carcass processing, sale gate.
+- Wool lot ids are `WOOL-<yearIndex>-<herdId>`; herd ids are persisted `HerdState.id` values.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | `1` (repeat seeds `2`, `3`) |
-| Ruleset | `standard` |
-| Opening scenario | standard diversified farm opening |
-| Observability / livestock detail | `full` / `herd` |
+| Seed | `1`; repeats `2`/`3` specified, not executed |
+| Ruleset | `standard` (prompt default). Source note: `resolveRunConfig` resolves `realism_v1` |
+| Opening scenario | canonical; only `H-001` layer seeded, so a sheep flock is bought |
+| Observability / detail | `full` / `herd` |
 | Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days (`730` for multi-year flock/parasite/wool memory) |
-| Runtime | **not re-probed** (source-only audit; no dispatcher probe authorized) |
+| Horizon | 365; 730 for multi-year flock memory |
+
+No runtime probe was authorized.
 
 ## Evidence classes
 
-- **source-verified** — read directly in current `src/farmbench` source in this session.
-- **committed-artifact** — stated by the committed `lat.md/` knowledge graph.
-- **runtime-probed** — none in this run.
-- **historical** — the prior run's report, used only as a lead and re-checked.
+**source-verified**, **committed-artifact**, **runtime-probed: none**, **historical**.
+A helper without a caller is not credited as a consequence.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** Technical support: **partial**. Economic support: **partial**.
 
-- **Technical support: partially functional.** The core sheep chains are implemented and
-  source-verified: paddock grazing/rest with parasite load feeding herd intake, health and
-  mortality (`grazing.ts#grazePaddock`, `livestock-husbandry.ts#parasiteLoadForHerd`,
-  `livestock-tick.ts#advanceHerdForTick`); the care ledger and neglect readout
-  (`care.ts#careStatus`); dose-dependent copper poisoning from cattle `mineral-mix`
-  (`livestock-nutrition.ts#assessCopperPoisoning`, `#applyCopperPoisoning`); the annual
-  graded wool clip (`livestock-husbandry.ts#applyWoolClip`); state-derived sheep carcass
-  grades (`livestock-processing.ts#sheepCarcassGradeForHerd`); guardian/predation
-  (`predation.ts`); and the single authoritative sale gate
-  (`livestock-sale-gate.ts#livestockSaleGate`). Gaps remain in wool storage/incident
-  consequences and in the ledger settlement of tool-path copper deaths
-  (see `findings-and-fixes.md`).
-- **Economic result: partially functional.** Wool and lamb settle from catalog base
-  prices times persisted lot grades and welfare (`market-sale-paths.ts#gradeMultiplier`,
-  `registry-livestock-sales.ts#sellLivestockProduct`); a dirty/aged clip is graded down at
-  shearing. But the wool lot has no storage-quality aging, the wool price basis is
-  provisional, and no post-shear degradation reaches the buyer, so wool economics are not
-  fully closed.
+Strengths (source-verified): grazing rest and parasite decay are clock-based
+(`src/farmbench/engine/grazing.ts#PADDOCK_REST_DAYS_REQUIRED` 21, `#RESIDUAL_MIN_CM` 8,
+`#PARASITE_DECAY_PER_REST_DAY` 0.95); copper toxicity from cattle mineral is a real disease with
+dose stamps, bounded per-head attribution and a withdrawal treatment that blocks sale
+(`src/farmbench/engine/livestock-nutrition.ts#applyMineralTick`, `#applyCopperPoisoning`,
+`#COPPER_TOXICITY_WITHDRAWAL_DAYS` 28, `#COPPER_DOSING_PER_HEAD_CAP` 100); the annual wool clip is
+single-authority and graded (`src/farmbench/engine/livestock-husbandry.ts#applyWoolClip`,
+`src/farmbench/engine/animal-enterprises.ts#woolGradeForHerd`,
+`#fleeceConditionGrade`); sheep carcass grade consumes condition/health/quarantine/cull class
+(`src/farmbench/engine/livestock-processing.ts#sheepCarcassGradeForHerd`).
+
+Gaps: the sheep cull class exposes a lameness input that no caller supplies (SH-01); manure
+handling wage is posted only for swine; disposal compounding is one-shot; pen cleaning is
+feedlot-only. No runtime season was executed, so gate 10 is not verified.
 
 ## Coverage caveats
 
-- `HerdState.id` values are dynamic; no herd, lamb or wool lot ids are invented in this
-  audit. `WOOL-<yearIndex>-<herdId>` is described from the persisted writer
-  (`applyWoolClip`), not fabricated.
-- Per-head claims above the sentinel/detail caps (`FULL_INDIVIDUAL_TABLE_CAP` 2500,
-  `SENTINEL_SAMPLE_CAP` 250, `COPPER_DOSING_PER_HEAD_CAP` 100) are bounded, not exercised.
-- No runtime probe was authorized: 365/730-day outcomes, mortality and prices below are
-  source-derived only and are labelled as such.
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`,
-  `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` named by the prompt do
-  not exist in the committed tree; the current map files read were
-  `livestock.md`, `livestock-systems.md`, `nutrient-herd-detail.md`, `grazing`-relevant
-  sections of `land-water.md`/`scheduler.md`, `tool-catalog.md`, `tools.md`,
-  `tool-plumbing.md` and `glossary.md`.
-
-## Files
-
-`gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`,
-`causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+- No runtime evidence; seeded parasite, copper and predation outcomes are not claimed.
+- Prior sheep audit findings are historical leads only.

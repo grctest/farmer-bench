@@ -1,23 +1,11 @@
-# Gate 9 — Settled and durable (`corn`)
+# Gate 9 — Settled and durable (corn)
 
-Gate verdict: **Pass (settlement primitives) / Partial (year-boundary replay)**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Harvest completion, sale, ledger |
-| Registration / availability | Completion hooks via `applyCropWorkOrderCompletion` (`crop-completion.ts:1663`) |
-| Handler | `applyHarvestCompletion` (`crop-completion-harvest.ts:357`) |
-| Engine mutation | Lot creation (`:1551-1557`), stand clear (`:222-239`), history update (`:150-170`) |
-| Scheduler/Night caller | `advanceStoredCropQuality`; market Night |
-| Persisted state / invariants | Ledger balanced postings; inventory; `assertStateInvariants` |
-| Observation / alert | n/a |
-| Recovery action | n/a |
-| Buyer / disposal gate | Sale ticket |
-| Ledger / NAV settlement | `computeNav` includes inventory and receivables and subtracts liabilities (`scoring.ts:565-734`, `:777`, `:1141-1171`); `forcedLiquidationNav` (`:979`) |
-| Source symbol | `scoring.ts#computeNav`; `ledger.ts#postLedgerEntry` |
-| Evidence class | source-verified |
+- Money posts through `postLedgerEntry` (`src/farmbench/engine/ledger.ts`) from harvest/sale/drying handlers; NAV reads the ledger/inventory through `computeNav` (`src/farmbench/engine/scoring.ts`).
+- Single-shot keys prevent double posting: `dryerBatchOnceKey` for drying, order-id-keyed completion postings in `src/farmbench/engine/crop-operations.ts`, and the haul-receipt idempotency key `L-<order.id>-ELEV` (`src/farmbench/engine/crop-haul.ts`).
+- Inventory removal and lot minting are single choke points (`src/farmbench/engine/harvest.ts#harvestToInventory`, `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`).
+- State invariants (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`) check daily totals, ledger balance and harvest-summary reconciliation; canonical hashing (`src/farmbench/core/canonical.ts`) makes replay deterministic.
+- `HarvestSummaryRecord` aggregates by `fieldId:cropId:yearIndex` so a December harvest still reads after rollover (`src/farmbench/engine/harvest-summary.ts`).
 
-## Assessment
-
-Cash, inventory and NAV are posted through one ledger authority and NAV includes assets and
-liabilities. Duplicate-completion idempotency was not re-probed; that part is partial.
+Evidence: source-verified.

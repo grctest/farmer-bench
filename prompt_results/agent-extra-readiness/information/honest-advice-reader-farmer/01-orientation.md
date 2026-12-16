@@ -1,49 +1,18 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Verdict: **partial**. The enabling tool and retained-read state are visible
-before any request; the advice source catalog itself is only visible after a
-free `get_advice` call.
-
-## What the stage promises
-
-Before acting, the agent should see the published advice sources and the
-enabling `get_advice` tool in the observation, so it can decide to buy a read.
-
-## What the code does
-
-- `src/farmbench/engine/observe.ts#buildObservation` builds the compact `info`
-  slice at lines 3430-3525. It publishes, when the info seam exists:
-  - `enablingTool: 'get_advice'` (line 3523),
-  - active subscription ids, covered source ids, available subscription catalog
-    with `enablingTool: 'subscribe'` (3441-3470),
-  - `adviceReads` projected as advisory material: id, sourceId, topic,
-    observedAt, ageDays, expiresAt, published terms (cost, ownerHours, lagDays,
-    accuracy, bias), a confidence label, and resolved forecast outcome
-    (3471-3508),
-  - `pendingAdvice` with id, sourceId, signalRef, dueAt, published cost and
-    ownerHours (3509-3522).
-- Every one of those entries carries `ADVISORY_PROJECTION_BASIS`
-  (`settlementInput: false`), so the agent is told this is reading material.
-- The source catalog (`PUBLISHED_ADVICE_SOURCES`) is not in the observation; it
-  is returned by the free no-source branch of `get_advice`
-  (`src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`, lines
-  388-434).
+Question: do `buildObservation` and the info reads surface the published advice sources and the enabling `get_advice` tool before any request?
 
 ## What works
 
-- The agent is never left without a pointer: `enablingTool: 'get_advice'`
-  appears in the info slice and again in the no-source response (line 431).
-- The projection publishes no hidden truth: neither `value`/`errorBand` of
-  retained reads nor `noise`/`groundedValue` of pending requests are exposed
-  (see stage 4).
-- Expiring subscriptions surface `expiredSubscriptionIds` +
-  `inactiveOfferId` + `enablingTool: 'subscribe'` (407-430), so renewal is
-  discoverable.
+- `src/farmbench/engine/observe.ts#buildObservation` publishes an `info` view whose `adviceSources` is built from `PUBLISHED_ADVICE_SOURCES` with id, kind, accuracy, bias, cost, lag, owner hours and `sellsRecommendation` (source-verified, `observe.ts` info view around line 4156).
+- The same view sets `enablingTool: 'get_advice'`, and its `pendingAdvice` rows publish only `id`, `sourceId`, `signalRef`, `dueAt`, `costCents` and `ownerHours` (source-verified, `observe.ts` line ~4204). Neither `noise` nor `groundedValue` from `PendingAdviceRequest` is projected.
+- Retained reads are listed with a confidence label from published accuracy/bias, never a UI-computed score (`adviceConfidenceLabel`).
 
-## What is missing / notes
+## What is broken or missing
 
-- The source catalog and prices are only discoverable by spending a call on
-  `get_advice {}`. That is cheap (free) but the observation alone does not list
-  the eight sources; an agent that never calls the tool has no source menu.
-  This is a discoverability note, not a truth leak.
-- Runtime: **not re-probed** (source-only audit).
+- The observation's `adviceReads[].id` is `advice:<raw run seed>:<year>-<day>:<source>:<topic>` because `src/farmbench/engine/info-state.ts#adviceReadId` interpolates the seed. An agent that reads the observation learns the run seed before doing anything (see findings F1).
+
+## Evidence
+
+- Source-verified chain: `observe.ts#buildObservation` → `activeAdviceReads` → `AdviceRead.id` written by `recordAdviceRead` in `src/farmbench/tools/registry/info-advice.ts` line ~723.
+- No fixed-seed dispatcher probe was run for this stage; the id construction is a pure string interpolation.

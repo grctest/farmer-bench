@@ -5,10 +5,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ProviderField } from '../src/components/ai/provider-field.tsx';
 
 // @lat: [[unit-dashboard-web#Web dashboard tests#provider-field]]
-function render(unavailable: (value: string) => boolean = () => false): Window {
+function render(
+  unavailable: (value: string) => boolean = () => false,
+  provider = 'openrouter',
+): Window {
   const markup = renderToStaticMarkup(
     createElement(ProviderField, {
-      provider: 'openrouter',
+      provider,
       onChange: () => undefined,
       unavailable,
     }),
@@ -36,5 +39,14 @@ describe('provider field', () => {
     expect(window.document.body.textContent).toContain(
       'No credentials for this provider.',
     );
+  });
+
+  test('points Ollama at its address instead of API keys', () => {
+    const window = render(() => false, 'ollama');
+    expect(window.document.body.textContent).toContain(
+      'Ollama runs locally and needs no key',
+    );
+    expect(window.document.body.textContent).toContain('Configure Ollama');
+    expect(window.document.body.textContent).not.toContain('Manage keys');
   });
 });

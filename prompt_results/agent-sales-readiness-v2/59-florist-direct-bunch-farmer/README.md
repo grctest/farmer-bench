@@ -1,30 +1,24 @@
-# Florist-direct-bunch farmer audit (prompt 59)
+# 59 - The florist-direct-bunch farmer
 
-Narrow lens: a standing-priced florist direct channel that buys daily bunch capacity at accepted grades, deducts bunching labour and rejects caller prices.
+Audit of the standing-priced florist direct channel: accepted grades, bunch capacity, bunching labour and caller-price rejection.
 
-Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime is *not re-probed*, and no observed ledger delta is claimed. Every stage cites the probe that would be run, the fixed seed, and the source symbols actually inspected.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed for this report; every claim is source-verified, with `--seed 1` as the probe convention and "no runtime ledger delta measured" stated where a probe would normally appear.
 
 ## Verdict
 
-**Works with one high finding.** The current tree does have the flower-specific wiring the prompt suspected missing: `markets.json` carries `florist_direct` (cut_flowers/sunflower_flowers, bunch unit, florist_a/b/c grades, 18% premium, 2,400 bunches/day, 2 labour min/bunch) and `flower_cull`; `sell_direct` calls `directSalePriceCents`, `directCapacityRemaining`, `directLabourCostCents`, `directDeliveryOutcome` and `directStandingDelta`; capacity overruns are refused; labour is posted to cash; standing is state-derived and feeds the next premium. The high finding is that a caller-named `lotId` bypasses the accepted-grade filter, so a cull/off-grade bunch can settle at the florist channel.
-
-Severity counts: **1 high, 2 medium, 2 low** (plus 1 informational).
+Works: `sell_direct` is reachable, resolves the channel's bunch unit, rejects off-grade and wrong-unit lots, enforces daily bunch capacity, prices from the catalog headline premium scaled by persisted standing, posts bunching labour as a separate cash debit, rebuilds the delivery outcome from persisted misses/bookings, persists the standing update that the next sale reads, and ignores caller price/grade aliases. Two Medium defects: a negative channel premium is clamped to zero (the cull channel's -60% is dropped), and the florist channel shares the elevator-staff buyer contact, so its standing is lumped with the elevator's.
 
 ## Stage documents
 
-| Stage | Document |
-| --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
-| 2 Accepted grades | [stage-02-accepted-grades.md](stage-02-accepted-grades.md) |
-| 3 Standing premium | [stage-03-standing-premium.md](stage-03-standing-premium.md) |
-| 4 Daily bunch capacity | [stage-04-daily-capacity.md](stage-04-daily-capacity.md) |
-| 5 Bunching labour | [stage-05-bunching-labour.md](stage-05-bunching-labour.md) |
-| 6 Standing feedback | [stage-06-standing-feedback.md](stage-06-standing-feedback.md) |
-| 7 Catalog and tool wiring | [stage-07-catalog-tool-wiring.md](stage-07-catalog-tool-wiring.md) |
-| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
+| Stage | Document | Status |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Accepted grades | [stage-2-accepted-grades.md](stage-2-accepted-grades.md) | works |
+| 3 Standing premium | [stage-3-standing-premium.md](stage-3-standing-premium.md) | works |
+| 4 Daily bunch capacity | [stage-4-daily-bunch-capacity.md](stage-4-daily-bunch-capacity.md) | works |
+| 5 Bunching labour | [stage-5-bunching-labour.md](stage-5-bunching-labour.md) | works (literal wage) |
+| 6 Standing feedback | [stage-6-standing-feedback.md](stage-6-standing-feedback.md) | works |
+| 7 Catalog and tool wiring | [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md) | works (shared contact) |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | works |
 
-Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
-
-## Grounding
-
-Design docs: `README.md`, `lat.md/marketing-channels.md#Direct channels`, `lat.md/flowers.md` (catalog identity and units, channel definitions), `lat.md/catalog-domains.md`, `lat.md/community-welfare.md#Counterparty reputation`, `lat.md/compliance-trade.md#Certifications`, `lat.md/crops.md#Yield and harvest`, `lat.md/enterprise-economics.md#Chains and sale paths`. Source roots: `src/farmbench/engine/direct-channels.ts`, `tools/registry/market-channels.ts`, `engine/market-sale-paths.ts`, `engine/markets.ts`, `engine/flower-contract.ts`, `engine/flower-quality.ts`, `engine/buyer-standing.ts`, `catalog/data/markets/markets.json`.
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

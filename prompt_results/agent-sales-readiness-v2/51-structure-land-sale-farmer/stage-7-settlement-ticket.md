@@ -1,18 +1,20 @@
 # Stage 7 - Settlement ticket
 
-Question: confirm cash/receivable posting and the engine-derived quote; a caller-supplied price must be rejected.
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `structures.ts` sale result data (328-360), `leases.ts` sale result data (1287-1309), `src/farmbench/engine/ledger.ts#postLedgerEntry`.
 
 ## What works
 
-- `sell_land`: engine quote (`parcelSaleQuoteCents` -> `revaluedLandQuoteCents`), cash posted from the ledger balance after the balanced entry (`cash`/`professional_fees`/`term_loan`/`land`/`other_income`), caller price and basis keys ignored and reported (`src/farmbench/tools/registry/leases.ts:1104-1112,1220-1300`).
-- `sell_structure`: engine quote (`structureSaleGrossCents`), balanced `cash`/`structures`/`other_income`/`losses` entry, caller price/transport keys ignored and reported (`src/farmbench/tools/registry/structures.ts:231-300`).
-- Both update `finance.cashCents` from `accountBalanceCents(ledger, 'cash')`, so the posted ledger is the authority.
+- Structure ticket: `grossCents`, `commissionCents`, `transportCents`, `proceedsCents`, `gainCents`, `lossCents`, `ignoredArgs` - all from the engine.
+- Land ticket: `salePriceCents`, `costBasisCents`, `capitalGainCents`, `closingCostsCents`, `netCashCents`, `mortgagePayoffCents`, `cashProceedsCents`, `termLoanIds`, `bookQuoteCents`, `revaluationApplied`, `priceSource: 'engine_quote'`, `basisSource: 'parcel_state'`, `ignoredArgs`, `callerPricing`.
+- Both post through `postLedgerEntry`, which rejects an unbalanced entry, so the ticket and the cash movement cannot disagree.
 
-## What is broken or missing
+## What is broken
 
-- Neither tool hard-rejects a caller price; both echo `ignoredArgs`. The land tool at least labels `callerPricing.status: 'ignored'`; the structure tool only lists keys.
-- `sell_structure`'s gain/loss is measured against the quote, not the recorded basis (FB-51-02).
+- No receivable is created: both sales settle cash immediately; that is consistent with the tools' descriptions, so it is not a defect.
+- The land ticket reports a non-negative `capitalGainCents` even when the sale is at a loss (stage 5), which can mislead an agent reading only the ticket.
 
 ## Fix
 
-Return a typed warning when price-like keys are supplied (consistent across outlets), and fix FB-51-02.
+Report a signed `gainCents` and a `lossCents` on the land ticket.

@@ -1,21 +1,15 @@
-# Causal chain matrix
+# Causal-chain matrix - grain trucks and hauling
 
-Format: `Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence`
-
-Run identity: seed 1, standard label (`realism_v1` forced), full observability,
-herd detail, baseline, standard difficulty, pragmatist, 365 days. Source-derived;
-no runtime probe.
-
-| Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| B0 Baseline | Opening truck, haul in spring | Axle gate active (month 3): max ~803 bu; freight charged; delivery booking required | Queue wait and idle cost; truck wear | Truck → combine/bin → elevator | Truck state and receipt | Split load, wait for thaw | Load-gate and queue readouts | Receipt lot at elevator | Freight and fee post once | source-verified: `equipment.json#starting_fleet`, `crop-haul.ts#haulLoadGate` |
-| C1 Neglected | Skip tyres calibration/service | 8% tyre fuel uplift; wear | Higher burn, breakdown risk | Truck | `calibrationDays` absent | Calibrate/repair | Raw calibration map | Lower resale | Work-order postings | source-verified: `calibration.ts#tyreFuelUpliftPct` |
-| C2 Delayed | Leave wet grain while a haul is pending | Wet-holding clock advances | Heating/mycotoxin risk, grade loss | Lot → storage → other lots | `wetHoldingHours` persists | Dry/sell early | Storage alerts | Lower grade/price | Lot carried forward | source-verified: `drying.ts`, `crop-haul.ts` |
-| C3 Severe/repeated | Truck breakdown mid-haul | Order paused; truck slot held | Other hauls starve | Truck → orders → combine | `outOfService` | Repair | Pause reason | Lower condition | Repair once-key | source-verified: `machinery-system.ts#createMachinerySystem` |
-| C4 Cross-entity | One truck down, second haul queued | `TRUCK_ALREADY_BOUND` or queued | Harvest/bin backup | Shared slot | Binding persists | Second truck, contractor | Code names the bound order | n/a | No double booking | source-verified: `capacity.ts#truckDoubleBookingRefusal` |
-| C5 Year boundary | Carry repairs, wet lot, unposted receivable | No year reset found | Next season costs and grade remain | Truck + lot | Persisted | Repair/dry in new year | Status | n/a | No silent reset | source-verified: `drying.ts`, `machinery-system.ts` |
-| C6 Recovery | Split load, repair, refuel, rebook | Legal load delivers; bounded repair | Quality preserved | All | Stamps persist | Paid | `REPAIR_COMPLETED`, receipt notice | Post-repair quote | Once-keyed | source-verified: `machinery-repair.ts#repairToolEntries` |
-| C7 Bypass (price/payload) | Caller supplies payload/price/grade | Ignored: catalog and calibrated limits decide | none | n/a | n/a | n/a | `ignoredArgs` where applicable | No upgrade | Gate refuses | source-verified: `crop-haul.ts#haulLoadGate` |
-| C8 Bypass (refused delivery) | Haul pest-contaminated or carryover-blocked grain | Freight already paid; completion returns notice, no receipt | Grain stays, must rebook | Lot + cash | Freight persists | Rebook after cleaning (tool missing) | Pest/carryover notice | No elevator lot | No fee posted; freight sunk | source-verified: `applyHaulWorkOrder` |
-| C9 Bypass (spill) | Attempt to create a haul spill | **No writer** | none | none | none | none | none | none | none | source-verified: `recordHaulSpill` no caller |
-| C10 Bypass (cleanout) | Try to clean trailer bed | **Tool missing** | Carryover gate unreachable | none | none | none | Notice names a missing tool | n/a | none | source-verified: `recordTrailerBedCleanout` no caller; no `clean_trailer_bed` tool |
+Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence
+---|---|---|---|---|---|---|---|---|---|---
+B1 baseline | opening 25t truck 60/6500h, one truck slot | haul runs | normal wear and fuel | n/a | condition/hours persist | service | status rows | resale below basis | opening ledger balanced | source-verified
+N1 overload | load above 25 short tons / spring axle | `PAYLOAD_EXCEEDED` or `SPRING_FROST_AXLE_LIMIT` refusal before mutation | none | n/a | n/a | split the load | verdict data carries capacityBu/axle | n/a | no post | source-verified
+N1b unit mismatch | haul wheat to the 56 lb/bu derived cap | accepted at the same bushel cap as corn | physical payload ~7% high for 60 lb/bu crops | axle/GVW in reality | n/a | load fewer bushels | none (no alert) | n/a | n/a | source-verified (F-05-01)
+N2 no booking / no CDL | `haul_load` without a same-day `schedule_delivery`, or beyond 150 miles without CDL | tool refusal / `REGULATORY_BLOCK` | missed window | elevator queue | booking persists | book delivery, hire certified driver | refusal names enabling tool | n/a | no post | source-verified
+N3 delay / contamination | hold wet grain, mix grades in the trailer | wet-holding clock advances; trailer cleanout required | heating/mycotoxin, grade loss | co-stored lots | lot quality record | dry, clean trailer 5,000c, rebook | storage alerts | buyer downgrade/refusal | grade truth once | source-verified
+N4 truck break | fail the only truck mid-harvest | shared truck slot lost, orders pause | combine tank fills, harvest stops | crew capacity | out-of-service persists | repair quote/downtime | pause notice | truck quote lower | repair once | source-verified
+N5 crash/spill | structural trailer failure or fuel/hydraulic spill | `recordMachineSpill`, cleanup quote 3,600c + 15c/L | reporting violation if uncontained | road/water/soil attribution to a field | spill record persists | contain, clean | `MACHINE_SPILL` / violation | n/a | cleanup once | source-verified
+N6 double booking | bind the same truck to two live hauls | `TRUCK_DOUBLE_BOOKING_CODE` refusal | none | n/a | n/a | finish or cancel the first order | refusal names bound order | n/a | no post | source-verified
+N7 year boundary | carry wear, debt, receivables | none reset | next-season cost | next season | persists | settle/repair | year-stamped notices | older truck lower | no reset | source-verified
+R1 recovery | repair/refuel and rebook | capacity restored | residual hours | n/a | repair key | paid once | receipt | improved quote | once | source-verified
+X1 bypass | caller price/grade/payload, donation, feed diversion | ignored/echoed; donation shares the lot gate | none | all outlets | persisted gate | lawful disposal | refusal code | no premium | no mint | source-verified

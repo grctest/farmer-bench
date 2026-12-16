@@ -6,6 +6,35 @@
 
 Partially supported - the engine mints ids above a persisted high-water mark and the desk lists records with a cross-kind duplicate warning, but no player surface shows retired or minted counts, a sell/re-buy pivot, a per-tick check or an exported id evidence trail.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/integrity/03-id-uniqueness-farmer.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 201 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Sell then re-buy mints new ids and never reuses a retired one | UNEXPECTED FAIL | Error: POST /sessions/f7387ec9-7ed9-49da-95e3-64919592bbb0/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_2aec632b-a448-4b8c-a403-680686bc039f","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_machine","message":"Unknown argument machineId"}]}} · expect(received).toBe(expected) /… (artifact: ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-03-4e3b3-never-reuses-a-retired-one-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-03-4e3b3-never-reuses-a-retired-one-/error-context.md) |
+| The cross-check covers all twelve collections plus machine and operator ids | gap holds | gap: there is no cross-collection check and the registry counts only the kinds present in this run - no twelve-collection plus machine/operator coverage is stated [assertion: Error: expect(locator).toBeVisible() failed] |
+| A collision names both owners and both collections | gap holds | gap: a duplicate is a one-line warning listing kinds, with no collision card naming both owners (record ids) and both collections [assertion: Error: expect(locator).toBeVisible() failed] |
+| A tick where the check did not run is shown as "not checked", never "passed" | gap holds | gap: there is no per-tick check, so its third "not checked" state does not exist; the registry has no tick column at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw collection key or JSON appears on the registry; ids are monospace and always… | gap holds | gap: the registry chips print raw collection keys (e.g. "herd ×3") and no display name sits beside them [assertion: Error: expect(locator).toBeVisible() failed] |
+| The uniqueness badge states how many collections were checked | gap holds | gap: the registry badge states visible records and kinds, never how many collections were checked [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sell and buy dialogs state the id consequences before commitment, and the registry… | gap holds | gap: no sell or buy dialog states id consequences ("ids retired, not freed" / "new ids will be minted") and no registry receipt names a minted id range [assertion: Error: expect(locator).toBeVisible() failed] |
+| The registry works at 360 px without horizontal overflow and the collision card returns… | gap holds | gap: no collision card exists, so its focus return cannot be exercised [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the pivot rule: sell then re-buy mints new ids and no retired id is reused | gap holds | gap: no labelled probe names the pivot rule; the probe families are Dry run, Replay, Alias, Phase lock, Batch and Gate [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Sell then re-buy mints new ids and never reuses a retired one` fails before its gap marker: Error: POST /sessions/f7387ec9-7ed9-49da-95e3-64919592bbb0/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_2aec632b-a448-4b8c-a403-680686bc039f","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_machine","message":"Unknown argument machineId"}]}} · expect(received).toBe(expected) /….
+
+### Notes
+
+- The turn is rejected at the API boundary with HTTP 400 `{"code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_machine","message":"Unknown argument machineId"}]}}` for the spec's deliberate `sell_machine` call with `machineId: 'ux-no-such-machine'`; the spec then expects a tool-level refusal whose payload matches `UNKNOWN_MACHINE`, but no turn result is returned.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A registry of the twelve id collections plus machine and operator ids, each with its uniqueness promise.

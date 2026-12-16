@@ -1,10 +1,19 @@
-# Verification - method and limits
+# Verification
 
-- Read every non-test Markdown file directly under `lat.md/` (58 files) plus root `README.md` and `CHANGELOG.md`; did not read `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` or `deferred/`.
-- Traced the five security tools from `farmSecurityToolEntries` through generated schemas, `installSecurityControl`, `runSecurityPatrol`, `raiseSecurityAlarm`, `investigateSecurityAlarm`, `securityStatusView`, `securityAlerts`, `theftDeterrenceFactor`, `theftExposureFactor`.
-- Followed the settlement path `src/farmbench/engine/finance/transfers-night.ts#theftNight` from `createFinanceSystem`, the event trigger in `events.ts#createEventSystem`, `CANONICAL_SYSTEM_ORDER`, `powerAvailable`, `installedSecurityCameras`, `postLedgerEntry`, `postUncoveredObligation`, `outstandingObligationsCents` and `assertSecurityState`.
-- Re-derived the economic bound by source arithmetic: theft severity `low` = 2,500 cents, once a year, times deterrence (floor 0.05) vs control costs 45,000-260,000 and patrol 1,200/week.
-- No `bun test`, no full check chain, no `lat check`, no app run, no dispatcher probe, no live provider. Runtime behaviour is **not re-probed**.
-- No fixed seed was set because no run was executed; ruleset `realism_v1`, canonical `standard` opening and 365-day horizon are recorded for any future probe.
-- No EIO or mount error was encountered.
-- Evidence classes: source-verified only; prior audit ids are historical leads re-checked in source.
+## Evidence basis
+- Ruleset `realism_v1`; 365-day horizon; documented `--seed 1`; default opening.
+- Runtime probing: **none**.
+
+## What was checked
+- `src/farmbench/engine/farm-security.ts`: `SECURITY_CONTROLS` (22-60), `MAX_SECURITY_CONTROLS`/`MAX_SECURITY_ALARMS` (57/60), `PATROL_COST_CENTS` (66), `theftExposureFactor` (101), `installSecurityControl` (207), `runSecurityPatrol` (278), `raiseSecurityAlarm` (323), `investigateSecurityAlarm` (390-440) read in full, `theftDeterrenceFactor` (481-522) read in full, `securityAlerts` (580).
+- `src/farmbench/engine/finance/transfers-night.ts#theftNight` (182-240) read; `theftDeterrenceFactor` call at 211 without site.
+- `src/farmbench/engine/finance-system.ts` Night composition.
+- Tool group `src/farmbench/tools/registry/farm-security.ts#farmSecurityToolEntries`.
+
+## Evidence classes
+- source-verified: all claims (the payback figures are arithmetic over source constants).
+- historical: prior F1/F3/F4 ids from the prompt.
+- runtime-probed: none.
+
+## Limits
+No tests, check chain, live provider or dispatcher probe. Theft event frequency was not enumerated, so FS-2 is stated as break-even event counts, not a final probability. Economic viability not concluded. Frontend docs out of scope.

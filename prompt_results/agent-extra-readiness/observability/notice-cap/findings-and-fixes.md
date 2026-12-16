@@ -1,97 +1,64 @@
-# Findings and fixes
+# Findings and fixes - notice cap
 
-Severity counts: **1 High, 2 Medium, 4 Low** (7 findings). All findings are
-source-verified; no dispatcher probe was run in this batch (`verification.md`).
+**Verdict: READY-WITH-GAPS.** The observation cap is honest and stable; the
+prompt trim silently re-drops notices with no severity or enabling-tool
+protection and no record.
+Evidence: source-verified; runtime-probed: none.
 
 ## High
 
-### N-01 - Prompt re-trims the notice list to the last 25 id-sorted entries
+### F1 - Prompt trim drops notices unprotected and unrecorded
 
-- **Evidence:** `src/farmbench/providers/prompt.ts#buildDayPrompt`, first trim
-  step at lines 693-700: `notices.slice(-25)`; applied by the trim loop at
-  866-873 when the prompt exceeds its budget.
-- **Caller chain:** provider session (`providers/session.ts:616`) ->
-  `buildDayPrompt` -> `cachedObservation` (`engine/observe.ts:741`) ->
-  `engine/observe-views.ts#buildObservationTail` (cap at 4526-4576) -> prompt
-  trim.
-- **Impact:** the engine's actionable-first, pond-protected selection is
-  discarded and replaced by a lexicographic tail. Lowercase synthetic ids
-  (`machine:cold-exposure-comparator:...`, `engine/machinery.ts:1760`) outrank
-  every uppercase `NOTICE-*` id, so in a cold snap real notices are dropped
-  first. `noticesDropped` and `actionableNotices` are not recomputed, and the
-  prompt carries no trim marker, so the reported drop count is stale relative
-  to what the agent sees. No test covers this trim.
-- **Fix:** do not re-slice notices at the prompt layer. If the budget forces
-  it, keep the engine's actionable-first ordering and priority set (or sort by
-  `enablingTool` presence then recency before slicing), recompute
-  `noticesDropped`, and record the second-stage drop in the prompt window and
-  in a prompt-visible marker.
+- Evidence: `src/farmbench/providers/prompt.ts#buildDayPrompt` trims notices
+  first to `slice(-25)` (prompt.ts:701-708); `PromptWindow` records dropped alert
+  ids/enabling tools but no notice fields (prompt.ts:68-80, 908-936). The
+  upstream list is the id-sorted, actionable-first 100-cap slice
+  (`src/farmbench/engine/observe-views.ts`, observe-views.ts:5179-5213).
+- Impact: on a busy day the only notice carrying an enabling tool can disappear
+  from the model prompt while the observation claimed it was kept.
+- Fix: rank notices by severity/deadline and trim last; record
+  `droppedNoticeIds` and `droppedNoticeEnablingTools` in `PromptWindow`.
 
 ## Medium
 
-### N-02 - Priority protection is pond-only and unbounded
+### F2 - Notices carry no severity, so the cap cannot prioritize
 
-- **Evidence:** `engine/observe-views.ts:4552-4564` builds `priorityIds` only
-  from `POND_` codes / `manage_fish_pond` / `harvest_fish_pond`; `keptPriority`
-  is kept in full; `keptActionable = [...keptOther, ...keptPriority].slice(-100)`
-  (4568-4570).
-- **Impact:** if pond notices reach 100, every other actionable notice
-  (withdrawal, disease, cash flow) is dropped. No severity field arbitrates.
-- **Fix:** give notices a severity (or derive one from the enabling tool's
-  criticality), protect a bounded number per class, and share the cap
-  proportionally; add a test with >100 pond notices plus one withdrawal notice.
+- Evidence: `NoticeObservation` is `{id, code, message, day, yearIndex, phase,
+  date, enablingTool}` (observe-views.ts:5163-5176); `AlertObservation.severity`
+  exists but notices have no equivalent.
+- Fix: add a severity/domain derived centrally from `code` (or persisted).
 
-### N-03 - Notices carry no severity or critical flag
+### F3 - Priority protection is pond-only
 
-- **Evidence:** `state/record-state.ts:33-43` (`NoticeState`);
-  `engine/observe.ts:1731-1743` (`NoticeObservation`). Prioritisation is a
-  code-prefix heuristic only (`observe-views.ts:4552-4560`).
-- **Impact:** the cap and the prompt trim cannot distinguish a biosecurity
-  notice from a routine one; the agent cannot triage the 100-item list.
-- **Fix:** add a `severity`/`critical` field at emission (or a code->severity
-  table next to `noticeEnablingTool`) and include it in `NoticeObservation`;
-  use it for cap priority and prompt ranking.
+- Evidence: priority set filters `POND_*`/`manage_fish_pond`/`harvest_fish_pond`
+  (observe-views.ts:5189-5207); everything else is last-N.
+- Fix: rank all actionable notices, not one family.
+
+### F4 - Dedup report is behind an env flag
+
+- Evidence: `assertNoticeStableIdReemission` runs only when
+  `FARMBENCH_VALIDATE_SUMMARY === '1'` (`src/farmbench/engine/tick.ts`,
+  tick.ts:17-19, 110-115).
+- Fix: run in the summary tier by default.
 
 ## Low
 
-### N-04 - No de-duplication after merging synthetic notices
+### F5 - Id order is not chronological
 
-- **Evidence:** `observe-views.ts:4526-4541` concatenates mapped
-  `state.notices` and `coldExposureNotices` without an id set; the uniqueness
-  invariant only covers persisted ids (`state/invariants.ts:1299-1302`).
-- **Fix:** merge through a `Map<id, notice>` (persisted wins, or comparator
-  wins deterministically) before counting.
+- Evidence: final sort by id (observe-views.ts:5209-5212) after a recency-based slice.
+- Fix: keep the hash-stable sort but document it, or add a presentation order.
 
-### N-05 - `actionableNotices` is a pre-cap count
+### F6 - No burst probe
 
-- **Evidence:** `observe-views.ts:4542-4550,5144`.
-- **Fix:** report both `actionableTotal` and `actionableVisible`, or compute
-  the count after the cap.
+- Evidence: none found in the test tree for >100 notices; see stage 8.
+- Fix: add the probe described in stage 8.
 
-### N-06 - Prompt notice trim is silent to the agent
+## Verified working (not findings)
 
-- **Evidence:** `providers/prompt.ts:866-873,935` (only `trimmedSections`
-  telemetry; no marker inside the prompt).
-- **Fix:** append a bounded `[... N notices omitted by prompt budget]` marker
-  or add it to the observation's `noticesDropped`.
-
-### N-07 - Fragile slice arithmetic when the priority set exceeds the cap
-
-- **Evidence:** `observe-views.ts:4565-4570` -
-  `.slice(-(100 - keptPriority.length))` becomes `.slice(positive)` when the
-  priority set is larger than 100; correctness relies on the final
-  `.slice(-100)`.
-- **Fix:** clamp the non-priority budget with `Math.max(0, MAX - priority)` and
-  pin the >100-priority case with a unit test.
-
-## Verified negatives (suspicions that did not reproduce)
-
-- `noticeCount` does **not** understate: it is `allNotices.length`
-  (`observe-views.ts:5142`) and the drop count matches it before the prompt
-  trim (`4576`).
-- The cap **is** exactly 100 (`observe-views.ts:31`) and the view **is**
-  id-sorted (`4572-4575`).
-- The selection is not literally "the last 100 sorted by id": it is a
-  last-N-in-append-order actionable-first selection that is then sorted by id.
-  The doc's "actionable-first slice" wording is accurate; the prompt's
-  "last 100 sorted by id" shorthand is not.
+- The cap is exactly 100 and applies to the merged feed
+  (observe-views.ts:30, 5163-5213).
+- `noticeCount` is the merged total and `noticesDropped` reconciles it
+  (observe-views.ts:6015-6017).
+- The visible list is sorted by UTF-16 code units (observe-alerts.ts:4687-4697).
+- `get_notices` pages the full store, so dropped rows remain retrievable
+  (`src/farmbench/tools/registry/observe.ts`).

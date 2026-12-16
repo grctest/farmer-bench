@@ -6,6 +6,31 @@
 
 Partially supported - the Crop desk already carries pollination shortfall and bloom-spray hive hazard, soil-water, pest and stand readings, the N planner prints legume and residue credits, and harvest readiness labels its moisture estimate, but the 40 lb/ac rotation credit, the food-grade identity gate, the combine-speed shatter trade-off and the Sep 25-Nov 15 harvest window have no surface, and the soybean shatter number the engine already computes is never read.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/03-soybean.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 220 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The rotation card shows the 40 lb/ac credit and +2% quality as pending, posted or void | gap holds | gap: SB-H2 - no rotation-credit card exists: the N planner prints a zero legume credit and the timeline says the ledger is not published; unharvested soybean is invisible to rotation, and there is no pending/posted/void status, source or successor field even though the 40 lb/ac legume credit (44.834 kg/ha) and the x1.02 successor bonus are live in the engine [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest card shows the shatter trade-off before the combine speed is committed | gap holds | gap: SB-M3 - harvest readiness is moisture-only: the engine shatter bushels (0.5 bu/ac per point below 11%, factor floored at 0.5) and limiter are never read, and there is no combine speed to commit [assertion: Error: expect(locator).toBeVisible() failed] |
+| A bloom spray near hives shows the pollination hazard | gap holds | gap: Gate 4 (Partial) - the hazard is only a risk chip when the engine publishes a bloom-spray event; there is no pollination card with required hives (0.25 hives/acre, light sensitivity) or a book-hives/adjust-spray action [assertion: Error: expect(locator).toBeVisible() failed] |
+| A food-grade lot cannot be relabelled after a moisture or grade failure | gap holds | gap: SB-M2 - there is no food-grade identity gate: the grain sale gate carries contract, PHI, traceability, moisture, sample grade and buyer test only, the IP premium is not conditioned on realized grade/moisture, so a relabel cannot be refused [assertion: Error: expect(locator).toBeVisible() failed] |
+| The credit and the pathogen pressure survive the year boundary without double-posting | gap holds | gap: SB-H2 and Gate 5 (Partial) - there is no N-credit ledger line to carry and no pathogen-pressure carry line; prior seasons are current-run only, so double-posting cannot be prevented [assertion: Error: expect(locator).toBeVisible() failed] |
+| Combine speed is a bounded, mph-labelled slider with a default, and its shatter… | gap holds | gap: SB-M3 - harvest takes only machine and operator: no mph-labelled combine-speed slider, no advisory default and no shatter estimate updating before Confirm [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest dialog ends in a receipt that keeps the lot, grade, moisture, shatter line… | gap holds | gap: SB-H1 - the harvest dialog is a generic tool form: its preview keeps no lot, grade, moisture, shatter line or credit status, and the Sep 25-Nov 15 window is advisory rather than a gate [assertion: Error: expect(locator).toBeVisible() failed] |
+| A value the engine has not published (drydown, hive distance, an unposted credit) reads… | gap holds | gap: the field does say "not published" for GDD and rotation, but a missing bin moisture renders nothing instead of "not measured", and an unposted credit has no "pending" state [assertion: Error: expect(locator).toBeVisible() failed] |
+| The field page, harvest dialog and sale gate have no horizontal overflow at 360 px and… | gap holds | gap: there is no sale gate dialog on the Crops desk to open; only the generic harvest form exists [assertion: Error: expect(locator).toBeVisible() failed] |
+| A dialog test names the trap: Escape from the harvest dialog returns focus to the… | verified | passed end to end |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline in one place: field id, stand stage and GDD, plant date, pod-fill water status, light pollination exposure, soil N and weed seedbank, seed stock and opening NAV.

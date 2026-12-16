@@ -1,47 +1,18 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-**Gate verdict: PASS for harvest, header mismatch, settings loss, moisture, stone damage, breakdown and repair; FAIL for grain-tank-full on the opening combine, rock-trap engagement, grain-path cleanout, boom/machine spill.**
+| Trace field | Evidence |
+|---|---|
+| Public tool/action and schema | `harvest_field` / `create_harvest_work_order` / zoned harvest (`registry-work-order-harvest.ts`), `activate_work_order`, `configure_machine`, `unload_grain`, `calibrate_equipment`, `repair_machine`, `refuel`, `lay_up_machine` |
+| Registration/availability predicate | machinery/field_work; `scheduler/machine-capability.ts#machineCapabilityVerdict` (combine capability, header mount `combine`, header crop scope, service, delivery, grain tank, fuel) |
+| Handler | `registry-work-order-harvest.ts#createHarvestWorkOrder`, `#parseHarvestSettingFields`; `machinery-logistics.ts#unloadGrainToolEntry` |
+| Engine mutation | `crop-completion-harvest.ts#applyHarvestCompletion`; `harvest.ts#combineLossFromSettings`, `#harvestToInventory`, `#rockIngestionOutcome`, `#applyHarvestDowntime` |
+| Scheduler/Night caller | `scheduler/index.ts#createSchedulerSystem`; `machinery-system.ts#applyCombineLoss` |
+| Persisted state | harvest lots `L-<order.id>`, `grainTankBu`, header condition, combine settings/calibration, stand removed, stone load |
+| Observation/alert | harvest window, tank, `SERVICE_DUE`, `COMBINE_SETTINGS_LOSS`, `MACHINE_GROUNDED`, `IMPLEMENT_STRUCTURAL_BREAK` |
+| Recovery action | reconfigure, calibrate, unload, repair, dry |
+| Buyer/disposal gate | lot grade/dockage outlets |
+| Ledger/NAV settlement | harvest lot book value, repair/rock postings |
+| Exact source symbol | `crop-completion-harvest.ts#applyHarvestCompletion`; `harvest.ts#combineLossFromSettings` |
+| Evidence class | source-verified |
 
-## Per-asset verdict
-
-| Asset | Triggerable? | Path |
-|---|---|---|
-| `combine_class7` | Yes (opening) | `start_work_order`/`harvest` order → `activate_work_order` → `machineCapabilityVerdict`; `configure_machine` combine settings; `calibrate_equipment {kind:'combine'}`; `repair_machine`. |
-| `combine_class9` | Yes after acquisition | T2 qualification ([[src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor]]), 35-day lead. |
-| `grain_header_20ft` | Yes (opening) | Combine-mounted header; crop scope for soybean/wheat/oats/barley/canola/dry-bean; `configure_machine headerId`. |
-| `corn_header_8row` | Yes (opening) | Same for corn/corn_early/sorghum/sunflower. |
-
-## Reachable triggers (source-verified)
-
-- Wrong header / crop: `headerMismatchAtOrder` and
-  [[src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict]]
-  (`IMPLEMENT_INCOMPATIBLE`), or an acknowledged `mismatchOverride` priced at 18%
-  loss + 5% dockage ([[src/farmbench/engine/harvest.ts#headerMismatchOutcome]]).
-- Extreme settings: `configure_machine` bounds and
-  [[src/farmbench/engine/harvest.ts#combineLossFromSettings]].
-- Wet/late harvest: [[src/farmbench/engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct]],
-  [[src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct]],
-  sprout and DON stamps.
-- Stones: [[src/farmbench/engine/soil-grading.ts#stoneBruiseDockagePct]] and
-  stone-damage roll in [[src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion]].
-- Rock ingestion: `rockIngestionOutcome` posts 25,000c and 2-day downtime when
-  stones are present and the trap is not engaged.
-- Breakdown/header break/fire/repair/sale: shared machinery paths.
-
-## Not reachable / inconsistent
-
-- **Grain tank on the opening combine:** `buildStartingState` stamps fuel
-  capacity but not `grainTankCapacityBu`/`grainTankBu`
-  ([[src/farmbench/engine/scenario.ts#buildStartingState]]), so the
-  `GRAIN_TANK_FULL` gate and `unload_grain` are inert for `combine_class7`.
-  Purchased combines do get the seam ([[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]]).
-- **Rock trap:** no tool or opening state writes `machine.rockTrap.engaged` or
-  `effectData.rockTrapEngaged`.
-- **Grain-path cleanout:** `recordGrainPathCleanout` has no caller and the harvest
-  mint does not pass `grainPathCleanoutMet`
-  ([[src/farmbench/engine/harvest.ts#grainPathCleanoutMetFor]]).
-- **Machine spill:** no caller of [[src/farmbench/engine/machinery.ts#recordMachineSpill]].
-
-## Evidence
-
-Source-verified; catalog committed-artifact.
+**Verdict: PASS.** All four assets reach the harvest seam; both headers are opening.

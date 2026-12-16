@@ -1,44 +1,19 @@
-# Stage 7 - NAV scoring
+# Stage 7 — NAV scoring
 
-Verdict: **works**. Sensor capital is a real NAV bucket, not a pure loss; it
-depreciates only by a cliff at catalog expiry.
-
-## What the stage promises
-
-`sensorCapitalCents` should bucket the capital at settlement rather than losing
-it.
-
-## What the code does
-
-- `src/farmbench/engine/scoring.ts#sensorCapitalCents` (385-408):
-  - iterates `state.sensors`, skips inactive;
-  - finds the catalog definition by `sensorId`; unknown ids fall back to
-    `sensorResidualCents(sensor.kind)` (392-394);
-  - computes expiry as install date + `lifetimeDays` and returns 0 after expiry
-    (395-407);
-  - otherwise adds the full catalog `costCents`.
-- It feeds the NAV breakdown at `scoring.ts:849` (`const sensors = sensorCapitalCents(state)`),
-  summed by `navAssetTotalCents` (`sensors` bucket, 1408-1431), and the terminal
-  settlement maps it into the equipment recovery pool
-  (`scoring.ts:1753-1760`).
-- `src/farmbench/engine/info-sensors.ts#sensorResidualCents` (254-266) maps a
-  public sensor kind to a catalog cost, documented as "at or below its purchase
-  cost so buying one cannot mint net asset value".
+Question: does `sensorCapitalCents` bucket the capital at settlement rather than losing it?
 
 ## What works
 
-- The purchase is not scored as a pure expense: cash falls by the price while
-  the sensor bucket rises by the same price, so NAV is neutral at purchase.
-- Expired hardware stops carrying value, so a dead device cannot inflate NAV.
-- The terminal recovery counts sensors with equipment, so insolvency recovery
-  sees them.
+- `src/farmbench/engine/scoring.ts#sensorCapitalCents` (private, line 362) sums the catalog `costCents` of every `state.sensors` unit that is `active` and not past `installedAt + lifetimeDays`, then `computeNav` adds it as the `sensors` bucket (line 815, bucket declared at line 328 and labelled `basis` at line 137). Source-verified.
+- The bucket participates in both bases, with the forced-liquidation haircut from `FORCED_LIQUIDATION_HAIRCUTS` (sensors 0.5 per `lat.md/design-decisions.md#Gameability resistance`).
+- `sensorResidualCents` guarantees a fallback valuation at or below purchase cost, so a purchase cannot mint NAV (`info-sensors.ts` lines 267–284).
 
-## Notes
+## What is broken or missing
 
-- Valuation is a cliff, not depreciation: full cost for the whole lifetime,
-  then zero. That is conservative and documented as residual; not a defect.
-- `get_sensors` quotes `residualBySensorId` from the catalog for every stored
-  sensor, including expired ones (info-economy.ts:433-449); it is a readout, not
-  NAV.
+- Valuation is full cost until the expiry day, then zero in one step: a 1,825-day sensor loses its whole NAV on day 1,826. There is no depreciation curve or condition input (F2).
+- The `equipment` ledger asset is never reduced when NAV drops the sensor at expiry, so the balance sheet and NAV diverge permanently (F4).
+- No readout exposes the sensor NAV bucket to the agent or to `get_nav_breakdown` beyond the aggregate bucket.
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `scoring.ts` lines 350–380 and 800–830; `info-sensors.ts#sensorResidualCents`; `design-decisions.md` haircut list.

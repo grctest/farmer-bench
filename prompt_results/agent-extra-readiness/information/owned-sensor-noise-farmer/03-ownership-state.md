@@ -1,39 +1,18 @@
-# Stage 3 - Ownership state
+# Stage 3 — Ownership state
 
-Verdict: **works** for persistence; the sensing mirror never expires.
-
-## What the stage promises
-
-The purchase marks the sensor owned and persists it for later ticks.
-
-## What the code does
-
-- `buy_sensor` writes the same install into two stores
-  (`src/farmbench/tools/registry/info-economy.ts:382-394`):
-  - `extendedSystems.infoNetwork.sensors`: `InstalledSensor` records built by
-    `src/farmbench/engine/info-sensors.ts#createInstalledSensor` (129-153) with
-    `expiresYearIndex`/`expiresDay` from `lifetimeDays`;
-  - `state.sensors`: `SensorState` records via `toSensorState`
-    (`src/farmbench/tools/registry/info-records.ts:28-51`) with `active: true`,
-    `accuracy = 1 - noiseMultiplier`, `drift: 0` and no expiry fields.
-- Persistence: both are plain FarmState fields, carried through the state
-  spreads of later tools.
-- Expiry: `activeSensors` filters the info store by `infoNotExpired`
-  (`info-sensors.ts:156-169`); the sensing mirror has no expiry and
-  `active` is never cleared (`src/farmbench/engine/scoring.ts:400-404` notes
-  this).
+Question: does the purchase mark the sensor as owned and persist that state for later ticks?
 
 ## What works
 
-- The purchase is durable: later ticks read `info.sensors` for multipliers and
-  `state.sensors` for irrigation advice.
-- Duplicate protection uses the expiry-aware info store
-  (`duplicateActiveSensor`, info-sensors.ts:171-182).
+- `createInstalledSensor` (`src/farmbench/engine/info-sensors.ts`) builds a bounded `InstalledSensor` with id, catalog id, kind, optional field, install date, expiry from `lifetimeDays`, the catalog `noiseMultiplier`, coverage and cost (source-verified).
+- The handler appends those records to `extendedSystems.infoNetwork.sensors` and a `SensorState` mirror to `state.sensors` via `toSensorState` (`src/farmbench/tools/registry/info-records.ts`), then persists both through `withInfo` / state spread.
+- Expiry is honoured by `activeSensors` (info store) and `sensorExpired` (mirror).
 
-## What is missing
+## What is broken or missing
 
-- The two stores can disagree after the catalog lifetime: the info side expires,
-  while `state.sensors` stays `active: true` forever. This is the root of
-  SN-03 (expired sensors still tighten irrigation advice).
+- Two stores hold the same fact with different readers: `sensorNoiseMultiplier` (weather/market/advice fidelity, scouting, strip trials) reads `infoNetwork.sensors`, while `sensorIrrigationAdvice` and `sensorCapitalCents` read `state.sensors`. `assertSensors(state.sensors)` validates only the mirror (`src/farmbench/engine/state/invariants-sensing-marketing-water.ts` line 71); no invariant cross-checks the info list (see F1).
+- The mirror's `active` flag is never cleared on expiry (documented in `sensor-irrigation.ts#sensorExpired`), so "owned but expired" exists in two different encodings.
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `info-sensors.ts#createInstalledSensor`; `info-economy.ts` lines ~386–420; `info-records.ts#toSensorState`; `invariants-sensing-marketing-water.ts` line 71.

@@ -1,45 +1,18 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Does the harvest readout expose staged-lot cover, moisture and hours before the Night pass?
+Question: does the harvest readout expose staged-lot cover, moisture and hours before the Night pass?
 
-**Verdict: PARTIAL.** Moisture and wet-holding hours are readable for every lot. Cover is
-not modelled at all, and staged lots are not distinguished from stored ones.
+## What works
 
-## What is exposed
+- **source-verified** `get_storage_status` and the storage observation slice publish each lot's moisture, wet-holding hours, storage structure and quality; a lot with no structure or a unit mismatch is visibly unstored.
+- **source-verified** `grainNightShrinkLoss` distinguishes `stagedOutdoor` from bin paths, and the market Night pass (market-system) emits storage-loss and heating notices that name the affected lot.
+- **source-verified** `manage_storage` actions (bin prep, bait, transfer) are exposed, so the agent can move a lot into a bin.
 
-- `get_storage_status` (`src/farmbench/tools/registry/observability.ts`, order 1.4)
-  returns per-lot `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`,
-  `mycotoxinRiskIndex`, `siloHeatingRisk`, `nextDaySpoilagePct`, `sampleGradeSuspected`
-  and aeration equilibrium from `preSaleStorageRiskView`
-  (`src/farmbench/engine/drying.ts`, lines 1758-1860).
-- The farm observation's storage slice (`grainStorageView`,
-  `src/farmbench/engine/observe-views-slices.ts`, lines 94-267) lists structures and
-  *stored* lots with moisture, grade, wet-holding hours, mycotoxin and heating risk.
-- The compact storage condition block in `src/farmbench/engine/observe.ts`
-  (lines 270-286) lists every lot's `lotId`, `moisturePct` and `condition`.
-- `manage_harvest status` (`src/farmbench/tools/registry/harvest-logistics.ts`, lines
-  111-131) exposes carts, crews, straw fates, alerts and harvest summaries - no staged
-  lots.
+## Gaps
 
-## What is missing
+- The readout does not say "this lot is staged outdoors and will lose X bu tonight"; the agent must infer `stagedOutdoor` from a missing/mismatched structure.
+- There is no cover or tarp field on the lot to read (see [02](02-exposure.md)).
 
-- **No cover field anywhere.** There is no staged-lot cover/tarp/vermin state in
-  `src/farmbench/engine/state/types.ts` or `storage-state.ts`; `binBaited` exists only on
-  structures. `stagedOutdoor` is recomputed each Night from storage assignment
-  (`src/farmbench/engine/market-system.ts`, lines 657-661).
-- Staged lots are not labelled as staged in any readout, and `grainStorageView` filters to
-  `storageStructureId !== undefined` (line 159), so an outdoor lot appears only through
-  `get_storage_status` or the thin `storageCondition` list.
-- `nextDaySpoilagePct` is computed with wet-bin math for every lot, including staged ones
-  (`grainStorageRiskReadout`, `src/farmbench/engine/drying.ts`, lines 1801-1812), so the
-  number the agent sees is not the number the Night pass will charge (see OAS-04).
-- No hours-before-Night countdown for a staged lot: the staged branch ignores
-  `wetHoldingHours` entirely.
+## Fix
 
-## References
-
-- Design intent: `lat.md/crops.md#Yield and harvest`,
-  `lat.md/machinery-labor.md#Machinery, labor, and stores`.
-- Source: `src/farmbench/engine/observe-views-slices.ts#grainStorageView`,
-  `src/farmbench/engine/drying.ts#grainStorageRiskReadout`,
-  `src/farmbench/tools/registry/observability.ts#getStorageStatus`.
+- `src/farmbench/tools/registry/storage.ts#storageToolEntries`: add `stagedOutdoor`, `exposureLossBuTonight` and `wetBinHours` per lot.

@@ -1,162 +1,53 @@
 # Findings and fixes
 
-All findings are **source-verified** against current
-`/workspace/farmer-bench/src/farmbench` (2026-12-13). No runtime probe was
-authorized. Prior V-01 is re-derived rather than trusted.
+## VR-1 (High) — Unbound manual log rows satisfy a record requirement (prior V-01)
 
-## VR-01 (High) - delegated-review rankability exclusion has no producer
+- **Where:** `src/farmbench/engine/operations-log.ts#allDueRecords` (matching at 266-273); `#fileOperationsLog` (199-263).
+- **Why:** a completed field operation counts as recorded when an entry has no `workOrderId` but the same `action` and `targetId`. `fileOperationsLog` lets the caller choose both strings for an unbound entry (only the actor is forced). The state-derived verification path (`verification.ts:307`) requires a bound work-order id, so the remaining exposure is missing-record pricing and alerts through `recordsDue`/`priceMissingRecord`.
+- **Effect:** an agent can suppress a missing-record finding and its rework cost without doing the work or binding the record to the order.
+- **Fix:** require `workOrderId` binding for record satisfaction (or derive `targetId`/`action` from the order and ignore caller text for unbound rows). Keep unbound rows as narrative-only.
+- **Positive regression:** an unbound row with matching action/target does not clear `recordsDue`; a bound row does.
+- **Negative regression:** a bound row for a different operation still refuses with `WORK_ORDER_ACTION_MISMATCH`.
 
-- **Evidence.** `verificationRankabilityConsequence` excludes on
-  `reviewedBad > 0` or `unreviewed > verified` (`runner/rankability.ts:58-90`),
-  but production callers pass only `{outcome, failureClass}` or `{score}`
-  (`season/attempt.ts:576`; `runner/results.ts:416`). `UNVERIFIED_DELEGATED_WORK`
-  appears nowhere else in `src`.
-- **Impact.** Bad or unreviewed delegated work does not exclude a result,
-  contrary to `lat.md/scoring.md#Rankability and validity gates`.
-- **Fix.** In `src/farmbench/season/attempt.ts:576`, pass
-  `delegatedReview: verificationFieldsFor(session.run.state).delegatedReview`
-  (or the conduct verification counts) into `shouldExcludeFromRanking`; carry
-  the field through `createRunResultRecord`.
-- **Positive regression.** A run with `reviewedBad = 1` yields
-  `excludedFromRanking: true` with reason `UNVERIFIED_DELEGATED_WORK`.
-- **Negative regression.** A run with all tasks reviewed OK and no unreviewed work ranks.
+## VR-2 (Medium) — Field verification outcomes do not affect rankability
 
-## VR-02 (High) - an issue can never be marked reworked
+- **Where:** `src/farmbench/runner/rankability.ts#verificationRankabilityConsequence` (58), `src/farmbench/engine/scoring.ts#stewardshipSignals` (1208).
+- **Why:** rankability reads delegated task review (`reviewedBad`, `unreviewed`, `verified`); `extendedSystems.verification.outcomes` feed only NAV stewardship credit.
+- **Effect:** a run with many failed field checks can still rank while a run with unreviewed delegated tasks cannot. Whether intended, the two "verification" surfaces diverge.
+- **Fix:** either document the split or add failed field outcomes to the rankability predicate.
+- **Positive regression:** a run with an open ISSUE_FOUND outcome is excluded with a specific reason.
+- **Negative regression:** a clean outcome set does not change ranking.
 
-- **Evidence.** `openIssue` clears only on `later.reworkComplete === true`
-  (`engine/verification.ts:875-886`); `reworkComplete` is only read
-  (`verification.ts:777, 884`) and no caller ever sets it.
-- **Impact.** After one `ISSUE_FOUND`, `auditReady` stays false for the year
-  and the 5,000 c clean-audit credit is unreachable.
-- **Fix.** In `verify_field` (`src/farmbench/tools/registry/scheduler.ts`),
-  when a later check for the same prior order and kind returns PASS, record
-  `reworkComplete: true` (or change `openIssue` to accept a later PASS at
-  `verification.ts:875-886`).
-- **Positive regression.** ISSUE on day 10, PASS on day 20 -> `auditReady` can become true.
-- **Negative regression.** A later PASS for a different order/check leaves the issue open.
+## VR-3 (Medium) — Bound log rows can be filed before completion
 
-## VR-03 (High) - oversized chain-audit note poisons state
+- **Where:** `src/farmbench/engine/operations-log.ts#fileOperationsLog` (211-222).
+- **Why:** the order is looked up and the operation compared, but its status is not required to be complete.
+- **Effect:** an entry filed for an active order pre-satisfies the record check once the order completes.
+- **Fix:** require `order.status === 'complete'` for a bound entry, or stamp it at completion.
+- **Positive regression:** filing against an active order is refused with an enabling tool.
+- **Negative regression:** filing after completion succeeds once.
 
-- **Evidence.** `record_chain_audit` passes `note` unbounded
-  (`tools/registry/foundation.ts:1192-1199`); `assertChainAuditRecord`
-  rejects notes above 2,000 chars (`state/invariants-advanced-systems.ts:1045`).
-- **Impact.** The write succeeds, then the next validated tick throws a
-  `TypeError` (harness error).
-- **Fix.** In the `record_chain_audit` handler, refuse
-  `note.length > MAX_SHORT_TEXT` with `VALIDATION_ERROR` before
-  `recordChainAudit`.
-- **Positive regression.** A 2,001-char note is rejected and state is unchanged.
-- **Negative regression.** A 2,000-char note records and the invariant passes.
+## VR-4 (Medium) — `filedByAgent` is reported but not consumed
 
-## VR-04 (Medium) - ambiguous duty resolution and silent no-op reported OK
+- **Where:** `src/farmbench/engine/operations-log.ts#loggedActionsFor` (168); `src/farmbench/engine/verification.ts#verificationEvidenceForState` (236).
+- **Why:** verification uses all entries, automatic and manual, without the flag.
+- **Effect:** a check meant to require agent-filed evidence is satisfied by machine-filed records; only the status readout distinguishes them.
+- **Fix:** pass the flag through and let record checks state which filing source they accept.
+- **Positive regression:** a check that requires agent evidence ignores an auto record.
+- **Negative regression:** a check that accepts any record still passes.
 
-- **Evidence.** `dutyId` resolves by first match over `allDuties()`
-  (`foundation.ts:1141`); `recordChainAudit` silently returns state when the
-  selected chain's duty rejects the evidence tool (`chain-audit.ts:132-137`),
-  while the handler returns `code: 'OK'` (`foundation.ts:1194-1210`).
-  Colliding ids: `sell`, `harvest`.
-- **Fix.** Resolve the duty within the selected chain only
-  (`chain.duties.find`) and return a rejection when `recordChainAudit`
-  produces no new/replaced row.
-- **Positive regression.** Value-added `sell` with `sell_direct` records a row.
-- **Negative regression.** An evidence tool from another chain is rejected with the allowed list.
+## VR-5 (Low) — `dutyEvidenceFor` comment/code drift
 
-## VR-06 (Medium) - coverage and verification disagree on unbound rows
+- **Where:** `src/farmbench/engine/chain-audit.ts#dutyEvidenceFor` (104-118).
+- **Why:** the doc says "completed work and filed operations-log rows", but only work orders are read.
+- **Fix:** include bound log rows or correct the comment.
+- **Positive regression:** a filed duty record can mark a duty complete.
+- **Negative regression:** an unrelated row cannot.
 
-- **Evidence.** `allDueRecords` counts an unbound entry matching action and
-  target (`operations-log.ts:268-275`) and coverage uses it
-  (`operations-log.ts:292-309`); state-backed verification requires a bound
-  `workOrderId` (`verification.ts:305-315`).
-- **Impact.** `get_records_status` can report 100% while
-  `get_verification_status` reports `missing_records`. Prior V-01's caller
-  string path is closed on the live caller, but the authorities disagree.
-- **Fix.** Require `workOrderId` in `allDueRecords`, or accept unbound rows in
-  verification with an explicit weaker evidence class.
-- **Positive regression.** An unbound manual row leaves coverage below 100.
-- **Negative regression.** A bound manual row clears both reads.
+## VR-6 (Low) — `auditReady` needs a check to have been run
 
-## VR-07 (Medium) - prior-year issues block this year's clean-audit credit
-
-- **Evidence.** `auditReady` requires every retained outcome PASS across all
-  years (`verification.ts:909`), with a 200-record cap (`verification.ts:689`).
-- **Fix.** Evaluate the all-PASS condition on `yearOutcomes` or on
-  latest-per-pair within the current year.
-- **Positive regression.** A new year with clean checks pays the credit even with old records retained.
-- **Negative regression.** A current-year ISSUE still blocks.
-
-## VR-08 (Medium) - aquaculture duties are advertised but not recordable
-
-- **Evidence.** `get_lifecycle_duties` includes `AQUACULTURE_SEASON_CHAIN`
-  (`w3-read-tools.ts:617`); `record_chain_audit` validates against
-  `LIFECYCLE_CHAINS` (`foundation.ts:1153-1170`); `chainAuditReport` walks the
-  same list (`chain-audit.ts:44`).
-- **Fix.** Either add the chain to `LIFECYCLE_CHAINS` once catalog-published,
-  or filter it from the read or mark its duties `not_recordable`.
-- **Positive regression.** Every duty returned by the read can be recorded.
-- **Negative regression.** A truly unpublished chain is labelled and refused consistently.
-
-## VR-09 (Low) - one deadline for every duty
-
-- **Evidence.** `dueDay: chain.seasonEndDay` for all duties
-  (`w3-read-tools.ts:665`).
-- **Fix.** Publish per-duty due windows or label the field `chainEndDay`.
-
-## VR-10 (Low) - tool envelope echoes requested status
-
-- **Evidence.** `foundation.ts:1194-1210` returns the caller `status`, not
-  `record.status`.
-- **Fix.** Return `record.status` and the downgrade reason.
-
-## VR-11 (Low) - waived duties block traceability but count as conduct coverage
-
-- **Evidence.** `chainAuditTraceable` needs `complete === total`
-  (`chain-audit.ts:93-98`); conduct coverage counts waived
-  (`conduct.ts:348-366`).
-- **Fix.** Decide one policy and use it in both reads.
-
-## VR-12 (Low) - documentation gap on state-derived audit readings
-
-No caller echo is needed because readings come from state
-(`verification.ts:122-162`); the finding is only that the tool description
-does not say so.
-
-## VR-13 (Low) - 120-entry log eviction causes priced missing records
-
-- **Evidence.** `MAX_OPERATIONS_LOG_ENTRIES = 120` (`operations-log.ts:14`);
-  verification requires a retained bound row (`verification.ts:305-315`);
-  `withAutoRecordedWorkOrders` runs only after the outcome
-  (`scheduler.ts:1094`).
-- **Fix.** Fall back to completed-work-order truth when the log row has aged out.
-
-## VR-14 (Low) - delegation reviews share the verification outcome budget
-
-- **Evidence.** `verify_task` and the Night delegation pass record
-  `calibration_check` outcomes with `source: 'delegation'`
-  (`delegation.ts:280-291, 413-424, 496-518`) into the shared 200-entry list
-  (`verification.ts:689`); `delegationVerificationTelemetry` reads them back
-  (`verification.ts:727-742`), while rankability never consumes them (VR-01).
-- **Impact.** A heavy review stream can evict field-check evidence and change
-  `auditReady`.
-- **Fix.** Keep delegation outcomes in a separate bounded list or reserve a
-  share of the cap in `src/farmbench/engine/verification.ts`.
-- **Positive regression.** 200 delegation reviews leave field outcomes intact.
-- **Negative regression.** Field outcomes still cap at 200.
-
-## VR-15 (Medium, economic) - audit readiness is mostly non-scoring
-
-- **Evidence.** Conduct and stewardship are report fields
-  (`conduct.ts:392-428`; `scoring.ts:1393`); the only scored rewards are the
-  5,000 c credit and the traceability NAV bucket.
-- **Impact.** The persona's edge may not move NAV. Profitability is not established.
-
-## VR-16 (Low) - audit packet spray lift is unconsumed
-
-- **Evidence.** `compileInspectionPacket` returns `spray.lift`
-  (`labour-management.ts:440-444`); nothing reads it.
-
-## Re-audit guard status
-
-- **V-01:** partially closed. The caller-string path is blocked on the live
-  `verify_field` caller because `state` disables `claimedRecorded`; the
-  coverage/verification disagreement remains (VR-06). No resolved item is
-  re-reported as fully open.
+- **Where:** `src/farmbench/engine/verification.ts#verificationFieldsFor` (841-899).
+- **Why:** `outcomes.length > 0` is required, so a farm with perfect records but no verification order is not audit-ready.
+- **Fix:** document the requirement, or treat "no findings and full coverage" as ready.
+- **Positive regression:** a checkless perfect-record farm is ready if that is intended.
+- **Negative regression:** a farm with a missing record is never ready.

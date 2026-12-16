@@ -1,40 +1,17 @@
 # Stage 7 — Fairness bundle
 
-Does the stance label and separability verdict land in published fairness evidence?
+Question: does the stance label and separability verdict land in published fairness evidence?
 
-## What is wired
+## What works
 
-- `ResultProvenance.stance` is part of the sealed result record
-  (`runner/results.ts:203-205`, `551`, `578`), so the label is auditable per run.
-- The V1 fairness gate takes `FairnessModelEvidence.stance` and requires it to be present
-  and identical across models (`validity/gates.md`/`validity/gates.ts:51-64`, `676`,
-  `691-694`), and `assertFairnessSettings` throws when models diverge
-  (`validity/disclosure.ts:225-256`).
-- `ValidityEvidence.stanceSeparability` is an optional section of the fairness gate input
-  (`validity/gates.ts:244`, `477`; `validity/evidence.ts:95`, `151-153`).
+- `FairnessModelEvidence.stance` is a mandatory knob: V1 fails when any model's stance is null/undefined or differs from the first model (`src/farmbench/validity/gates.ts#evaluateFairness`, lines ~700–760).
+- `ValidityEvidence.stanceSeparability` is part of the evidence shape (`src/farmbench/validity/evidence.ts` lines 101, 158, 320) and is passed to `evaluateFairness` (`gates.ts` line 510).
 
-## What is not wired
+## What is broken or missing
 
-- **No producer.** Nothing in `src` computes a `StanceSeparabilityReport` and feeds it
-  into `buildValidityEvidence`; the only assembly point is
-  `validity/publish-gate.ts:156`, which takes a caller-supplied
-  `ValidityEvidenceInput`. `public/ops-runner.ts` merely re-exports the builder
-  (lines 10-17) - it assembles no bundle.
-- **Absence passes.** `evaluateFairness` treats `stanceSeparability === undefined` as
-  `stanceSeparable = true` (`validity/gates.ts:722-727`), so the published V1 gate can pass
-  with the verdict "not supplied" even though `lat.md/design-decisions.md#Evidence over
-  claims` says a missing evidence section fails closed.
-- **The stance label gates equality, not separability.** The gate's model check requires all
-  models to share one stance, which is correct for comparability but means the fairness
-  bundle never contains two stances to separate.
-- A verifier *can* read both values if an operator supplies the report (the schema and gate
-  are public), but the default repository pipeline does not produce them.
+- The separability check is not fail-closed: `stanceSeparable = stanceSeparability === undefined || separable === true` (line 758). Since nothing in production computes the report (Stage 4), the check always resolves to 'not supplied' and never blocks. This contradicts the V1 fail-closed policy stated for missing evidence (`lat.md/validity.md#Independent verifiers`).
+- `src/farmbench/validity/evidence.ts#collectAutomatedValidityEvidence` does not compute it, so a verifier cannot read a verdict from a real season's bundle (F1).
 
-## Fix direction
+## Evidence
 
-Have the season orchestration compute the separability report from stance-labelled attempt
-conduct profiles, attach it to `ValidityEvidence.stanceSeparability`, and make an absent
-report fail V1 (or record `not supplied` as a warning, not a pass). Add an end-to-end test
-that a supplied non-separable report fails the gate.
-
-**Runtime not re-probed.**
+- Source-verified: `gates.ts` lines 696–770; `evidence.ts` lines 101, 158, 320.

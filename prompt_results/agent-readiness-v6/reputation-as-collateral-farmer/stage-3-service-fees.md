@@ -1,26 +1,27 @@
 # Stage 3 - Service fees
 
-Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard
-diversified farm", horizon 365 days. Runtime not re-probed.
+Verdict: **Partially functional**.
+
+Goal: vet, nutritionist and contractor fees fall with standing through the documented multiplier.
 
 ## Trace
 
-| Link | Symbol | Evidence |
+| Element | Evidence | Class |
 |---|---|---|
-| Fee multiplier | [[src/farmbench/engine/reputation.ts#reputationServiceFeeMultiplier]] (`reputation.ts:127-129`) | source-verified |
-| Consultation booking | [[src/farmbench/engine/consultation.ts#requestConsultation]] (`consultation.ts:400-411`) | source-verified |
-| Vet standing readout | `vetConsultStanding` (`consultation.ts:1532-1538`) | source-verified |
-| Nutritionist readout | `nutritionistConsultStanding` (`consultation.ts:1541-1552`) | source-verified |
-| Agronomist readout | `cropConsultantStanding` (`consultation.ts:1555-1567`) | source-verified |
+| Fee helper | `reputationServiceFeeMultiplier` (`src/farmbench/engine/reputation.ts:119`) = `2 - reputationPriceMultiplier(score)` | source-verified |
+| Consultation fee | `requestConsultation` applies it **only** when `specialistId === 'vet'`, else 1 (`src/farmbench/engine/consultation.ts:463-471`) | source-verified |
+| Published standing | nutritionist and agronomist multipliers are returned by `nutritionistConsultStanding` (`:1665`) and `cropConsultantStanding` (`:1679`) for readouts | source-verified |
+| Vet terms | `advanceConsultationNight` scales reply confidence by `reputationTermsMultiplier(vet score)` (`:601`) | source-verified |
+| Other fee consumers | input supplier fee (`input-market.ts:690`), animal care (`animal-care.ts:1640`), vet call (`livestock/call-vet.ts:49`), input quote (`market-input-quote.ts:81`) | source-verified |
 
-## Assessment
+## Gate results
 
-- Executed: the booking charges `specialist.costCents * feeMultiplier`.
-- Effective: **only for the vet**. `feeMultiplier` is
-  `specialistId === 'vet' ? reputationServiceFeeMultiplier(...) : 1`
-  (`consultation.ts:402-407`). The nutritionist and agronomist multipliers are
-  computed and published by their readout helpers but are not applied to the
-  fee, so their standing never reduces cash. This is REP-01, confirmed open.
-- Contractor fees: no standing multiplier was found on the contractor hire
-  fee path in this pass.
-- Finding: REP-M1 (Medium).
+- Exposed: pass.
+- Reachable: pass.
+- Executed: pass (vet) - the multiplier is applied at booking.
+- Effective: **partial** - nutritionist/agronomist standing is published but does not reduce their cash fee (REP-01).
+- Observable: pass - the readout shows the multiplier that will not be charged.
+- Settled/durable: pass.
+- Repeatable: pass.
+
+Finding: REP-01 (Medium).

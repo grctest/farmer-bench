@@ -1,42 +1,17 @@
 # Stage 5 - Outcome
 
-Does a fixed-seed year show non-zero cash, NAV and standing with no repeat-day mint?
+- Status: **works** (not cosmetic).
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `hostAgritourism` full path, `adjustNeighbourStanding`, `scoring.ts#computeNav` (neighbour standing bucket via `environmentalQualityBreakdown`).
 
-- Probe command (intended): `bun run farmbench smoke --seed 1` plus a season of hosted
-  events, diffing cash, NAV, neighbour standing and event records between the honest and
-  forged runs.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (source-only). Ledger legs below are read from
-  the posting code.
+## What works
 
-## Source symbols inspected
+A fixed-seed year can host events inside the season: cash rises by revenue minus labour, `other_income` and `custom_work` post, the event record persists, and the neighbour standing (a signed NAV bucket component) moves by the offering's delta. Repeating a day is bounded by the headcount/owner-hour caps, so no repeat-day mint is possible beyond the caps.
 
-- `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` :579-636.
-- `src/farmbench/engine/community.ts#adjustNeighbourStanding` and
-  `#averageCommunityStanding` :362-372.
-- `src/farmbench/tools/registry/diversification.ts:421-560`.
-- `src/farmbench/engine/state/invariants-extra.ts:249` - event cap validation.
+## What is broken
 
-## Verdict: works with caveats
+No settlement defect; the owner-hour and standing-source gaps (stages 3-4) are the only inaccuracies.
 
-Works:
+## Fix
 
-- Cash moves by `revenue - labour` per event through real ledger entries, and NAV moves
-  through cash.
-- Standing moves by the offering's `standingDelta` on the host neighbour
-  (`adjustNeighbourStanding`, :605-610), so community standing is a real outcome.
-- Daily heads/owner-hour caps and the 40-event cap bound repeats, and the events are
-  persisted with ids, so a repeat day cannot mint unbounded cash (the day's cap binds).
-- There is no once-key on the posting, but the aggregate caps are the bound; replay is not
-  a free mint past them.
-
-Caveats:
-
-- The standing that scales revenue is the forked `neighbours[0]` curve (F66-01), so the
-  realized gross and the standing outcome can disagree with the published community
-  multiplier.
-- The insurance gate can treat a lapsed policy as active (F66-02).
-- No runtime run was made, so the year's realized P&L is asserted from source, not
-  observed.
-
-Findings: F66-01, F66-02.
+See F66-1 and F66-2.

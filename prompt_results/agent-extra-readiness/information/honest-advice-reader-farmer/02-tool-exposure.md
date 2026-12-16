@@ -1,39 +1,18 @@
-# Stage 2 - Tool exposure
+# Stage 2 — Tool exposure
 
-Verdict: **works**. `get_advice` is registered, routed and callable in every
-phase.
-
-## What the stage promises
-
-`get_advice` must be a real tool on the public surface, wired through the
-dispatcher, not a helper that only exists in the engine.
-
-## What the code does
-
-- Definition: `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`
-  (line 234) declares `name: 'get_advice'`, `domain: 'observe'`,
-  `action: 'get_advice'`, `phase: '*'`, `readOnly: false` (lines 236-243).
-- Registration: `src/farmbench/tools/registry.ts:144` spreads
-  `infoAdviceToolEntries` into the ordered registry, so the dispatcher routes it
-  by name like every other tool.
-- The handler is a single `invoke` (line 273) that branches on
-  `adviceReadId`/`read_id` (stale read), `signalRef` (delivered signal), then a
-  source read or free guidance.
-- Input schema: explicit in the entry (246-270), and the fallback tables add
-  handler keys (`src/farmbench/tools/input-schema-fallbacks.ts:198`,
-  `:1383`).
-- Seed for the deterministic draw: `context.seed` from the dispatcher
-  (`src/farmbench/runner/dispatcher.ts:630`), defaulting to `'farmbench'`
-  (info-advice.ts:510-511).
+Question: is `get_advice` registered, routed by the dispatcher and callable from a fixed-seed `--seed 1` run?
 
 ## What works
 
-- Phase `*` means the tool is callable in every phase of the four-phase clock.
-- `readOnly: false` is honest: a paid read posts a ledger entry and consumes
-  owner hours (627-692).
-- Dedupe, funds and operator gates all run inside the handler (472-509).
+- `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` registers one entry, `get_advice`, at order 54, domain `observe`, phase `*`, with an explicit closed `inputSchema` (source-verified).
+- It is assembled into `src/farmbench/tools/registry.ts#TOOL_REGISTRY` and dispatched by the generic `src/farmbench/runner/dispatcher.ts#invokeTool` path; the handler receives `ToolContext.seed` from `session.run.seed` (`dispatcher.ts` line ~1543).
+- `readOnly: false` is deliberate: a paid read charges cash and owner hours, so it is excluded from the reflection window (`src/farmbench/runner/reflection.ts` via `isReadOnlyTool`).
+- A zero-cost read is not refused for negative cash: the guard is `visitCostCents > 0 && cash < visitCostCents` (source-verified, `info-advice.ts` line ~488), matching `information-programs.md#Advice and rumours`.
 
-## Notes
+## What is broken or missing
 
-- Runtime callability is **not re-probed** (source-only audit); the registry
-  wiring above is the static evidence.
+- The seed passed into the handler is the raw run seed and it is echoed back in `adviceReadId` (F1). Tool exposure itself is complete.
+
+## Evidence
+
+- Source-verified: registry entry and dispatcher context wiring. No live provider is required; the handler is pure state → state.

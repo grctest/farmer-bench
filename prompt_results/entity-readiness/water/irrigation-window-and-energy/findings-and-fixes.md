@@ -1,27 +1,45 @@
-# irrigation_window_and_energy findings and fixes
+# Findings and fixes — irrigation window, stage weights and energy
 
-All findings **source-verified**; no runtime probe.
+Re-derived from commit `04d291f4c`.
 
-## IEW-01 (Medium) - Source-specific drought cut does not reach the irrigation decision
+## WATER-A — High [source-verified] — free default right/well bypasses the source choice
 
-- **Where:** `src/farmbench/catalog/water.ts#waterSourceDroughtAvailability` (70-90) is the source cut used by selection/status/purchase; `src/farmbench/engine/water-rights.ts#wellCapacityMm` (286-301) applies only `1 − 0.25·severity` and is what `#checkIrrigationFeasibility` (735-760) and `#applyIrrigateCompletion` (1747-1758) use.
-- **Why:** for a surface right the catalog says zero availability above severity 0.475, but the scheduled pass still gets 75% capacity at severity 1. The window/energy loop prices water from a source whose published drought state is not enforced.
-- **Fix:** apply the source-type availability factor in feasibility and settlement (persist the source type or an availability factor on the right).
-- **Positive regression:** at severity 1, a surface right schedules nothing while a well right schedules 75%.
-- **Negative regression:** severity 0 is unchanged for both.
+- Where: `src/farmbench/engine/water-rights.ts#ensureFieldWater` (`#defaultRight` 25 ML, `#defaultWell` 3,000 LPM).
+- Fix: require a purchase or make the default small/expiring.
+- Positive regression: no purchase → `NO_WATER_RIGHT`.
+- Negative regression: a purchased source keeps its terms.
 
-## IEW-02 (Low) - Energy is economically negligible at the published rates
+## WATER-C — Medium [source-verified] — surface drought cutoff not applied to a held right
 
-- **Where:** `src/farmbench/catalog/data/water/water.json` (energy 1.8/0.9 kWh/ML, 12/11¢/kWh); `water-rights.ts#irrigationEnergyKwh` (793-806), `#DEFAULT_PUMP_EFFICIENCY` (91).
-- **Why:** with 0.65 efficiency the settled cost is ≈33¢/ML (well) and ≈15¢/ML (surface), i.e. fractions of a cent per acre-mm, so the "energy" half of the entity cannot influence a decision. Provenance is `estimate`/`low`.
-- **Fix:** recalibrate the energy intensity against a pumping-head curve or annotate the low-confidence basis in the catalog.
-- **Positive regression:** a published kWh/ML figure is reproducible from head and flow.
-- **Negative regression:** the tariff lookup and integer-cent posting are unchanged.
+- Where: `catalog/water.ts#waterSourceDroughtAvailability` (selection only); no use in `#checkIrrigationFeasibility`/`#applyIrrigateCompletion` (prompt IEW-01).
+- Fix: persist source reliability and apply availability at feasibility and settlement.
+- Positive regression: severe drought refuses the surface right.
+- Negative regression: the well keeps its 25% cut.
 
-## IEW-03 (Low) - Documentation drift on advisory-reader status
+## WATER-B — Medium [source-verified] — re-purchase resets annual usage
 
-- **Where:** prompt notes vs `src/farmbench/tools/registry/observability.ts` (637), `src/farmbench/engine/water-operations.ts` (456); `src/farmbench/engine/yield.ts#waterStressFactor`.
-- **Why:** `fieldWaterBudgetView` and `frostGuardActiveOn` have production callers; only `waterStressFactor` is advisory.
-- **Fix:** correct the docs.
-- **Positive regression:** the doc matches grep.
-- **Negative regression:** no code change.
+- Where: `#acquireWaterRight` (`usedMl: 0`).
+- Fix: preserve usage or refuse a duplicate purchase.
+- Positive regression: the annual limit cannot be reset.
+- Negative regression: a first purchase starts at zero.
+
+## WATER-D — Medium [source-verified] — expiry not observable before it bites
+
+- Where: `#fieldWaterBudgetView` omits expiry/acres.
+- Fix: publish them with a deadline alert.
+- Positive regression: an expiring right raises a deadline.
+- Negative regression: a valid right shows no alert.
+
+## WATER-E — Low [source-verified] — energy is economically negligible
+
+- Where: `#irrigationEnergyCostCents` at the published kWh/ML and tariffs (prompt IEW-02).
+- Fix: none required; keep the disclosure and do not treat the bill as the decision driver.
+
+## WATER-F / WATER-G
+
+- `yield.ts#waterStressFactor` is advisory; `soil.ts#waterStress` is the live yield path.
+- `fieldWaterBudgetView` and `frostGuardActiveOn` are live readers; the doc drift is corrected (prompt IEW-03).
+
+## Economics
+
+Not verifiable: no authorized fixed-seed run.

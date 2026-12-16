@@ -1,19 +1,16 @@
-# Stage 7 - Per-tick invariant
+# Stage 7 — Per-tick invariant
 
-Call `assertStateInvariants` at each validated tick and record any duplicate-id failure.
+Question: call `assertStateInvariants` at each validated tick and record any duplicate-id failure.
 
 ## What works
 
-- The hub calls `assertUniqueIds` on every invocation (`invariants.ts:126`), so a duplicate in a checked list fails fast on every validated tick, tool commit and persisted read. The dispatcher turns the throw into a rejected tool envelope without committing (`dispatcher.ts:1540-1554`).
-- The work-order high-water check (`invariants.ts:1310-1316`) is a genuine anti-recycling guard, and the apiary high-water check (`invariants-livestock.ts:437-447`) fails closed when a persisted colony id is ahead of the mark.
-- `assertUnique` (`invariants.ts:1412-1416`) is a simple, correct Set-based check.
+- `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs at every tool commit, Night close, run creation/restore and persisted snapshot read (see the fail-fast audit), and a duplicate id in any checked collection throws a `TypeError` that rejects the commit.
+- The dispatcher surfaces the failure as a `VALIDATION_ERROR` envelope with `reason: 'INVARIANT_VIOLATION'`, so the agent observes it.
 
-## What is missing
+## What is broken or missing
 
-- A recycled id does not create a duplicate **within** a list, so the hub cannot see it: after sell+re-buy, `state.machinery.machines` has one `M-00N`, and the stale reference lives in a different list that is not cross-checked (`I-01`, `I-02`, `I-04`).
-- Collections outside the sweep would not fail even on a true duplicate (`I-04`).
-- `I-03` collisions are caught (and thus turn a legal action into a `VALIDATION_ERROR`), but no test asserts the message names the colliding collection as a usability fix.
+- Because the hub only sees the current state, a recycled id passes the invariant silently as long as no duplicate exists *right now*. The probe described by the prompt (snapshotting id sets across a sell/re-buy pivot) is the only way to catch it, and no such committed probe exists (F3).
 
-## Verdict
+## Evidence
 
-Functional for the lists it covers; blind to recycling and to uncovered namespaces.
+- Source-verified: `dispatcher.ts` lines 1608–1640; `invariants.ts`.

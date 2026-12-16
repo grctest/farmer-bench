@@ -1,27 +1,22 @@
-# Stage 7 - Quality payoff under `--seed 1`
+# Stage 7 — Quality payoff
 
-## What the loop needs
+**Question:** under `--seed 1`, compare broken and intact shells; the revenue gap
+must be real.
 
-A broken-shell / low-shell-quality lot must earn meaningfully less than an intact high-shell lot. The prompt asks for a seed-1 comparison; the rerun rules forbid dispatcher probes, so this is a **source-level comparison - not re-probed**.
+## What the source shows
 
-## Source-level comparison
+- Intact flock: `shellQualityPct` near 96 → flock multiplier ≈0.96; stored `US No. 1`/grade A lots → lot multiplier 1; contamination 0 → final ≈0.96.
+- Broken shells / grade B or C stored lots: lot multiplier 0.6 or 0.5, and flock shell quality below 100 scales down; contamination floors further; the floor is 0.25.
+- The multiplier applies to `baseRevenueCents` for eggs, so the gap is a direct percentage of the cash posted.
+- Free-range housing adds 1.12; confinement 1.0.
+- Debate: because the function takes the minimum across all egg lots, the "broken" case can dock a sale of intact eggs if a broken lot merely exists. That is F1.
+- No committed `--seed 1` artifact compares the cases; no targeted probe was run here.
 
-From the source constants (egg base quote from the product catalog, shell stage, housing stage):
+## Verdict
 
-- Intact range flock, shell 96%: shell stage = min(1, 0.96) = 0.96; housing = 1.12; net egg stage about 1.075.
-- Poor shell 70%, grade B: flock stage = 0.70; lot stage = 0.6; shell = 0.42; canonical grade `B` also cuts the base quote by 10%; housing depends on the herd.
-- Contaminated lot: shell multiplier is floored by `1 - contaminationShare`, and the consumption gate refuses sale entirely.
+**Works directionally, flawed in scope (F1).** The gap is real, but it is not scoped to the lot being sold.
 
-The gap is real and large (roughly 0.42 vs 0.96 on the shell stage alone, plus the canonical 10%). The exact seed-1 cents were not measured.
+## Evidence
 
-## What works
-
-Both quantity and price fall with shell quality, so the payoff is genuinely priced.
-
-## What is broken or missing
-
-The B-grade case over-penalizes because of the double discount (F-19-01), so the measured gap would overstate the intended quality effect.
-
-## Fix
-
-Resolve F-19-01, then re-run the seed-1 comparison in a normal session where dispatcher probes are allowed.
+Source-verified: `tools/livestock/registry-livestock-sales.ts#eggShellQualityMultiplier`,
+`engine/housing.ts#HOUSING_GUIDE_MATRIX`.

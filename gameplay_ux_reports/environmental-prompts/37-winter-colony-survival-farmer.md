@@ -6,6 +6,32 @@
 
 Partially supported - the Apiary desk exposes winter risk, feed days, syrup reserve, winter feed deficit, queen and mite readings per hive, and the engine settles a calibrated winter loss with a count-only notice, but there is no winter prep checklist, feed gauge with a day-60 checkpoint, winter timeline, queen card, mite-carryover readout or spring emergence report, and the survivor expectation never reaches the player.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/37-winter-colony-survival-farmer.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 263 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The prep checklist shows stores, queen, mites and strength per hive | gap holds | gap: there is no Winter prep checklist; a hive detail publishes queen, mite and winter-feed facts but no four-row checklist with a status, reason and action per row - F37-02 also makes winterRisk ignore queen status, withdrawal and the loss fraction [assertion: Error: expect(locator).toBeVisible() failed] |
+| The feed gauge shows days of cover and the day-60 checkpoint before it arrives | gap holds | gap: no feed gauge or day-60 checkpoint exists; a hive can report "Feed lasts N days" but nothing marks the day-60 ration penalty or warns before it, and F37-01 pits the live 15 kg ration target against the calibrated 60 lb (27.2 kg) reserve [assertion: Error: expect(locator).toBeVisible() failed] |
+| Running out of feed weakens or kills colonies, and the cause is recorded | gap holds | gap: no colony loss by starvation is reported or attributed; the hive card shows a winter feed deficit but no loss event, cause or timeline entry - results stage 3 confirms starvation does debit health and population, and F37-04 starts it on the very day the reserve is exactly consumed [assertion: Error: expect(locator).toBeVisible() failed] |
+| Requeening a queenless hive shows recovery, and acceptance can fail | gap holds | gap: there is no requeen form and no acceptance estimate or rejection state; the queen fact is a read-only status word - results stage 4 has 7.5%/week queenless loss, 25-day recovery and a real acceptance failure engine-side, none of it shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| Mite load entering winter contributes to expected loss | gap holds | gap: mite load and winter risk are separate facts with no contribution line; nothing says how many expected losses come from Varroa carryover - results stage 5 has the roll add 0.25 * miteShare, pushing a colony from a 30% to a 55%+ loss chance, but F37-02 keeps winterLossFraction unpublished [assertion: Error: expect(locator).toBeVisible() failed] |
+| Survivors appear in spring with honey and contract consequences | gap holds | gap: there is no spring emergence report connecting survivors to honey flow or pollination contracts; results stage 6 confirms survivors do keep earning from day 60 and do serve contracts engine-side, but springSurvivors is never rendered and F37-02 keeps its farm-wide marker a dead branch [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or hive id appears on a player surface; the feed dialog shows… | gap holds | gap: the hive card and detail print the raw colonyId in monospace, and there is no feed dialog showing cost, days of cover after or an acceptance estimate with a receipt; F37-01 also leaves the feed basis (15 kg versus the calibrated 27.2 kg) unpublished [assertion: Error: expect(locator).toBeVisible() failed] |
+| Feed amount is bounded in kg with a unit chip and a default, and a missing stores… | gap holds | gap: no feed amount control exists, and an absent stores value is omitted rather than printed as "not measured"; F37-05 also lets beeFeedTicksRemaining return Infinity, which is not JSON-safe [assertion: Error: expect(locator).toBeVisible() failed] |
+| The queen picker disables queenright hives with a visible reason rather than hiding them | gap holds | gap: there is no queen picker at all; the queen status is a read-only word on the hive card, and F37-02 shows that word is not even part of the winter-risk band [assertion: Error: expect(locator).toBeVisible() failed] |
+| The prep checklist and feed dialog have no horizontal overflow at 360 px and pass axe… | gap holds | gap: neither the prep checklist nor a feed dialog exists; only the Apiary desk could be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+| An interaction test names the behaviour: feeding raises days of cover, and a failed… | gap holds | gap: there is no feed or requeen interaction; days of cover cannot be compared before and after, and no rejection reason returns to the hive card - F37-01 means the days-of-cover target itself is inconsistent with the calibrated reserve [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the pre-winter state per hive: colony strength, feed stores in kg, queen status and mite load.

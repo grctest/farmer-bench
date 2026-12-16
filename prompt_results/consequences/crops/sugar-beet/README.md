@@ -1,58 +1,28 @@
 # Consequence audit — sugar beet (`sugar_beet`)
 
-## Scope
-Audit of the `sugar_beet` annual root crop, its crop-scoped lifter
-(`beet_defoliator_lifter`), the cooperative contract gate, root clamp holding,
-and the following-field plow/rotation legacy. Source-first against
-`src/farmbench` and `lat.md/`; prior reports are historical only.
+Scope: `sugar_beet` stand (plant Mar 25–Apr 30, opt Apr 1–20; 1,550 GDD at 4.4/30 °C; final planting day 130), crop-scoped machine `beet_defoliator_lifter`, cooperative buyer `coop_contract` (contract-gated), clamp (10–30 day holding under frost protection) and following field (mandatory next-season plow, three-year rotation).
 
 ## Run identity
-- seed `1` (repeat `2`, `3`); ruleset `standard`; opening scenario "standard diversified farm"
-- observability `full`; livestock detail `herd`; perturbation `baseline`
-- difficulty `standard`; stance `pragmatist`; horizon `365` days (`730` for rotation/year-boundary claims)
-- **Runtime behaviour: not re-probed.** No dispatcher probe was authorized; no tests/lint/typecheck/lat CLI run.
 
-## Evidence classes used
-- **source-verified** — read directly in current source (`file:line`).
-- **committed-artifact** — catalog JSON / lat.md text, not rechecked in code.
-- **historical** — prior audit knowledge, may be stale.
-- **runtime-probed** — none in this report.
+| Item | Value |
+|---|---|
+| Seed / ruleset | `1` / `standard` |
+| Observability / livestock detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for rotation and year-boundary |
+| Realism variant | `realism_v1` for zone/frost seams |
+| Runtime probing | **Not re-probed** (no tests, lint, typecheck, `lat check`, probe or provider). |
+
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical** (prior audits not consulted).
 
 ## Overall verdict
-**Partially functional.** (`original verdict -> enhanced verdict`: Partially functional -> Partially functional.)
 
-Enhancement pass: 1 confirmed / 2 corrected / 0 invalidated / 2 new. The new Critical is that the
-default zoned harvest path bypasses sugar-beet lift settlement (lifter scope, tare, sucrose/tare
-grade, frost, storability); SB-03's value-factor question is now resolved in source (capped at the
-grade-adjusted quote). No runtime was re-probed.
+**Partially functional.**
 
-The sugar-beet loop is real and well-instrumented on the core axes: planting
-timing, calibrated late-planting loss, final-planting void, harvest lifter
-scoping (tare/breakage), sucrose/tare grading, clamp decay and frost exposure,
-holding-window alerts, paid clamp protection, and the plow obligation. The
-following gaps keep it short of fully functional:
+- Technical support: sugar/tare bands, value factor, clamp holding window, paid clamp protection, frost exposure, machine scope, coop settlement and plow obligation are implemented. The value-factor-above-1 cash path is real (see F1) and needs a double-count check. No unharvested marker exists for sugar beet.
+- Economic result: 35 t/ac at 4,800¢/t cooperative contract; without a contract the crop takes the 0.8 spot fallback (not strict). No budget was computed.
 
-- Unharvested sugar beet has **no** unharvested-history marker, so a skipped
-  harvest does not carry the bounded fitness haircut that pumpkin and dry bean
-  receive (`src/farmbench/engine/field-history.ts:694`).
-- The `protect_clamp` precondition response names `configure_root_store` as the
-  enabling tool, but `protect_clamp` is dispatched by `manage_storage`
-  (`src/farmbench/tools/registry/storage.ts:177` vs `:1856`).
-- Economic value-factor-above-1 cash behaviour could not be fully traced to a
-  single settlement authority within the audit budget (see verification.md).
+## Coverage caveats
 
-## Technical-support result
-Strong: tool, handler, engine mutation, Night decay, alerts and ledger paths are
-present and source-linked for planting, harvest, storage and sale. See
-`gate-*.md`.
-
-## Economic result
-Mostly sound: quality moves lot value through `advanceStoredCropQuality` and the
-contract/fallback factor is priced (0.8× spot fallback for unsigned lots). The
-value-factor-above-1 cap is not proven to be one authority end-to-end.
-
-## Files
-- `gate-01-triggerable-and-reachable.md` … `gate-10-repeatable-and-economical.md`
-- `causal-chain-matrix.md`
-- `findings-and-fixes.md`
-- `verification.md`
+- `lat.md` read once this session (core set); web-client/operator-dashboard/livestock docs not re-read.
+- Clamp and value-factor scenarios are source-derived, not executed.

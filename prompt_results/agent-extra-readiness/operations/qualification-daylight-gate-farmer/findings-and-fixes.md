@@ -1,48 +1,51 @@
-# Findings and fixes
+# Findings and fixes — qualification and daylight gates
 
-Severity-ranked. Every finding cites a file/symbol pair with its live-caller chain. Runtime probes were not run in this batch (see [verification.md](verification.md)).
+Verdict **READY-WITH-GAPS**: the gates are enforced on the live path, but two thresholds are
+inconsistent and several refusals are opaque.
 
-## Summary
+## F1 [Medium] Owner continuation check is weaker than the binding check
 
-| ID | Severity | Finding |
-| --- | --- | --- |
-| F1 | Low | Docs claim owner injury/retirement gate that the source does not implement |
-| F2 | Low | Owner wellbeing gate differs between dispatch and activation |
-| F3 | Low | Daylight is exposed only as a boolean per order |
-| F4 | Low | Phase-length prefilter can exclude a short-shift hand for the whole phase |
+- **Where:** the active-order loop pauses an exhausted owner only at fatigue >= 90 (`src/farmbench/engine/scheduler/index.ts:860-905`), while binding uses `OPERATOR_EXHAUSTED` at fatigue >= 90 **or** `ownerWellbeingScore < 30` (`src/farmbench/tools/registry-work-order-activation.ts:280-310`; `operatorQualifiedForOperation` at scheduler/index.ts:282-283).
+- **Why:** a stressed, sleep-deprived owner can keep working an order that a fresh binding would refuse.
+- **Fix:** use `ownerWellbeingScore` in the active-loop check.
+- **Evidence:** source-verified.
 
-Counts: Critical 0, High 0, Medium 0, Low 4.
+## F2 [Medium] Resume decision is fed `operatorAvailable: true`
 
----
+- **Where:** `scheduler/index.ts:1849`, though `operatorId` was resolved at :1803-1816.
+- **Why:** the NO_OPERATOR hold in `autoResumeDecision` can never fire on this pass; the decision record lies about its input even when the later check saves it.
+- **Fix:** pass `operatorId !== undefined`.
+- **Evidence:** source-verified.
 
-## F1 - Owner eligibility claims exceed the source (Low)
+## F3 [Low] Qualification returns a bare boolean
 
-**Evidence.** `lat.md/scheduler.md:63` says `operatorQualifiedForOperation` refuses "an injured or exhausted owner (fatigue ≥ 90), retired/deceased owners". The owner branch only checks fatigue and the haul CDL gate (`src/farmbench/engine/scheduler/index.ts:294-310`). `OwnerWellbeingState` has fatigue/sleepDebt/stress/consecutiveWorkDays/distress and no injury (`src/farmbench/engine/wellbeing-system.ts:21-36`), and `supervisorAvailable` explicitly exempts the owner from injury checks (`src/farmbench/engine/delegation.ts:65-74`). No retired/deceased check exists in the scheduler.
+- **Where:** `scheduler/index.ts#operatorQualifiedForOperation` (:275-360).
+- **Why:** neither the agent nor the refusal payload learns which requirement failed.
+- **Fix:** return `{ ok, reason }` and surface `reason`.
+- **Evidence:** source-verified.
 
-**Impact.** Documentation promises a gate that cannot fire; an AI reading the docs would misjudge owner availability.
+## F4 [Low] Two qualification authorities can drift
 
-**Fix.** Correct `lat.md/scheduler.md:63` to the implemented gates, or add the missing owner-lifecycle check if it is meant to exist.
+- **Where:** `operatorQualifiedForOperation` vs the inline checks in `registry-work-order-activation.ts:280-560`.
+- **Fix:** call one shared helper from both.
+- **Evidence:** source-verified.
 
-## F2 - Owner wellbeing gate asymmetry (Low)
+## F5 [Low] Capacity report at Night shows crew hours but no daylight block
 
-**Evidence.** Dispatch qualification refuses the owner only at `fatigue >= 90` (`index.ts:294-296`). The activation tool additionally refuses `ownerWellbeingScore(...) < 30` (`src/farmbench/tools/registry-work-order-activation.ts:264-277`). Both are live: activation via `activate_work_order`/`resume_work_order`, dispatch via `runScheduler` (`index.ts:1270`).
+- **Where:** `tools/registry/scheduler.ts#get_action_capacity`; `capacity.ts:483-500` sets `fieldHours = 0` at Night without lights.
+- **Why:** the agent sees positive crew hours when nothing can be bound.
+- **Fix:** publish `daylightHours`, `fieldHours`, `nightLights` and a `bindingAllowed` flag.
+- **Evidence:** source-verified.
 
-**Impact.** The scheduler can auto-bind an owner the tool would refuse (e.g., fatigue 80 with high sleep debt/stress). Two authorities, two answers.
+## F6 [Low] Queue skips are silent
 
-**Fix.** Use one owner-eligibility helper in both paths (or document that auto-dispatch is intentionally laxer).
+- **Where:** `scheduler/index.ts:1247-1260` (`selectNextQueuedOrder` then `continue` on ineligible field).
+- **Fix:** emit a bounded skip notice with the reason.
+- **Evidence:** source-verified.
 
-## F3 - Coarse daylight observability (Low)
+## Verified working
 
-**Evidence.** `daylightLegal` is a boolean derived from `fieldHours > 0` (`src/farmbench/engine/observe-views.ts:1662-1665`); `daylightHoursForRunDay` (`core/calendar.ts:184`) and the phase window are not published per order. The gate itself is the phase-level `overlapWithDaylight` (`engine/scheduler/capacity.ts:504-506`, `:1032-1046`).
-
-**Impact.** The agent knows whether daylight exists but not how much remains, which matters near the edges of a phase.
-
-**Fix.** Publish `daylightHours` and `fieldHours` (or the overlap) in the capacity/order readout.
-
-## F4 - Phase-length prefilter in `availableOperatorIds` (Low)
-
-**Evidence.** `availableOperatorIds` calls `workerAvailable(worker, fieldHours)` (`index.ts:1915-1924`), and `workerAvailable` rejects when `hours > shiftHours * 1.5` (`engine/labor.ts:465-476`). A hand with a 4-hour shift (cap 6 h) is excluded from a 8-hour phase window even though each order books only `HOURS_PER_ORDER_PHASE_TICK = 2` (`labor.ts:494`) and the per-order daily cap is checked again in `operatorQualifiedForOperation` (`index.ts:326-330`).
-
-**Impact.** Over-conservative binding for short shifts; work queues with an eligible hand present.
-
-**Fix.** Pass `HOURS_PER_ORDER_PHASE_TICK` (or the remaining daily headroom) instead of the full `fieldHours` to `workerAvailable`.
+- **source-verified** skill, specialty, certifications, shift caps and fatigue gate both booking and dispatch (`scheduler/index.ts:275-360,949,1289-1324`; activation.ts:280-560).
+- **source-verified** daylight gates queued binding and progress through `fieldHours` (`scheduler/index.ts:1215,845-848`; `capacity.ts:483-500`).
+- **source-verified** an exhausted bound operator pauses with zero progress (`scheduler/index.ts:860-905`).
+- **committed-artifact** queue-selection behavior is tested (`tests/unit/engine/queue-discipline.test.ts:187-188`).

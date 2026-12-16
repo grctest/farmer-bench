@@ -1,31 +1,17 @@
 # Stage 6 - Lot value cap
 
-Does `settledLotPriceCents` keep a booked lot value as a cost basis that can only reduce,
-never exceed, the graded engine quote?
+- Status: **works**.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `market-sale-paths.ts#settledLotPriceCents`, `#qualityAdjustedPriceCents`, `#gradeDiscountFromPriceCents`, `#DEFAULT_GRADE_DISCOUNT` (376).
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, sell a florist_c lot whose
-  booked `valueCents` is far above the graded quote and compare payable with the quote.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (source-only).
+## What works
 
-## Source symbols inspected
+`settledLotPriceCents` treats a lot's booked value as a cost basis: the payable is the **lower** of booked value and the graded engine quote, so a booked lot value can only reduce, never exceed, the quote. A zero quote stays zero even if the lot carries value or a counterparty floor. The grade discount is applied from the canonical table, and an unknown grade takes the default 5% haircut.
 
-- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` :474-710, especially
-  :674-700 (settled value branch) and :702-709 (market-grade branch).
-- `src/farmbench/engine/flower-enterprise.ts:541-557` (book value prorated by take).
+## What is broken
 
-## Verdict: works
+No defect: the cap is one-directional and grade-driven.
 
-- When a lot value resolves to a per-unit figure, the payable is
-  `min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents)` (:690) unless the value
-  factor is explicitly state-derived (:682-689). A caller cannot set either side.
-- A zero/unsellable quote cannot be lifted by a booked value: the unsellable guard
-  (:597-613) refuses before the value branch.
-- The flower-demand settlement computes book value per taken bunch
-  (`valueCents / lot.quantity * take`) and hands it to the same authority, so a premium
-  book value cannot outrun the graded quote.
-- Grade-adjusted market price is the floor for the direct channel and the specialty path.
+## Fix
 
-No defect found in this stage.
-
-Findings: none.
+None.

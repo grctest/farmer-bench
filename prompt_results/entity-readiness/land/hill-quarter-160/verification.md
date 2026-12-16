@@ -1,36 +1,23 @@
-# hill_quarter_160 verification
+# Verification and limits — `hill_quarter_160`
 
-## Method
+## Checked
 
-Source-first audit of the current `src/farmbench` tree; `lat.md/*.md` as intent. No `bun test`, no full check chain, no live provider, no dispatcher probe.
+- `parcels.json`; `state/land-state.ts`; `parcel-transfers.ts`; `lease-engine.ts`; `soil.ts`; `field-history.ts`; `field-zones.ts`; `tile-drainage.ts`; `tools/registry/leases.ts`; `tools/registry/land-auctions.ts`; `state/invariants.ts#assertLand`; shared `lat.md/` documents.
+- No repository file outside this output folder was written.
 
-## Persona record
+## Not run
 
-- **Seed / ruleset / scenario / horizon:** none executed. Intended: 365-day `standard` run, seed 1, weighing the cheap C quarter, lime/amendments/cover/drainage to lift it, watching erosion and runoff. Plan only.
-- **Runtime:** `not re-probed` everywhere.
-
-## Sources read
-
-`parcels.json`, `land-auctions/auctions.json`; `catalog/parcels.ts`; `state/land-state.ts`, `state/field-state.ts`, `state/invariants.ts`; `scenario.ts`; `scoring.ts`; `soil.ts`; `soil-grading.ts`; `field-history.ts`; `field-zones.ts`; `tile-drainage.ts`; `lease-engine.ts`; `leases.ts`; `parcel-transfers.ts`; `debug/realism/zone-nav.ts` path `realism/zone-nav.ts`; `realism/zone-observation.ts`; tools `registry/leases.ts`, `land-auctions.ts`, `observability.ts`, `field-work.ts`.
+- No `bun test`, check chain, model provider or dispatcher probe (no operator authorization). Runtime **not re-probed**. Persona record: seed `1`, default ruleset, `standard` opening scenario, 365-day horizon.
 
 ## Evidence classes
 
-- **source-verified**; **committed-artifact**; **historical** (prompt IDs L-01/L-02/L-03/L-05/L-07); **runtime-probed** none.
+| Class | Used |
+|---|---|
+| source-verified | All stage claims and findings |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | Prompt caveats L-01..L-07 (cross-checked) |
 
-## Prior items checked
+## Confidence
 
-- **L-02 advisory land-rights quotes:** re-confirmed.
-- **L-03 parcel profit not evidenced:** re-confirmed; no fixed-seed run.
-- **L-05 unwired helpers:** re-checked; advisory callers exist (HQ-03).
-- **L-07 narrow catalog basis:** one starting lease enforced.
-- `soil.ts#slopePctForField`, `#coverFractionForField`, `#runoffForField`: present and live in the erosion path.
-- `field-history.ts#zonedRotationPenaltyFactor`: present and called from crop-quality/planting.
-
-## Unverified claims / uncertainty
-
-- Runtime auction/buy/sell behaviour.
-- Whether the C-class rent gap is intended (maybe the catalog rent is a market quote, the engine reserve a minimum).
-
-## Probes not performed
-
-No fixed-seed run, no `invokeTool` probe, no `bun test`.
+High on the shared structural findings; low on economics.

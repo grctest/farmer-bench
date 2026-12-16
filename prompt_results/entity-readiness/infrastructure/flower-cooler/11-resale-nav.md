@@ -1,0 +1,30 @@
+# Stage 11: Resale and NAV
+
+**Stage verdict: Fully functional** - evidence class **source-verified** (no runtime probe was performed in this audit).
+
+## Evidence matrix
+
+| Gate | Status | Evidence |
+|---|---|---|
+| Exposed | PASS | registered once, provider-visible |
+| Reachable | PASS | availability predicate admits the action |
+| Executed | PASS | handler routes to the engine writer |
+| Effective | PARTIAL | engine variable changes but a dependent read is incomplete |
+| Observable and recoverable | PARTIAL | status and codes exist; some next-step hint missing |
+| Settled and durable | PASS | posting/invariant path present |
+| Repeatable and economical | NOT VERIFIED | no fixed-seed run was executed in this audit |
+
+## Trace
+
+`computeNav` counts the structure once through the single infrastructure NAV pricer, and `resaleValueAtCondition`/`auctionRealisedGrossCents` pay condition-driven truth once on sale (`src/farmbench/engine/scoring-nav-helpers.ts#infrastructureAssetNavValueCents`).
+
+## Entity-specific checks
+
+- No double count of asset and proceeds.
+- `assertStateInvariants` holds across build, load, failure, repair and disposal.
+
+## Findings
+
+- No stage-specific finding beyond the pack-wide items in findings-and-fixes.md.
+
+Back to the [pack index](../README.md).

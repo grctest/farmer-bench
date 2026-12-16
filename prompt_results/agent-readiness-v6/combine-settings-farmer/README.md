@@ -1,75 +1,26 @@
-# Combine-settings farmer - agentic readiness audit (re-run)
+# Combine-settings farmer - readiness audit (v6)
 
-Source-only audit of the harvest-loss-minimalist persona (concave, fan, speed,
-header choice, rock avoidance) against current source. No runtime probe was run.
+Prompt: `prompts/scenario-prompts/32-combine-settings-farmer.md`
 
-## Fixed setup
+Run configuration: `seed` 1 (illustrative; no run executed), `rulesetId` `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
-- Seed: 42
-- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
-- Opening scenario: `farm-year-1y` (`src/farmbench/runner/scenario-library.ts:78`)
-- Horizon: 365 days
-- Runtime: **not re-probed** (no public-dispatcher probe authorized)
+## Verdict: Partially functional
 
-## Verdict
+- **Technical support:** settings are schema-admitted, bounded and settled through `combineLossFromSettings` at harvest; header mismatch and rock ingestion are priced; a Night shadow copy of the loss math has a percent/fraction unit bug (`C32-R1`). Settings are penalty-only with no work-rate trade-off (`C32-R2`).
+- **Economic viability:** **not established**. No 365-day harvest season was executed.
 
-**Partially functional.** Technical support and economics are reported
-separately.
+Evidence classes: **SV** source-verified, **CA** committed-artifact, **RP** runtime-probed (none), **H** historical. Runtime not re-probed.
 
-- **Technical support:** the harvest/settings/header/rock chain is live -
-  settings validate against the exported schema, persist into the work-order
-  effect, and are priced at completion by `combineLossFromSettings`; header
-  mismatch is refused by default and priced only with an explicit override; rock
-  ingestion sets a real downtime seam that the machinery Night clears. The main
-  gaps: the settings are penalty-only (no setting can beat the no-settings
-  default, so minimum ground speed dominates with no work-rate cost), and the
-  separate machinery Night loss formula is shadowed and has a percent/fraction
-  unit mismatch.
-- **Economic viability:** **not established**. Loss, downtime and repair
-  channels post to real accounts, but no fixed-seed 365-day run exists in this
-  re-run.
+## Stage documents
 
-## Documents
+| # | Stage | Source status | Document |
+|---|---|---|---|
+| 1 | Orientation | Pass | [01-orientation.md](01-orientation.md) |
+| 2 | Machine readiness | Pass | [02-machine-readiness.md](02-machine-readiness.md) |
+| 3 | Settings | Partial (`C32-R1`, `C32-R2`) | [03-settings.md](03-settings.md) |
+| 4 | Header and rocks | Pass | [04-header-and-rocks.md](04-header-and-rocks.md) |
+| 5 | Timing | Pass | [05-timing.md](05-timing.md) |
+| 6 | Settlement | Pass | [06-settlement.md](06-settlement.md) |
+| 7 | Profit | Not established | [07-profit.md](07-profit.md) |
 
-| Document | Covers |
-|---|---|
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation reads |
-| [stage-2-machine-readiness.md](stage-2-machine-readiness.md) | Maintenance, repair, shop, calibration, fuel |
-| [stage-3-settings.md](stage-3-settings.md) | Combine settings |
-| [stage-4-header-rocks.md](stage-4-header-rocks.md) | Header and rock trap |
-| [stage-5-timing.md](stage-5-timing.md) | Work windows, trafficability, frost, skill |
-| [stage-6-settlement.md](stage-6-settlement.md) | Lot, ledger, NAV, sale parity |
-| [stage-7-profit.md](stage-7-profit.md) | Profit, repeat, durability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings, fixes, regressions |
-| [verification.md](verification.md) | Verified/not verified, queries, limits |
-
-## Evidence labels
-
-`source-verified`, `committed-artifact`, `runtime-probed`, `historical`. Every
-claim here is `source-verified` unless stated otherwise.
-
-## Prior-finding status re-derived from source
-
-- V32-01 (combine settings unreachable at validation) - **resolved in current
-  source**: the `harvest_field` hand-written schema declares every setting
-  (`src/farmbench/tools/registry/field-work.ts:653-688`), the handler parses
-  them (`src/farmbench/tools/registry-work-order-harvest.ts:56-160`), and
-  settlement consumes the persisted effect
-  (`src/farmbench/engine/crop-completion-harvest.ts:834-846`).
-- V32-02 (double-count guard) - **verified**: harvest lots are stamped
-  `combineLossApplied: true` (`crop-completion-harvest.ts:1321`) and the
-  machinery Night pass skips stamped lots
-  (`src/farmbench/engine/machinery-system.ts:1593`).
-- V32-03 (header mismatch) - **resolved**: incompatible headers are refused at
-  order creation (`src/farmbench/engine/harvest.ts#headerMismatchAtOrder`) and
-  the priced mismatch requires `mismatchOverride`
-  (`registry-work-order-harvest.ts:483-505,822-842`).
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 1 |
+Supporting: [findings-and-fixes.md](findings-and-fixes.md) - [verification.md](verification.md)

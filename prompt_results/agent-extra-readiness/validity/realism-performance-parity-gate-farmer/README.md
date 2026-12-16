@@ -1,25 +1,35 @@
-# Realism-performance-parity-gate farmer - audit index
+# Realism performance parity gate audit
 
-Lens: enabling realism must stay inside published performance budgets without changing `standard` run hashes - and a met budget must not come from dropping a constraint.
-
-## Overall verdict
-
-**Fail.** The sharded Night-close optimization is only equivalent to the single-threaded reference when shard boundaries happen to align with the per-cell layer stride. `planGridShards` splits by raw array length and never sees `layers` (`src/farmbench/engine/spatial/parallel/shards.ts:48-73`), while `gridShardSum` strides by `layers` from each shard's start (`kernels.ts:32-43`). The parity artifact that is supposed to prove equivalence uses `layers: 1` (`performance.ts:374-392`), and the unit fixture uses sizes divisible by its layer count, so both hide the bug. Secondarily, no labelled performance case exercises realism-enabled runs, and no gate compares `standard` versus realism hashes.
-
-## Technical result
-
-- 1 High, 2 Medium, 1 Low, 1 Info findings (see `findings-and-fixes.md`).
-- Runtime: **not re-probed**. Source-only audit; no benchmark or dispatcher probe was run (batch rules).
+Lens: enabling realism must stay inside published performance budgets without
+changing `standard` run hashes.
 
 ## Documents
 
-- `stage-1-ruleset-parity.md`, `stage-2-sharded-vs-inline.md`, `stage-3-budget-coverage.md`, `stage-4-regression-detection.md`, `stage-5-evidence.md`.
-- `findings-and-fixes.md`.
+| Stage | Document |
+|---|---|
+| 1 Ruleset parity | [01-ruleset-parity.md](01-ruleset-parity.md) |
+| 2 Sharded versus inline | [02-sharded-versus-inline.md](02-sharded-versus-inline.md) |
+| 3 Budget coverage | [03-budget-coverage.md](03-budget-coverage.md) |
+| 4 Regression detection | [04-regression-detection.md](04-regression-detection.md) |
+| 5 Evidence | [05-evidence.md](05-evidence.md) |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Design docs cited
+## Verdict
 
-`lat.md/validity.md#Calibration and performance`; `lat.md/validity.md#Performance profile evidence`; `lat.md/engine-support.md#Zones and spatial readers`; `lat.md/runner-internals.md#Concurrency and commit helpers`; root `README.md`.
+Parity is real where it runs: `checkRulesetParity` compares NAV and hashes of
+a realism run projected to standard against a genuine standard-path run, and
+the grid night-close shard parity is bit-identical at 1/2/4/8 shards and feeds
+the release profile comparison. But ruleset parity runs only in `--self-check`
+(not a release command), the standalone `verifyNightCloseParity` helper has no
+caller, and the non-strict baseline comparison skips unlabelled samples.
 
-## Source anchors
+## Sources read
 
-`src/farmbench/validity/performance.ts`, `src/farmbench/engine/spatial/parallel/pool.ts`, `src/farmbench/engine/spatial/parallel/kernels.ts`, `src/farmbench/engine/spatial/parallel/shards.ts`, `src/farmbench/engine/spatial/grid-tick.ts`, `src/farmbench/engine/run-config.ts`, `scripts/bench/parallel-workers.ts`.
+`lat.md/validity.md#Calibration and performance`, `#Performance profile
+evidence`, `lat.md/engine-support.md#Zones and spatial readers`,
+`lat.md/runner-internals.md#Concurrency and commit helpers`; code:
+`src/farmbench/validity/performance.ts`,
+`src/farmbench/engine/spatial/parallel/pool.ts`,
+`src/farmbench/engine/spatial/parallel/kernels.ts`,
+`src/farmbench/engine/spatial/parallel/shards.ts`,
+`scripts/validity-gates.ts`.

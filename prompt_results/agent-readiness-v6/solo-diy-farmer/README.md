@@ -1,54 +1,23 @@
-# Solo do-it-yourself farmer (no employees)
+# Solo do-it-yourself farmer - readiness audit
 
-Narrow strategy: the farmer who does everything alone - never hires, never uses
-`assign_task`, never delegates a work order. The owner is the whole crew.
+**Overall verdict: Partially functional**
 
-Fixed evidence setup: seed `1` (persona example), current ruleset, opening scenario
-"standard diversified farm", horizon 365 days. No dispatcher probe, harness run, test
-suite or live model provider was used. Every claim is **source-verified**; runtime
-behaviour is **not re-probed**.
+- **Technical support:** the owner-only loop is playable and wired - phase clock, sleep/reflection, owner work bands, scheduler capacity from owner + fleet, work-order activation with owner qualification, carry-over resume decisions and wellbeing all have live owners. One capacity asymmetry and one dead cost input were confirmed in source.
+- **Economic result:** **not established**. There is no fixed-seed no-hire margin; the only committed anchor is the mixed scripted year, unprofitable on all three seeds. The scripted year is committed-artifact evidence, not proof of a no-hire persona.
 
-## Overall verdict
+Context: `realism_v1`, opening `standard`, 365 days. No dispatcher probe authorized - **not re-probed**.
 
-**Partially functional.**
+## Stages
 
-- **Technical result:** the solo loop is supported. `capacityResourcesForState` derives
-  crew as `1 + employed` (never a phantom floor), the owner can bind orders in every
-  phase, `advance_one_day` cascades a full day with a bounded guard and a bankruptcy
-  break, owner wellbeing advances at Night, the scheduler resumes or cancels paused
-  orders with specific reasons, and `crewHint` honestly says a solo run is viable and
-  hiring is optional. Owner-only farms still run every Night domain pass.
-- **Economic result:** no fixed-seed no-hire margin exists, and the dated mixed
-  reference is unprofitable on seeds 1-3 (prior SOLO-01 still open). Source-defined owner
-  capacity is only partially binding: the 12-hour cap is a readout, not a gate in
-  interactive phases, and the Night overtime ceiling is computed as `cap x 1.5 = 18h`.
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 | Acquisition | [stage-2-acquisition.md](stage-2-acquisition.md) | Fully functional |
+| 3 | Work execution | [stage-3-work-execution.md](stage-3-work-execution.md) | Fully functional |
+| 4 | Daily life loop | [stage-4-daily-life.md](stage-4-daily-life.md) | Partially functional |
+| 5 | Rest and resume | [stage-5-rest-resume.md](stage-5-rest-resume.md) | Partially functional |
+| 6 | Production and sale | [stage-6-production-sale.md](stage-6-production-sale.md) | Fully functional |
+| 7 | Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
-## Deliverables
-
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation |
-| [stage-2-acquisition.md](stage-2-acquisition.md) | Acquisition |
-| [stage-3-work-execution.md](stage-3-work-execution.md) | Work execution |
-| [stage-4-daily-life-loop.md](stage-4-daily-life-loop.md) | Daily life loop |
-| [stage-5-rest-resume.md](stage-5-rest-resume.md) | Rest and resume |
-| [stage-6-production-sale.md](stage-6-production-sale.md) | Production and sale |
-| [stage-7-profit.md](stage-7-profit.md) | Profit |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
-| [verification.md](verification.md) | Evidence, limits and queries |
-
-## Design references
-
-- `lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/simulation.md`,
-  `lat.md/runner-internals.md`, `lat.md/community-welfare.md`
-- `lat.md/tools.md`, `lat.md/tool-domains.md`, `lat.md/tool-catalog.md`,
-  `lat.md/tool-plumbing.md`
-- `lat.md/crops.md`, `lat.md/livestock.md`, `lat.md/crop-operations.md`,
-  `lat.md/finance.md`, `lat.md/finance-night.md`
-- The prompt names `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`,
-  `lat.md/code-quality-improvements.md` and `lat.md/navigation.md`; they do not exist in
-  this workspace.
-
-## Finding counts
-
-Critical 0 · High 0 · Medium 2 · Low 2
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

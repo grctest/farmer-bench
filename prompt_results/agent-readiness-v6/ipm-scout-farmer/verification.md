@@ -1,45 +1,22 @@
-# Verification - IPM threshold scout
+# Verification - IPM scout
 
-## Fixed setup
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-- Seed: 42 (recorded; no run executed)
-- Ruleset: `realism_v1` (sole ruleset)
-- Opening scenario: default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty)
-- Horizon: 365 days
-- Runtime: **not re-probed**
+## Performed (source-only)
 
-## What was verified (source-verified)
+- Read the prompt in full and the shared context docs.
+- Resolved named symbols with grep: `TOOL_REGISTRY`, `providerVisibleTools`, `availableToolsForState`, `exportToolSchemas`, `TOOL_ARG_KEYS_BY_NAME`, `fallbackArgKeysFor`, `validateToolArgs`, `normalizeToolArgKeys`, `invokeTool`; `fieldWorkToolEntries`, `infoEconomyToolEntries`, `createScoutingRecord`, `appendScoutingRecord`, `pestEpidemiologyAdvice`, `pestDegreeDayPressure`, `diseaseInfectionPressure`, `pestTreatmentDecision`, `createSprayWorkOrder`, `applySprayLabelChecks`, `checkStandardSprayBlocks`, `activateOperationWorkOrder`, `applySprayWorkOrder`, `sprayCoverageEfficacy`, `fieldMoaResistance`, `resistanceFactorAfterSpray`, `projectResistanceTrajectory`, `sprayThresholdBlock`, `releaseBeneficials`, `beneficialSuppression`, `createOperationWorkOrder`, `weedCompletionCharges`, `fieldPestQuality`, `createAgronomySystem`, `harvestGrade`, `sellSpotLot`, `buildObservation`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`.
+- Confirmed live callers for `pestTreatmentDecision` and `weedToolDecision`, and no caller for `projectResistanceTrajectory`.
+- Confirmed `ScoutingRecord` has no zone field.
 
-| Query | Result |
-| --- | --- |
-| `read scouting.ts` | fee 1,500¢ + 25¢/acre, owner hours 0.5..4, history cap 12, noise profiles, bounded append |
-| `read field-work.ts:690-1065` | free walk: no cash/hours, zone override, sequence-bumped id, field history write, threshold treatment |
-| `read info-economy.ts:600-780` | paid visit: cash + owner hours, sensor/subscription noise, record and treatment, `get_scouting_history` |
-| `read field-work-advisory.ts:100-290` | `pestEpidemiologyAdvice`: persisted infection preferred, degree-days, wetness, forecast, economic threshold |
-| `grep pestDegreeDayPressure/pestAdvisoryPressure` | callers `observe-alerts.ts:2073`, `observe-views.ts:2715`, `field-work-advisory.ts:232`, `pests.ts:936` |
-| `grep infectionPressure writers` | `crop-zones.ts:1944-1969` → `agronomy.ts:1934-1935` |
-| `read pests.ts:540-1050` | profile selection, sclerotinia pressure, alerts, degree-day/infection pressure, treatment decision, settlement economics |
-| `read field-work-resistance.ts` | 45-day freshness, scout-required, below-threshold, resistance 0.9 |
-| `grep sprayThresholdBlock` | sole caller `field-work.ts:417` |
-| `read agronomy.ts:520-760` | `fieldMoaResistance` multi-year rebuild, mechanical relief |
-| `grep projectResistanceTrajectory` | definition only (`pests.ts:1192`); documented hypothetical (`lat.md/precision-agronomy.md:53`) |
-| `read beneficials.ts` | compatibility, cap, unique ids, ledger, suppression floor, expiry |
-| `read crop-operations.ts:1080-1130` | REI stamp and broad-spectrum insecticide removing active releases |
+## Not performed
 
-## What was not verified
+- No dispatcher probe, fixed-seed run, live provider or full check chain (no operator authorization).
+- No runtime success claimed.
 
-- Registry/schema/dispatcher parity for `scout_field`, `scout_field_visit`, `spray_field`, `release_beneficials`, `start_work_order`.
-- Line-by-line completion settlement of a spray (inventory, fuel, labour).
-- Weed-tool completion charges and seedbank mutation magnitudes.
-- Any 365-day run, threshold-discipline arm or control arm.
+## Reproduce
 
-## Environment limitations
-
-- None encountered (no mount EIO on any path read).
-
-## Evidence summary
-
-- 0 Critical, 0 High, 2 Medium (IPM-01, IPM-02), 3 Low (IPM-03, IPM-04, IPM-05).
-- H-40-1: not reproducible as stated.
-- Overall verdict: **Partially functional**.
-- Economic result: **not verifiable** without an authorized fixed-seed run.
+```sh
+grep -rn "projectResistanceTrajectory" src/farmbench --include='*.ts'
+sed -n '699,760p' src/farmbench/tools/registry/field-work.ts
+```

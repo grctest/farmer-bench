@@ -1,49 +1,19 @@
-# Stage 7 - Settlement check
+# Stage 7 — Settlement check
 
-Verdict: **works**. Settlement and notices consume the published observation,
-never hidden truth.
-
-## What the stage promises
-
-Comparing advice against realized state at settlement must not disclose hidden
-truth indirectly through a notice, alert or memo.
-
-## What the code does
-
-- Delayed resolution: `src/farmbench/engine/market-advice.ts#advanceAdviceNight`
-  (358-485) is called from the nightly finance pipeline
-  (`src/farmbench/engine/finance-system.ts:197`). It rebuilds the observation
-  from truth + captured noise + fidelity (384-389) and stores a `PriceSignal`
-  with only the observation, dates, cap, accuracy and standing effect
-  (390-421). Delivered signals are bounded to 24
-  (`MAX_DELIVERED_ADVICE_SIGNALS`, 58, 442-449).
-- Sale gate: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:697` applies
-  `adviceSalePriceMultiplier` (market-advice.ts:526-536), which is capped by
-  `ADVICE_SALE_PRICE_CAP_BPS` = 100 (68) and only applies to `topic === 'price'`.
-  The memo (`adviceSaleMemo`, 514-516) prints the observation value and band,
-  never truth.
-- Contract rails: `adviceBasisLockDecision` (`src/farmbench/tools/registry/markets.ts:540`)
-  and `adviceHtaDecision` (`src/farmbench/engine/marketing-contracts.ts:775`)
-  resolve the same persisted signals; a caller-supplied price never enters
-  (590-669).
-- Alerts: `src/farmbench/engine/info-state.ts#adviceAlerts` (268-292) publishes
-  only read id, source, topic, expiry and days-to-expiry, with
-  `enablingTool: 'get_advice'`.
-- Exposed signal view: `src/farmbench/engine/observe-views.ts:1539` uses
-  `adviceSignalView` (market-advice.ts:697-744), which returns the observation,
-  dates, cap and standing effect - no truth.
+Question: compare advice against realized state at settlement; is hidden truth ever disclosed indirectly through a notice or alert?
 
 ## What works
 
-- A stale or unknown `signalRef` fails with `STALE_ADVICE`/`UNKNOWN_ID`
-  (market-advice.ts:488-511); freshness uses `infoNotExpired`.
-- No notice or alert carries a truth value; the only realized-outcome field in
-  the observation projection (`outcomeToDate`) comes from the agent's own
-  resolved forecasts (`src/farmbench/engine/observe-alerts.ts#resolvedForecastOutcomes`,
-  3181-3212), not from advice truth.
-- The cap is server-owned (`capBps`, market-advice.ts:412, 737-740); a caller
-  cannot widen it.
+- Delivered signals are resolved on the Night pass `src/farmbench/engine/market-advice.ts#advanceAdviceNight`, called from `src/farmbench/engine/finance-system.ts` (line ~185), and expire after `ADVICE_SIGNAL_FRESHNESS_DAYS = 3` (source-verified live caller).
+- A fresh price signal can move a spot sale only through `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier`, capped by `ADVICE_SALE_PRICE_CAP_BPS = 100` (1%) and consumed at `src/farmbench/tools/registry/markets-tool-sell-spot.ts` line ~703. Basis/HTA signals are bounded and clamped at the contract rails (`marketing-contracts.ts` lines ~729–826).
+- The stale-signal notice in `src/farmbench/engine/observe-alerts.ts` (lines ~3094–3095) names the signal and the enabling tool without restating truth.
 
-## Notes
+## What is broken or missing
 
-- Runtime: **not re-probed**.
+- Frost gate: `src/farmbench/tools/registry-work-orders.ts` (lines ~682–700) scans `activeAdviceReads` for a `paid_weather_service` read's `minTempC` and refuses harvest with `FROST_RISK`. That read is created by the immediate, provisional call whose response says `decisionUsable: false`; the documented rule is that only the delayed signal is decision-usable (F3).
+- Heat signal: the same file builds `adviceSignalView` with `advisoryOnly: true` and `heatRisk`, but only the `storm` topic actually returns a blocking code (`LIGHTNING_WINDOW`). The tool description and `information-programs.md` say storm/heat/frost signals are consumed by the work-order gate; heat never changes a decision (F4).
+- The `signalRef` branch of `get_advice` echoes `value` and `errorBand`, which is consistent with settlement reads.
+
+## Evidence
+
+- Source-verified chains: `finance-system.ts#createFinanceSystem` → `advanceAdviceNight`; `marketsToolSellSpot` → `adviceSalePriceMultiplier`; `registry-work-orders` → `adviceSaleDecision` / `activeAdviceReads`.

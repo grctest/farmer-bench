@@ -1,32 +1,25 @@
 # Stage 5 - Neighbour exposure
 
-Question: does downwind distance and direction drive a neighbour exposure and complaint risk signal?
+## What works (source-verified)
 
-## Path (`community.ts#driftComplaintRisk`)
+- `src/farmbench/engine/community.ts#driftComplaintRisk` is continuous in wind
+  and distance: proximity falls as `1/(1 + d^2)`, the wind factor is capped at
+  1.5, and sensitivity multiplies - not a binary gate.
+- `applySprayDriftComplaints` computes each exposed neighbour's deposition from
+  real geometry (`sourceM` from the field, `targetM` from distance and bearing),
+  applies a floor, and rolls a seeded `uniform` on the `weather` stream; a
+  same-day spray guard halves the odds (`sprayGuardCoverFactor`).
+- `DRIFT_ADJACENT_FARM_MAX_DISTANCE_KM` (1.5 km) bounds adjacency, and only
+  downwind, exposed neighbours are charged (`lat.md/community-welfare.md#Community standing`).
 
-For each neighbour passing `neighbourIsDriftExposed`:
+## Gaps for an agent
 
-- sensitivity: water body 1, sensitive crop or beekeeper 0.9, farm 0.7, town 0.5;
-- proximity: `1 / (1 + distanceKm^2)`;
-- alignment: `max(0, cos(bearing - downwind))` where `downwind = (windDirectionDeg + 180) % 360`, or 0.5 when direction is unknown;
-- wind factor: `min(1.5, windMs / 5)`;
-- contribution: `0.6 * sensitivity * proximity * (0.4 + 0.6*windFactor) * alignment`.
+- The exposure roll and the deposition value are not returned to the agent; only
+  the resulting complaint is. An agent cannot learn how close it was.
+- Beekeepers are a separate exposure path (`bees.ts`) with its own notice; the
+  two are not aggregated in one exposure readout (Low).
 
-Total is capped at 0.9 and rounded to three decimals.
+## Verdict
 
-## What works
-
-- Continuous in wind speed, direction and distance - not a binary gate.
-- Only drift-exposed neighbours count: food bank and co-op are excluded, farms only when the sprayed crop matches, towns and water bodies included.
-- Distance uses a smooth `1/(1+d^2)` falloff.
-- The result feeds both the booking decision and the complaint settlement probability.
-
-## Problems
-
-- **WD-01 - wind convention.** The `+180` here means the risk peaks opposite to `driftDepositionFactor`, which compares the bearing directly with the documented "toward" direction. `windTowardSensitiveFromBearing` shares the `+180`.
-- **Nonzero calm baseline.** At `windMs = 0` the wind factor is 0 but the `(0.4 + 0.6*windFactor)` base keeps a 0.4 share, so a calm day still carries exposure risk (and deposition, same 0.4 base). This may be deliberate (inversion conditions are risky), but it is undisclosed and means wind speed is not the sole driver.
-- **Distance is in km from a coarse neighbour record** while geometry elsewhere uses metres; the readout exposes km under a metres name (WD-05).
-
-## Stage verdict
-
-Continuous and directional: yes. Direction correct and consistent: no.
+**Exposed, reachable and functional**: downwind distance and direction really
+drive exposure.

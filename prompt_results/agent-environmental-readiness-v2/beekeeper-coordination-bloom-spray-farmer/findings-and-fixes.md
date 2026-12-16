@@ -1,84 +1,49 @@
 # Findings and fixes - beekeeper coordination and bloom spray
 
-Ranked Critical / High / Medium / Low. All findings are **source-verified**;
-no runtime probe was performed.
+Severity-ranked, source-verified unless labelled otherwise. No runtime probe.
 
-Summary: 0 Critical, 0 High, 3 Medium, 2 Low.
+## Medium
 
----
+### M1. The bee-hazard yield factor is a flat boolean
 
-## F36-01 (Medium) - Pollinator spray gate uses "any apiary exists" instead of real foraging adjacency
+- Evidence: `src/farmbench/engine/crop-quality.ts#beeHazardYieldFactor({sprayedAtBloom, coloniesForaging})`
+  returns `0.88` or `1`; the caller
+  (`src/farmbench/engine/crop-completion-harvest.ts` lines 260-280) does derive
+  `coloniesForaging` from live apiary state, but the factor collapses it to a
+  boolean and ignores toxicity, colony count and exposure. The prompt's caveat
+  records this.
+- Fix: grade it by foraging colony share, product mode/toxicity and drift
+  exposure; stamp the inputs on the harvest explain block.
 
-- Evidence class: source-verified.
-- Location: `src/farmbench/tools/work-order-label-checks.ts` (174-175 and
-  485-486); `src/farmbench/engine/application-constraints.ts#pollinatorAllowed`
-  (447-457).
-- Why: `bloomActive` is `stage === 'flowering'` and `coloniesForaging` is
-  `state.apiary.length > 0 && stage === 'flowering'`. A dead or distant colony
-  blocks a bloom spray, a neighbour's adjacent hives are ignored when the agent
-  has no apiary, and no seam/field link or bloom-calendar state is consulted.
-  The refusal is real, but it is not evidence about the field.
-- Exact fix: compute `coloniesForaging` from live, field-linked colonies
-  (`effectiveHives` over seams for this field, plus neighbour apiaries inside
-  drift distance) and `bloomActive` from the stand stage or shared bloom helper.
-- Positive regression: a flowering field with only distant hives is not
-  refused; with a seamed live colony it is.
-- Negative regression: a non-flowering field is unchanged.
+### M2. Pollinator notice is free, field-wide and condition-free
 
-## F36-02 (Medium) - `beeHazardYieldFactor` is a flat 0.88 crop penalty, not a bee-protection measure
+- Evidence: `src/farmbench/engine/sprayer-hygiene.ts#notifyPollinators` writes a
+  record at `costCents: 0`; `#pollinatorNoticeActive` matches by field/year only,
+  and `bees.ts` uses it to suppress all damage for every hive on that field.
+- Fix: charge a coordination cost, require a low-drift window and least-toxic
+  product for the notice to count, and scope it to named colonies.
 
-- Evidence class: source-verified.
-- Location: `src/farmbench/engine/crop-quality.ts#beeHazardYieldFactor`
-  (2040-2047); caller `src/farmbench/engine/crop-completion-harvest.ts`
-  (1084-1099).
-- Why: the factor returns 0.88 whenever a bloom insecticide spray completed and
-  a boolean `coloniesForaging` is true; it does not vary with hive count,
-  colony health, distance or coordination, and it discounts the **crop's**
-  yield rather than protecting or crediting the bees. The live colony input is
-  passed, but only as a boolean.
-- Exact fix: accept effective hive coverage and a coordination flag and scale
-  the factor (e.g. `1 - loss * min(1, coverage) * (coordinated ? 0.5 : 1)`),
-  and surface the applied factor in the harvest response.
-- Positive regression: more healthy hives or coordination yields a smaller
-  crop discount.
-- Negative regression: no bloom spray keeps factor 1.
+### M3. The label gate trusts a caller-supplied `coloniesForaging`
 
-## F36-03 (Medium) - Coordination changes consequences but not spray timing or legality
+- Evidence: `src/farmbench/engine/application-constraints.ts#pollinatorAllowed(label, conditions)`
+  reads `conditions.coloniesForaging`; the model exists in apiary state.
+- Fix: resolve it from `state.apiary` inside the spray booking path (the harvest
+  path already does).
 
-- Evidence class: source-verified.
-- Location: `src/farmbench/engine/sprayer-hygiene.ts#notifyPollinators`
-  (775-810) and `#pollinatorNoticeActive` (867-884);
-  `src/farmbench/tools/work-order-label-checks.ts` (174-175);
-  `src/farmbench/engine/bees.ts` (1226-1255, 1707-1749).
-- Why: the notice suppresses drift health loss and the contract fee dock, but
-  `checkApplicationLabel` never reads it, so notifying does not unlock or
-  reschedule a spray. The notice is also field-wide, free, capped at 12 and
-  valid 30 days, and accepts an `apiaryId` that is never validated.
-- Exact fix: make the notice a sprayed-field-scoped prerequisite or warning in
-  the spray booking, validate the apiary, and keep the consequence suppression.
-- Positive regression: a spray toward hives warns when no notice exists, and
-  the notice is required to suppress fallout.
+## Low
 
-## F36-04 (Low) - Contract bloom-spray evidence needs flowering on the settlement day
+### L1. Bee drift exposure is not published before the spray
 
-- Evidence class: source-verified.
-- Location: `src/farmbench/engine/bees.ts` (1714-1727);
-  `src/farmbench/engine/apiary-gates.ts#contractBloomSpray` (144-175).
-- Why: `contractBloomSpray` finds an applied spray inside the rental window,
-  but `bloomSpray` is then set only if the target field is flowering at the
-  settlement instant (`floweringFieldIds.has(targetFieldId)`). A spray during
-  bloom followed by the bloom ending before `endDay` escapes the fee dock.
-- Exact fix: use the flower stage on the spray's applied tick (or the
-  stand stage recorded on the work order) instead of the settlement-day stage.
+- Fix: show `driftExposure` per hive in the spray preview data.
 
-## F36-05 (Low) - Drift geometry uses hive placement standoff, not actual field distance
+### L2. Colony spray death has no cause marker
 
-- Evidence class: source-verified.
-- Location: `src/farmbench/engine/bees.ts#beeDriftExposureFactor` (204-263);
-  `BEE_DRIFT_STANDOFF_M` (197-201).
-- Why: the target point is the spray field centroid plus a standoff chosen by
-  placement label (`yard` 1,200 m), not the distance from the hive seam field
-  to the sprayed field. An adjacent hive in the yard is treated as far downwind;
-  a distant `spray_adjacent` hive is treated as close.
-- Exact fix: use the hive seam field's `fieldLocationFromId` as the target and
-  the sprayed field as the source.
+- Fix: stamp `deathCause: 'spray_drift'` when health loss from drift kills the colony.
+
+## Checked and working
+
+- `pollinatorAllowed` is enforced inside `checkApplicationLabel` (priced under the default policy, hard-blocked in strict mode) with canonical reason codes.
+- `driftOffTarget` uses the canonical mph conversion and directional logic.
+- Drift exposure damages real colony health and is deduped per colony-day.
+- `beekeeperFallout` docks 12 standing points and the standing feeds terms.
+- The pollinator notice is persisted, read by the tick and the booking result, and really suppresses damage - coordination is not notice-only.

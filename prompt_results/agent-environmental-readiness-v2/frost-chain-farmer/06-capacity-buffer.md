@@ -1,35 +1,31 @@
 # Stage 6 - Capacity and buffer
 
-Question: are protection capacity limits and any structural frost buffer real, bounded and effective?
+## What works (source-verified)
 
-## Protection capacity
+- Protection capacity is bounded and visible: four arms per night, one guard per
+  field, survival capped at 0.85, one fixed cost.
+- The structural buffer is real: `src/farmbench/engine/protected-cultivation.ts#frostBufferC`
+  raises the nightly frost-kill minimum for a protected field, and the buffer is
+  added to the kill-gate `protectedBufferC` at agronomy. Protected structures
+  also post nightly energy (`advanceProtectedNight`).
+- The guard predicate is shared (`frostGuardActiveOn`), so re-resolving an arm
+  cannot overwrite a stronger live guard.
 
-- `water-operations.ts#MAX_FROST_ARMS_PER_NIGHT` = 4: at most four unresolved arms per target night, per-field duplicates refused, each costing 18,000 cents.
-- Trough heaters are capped at 16, heated-trough ids deduplicated, and stock-water checks are capped at 24.
-- `state/invariants-extra.ts#assertWaterOpsState` requires `frostArms.length <= 24`, valid days, and unique ids; it is called from the invariant hub (`state/invariants.ts`), which runs at every Night close in production.
+## Gaps for an agent
 
-## FC-06 - arms are never pruned, so the invariant cap is reachable
+- The buffer's cap is engine-owned and not published in the field readout; the
+  agent sees the structure but not how many degrees it buys (Low).
+- Protection is not toned to the forecast: `frostProtectionOutcome` pays the
+  same 18,000 cents and gives the same lift whether it is -1 C or -8 C (the
+  hardiness eligibility is the only bound), so an agent cannot see that a
+  marginal night is cheap to protect and a severe one is hopeless (Medium).
 
-`advanceWaterOpsNight` marks arms `resolved: true` but never removes them, and no other writer slices `frostArms`. With four arms a night, a frost-heavy season reaches 25 retained arms after seven protected nights; the next Night close then throws `TypeError('water operations collections exceed their caps')` from the invariant hub. This is a hard run failure, not just a replay/archive problem, because the full hub runs at Night. It also means the paid protection capacity silently becomes a season-ending trap for exactly the frost-chain persona that uses it most.
+## Fix
 
-Fix: prune resolved arms at Night (keep unresolved arms plus the current year, slice to the cap), or raise the cap with a documented retention policy.
+Publish `frostBufferC` and the guard's marginal survival per forecast degree in
+the water-ops status, and scale the outcome (or refuse) by forecast severity
+relative to hardiness.
 
-## Structural buffer
+## Verdict
 
-`protected-cultivation.ts#frostBufferC` returns a closed table value: greenhouse 4 C, high tunnel 2.5 C, nursery 1.5 C, cold frame 1 C, 0 on open ground. `FROST_BUFFER_C` is a literal table, so it is bounded and cannot be caller-supplied.
-
-The buffer is real and applied in:
-- planting (`frostAdjustedForecastMinC`),
-- harvest (both main harvest call sites pass `frostBufferC(field)`),
-- the agronomy kill path (`protectedBufferC`).
-
-It is not applied:
-- in the frost arm eligibility/outcome (which uses regional weather and no buffer),
-- in the dead `frostHarvestGateForField` path (no caller),
-- to perennial-block harvest (no gate at all).
-
-The buffer is a flat per-kind offset; it does not scale with structure condition or heating, and a failed/absent structure still yields 0.
-
-## Stage verdict
-
-Capacity: bounded per night but unbounded across the season (crash risk). Buffer: real, capped and effective on the paths that pass it, missing on others.
+**Functional**: both capacity and buffer are bounded and effective.

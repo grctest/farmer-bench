@@ -1,19 +1,12 @@
 # Gate 5 — Persistent (sunflower)
 
-Verdict: **Not verified (year boundary not re-probed).**
+Verdict: **Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Year rollover. |
-| Handler | State persistence + `assertStateInvariants`. |
-| Engine mutation | Pathogen pressure, seedbank and lot condition persist. |
-| Scheduler/Night caller | `runTick` (`src/farmbench/engine/tick.ts`). |
-| Persisted state | `fieldHistory`, `weedSeedbank`, lots, receivables. |
-| Observation/alert | n/a. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | Receivables/lots. |
-| Source symbol | `assertStateInvariants`. |
-| Evidence class | source structure only. |
+Survives:
+- The `cropStand` survives Day-365 rollover (clock-only rollover; no `cropStand` clearing) and blocks replanting unless failed (`src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Sclerotinia pathogen pressure persists in rotation history (last four seasons, `refinedRotationQualityFactor`), seedbank persists, lot moisture/grade and debts persist.
 
-No silent reset was found in the code read, but the 365/730-day replay was not executed.
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:689`) has no `sunflower` entry, so an unharvested sunflower year writes no carry-over marker and the successor's fitness factor is 1.
+
+Evidence: source-verified.

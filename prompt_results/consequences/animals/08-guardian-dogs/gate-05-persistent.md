@@ -1,16 +1,14 @@
-# Gate 5 — Persistent
+# Gate 5 - Persistent
 
-**Verdict: pass (source-verified).**
+Prompt `08-guardian-dogs` | Evidence: **source-verified**; no runtime probe.
 
-| State | Carrier | Boundary behaviour | Source |
-|---|---|---|---|
-| Dog health / head | `HerdState.healthPct/head` | no year reset | `livestock-tick.ts#finalizeHerdTick` |
-| Care ages | `care.last*` + `yearIndex` | absolute ordinal | `care.ts#clockOrdinal`, `#careStatus` |
-| Walk stamps | `speciesDetail.lastGuardianWalk*`, `predation.guardianWalk*` | absolute year/day; freshness decays over 30 days | `species-husbandry.ts#guardianWalkReduction` |
-| Yard siting | `HerdState.yardSiting` | persists until repair/water rewrites it | `species-husbandry.ts` |
-| Guardian assignments | `predation.guardianHerdIds` | persists; dead ids are not pruned | `predation.ts#assignGuardian` |
-| Predation history | `predation.events/controls/bedding/pestCount` | capped 24 / 8 | `predation.ts` |
-| Mortality debt | `tickMortalityDebt` | fractional carry | `livestock-tick-helpers.ts#settleMortality` |
-| Liabilities | ledger losses account + notices | persists; no year reset | `wellbeing-system.ts#postGuardianDogLiability` |
+Trace tuple:
 
-Laundering: replacing a dog with a new purchase starts a new `HerdState` with its own yard/walk record, but the old dog's assignment ids remain on the protected herd until pruned, so a replacement does not automatically restore protection (correct fail-closed direction) and cannot erase a posted liability (the ledger is append-only). Evidence class: source-verified; no runtime probe.
+- **Surviving state**: dog health, care ages, walk stamps, yardSiting, guardianHerdIds, predation
+  history, mortality debt, bite liability.
+- **Carrier**: `HerdState` (`predation`, `yardSiting`, `care`, `healthPct`).
+- **Year boundary**: no clearing path at day 365; a replacement dog gets a new herd id and does
+  not inherit a prior dog's walk stamp (protection must be re-earned).
+- **Observation/recovery**: reads and paid actions share fields.
+
+Result: **PASS**.

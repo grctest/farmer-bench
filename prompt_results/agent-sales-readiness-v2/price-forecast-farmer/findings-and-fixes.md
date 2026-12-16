@@ -1,97 +1,51 @@
-# Findings and fixes - price-forecast farmer
+# Findings and fixes
 
-Ranked by severity. Evidence is source-verified against the current tree; no
-dispatcher probe was run (`--seed 1` runtime not re-probed), so no runtime
-outcome is claimed.
+Severity: **High** = blocks or mints value; **Medium** = reachable but wrong or
+unobservable; **Low** = provenance/evidence debt.
 
-## PF-1 - Forecast accuracy has no settlement effect (High)
+## F1 (Medium) — Price forecasts are scored but never change a sale price
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/markets.ts#sellSpotLot` (`:940-1000`),
-  `src/farmbench/engine/marketing-plan.ts#evaluateMarketingPlan` (`:256-329`),
-  `src/farmbench/tools/registry/info-economy.ts#submit_forecast`
-  (`:1152-1327`), `#get_forecast_calibration` (`:1331-1374`).
-- Live-caller chain: `submit_forecast` persists the submission; the only
-  consumers are the calibration/value reads; no sale, fee or standing path
-  imports `isPriceForecastVariable`, `forecastCalibrationReport` or
-  `marketingPlan.targetPriceCentsPerUnit`.
-- Why it matters: the documented forecast-driven-selling loop has no engine
-  edge; a perfect and a useless forecast settle identically for the same sale.
-  The whole lens is advisory-only.
-- Exact fix: let a marketing-plan target or forecast populate a resting order
-  the sale path executes (or apply an accuracy-linked fee/eligibility), so a
-  forecast can change the executed price.
-- Positive regression: two runs differing only in forecast accuracy realize
-  different cash.
-- Negative regression: without a forecast-bound order the sale price is
-  unchanged from today.
+- **Where:** `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport`
+  and `src/farmbench/engine/info-state.ts#ForecastSubmission` (readers:
+  `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`,
+  `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`); no reader
+  in `src/farmbench/engine/markets.ts`, `market-sale-paths.ts`,
+  `market-system.ts` or `market-advice.ts`.
+- **Observed:** a submitted price forecast is calibrated against recorded closes
+  and displayed, but `sell_spot` only accepts `signalRef` for *delivered advice
+  signals* (`market-advice.ts#adviceSaleDecision`). The forecast cannot create a
+  signal, adjust a quote, or alter a contract.
+- **Fix:** either (a) mint a state-derived `signalRef` for a delivered price
+  forecast and let `sell_spot` memo it, or (b) state in the `submit_forecast`
+  result and in `lat.md/marketing-channels.md` that forecasts are
+  scoring-only evidence with no settlement authority, and point the agent to
+  `get_advice` for priced signals.
 
-## PF-2 - Persisted forecast records never resolve (Medium)
+## F2 (Low) — Replay fallback disagrees with the live close
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/state/sensing-state.ts#ForecastRecordState`
-  (`:88-103`); writer `src/farmbench/tools/registry/info-economy.ts:1293-1301`;
-  readers `src/farmbench/engine/observe-alerts.ts#resolvedForecastOutcomes`
-  (`:3182-3210`), `src/farmbench/engine/observe-views.ts:1553-1567`.
-- Why it matters: no code writes `resolvedYearIndex`/`resolvedDay`/
-  `realizedValue`/`error`, so resolved outcomes are always empty, the
-  marketing slice always reports `resolved: false`, and the interval-hit
-  readout can never be produced from state. Calibration recomputes on demand
-  but never persists.
-- Exact fix: resolve matching `state.forecasts` rows when a close is recorded
-  (or when the calibration tool runs), writing all four fields together as
-  the invariant requires.
-- Positive regression: after the target close, `resolvedForecastOutcomes`
-  returns one row with `intervalHit` computed.
-- Negative regression: unresolved rows stay untouched.
+- **Where:** `src/farmbench/engine/marketing-plan.ts#marketClosesForDay`.
+- **Observed:** it starts from a bare `createMarketState()` (default fallback
+  base prices) and steps only `stepMarketPrices`, omitting catalog base prices,
+  market-rhythm report steps and price-spike overlays. If a caller enabled
+  `allowReplayFallback: true`, calibration would score against a path the run
+  never traded. Tool callers leave it false, so it is inert today.
+- **Fix:** pass the run market base profile into the replay (or seed it from
+  `state.market.basePricesCents`), or remove the fallback and return null.
 
-## PF-3 - Duplicate forecast ids once the 500-entry ring is full (Medium)
+## F3 (Low) — No committed forecast-skill artifact
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/info-economy.ts:1248` (id from
-  `length + 1`), `:1273-1275` and `:1299` (`slice(-500)`), invariant
-  `src/farmbench/engine/state/invariants-sensing-marketing-water.ts:326-347`.
-- Why it matters: at the cap the length stays 500, so each new submission on
-  the same day reuses `FC-y-d-501`; the duplicate id fails `assertForecasts`
-  at the next invariant check, turning a normal submission into a state error.
-- Exact fix: derive the id from a monotonic counter (or a collision-checked
-  suffix) instead of array length.
-- Positive regression: submitting 501 forecasts yields 501 distinct ids.
-- Negative regression: ids stay stable for existing records.
+- **Where:** `docs/reference/scripted-year-baseline.json` lens set.
+- **Observed:** price calibration is deterministic but no artifact records its
+  skill or a forecast-informed sale outcome.
+- **Fix:** add a paired lens that submits a fixed forecast and sells on it
+  versus a fixed-day sale once F1 gives forecasts a settlement path; until then,
+  record a calibration fixture in the unit suite.
 
-## PF-4 - Forecast horizon alert compares day-of-year only (Low)
+## Non-findings (checked, no defect)
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/observe-alerts.ts:3068-3082`.
-- Why it matters: `clock.day >= forecast.day + forecast.horizonDays` ignores
-  `yearIndex`; across a year boundary the alert fires on the wrong day (or
-  never) even though the forecast is still within its horizon.
-- Exact fix: compare absolute days (`yearIndex * 365 + day`) like the
-  calibration report does.
-- Positive regression: a forecast from day 360 with a 10-day horizon alerts on
-  year-1 day 5.
-- Negative regression: same-year behaviour unchanged.
-
-## PF-5 - submit_forecast reports `pending` as the total count (Low)
-
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/info-economy.ts:1305-1313`.
-- Why it matters: `pending: submissions.length` contradicts the calibration
-  report's own `pending` (unverified residual) in the same payload, so an
-  agent reading the top-level field overestimates open forecasts.
-- Exact fix: report `verified.pending` or rename the field to `submissions`.
-- Positive regression: after one verified submission the field is 0.
-
-## PF-6 - Unverifiable price forecasts silently stay pending (Low)
-
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/marketing-plan.ts:480-488`.
-- Why it matters: a target day with no recorded close returns `null` and the
-  submission is skipped without a reason; it remains in `pending` forever and
-  the agent cannot tell "not due yet" from "never verifiable".
-- Exact fix: count and expose skipped reasons (`not_due`, `no_close`).
-- Positive regression: a missing close produces a `no_close` count.
-
-## Counts
-
-Critical 0, High 1, Medium 2, Low 3.
+- `ForecastVariable` includes `price`, and `isPriceForecastVariable` is the one
+  discriminator.
+- Submission validates interval order, positivity and subject.
+- Calibration scores price against the persisted close and interval coverage
+  handles price intervals.
+- Caller forecast values never settle a sale.

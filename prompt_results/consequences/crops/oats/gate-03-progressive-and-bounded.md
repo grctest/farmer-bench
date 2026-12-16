@@ -1,22 +1,11 @@
-# Gate 3 — Progressive and bounded (`oats`)
+# Gate 3 — Progressive and bounded (oats)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Harvest delay, wet harvest, storage holding |
-| Registration / availability | Harvest gate `registry-work-order-harvest.ts:266-301`; no dated window for oats (`:326-370`) |
-| Handler | `applyHarvestCompletion` (`crop-completion-harvest.ts:357`) |
-| Engine mutation | `daysDelayed` (`crop-completion.ts:555-563`); shatter/wet loss (`crop-completion-harvest.ts:576-608`) |
-| Scheduler/Night caller | Stored-quality Night; `grainNightShrinkLoss` (`drying.ts:388`) |
-| Persisted state / invariants | Lot moisture/grade/wet hours |
-| Observation / alert | Mould/wet-bin alerts (partial) |
-| Recovery action | Dry/aerate |
-| Buyer / disposal gate | `effectiveGradeForLot` (`drying.ts:970`) |
-| Ledger / NAV settlement | Inventory via NAV |
-| Source symbol | `timing-curves.ts#shatterLossFactor`; `drying.ts#mycotoxinRiskIndex` |
-| Evidence class | source-verified |
+- Daily quality is a geometric product of stress channels (`src/farmbench/engine/phenology.ts#dailyQualityProduct`).
+- Water stress uses the small-grain Ky `{overall:1.0, boot_anthesis:1.3}` (`src/farmbench/engine/yield.ts:202`) via `waterStressCropIdFor('oats') === 'small_grain'` (`yield.ts:240-247`).
+- Harvest moisture/delay losses are bounded (`drydownMoisture` floor at `min(8%, start)`; `moistureCoupledHarvestLossPct` in `src/farmbench/engine/harvest-moisture.ts`).
+- Storage decay is clamped (`advanceStoredCropQuality`, 0.95 cumulative cap, `src/farmbench/engine/crop-quality.ts`); Night shrink/heating runs from `market-system.ts` callers (`grainNightShrinkLoss:665`, `advanceWetHoldingClocks:528`).
+- Combine losses are capped (`combineLossFromSettings`, `src/farmbench/engine/harvest.ts`).
 
-## Assessment
-
-Losses grow with exposure and are clamped. Oats' low test weight (32) raises the mycotoxin coefficient through `testWeightFactor` (`drying.ts:905-909`), so damp oats carry a higher risk index than corn at the same moisture/temperature/hours.
+Evidence: source-verified.

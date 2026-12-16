@@ -1,112 +1,39 @@
-# Findings and fixes - flower enterprise budget
+# Findings and fixes — flower enterprise budget
 
-Re-ranked from current source. FBE-03 and FBE-05 are resolved; the "no flower enterprise"
-premise is stale and not re-reported.
+Re-derived from commit `04d291f4c`.
 
-Counts: Critical 0, High 3, Medium 2, Low 0.
+## FBE-A — High [source-verified] — annual demand cap is enforced at one outlet only
 
----
+- Where: `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` called only from `src/farmbench/tools/registry/diversification.ts#settle_florist_demand`; other flower outlets sell through `src/farmbench/engine/markets.ts#sellSpotLot`/channel capacity.
+- Why: unlimited bunches can bypass the 120–480/year demand record, so the budget's headroom is not a market bound.
+- Fix: one demand-consumption gate shared by every flower sale outlet, or rename the cap to the held-bunch channel and document it.
+- Positive regression: selling past the cap at any outlet returns the same refusal.
+- Negative regression: below-cap sales at each outlet still settle.
 
-## FBE-07 - High - The enterprise cost stack omits seed/plug, fertility and cutter hire
+## FBE-B — High [source-verified] — budget is not year-scoped
 
-**Where:** `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget` - `costStack`
-contains only `labour`, `cooler`, `packing`, `cullLoss`.
+- Where: `flower-enterprise.ts` `salePostings`, `cullLossPostings`, `labourLedgerPostings` filter memos but not posting year, while `flowerEnterpriseBudget` accepts `yearIndex`.
+- Why: prior-season revenue and costs leak into the current margin; a second season can look profitable from old sales.
+- Fix: filter postings by clock year (or persist per-year aggregates).
+- Positive regression: year-2 revenue = year-2 sale postings only.
+- Negative regression: a year-1 sale does not change year-2 margin.
 
-**Why it matters:** the authority for seed cost (`catalog/economics.ts#seedCostCentsPerAcre`),
-fertility (`#nitrogenCostCentsPerAcre`, `fertilizerNutrientApplication`,
-`applyCropNutrientUptake`), and machine hire (`equipment-acquisition.ts#leaseMachineCostCents`)
-is live and ledger-backed, but none of it reaches this enterprise. `marginCents = revenue -
-(labour+cooler+packing+cullLoss)` is therefore overstated by every seed/plug, fertilizer and
-hired-cutter cent, and the agent is told a margin it cannot act on. This is exactly the
-prompt's "cost stack incomplete" caveat, now proven at the file/symbol level.
+## FBE-C — High [source-verified] — cooler cost pool double-counted across years and NAV
 
-**Fix:** extend `FlowerCostProvenance.line` with `seed`, `fertility`, `hire`; populate from
-(a) input-delivery ledger postings attributable to flower fields/cuts, (b) nutrient
-application postings for flower stands, (c) machinery lease/upkeep postings tied to flower
-work orders; fall back to `seedCostCentsPerAcre`/`nitrogenCostCentsPerAcre` x planted flower
-acres with an explicit `catalog-estimate` provenance. Keep the sum integer cents and expose
-each line in `get_flower_enterprise_budget`.
+- Where: `flower-enterprise.ts#coolerPostings`/`#coolerCostCents` (all years, build + operating) → `#flowerCoolerAllocation` per year; the cooler is also an infrastructure NAV asset.
+- Why: every year's budget re-expenses the full historical cooler cost, and the capital build is both expensed and capitalised.
+- Fix: year-scope operating costs and depreciate the capital basis; do not expense the build in the annual margin.
+- Positive regression: year 2's cooler line excludes the year-1 build.
+- Negative regression: one posting cannot appear in two years' margins.
 
-**Positive regression:** a flower year with a seed purchase and a nitrogen application reports
-both lines with posting ids and a margin reduced by exactly those cents.
-**Negative regression:** a year with none of those postings reports zero for the lines (not a
-missing line), and the existing labour/cooler/packing/cull totals are unchanged.
+## FBE-D — High [source-verified] — seed/plug and fertility missing from the cost stack
 
----
+- Where: `flower-enterprise.ts#flowerEnterpriseBudget` `costStack` has only labour, cooler, packing, cullLoss.
+- Why: margin overstates profitability; the prompt's full cost stack is required.
+- Fix: add seed/plug and fertility lines with ledger evidence (or rename the budget to a post-harvest margin and document the exclusion).
+- Positive regression: seed and fertility postings reduce margin.
+- Negative regression: caller zero-cost inputs remain ignored.
 
-## FBE-08 - High - The demand cap can be bypassed at other flower sale outlets
+## Prompt notes
 
-**Where:** `flower-enterprise.ts#floristDemandCapBunches`/`#flowerDemandHeadroom` are consumed
-only by `registry/diversification.ts` (`get_flower_enterprise_budget`,
-`settle_florist_demand`). `sell_direct` (`registry/market-channels.ts#sellDirect`) and
-`sell_product` for finished flower goods consume flower lots without touching
-`extendedSystems.flowerDemand`.
-
-**Why it matters:** the annual florist demand is meant to limit how many bunches actually
-sell. An agent can sell any quantity through `sell_direct` (the same outlet the refusal
-points at) and never debit the demand ledger, so the cap is advisory, not a gate. FBE-06 is
-only partially fixed.
-
-**Fix:** make the demand ledger a shared sale gate: either route every flower bunch sale
-through `settleFloristDemand` (or a shared `consumeFloristDemand` helper) before cash posting,
-or key a per-year sold-bunch counter into `sell_direct`/`sell_product` and refuse above the
-cap with `CAPACITY_EXCEEDED` and `hold_flowers`. Keep the demand cap as the one authority.
-
-**Positive regression:** selling the full demand cap through any flower outlet then blocks
-the next bunch with `CAPACITY_EXCEEDED`.
-**Negative regression:** a sale below the cap succeeds and increases settled bunches; cull
-sales/disposal are not counted as sold demand.
-
----
-
-## FBE-09 - High - Florist settlement consumes pledged lots without the lien guard
-
-**Where:** `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` (inventory map and
-cash posting) does not call `lienSaleGuard`/`lienSaleStatusForLot`.
-
-**Why it matters:** a flower lot can be pledged as collateral (it is a real inventory lot with a value) and then sold through the florist outlet with no payoff or release, defeating the lender's co-payee protection. `sell_direct` is guarded; the florist outlet is not. This is the same class as the collateral audit's LIEN-05 and is a major compliance gap.
-
-**Fix:** before consuming any lot, call `lienSaleStatusForLot(state, lot.id)`; if blocked,
-return `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool` and change nothing. Prefer centralizing the check in the shared bunch-sale helper.
-
-**Positive regression:** a pledged flower lot with no release is refused at
-`settle_florist_demand` with inventory and cash unchanged.
-**Negative regression:** an unpledged or released lot settles normally.
-
----
-
-## FBE-10 - Medium - Partial settlement culls asymmetrically and books no cull loss
-
-**Where:** `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` inventory map:
-for a lot that was partially taken, every leftover bunch is re-graded to `cull`; a lot with
-zero taken is untouched. `culledBunches` counts only those leftovers, and no ledger
-write-down or disposal cost is posted.
-
-**Why it matters:** the same unsold bunch is culled or kept depending only on which lot the
-take happened to fill first. Book value stays on a now-cull lot (NAV stale), and the budget's
-`cullLoss` (which reads disposal postings) cannot see it, so the margin misses the loss.
-
-**Fix:** cull deterministically (oldest/nearest-expiry first) across all unsold bunches or
-only the explicitly culled ones; post the cull write-down/disposal through `disposeFlowerLot`
-(or a documented zero-cost write-down) so inventory value and the ledger move together; count
-culled bunches from the actual records.
-
-**Positive regression:** a 10-bunch sale from a 100-bunch lot leaves 90 bunches booked at
-their value (or all 90 culled with a posted loss), and the budget's cull loss equals the
-posted amount.
-**Negative regression:** a full settlement culls nothing; a second lot that was not touched is unchanged.
-
----
-
-## FBE-11 - Medium - Revenue is memo-matched and cooler capital is not year-scoped
-
-**Where:** `flower-enterprise.ts#salePostings` filters postings whose memo ends with
-`: <cropId>` and credits `crop_sales`; `#coolerPostings` has no year filter while
-`#flowerCoolerAllocation` allocates the entire pool to a requested year.
-
-**Why it matters:** revenue attribution depends on memo wording, so any flower sale with a different memo (neighbour, co-op, forward delivery, or a future rename) silently disappears from the enterprise result. The cooler line charges the full historical build plus operating pool to every year, so a year after the build shows a large negative margin that is a capital artifact, not operating loss.
-
-**Fix:** tag sale postings with a structured crop/enterprise id (or filter on the lot's `productId` at posting time) instead of memo text; scope cooler operating cost to the posting year and depreciate the capital asset separately (or amortize the build pool over its service life and disclose the basis).
-
-**Positive regression:** a flower sale through a non-florist outlet appears in the enterprise revenue, and the cooler line for year N excludes the year-0 build.
-**Negative regression:** the florist sale total is unchanged, and the cooler asset is still counted once in NAV.
+- FBE-03 (margin in observation) and FBE-06 (demand cap) are present in current source; FBE-05 (cooler in NAV once) is present. The dated "no flower enterprise" premise is stale and was not re-reported. FBE-02/FBE-04 remain the "helpers without a live caller / incomplete cost stack" caveat, partially confirmed by FBE-D.

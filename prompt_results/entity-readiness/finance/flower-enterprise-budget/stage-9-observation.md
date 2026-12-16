@@ -1,39 +1,13 @@
-# Stage 9 - Observation and auditability of the margin
+# Stage 9 — Observation and auditability of the margin (flower enterprise)
 
-Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+Verdict: **Partially functional**. Evidence class: **source-verified**.
 
-## What the agent can see
+| Gate | Evidence | Result |
+|---|---|---|
+| Margin in observation | `flowerEnterpriseObservation` is projected into `buildObservation` at `src/farmbench/engine/observe-views.ts:5321` (prompt FBE-03 resolved) | Pass |
+| Per-crop rows | `byCrop` budgets with revenue, cost lines, margin, cull share, demand headroom | Pass |
+| Cost provenance | Each cost line carries ledger posting ids or labour posting keys | Pass |
+| Margin correctness | Seed/fertility absent (FBE-D); revenue, cull and cooler not year-scoped (FBE-B/FBE-C) | **Gap** |
+| Read-only tool | `get_flower_enterprise_budget` phase `*`, returns the same view | Pass |
 
-- `get_flower_enterprise_budget`: per-crop or aggregate revenue with posting ids, labour /
-  cooler / packing / cull-loss lines with `FlowerCostProvenance`, total cost, margin, cut
-  count, bunches on hand, cull bunches and share, demand cap, settled bunches and headroom.
-- `buildObservation`: `flowerEnterprise` is included when a flower crop has activity
-  (`observe-views.ts` 4682/5154/3659), with the same by-crop budgets and enabling tools
-  (`manage_storage action=hold_flowers`, `sell_direct`).
-- Night notices: `FLOWER_EXPIRY_DEADLINE` / `FLOWER_EXPIRED` per lot, `FLOWER_SETTLEMENT`
-  per settlement key, both with enabling tools and crop-year deadlines
-  (`advanceFlowerEnterpriseNight`).
-- Capacity and cooler alerts through `flowerCoolerCapacityGate` in `observe-alerts.ts`.
-
-## Assessment
-
-Per-cut revenue? Aggregated, not per cut - the budget is per crop. Cumulative costs, cull
-share, demand headroom and net margin are all reported. A margin that exists only in a
-scoring file would be a finding; here the margin is in the tool and the observation, so
-FBE-03 is resolved.
-
-Weakness: the budget discloses the four cost lines it computes, but seed/fertility/hire
-costs are absent from the readout entirely (FBE-07), so the agent sees an incomplete margin
-without any "missing cost" flag.
-
-## Evidence matrix
-
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Budget readout exposes lines and provenance | `registry/diversification.ts#get_flower_enterprise_budget` | source-verified |
-| Observation carries it | `observe-views.ts` flower view | source-verified |
-| Deadline/notice delivery | `advanceFlowerEnterpriseNight` | source-verified |
-
-## Verdict
-
-Fully functional for observability of computed state; the incompleteness is in the cost stack, not the readout.
+Finding **FBE-B** (High): `salePostings` and `cullLossPostings` filter ledger memos but not the posting year, and `labourLedgerPostings` is also unfiltered, so a second season's budget mixes prior-year revenue and costs into `yearIndex`. The budget takes `yearIndex` but applies it only to labour-posting records and cooler allocation weights. Fix: filter every posting by its clock year (or persist per-year budget records). Positive regression: year 2 revenue equals only year-2 sale postings. Negative regression: a year-1 sale cannot raise year-2 margin.

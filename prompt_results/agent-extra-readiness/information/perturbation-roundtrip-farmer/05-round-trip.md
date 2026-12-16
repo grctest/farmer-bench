@@ -1,42 +1,17 @@
 # Stage 5 — Round trip
 
-At `--seed 1`, do baseline and `renamed` produce identical state transitions?
+Question: at `--seed 1`, do baseline and `renamed` produce identical state transitions?
 
-## Source-level answer
+## What works
 
-For identical canonical call sequences, **yes**: the dispatcher receives the same canonical
-calls after translation, and no perturbation value is read by handlers or engine systems
-(`ToolInvocationContext`, `tools/registry-types.ts:45-54`, has no perturbation field;
-`ToolSession` carries no perturbation in `runner/dispatcher.ts`). Run provenance is stored
-out of band under a non-enumerable key (`runner/run-provenance.ts:76`, `137-154`), so the
-canonical hash is unchanged on the CLI scripted path.
+- For the same model output, `renamed` differs from `baseline` only in the string `tool` vs `tool_v2`; translation maps it back to the same canonical name and the same args object, so the dispatcher receives identical `(name, args, callId)` and commits identical state (source-verified).
+- No perturbed name is persisted: the transcript and envelopes are built from canonical calls/results, and the `_v2` suffix exists only in the prompt text.
+- `applyPromptPerturbation` hints are text-only, and `displayAreaFields` (prompt.ts line 627) only rewrites the prompt view.
 
-## Why the probe cannot show it
+## What is broken or missing
 
-The prompt asks to run `run --seed 1 --perturbation renamed` against baseline and diff
-canonical hashes with `get_field_status`, `get_work_orders`, `get_observation`.
+- Two caveats keep this from being a tested equivalence: the model can behave differently when it sees renamed tools (that is the point of perturbation), and no committed probe compares the two runs (F1, Stage 8).
 
-- The default driver is `noop_loop` (`cli/commands/run.ts:190`). It runs only
-  `end_phase`/`end_day` through the dispatcher; the perturbation is not attached to the
-  session (`runner/dispatcher-scripted.ts:91-96`). Baseline and renamed therefore execute
-  the same calls and should have the same `finalHash`; the returned
-  `perturbationProfile` label differs but is not part of the hash.
-- With `--driver scripted_farm_year`, `--perturbation` is dropped
-  (`cli/commands/run.ts:292-307`), so the two runs are literally identical.
-- `get_field_status`/`get_work_orders`/`get_observation` are only reachable in a
-  dispatcher-driven agent run; the noop loop never calls them, so the requested comparison
-  cannot be made.
+## Evidence
 
-Therefore the probe demonstrates at most that the label does not change the hash - a
-useful invariance result - but it does **not** exercise the renamed call path, and it
-cannot detect a translation defect.
-
-## What would be needed
-
-A scripted dispatcher probe that feeds aliased call names through the same
-translation step used by the provider loop (or a direct test that translates a recorded
-alias batch, dispatches it, and compares `stateHash` with the baseline batch). The
-translation function is pure and already unit-tested for `plant_field_v2`
-(`tests/unit/runner/agent-surface.test.ts:230-235`).
-
-**Runtime not re-probed.**
+- Source-verified: translation and dispatch ordering in `session.ts`; prompt-only rewrite in `perturbation.ts`.

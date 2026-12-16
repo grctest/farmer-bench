@@ -1,32 +1,17 @@
 # Stage 5 — Invocation
 
-Does a listed info tool reach `invokeTool` and return a real `ok` envelope?
+Question: does a listed info tool reach `invokeTool` and return a real `ok` envelope?
 
-**Yes for the named tools.**
+## What works
 
-- `get_info_network`: phase `'*'`, no `available` predicate, handler returns
-  `{ state, code: 'OK', data: informationNetworkSnapshot(state) }`
-  (`tools/registry/observe.ts:1516-1531`). Read-only (`get_` prefix), so it is admitted in
-  reflection too and its data is projected through observability.
-- `scout_field_visit`: phase `'*'`, no state gate. The handler is a genuine paid action: it
-  validates the field and focus, charges cash and owner hours, returns a noisy observation
-  and appends scouting history (`tools/registry/info-economy.ts:591-...`). It returns
-  `OK` only on valid input with sufficient cash; otherwise `UNKNOWN_FIELD`,
-  `VALIDATION_ERROR` or `INSUFFICIENT_FUNDS` - normal validation, not a phase lock.
-- `get_observation`: phase `'*'`, admitted, returns the observation plus
-  `evidenceStatusSummary` (`tools/registry/observe.ts:315-345`).
+- `get_info_network` (`src/farmbench/tools/registry/observe.ts`, order 60, phase `'*'`, read-only by `get_` prefix) delegates to `informationNetworkSnapshot` and returns `code: 'OK'` for any state (the snapshot tolerates an absent info seam via `readInfo` defaults and `activeSensors(undefined)`).
+- `scout_field_visit` returns `UNKNOWN_FIELD` or `VALIDATION_ERROR` for bad input and otherwise persists a scouting record and debits cash; in an interactive phase it is a real mutation.
+- `invokeToolCore` applies the guards in a fixed order and the handler result is committed only after invariants (source-verified).
 
-The dispatcher path is `invokeTool` → `invokeToolCore` → phase check
-(`isToolAvailableInPhase`) → state/prerequisite checks → `availableToolsForSession`
-membership → schema validation → handler (`runner/dispatcher.ts:1026-1260`). A listed
-registered tool passes all of these in its phase.
+## What is broken or missing
 
-## Defect
+- At night, `scout_field_visit` is listed but rejected: with night's zero round budget the call first hits `ROUND_BUDGET_EXHAUSTED`, and with rounds remaining it would hit the night `PHASE_NOT_ALLOWED` gate (F1). Either way the advertised tool cannot succeed.
 
-Alias tools can never reach a handler: the dispatcher admission check compares the exact
-name against `availableToolsForSession`, which never contains `request_consultation` or the
-env aliases (`dispatcher.ts:1220-1248`), even though `findTool` resolves them
-(`registry.ts:900-906`). A model that guesses the alias gets `PHASE_NOT_ALLOWED`, not a
-real result. See 06-canonical-alias.md.
+## Evidence
 
-**Runtime not re-probed.**
+- Source-verified: `observe.ts` lines 1518–1535; `info-economy.ts` lines 628–660; `dispatcher.ts` lines 1178–1262.

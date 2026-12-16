@@ -6,6 +6,40 @@
 
 Partially supported. The engine already writes a persisted compaction number with a bounded wet-pass uplift and a 0.75 yield floor, and a compaction chip plus a deep-compaction alert reach the dashboard, but no surface previews the debit, shows the yield factor, or keeps a compaction history.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/61-wet-traffic-compaction-farmer.e2e.ts` · 12 expected · 2 unexpected · 0 flaky · 202 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The field card shows soil moisture, trafficability with the engine's reason, and the… | UNEXPECTED FAIL | Error: the farm has fields · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0 (artifact: ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-61-w-f7ab8-value-before-any-operation-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-61-w-f7ab8-value-before-any-operation-/error-context.md) |
+| A heavy pass on wet soil previews the compaction debit and the yield-factor change, and… | gap holds | gap: no order preview names the compaction debit even though the uplift helper already prices weight, tyre pressure, traffic lane and WFPS (soil-grading.ts:97-123); no projection is published at decision time (C7) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Compaction persists across days and is visibly relieved by tillage, freeze-thaw or… | gap holds | gap: no compaction history or relief readout exists - the relief shares per tillage system, freeze-thaw and root relief are engine-only, and the alert is the only persistence story (tillage-policy.ts:24-59,130-166); an unconditional nightly x0.999 decay erodes ~30% a year (C4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The same compaction value is shown everywhere it is read: field card, operation… | gap holds | gap: compactionAtHarvest is stamped on the harvest result and never read by the client, so the field card, operation preview and harvest summary cannot agree (crop-completion-harvest.ts:1583-1585); the engine itself reads one persisted value in settlement, the explain view, growth quality and the grid kernel (stage 5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The yield factor is labelled an estimate until harvest and the harvest summary… | gap holds | gap: no yield factor is shown at all, so it cannot be tagged a modelled estimate or reconciled at harvest - the engine curve is max(0.75, 1 - compaction x 0.6), flat at 0.75 from compaction 0.42 (stage 5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A blocked pass names the next workable window or a valid alternative | gap holds | gap: trafficability is a badge plus reason, but no next workable window is published and no lighter-implement or other-field alternative is offered (field-desk.tsx:1222-1231); a forced pass is priced in wear and fuel but not in compaction [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears in the order dialog; the field is chosen… | gap holds | gap: there is no field picker showing name, acres and crop, and fields are listed by raw id [assertion: Error: no snake_case engine identifiers outside the allowed set] |
+| The pass depth is bounded, unit-labelled and defaulted; the compaction bar is never an… | gap holds | gap: no depth stepper exists with mm units, bounds and a default, and no compaction bar is rendered at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| The order preview shows the deal - implement weight, compaction debit, yield factor… | gap holds | gap: the order preview carries no implement weight, compaction debit or yield factor before -> after - implement_weight_kg is catalog data no client prints (equipment.ts:133-141) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The compaction bar and trafficability pill at 360 px have no horizontal overflow, 44 px… | gap holds | gap: no compaction bar or trafficability pill with a matched accessible name renders in the desk [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: a wet-soil pass previews a debit, the settled post differs… | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The field card shows soil moisture, trafficability with the engine's reason, and the…` fails before its gap marker: Error: the farm has fields · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0.
+- **New truth** - `A test names the behaviour: a wet-soil pass previews a debit, the settled post differs…` was marked as a known gap but now passes; re-verify the surface and remove the marker.
+
+
+
+### Notes
+
+- The Guided Farm renders `1 field · 40 ac`, yet `get_field_status` yields 0 rows through `details['fields'] ?? []`, so `soilWaterMm`, `trafficable` and `waterFilledPoreSpace` cannot be read.
+- The unexpected pass is on the `test.fail` note `gap: there is no wet-soil pass preview, settled post or compaction history to compare`: both `getByText(/compaction.*estimate|estimate.*compaction/i)` and `getByText(/compaction.*history|history.*compaction/i)` matched visible text.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A field Soil block with moisture in mm and % of capacity, water-filled pore space (WFPS) with the 0.85 line marked, trafficability with the engine's reason, compaction 0-1 with a plain word, infiltration and the yield factor.

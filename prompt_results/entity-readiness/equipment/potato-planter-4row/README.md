@@ -1,52 +1,36 @@
-# Entity audit: Potato planter (4-row) (`potato_planter_4row`)
+# The potato planter (4-row) (potato_planter_4row) - entity readiness audit
 
-Overall verdict: **Partially functional**.
+**Overall verdict: Partially functional**
 
-Technical support: the planter is a real T2 tractor-drawn `plant` machine with a
-single catalog identity, a 28-day lead, cash/lease/used acquisition, a T2
-certification gate, an exact `[potato]` crop scope enforced at activation, a
-365-day planter calibration whose overdue error folds into the persisted stand,
-a seed-inventory buffer settled at dispatch, and the shared
-wear/service/repair/lay-up/resale machinery. Gaps: the order's published rate is
-the catalog ac/h before condition scaling, the six-night cold-exposure cap is
-absent and used NAV is far below the price. Economic viability: **not
-established** (source-only audit).
+| Result | Summary |
+|---|---|
+| Technical support | `[potato]` scope gate, planter calibration, seed-piece debit, stand booking, wear, repair, lay-up, auction and recovery are source-wired; published order rate is the catalog rate before condition scaling. |
+| Economic viability | Not established: a used purchase mints NAV about 59% below its 1,365,000c price, the 28-day lead is long, and no fixed-seed potato planting year was executed. |
 
-## Scope and method
+One machine entity: `potato_planter_4row`, T2 tractor-drawn planter, `plant`, crop scope `[potato]`, 150 hp required, 3 m, 3 ac/h, 28-day lead, absent from the opening fleet. No runtime probe was performed.
 
-- Entity: `potato_planter_4row` ("Potato planter (4-row)"), T2, planter, tractor
-  mount, 150 hp required, 3 m, 3 ac/h, capability `plant`, crop scope
-  `[potato]`, purchase 2,600,000¢, used 1,365,000¢, lease 58,500¢/month,
-  28-day lead.
-- Evidence classes: **source-verified**, **committed-artifact**,
-  **historical**. **runtime-probed**: none.
-- Declared replay identity (recorded, not executed): seed
-  `farmer-bench-audit-potato-planter`, ruleset `standard`, opening scenario
-  `default`, horizon 365 days.
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Low 1, Medium 3.
 
 ## Stage index
 
-| # | Stage | Document | Verdict |
-|---|-------|----------|---------|
-| 1 | Identity, catalog and discovery | stage-01-identity-catalog-discovery.md | Functional |
-| 2 | Acquisition: cash, lease, lead and used | stage-02-acquisition-cash-lease-lead-used.md | Functional (USED-BASIS) |
-| 3 | Work enabled, crop scope and compatibility | stage-03-work-enabled-crop-scope-compatibility.md | Functional (PLANTER-01) |
-| 4 | Best and worst field conditions | stage-04-field-conditions.md | Functional |
-| 5 | Settings and calibration | stage-05-settings-calibration.md | Functional |
-| 6 | Operation, capacity, buffers and refuel | stage-06-operation-capacity-buffers-refuel.md | Functional |
-| 7 | Wear, service and breakdown | stage-07-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
-| 8 | Repair and parts | stage-08-repair-parts.md | Functional |
-| 9 | Winter lay-up and cold start | stage-09-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
-| 10 | Interaction with the crop enterprise | stage-10-crop-enterprise-interaction.md | Functional |
-| 11 | Resale, auction and NAV | stage-11-resale-auction-nav.md | Functional (USED-BASIS) |
-| 12 | Failure modes and recovery | stage-12-failure-modes-recovery.md | Functional |
-| 13 | Profit, invariants and repeatability | stage-13-profit-invariants-repeatability.md | Not verifiable |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
-Verification record: [verification.md](verification.md).
+## Companion documents
 
-## Blockers
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-- None that stop the planting loop in source.
-- Economic viability of the 4-row potato planter is unproven without a
-  fixed-seed 365-day run.
+

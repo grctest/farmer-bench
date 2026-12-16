@@ -1,46 +1,30 @@
-# Forage-and-hay enterprise farmer - agentic readiness audit
+# Forage/hay enterprise farmer - v6 readiness audit
 
-**Overall verdict: Partially functional.** Technical and economic results are reported separately.
+Prompt: `prompts/scenario-prompts/23-forage-hay-enterprise-farmer.md`.
 
-- **Technical result:** the forage enterprise is registered as one `manage_forage` tool, its mow/rake/bale work orders complete into windrow/lot state, the Night pass cures/spoils/resolves tests from a single live caller, `sell_forage` settles through the canonical lot reader with lien and hold gates, and the forage seam is invariant-checked (source-verified). The prior High finding `F23-01` no longer reproduces: sale certification now prefers the lot's persisted provenance crop. One Low finding remains. No runtime probe was run.
-- **Economic result:** **Not verifiable** from source. No fixed-seed 365-day run was executed.
+## Recorded setup
 
-## Audit header
+- Seed: `23`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual`.
+- Persona: hay/forage as the product - establish, mow/rake/bale, cure, store, test, budget, feed or sell.
+- Runtime: **not re-probed** - no dispatcher run, no provider, no test suite.
 
-| Field | Value |
-| --- | --- |
-| Prompt | `prompts/scenario-prompts/23-forage-hay-enterprise-farmer.md` |
-| Ruleset | `realism_v1` (sole ruleset) |
-| Opening scenario | Canonical standard opening |
-| Horizon | 365 crop days, 4 phases/day |
-| Seed | Fixed seed 1 designated; **no run executed** |
-| Runtime | **Not re-probed** - source-only, no dispatcher probe authorization |
-| Evidence classes | `source-verified`; `committed-artifact` (prior F23-01 lead); no `runtime-probed` |
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
+
+## Overall verdict
+
+- Technical support: **Partially functional**. The single `manage_forage` tool, forage work orders, Night cure/spoilage, delayed lab results, budget and `sell_forage` are wired; ordinary Night spoilage consumes inventory without a matching ledger loss (F23-A).
+- Economic result: **Not established** - no 365-day run; hay margins depend on seeded weather.
 
 ## Documents
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation |
-| [stage-2-establishment.md](stage-2-establishment.md) | Establishment |
-| [stage-3-cutting-curing.md](stage-3-cutting-curing.md) | Cutting and curing |
-| [stage-4-baling-storage.md](stage-4-baling-storage.md) | Baling and storage |
-| [stage-5-budget-labs-use.md](stage-5-budget-labs-use.md) | Budget, labs, feed use |
-| [stage-6-sale.md](stage-6-sale.md) | Sale |
-| [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Profit and repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Findings, fixes, regressions |
-| [verification.md](verification.md) | Coverage and limitations |
-
-## Severity summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 open (prior F23-01 verified resolved) |
-| Medium | 0 |
-| Low | 1 |
-
-## Blockers
-
-- No runtime evidence: a fixed-seed public-dispatcher probe is needed to upgrade any stage from source-verified.
-- Economic viability needs an executed 365-day persona run; the reference baseline is not persona proof.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Establishment | [stage-2-establishment.md](stage-2-establishment.md) | Fully functional |
+| 3 Cutting and curing | [stage-3-cutting-curing.md](stage-3-cutting-curing.md) | Fully functional |
+| 4 Baling and storage | [stage-4-baling-storage.md](stage-4-baling-storage.md) | Partially functional (F23-A) |
+| 5 Budget, labs, use | [stage-5-budget-labs-use.md](stage-5-budget-labs-use.md) | Fully functional |
+| 6 Sale | [stage-6-sale.md](stage-6-sale.md) | Fully functional |
+| 7 Profit and repeatability | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Technically supported; economics not established |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | 1 Low (F23-A retained) |
+| - | [verification.md](verification.md) | Symbols checked and limits |

@@ -1,44 +1,31 @@
-# 15 — Field-delta-codec farmer (agentic-readiness audit)
+# Field-delta-codec farmer — agent-readiness audit
 
-Lens: **the live `GridChunkDelta` replay codec is what persistence uses, not the bench snapshot-delta codec** for a 365-day, fixed-seed (`--seed 1`) AI farmer.
+Lens: the live `GridChunkDelta` replay codec is what persistence uses, not the bench
+snapshot-delta codec. Persona: an AI agent taking mid-season snapshots, stopping and replaying
+from the persisted record at a fixed seed (no live model provider).
 
-Audit mode: **source-only** (per `_rerun/RULES.md`). The prompt suggests smoke runs, a test file and a persistence harness; the batch rules forbid runtime probes and test/check chains, so none were run. Runtime behavior is **not re-probed**; findings cite file/symbol pairs and live-caller chains.
+**Verdict: READY-WITH-GAPS.** Persistence writes `grid-chunk-delta-v1` records built on the shared
+`encodeDelta`, and the CLI replay decodes them with explicit chunk geometry. But the persisted
+codec round-trip has no committed test, and the session-resume restore applies only base rasters,
+not the persisted deltas.
 
-## Verdict
+## Stage documents
 
-**Partial.** The persistence path does use the field-level `grid-chunk-delta-v1` record built on the shared deterministic `encodeDelta`:
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Snapshot ids, layers, dirty chunks, checksums. |
+| 2 | Dirty chunks | [02-dirty-chunks.md](02-dirty-chunks.md) | Live dirty bits; diff helper is bench-only. |
+| 3 | Field delta encode | [03-field-delta-encode.md](03-field-delta-encode.md) | Sorted chunks, explicit `chunkLens`. |
+| 4 | Field delta decode | [04-field-delta-decode.md](04-field-delta-decode.md) | Exact Float32 overlay on a copy. |
+| 5 | Persistence call | [05-persistence-call.md](05-persistence-call.md) | `persistGridSnapshots` writes the field delta. |
+| 6 | Bench codec check | [06-bench-codec-check.md](06-bench-codec-check.md) | `grid-delta-v1` wrapper is bench/test-only. |
+| 7 | Replay | [07-replay.md](07-replay.md) | CLI applies deltas; session resume does not. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | No persisted-codec round-trip test. |
 
-- `persistGridSnapshots` encodes every layer with `encodeRecordFieldDelta` (`src/farmbench/persistence/grid-snapshots.ts:53-84`);
-- `encodeRecordFieldDelta` packs the dirty chunk slices and calls `encodeDelta` (`src/farmbench/engine/spatial/grid-tick.ts:1636-1662`, `1568-1583`);
-- CLI replay restores through `restoreFieldGrid` + `decodeFieldDelta` + checksum assertions (`src/farmbench/persistence/grid-snapshots.ts:228-256`, `src/farmbench/cli/commands/replay.ts:344`).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Gaps:
+## Evidence labels
 
-- `encodeFieldDelta` (the live-entry encoder the docs name) has **no caller outside tests**;
-- the delta overlay is **not** applied on session resume, only on CLI replay;
-- the persisted record keeps the **full base rasters**, so the deltas save nothing and replay would round-trip even if the deltas were wrong;
-- `decodeDelta` does not authenticate its header or validate payload length.
-
-Severity counts: **0 high, 3 medium, 2 low** (see `findings-and-fixes.md`).
-
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) |
-| 2. Dirty chunks | [02-dirty-chunks.md](02-dirty-chunks.md) |
-| 3. Field delta encode | [03-field-delta-encode.md](03-field-delta-encode.md) |
-| 4. Field delta decode | [04-field-delta-decode.md](04-field-delta-decode.md) |
-| 5. Persistence call | [05-persistence-call.md](05-persistence-call.md) |
-| 6. Bench codec check | [06-bench-codec-check.md](06-bench-codec-check.md) |
-| 7. Replay | [07-replay.md](07-replay.md) |
-| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
-| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
-| Verification notes | [verification.md](verification.md) |
-
-## Design context used
-
-- `lat.md/spatial-realism.md#Grid snapshots`
-- `lat.md/spatial-internals.md#Delta encoding`
-- `lat.md/persistence-formats.md#Grid snapshots`
-- `README.md`
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

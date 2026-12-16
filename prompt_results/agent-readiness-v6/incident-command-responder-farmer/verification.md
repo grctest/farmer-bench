@@ -1,43 +1,29 @@
-# Verification
+# Verification - incident-command responder farmer
 
-## Method
+## Recorded inputs
 
-1. Read the named docs: `events-markets.md` (Events, Event magnitude and
-   breadth), `runner-scripts.md` (Emergency response playbooks),
-   `environmental-systems.md` (Worker safety), `finance.md` and
-   `finance-night.md` (Night settlement), plus `README.md` and `CHANGELOG.md`.
-2. Re-derived from source first: `src/farmbench/engine/emergency-response.ts`
-   (read in full), `src/farmbench/tools/registry/emergency-response.ts`,
-   `src/farmbench/engine/events.ts` (event staging, `openIncident` handoff,
-   `scoreEventResponse`, `activeHazardCount`), and
-   `src/farmbench/engine/infrastructure-assets.ts` (flood exposure and
-   protection consumption).
-3. Checked every named symbol for callers and both success and rejection
-   branches.
+Seed `113`, ruleset `realism_v1`, opening `standard`, horizon 365 days, individual livestock detail. No dispatcher run, provider, `bun test` or check chain: runtime is **not re-probed**.
 
-## Evidence classes
+## Symbols confirmed in current source
 
-| Claim | Class |
-| --- | --- |
-| Playbooks, handlers, Night wiring, once-keys, status transitions | source-verified |
-| Asset protection flags consumed by flood exposure | source-verified |
-| Any runtime outcome or profitability | NOT CLAIMED - not re-probed |
+| Symbol | Location |
+|---|---|
+| `INCIDENT_PLAYBOOKS` / `IncidentKind` | `src/farmbench/engine/emergency-response.ts:40,158` |
+| `MAX_INCIDENTS` 12, `MAX_INCIDENT_ACTIONS` 8, `MAX_UNMITIGATED_LOSSES` 4, `REPLANT_SEED_UNITS` 100 | `src/farmbench/engine/emergency-response.ts:161,164,166,168` |
+| `openIncident` / `respondToIncident` | `src/farmbench/engine/emergency-response.ts:364,443` |
+| `incidentResponseOnceKey` / `incidentLossOnceKey` | `src/farmbench/engine/emergency-response.ts:432,611` |
+| `advanceIncidentsNight` / Night caller | `src/farmbench/engine/emergency-response.ts:622`; `src/farmbench/engine/labor-system.ts:531` |
+| `incidentAlerts` / `incidentContainmentRate` | `src/farmbench/engine/emergency-response.ts:737,766` |
+| `scoreEventResponse` / `activeHazardCount` | `src/farmbench/engine/events.ts:1382,1397` |
+| `emergencyResponseToolEntries` (`open_incident`, `respond_to_incident`, `get_incident_status`) | `src/farmbench/tools/registry/emergency-response.ts:23,47,117` |
 
-## Not re-probed
+## What the source establishes
 
-No test suite, full check chain, dispatcher probe or live model provider was
-run. The audit frame (seed `farmbench-audit-113`, standard ruleset, standard
-opening, 365 days) is declared for a future probe, not executed.
+- Playbooks are per-kind data with real action costs; response costs post once through `(incident, action)` once-keys.
+- Overdue losses post once per deadline key, capped at four, and scale down with containment.
+- The event-response score is a pure number; the tool labels its basis and never settles it.
 
-## Environment
+## What the source cannot establish
 
-- No EIO was encountered.
-- `rg` is unavailable; the built-in grep tool was used.
-- `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`
-  and `navigation.md` are absent from this checkout's `lat.md/`; treated as the
-  post-remediation doc set.
-
-## Scope
-
-Agentic farming operations only; no source, test, catalog, config or `lat.md/`
-file was modified.
+- Whether an incident-heavy 365-day run is profitable or even survivable on a fixed seed.
+- Whether `open_incident` abuse is economically attractive (it only spends the agent's cash).

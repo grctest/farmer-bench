@@ -1,22 +1,24 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Trace `get_herd_status` and `get_observation`: are due births, calving dates, dystocia risk, newborns, colostrum reserve/window, and mineral deficiencies visible before the window closes?
+Verdict: **fully functional**
+Evidence: source-verified.
 
-Verdict: **Functional** (source-verified).
-
-## Evidence matrix
-
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `get_herd_status` registered once (`src/farmbench/tools/registry/foundation.ts:135-170`), domain `livestock`, phase `*`, read only. |
-| Reachable | Pure read with optional `herd_id`, `detail`, `cursor`, `limit`; no cash or prerequisite. |
-| Executed | `herdStatus` (`foundation.ts:283-560`) publishes per herd: `colostrum` (window open, reserve, newborns, fed, age), `minerals` (`mineralStatus`, state-derived), `dystociaRisk` (dam-side severity and reasons), `breeding` status/days bred, `daysOpen`, `care`, `reserves`, `bcsTrend`, `withdrawal` and alerts. |
-| Effective | Colostrum status comes from `src/farmbench/engine/livestock-nutrition.ts#colostrumStatus` (`livestock-nutrition.ts:351-372`) over the persisted birth stamp and reserve; dystocia risk from `damSideDystociaRisk(herd)`; minerals from `mineralStatus` (`:187-207`). |
-| Observable | Alerts include `COLOSTRUM_WINDOW_OPEN` (with un-fed count and reserve, enabling `give_colostrum`), `CALVING_RISK` (enabling `manage_livestock`, requires `assist_birth`), `WITHDRAWAL_ACTIVE` and reserve alerts (`foundation.ts:500-540`). |
-| Recoverable | Unknown herd id returns an empty list rather than crashing; the smaller `get_observation` block carries herd summaries. |
+## Question
+Are due births, calving dates, dystocia risk, newborns, colostrum reserve/window and mineral deficiencies visible before the window closes?
 
 ## Trace
 
-- `get_herd_status {}` -> every herd row.
-- `get_herd_status { herdId }` -> one row.
-- The agent can see a due birth (`breeding.daysBred` vs gestation in the breeding window), the newborn count, the reserve, and whether the window is open before calling `give_colostrum`.
+| Element | Value |
+|---|---|
+| Public tools | `get_herd_status` (`foundation.ts:282`), `get_observation`, `give_colostrum` (`foundation.ts:181`) |
+| Registration | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` |
+| Handler | `herdStatus` → `colostrumStatus(herd, clock)`, `damSideDystociaRisk(herd)`, `mineralStatus(herd, clock)`, breeding state |
+| Engine | `src/farmbench/engine/livestock-nutrition.ts#colostrumStatus` (window open only inside `COLOSTRUM_WINDOW_DAYS = 2` and when the birth stamp is not ahead of the clock), `#mineralStatus` |
+| Persisted state | `herd.colostrum` (`lastBirthYearIndex`, `lastBirthDay`, `reserveL`, `calvesFed`, `calvesMissed`, `newborns`), `herd.minerals` |
+| Observation/alert | herd status row includes colostrum, minerals, calving due, breeding state; alerts name `give_colostrum` |
+| Ledger/NAV | read-only |
+| Invariant | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` |
+| Evidence class | source-verified |
+
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled n/a; Repeatable pass.

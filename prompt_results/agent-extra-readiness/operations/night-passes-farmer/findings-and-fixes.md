@@ -1,50 +1,46 @@
-# Findings and fixes
+# Findings and fixes — Night passes
 
-Severity-ranked, source-verified on this tree. No runtime probes were executed (source-only batch), so every finding cites a file/symbol pair and its live-caller chain instead of an observed dispatcher result.
+Verdict **READY-WITH-GAPS**: the Night runner is correctly wired and five rule kinds mutate
+state, but one public kind is advisory-only and the advisory seam conflates two causes.
 
-Counts: Critical 0 · High 0 · Medium 0 · Low 4.
+## F1 [Medium] `security` rule kind can never mutate state
 
-- [FB-08-01 - The security rule kind is advisory-only, and the doc claims real effects for every asset kind (Low)](#fb-08-01)
-- [FB-08-02 - Shared rule kinds bind nothing when unbound, contrary to the doc (Low)](#fb-08-02)
-- [FB-08-03 - The execution log's applied flag conflates notice-only execution with state change (Low)](#fb-08-03)
-- [FB-08-04 - Registered standing rules are not in the Observation (Low)](#fb-08-04)
+- **Where:** `AUTOMATION_RULE_KINDS` includes `security` (`src/farmbench/engine/state/advanced-systems-state.ts:371-378`); the bound asset `security_camera` is declared `notice_only` in `AUTOMATION_ASSET_EFFECTS` (`src/farmbench/engine/automation-assets.ts:719`) and `applyAutomationEffect` returns the same state with an `AUTOMATION_SECURITY_MONITORED` note (`src/farmbench/engine/automation-effects.ts:1024-1034`). Executed via `src/farmbench/engine/automation.ts#runNightAutomations` (:757-800).
+- **Why:** the rule is a published, settable "standing Night rule" that cannot change a decision or state; the prompt's advisory-only criterion makes it a finding.
+- **Fix:** implement a real effect (reduce theft probability while powered/serviced) or remove `security` from the kind list and document the camera as passive. Update `lat.md/scheduler.md#Standing night automations`.
+- **Evidence:** source-verified.
 
-## FB-08-01
+## F2 [Low] `no_execution_seam` conflates "no asset" with "ambiguous binding"
 
-**The security rule kind is advisory-only, and the doc claims real effects for every asset kind.** Low.
+- **Where:** `automation.ts:738-756`.
+- **Why:** the execution record's `reason` is identical; only the prose notice differs, so an agent cannot act on it.
+- **Fix:** split into `no_matching_asset` / `ambiguous_asset_binding` with `matchingAssetIds`.
+- **Evidence:** source-verified.
 
-- Where: `src/farmbench/engine/automation-profiles.ts:148-171` (`security` ruleKind serves `generator_auto_transfer` and `security_camera`); `src/farmbench/engine/automation-assets.ts:734-746` (both `notice_only`); `src/farmbench/engine/automation-effects.ts:822-845` (unchanged state + notice); doc `lat.md/scheduler.md#Capital automation`.
-- Live-caller chain: Night scheduler pass -> `runNightAutomations` -> rule loop -> `assetForRule('security')` -> `executeAutomationAsset` -> `applyAutomationEffect` -> notice-only.
-- Why it is a defect: one of six published rule kinds can never change farm state, yet it is offered as a rule and its executions are reported as applied; the doc sentence "applies real Night effects for every asset kind ... camera monitoring and generator standby" is false for two of nine asset kinds.
-- Fix: give `security` a real persisted effect (theft factor read by the theft pass) or remove it from `AUTOMATION_RULE_KINDS`; correct the doc to 7 state-effect + 2 notice-only asset kinds.
-- Evidence status: source-verified; not re-probed.
+## F3 [Low] Rule order is storage order
 
-## FB-08-02
+- **Where:** `automation.ts:552-556` iterates `state.automation.rules`.
+- **Why:** deterministic for replay but not a documented canonical order; a shared worn asset is consumed by whichever rule is stored first.
+- **Fix:** sort by `(kind, id)` or document insertion order as the contract.
+- **Evidence:** source-verified.
 
-**Shared rule kinds bind nothing when unbound, contrary to the doc.** Low.
+## F4 [Low] Skipped duplicate-asset rules leave no record
 
-- Where: `src/farmbench/engine/automation-assets.ts#assetForRule` (`:372-396`), `#boundAssetIdsForRules` (`:405-420`); profiles `automation-profiles.ts:91-171`; doc `lat.md/scheduler.md#Capital automation` ("an enabled explicit or legacy-kind rule binds exactly one asset").
-- Live-caller chain: `runNightAutomations` -> `assetForRule(kind, targetId, assetId)` -> undefined when >1 candidate -> `no_execution_seam` advisory.
-- Why it is a defect: `overnight_work_continuation` has three asset kinds and `security` two; without an explicit `assetId` (or a unique linked/field match) the rule silently executes nothing even though the assets exist and are serviced. The advisory does explain it, but the documented binding guarantee is wrong.
-- Fix: correct the doc, split the advisory code (no asset vs ambiguous), and require/derive `assetId` for multi-asset kinds.
-- Evidence status: source-verified; not re-probed.
+- **Where:** `automation.ts:557-576` (`wornAssets` guard).
+- **Why:** a rule bound to an already-worn asset produces neither an execution record nor a notice.
+- **Fix:** push `{ applied: false, reason: 'asset_already_worn' }`.
+- **Evidence:** source-verified.
 
-## FB-08-03
+## F5 [Low] Night pass order is implicit
 
-**The execution log's applied flag conflates notice-only execution with state change.** Low.
+- **Where:** `scheduler/index.ts:2310-2430` + `:738,1837`.
+- **Why:** no named list or test pins the order of automation passes versus carry-over/resume/dispatch.
+- **Fix:** extract a named ordered array and assert it.
+- **Evidence:** source-verified.
 
-- Where: `src/farmbench/engine/automation.ts#executeAutomationAsset` (`:188-215`), `#runNightAutomations` execution entries (`:739-750,783-790`).
-- Live-caller chain: Night pass -> `executeAutomationAsset` -> `didWork` from notes -> `AutomationExecution.applied` -> persisted `lastAutomationNight`.
-- Why it is a defect: for `security_camera` (powered) and `generator_auto_transfer` (during an outage) the state is unchanged but `applied` is true and the asset wears; an agent or audit reading the log cannot tell a real effect from a notice.
-- Fix: record `stateChanged: effect.state !== state` and a separate `notices` array; base wear on `stateChanged`.
-- Evidence status: source-verified; not re-probed.
+## Verified working
 
-## FB-08-04
-
-**Registered standing rules are not in the Observation.** Low.
-
-- Where: `src/farmbench/engine/observe.ts:1681-1685` (only automation load/backup in the work-order gate view); rules read via `get_automation_status` (`src/farmbench/tools/registry/operations.ts:779+`); Evening prompt `src/farmbench/providers/prompt.ts:632-637`.
-- Live-caller chain: `get_observation` -> `buildObservation` (no rule list) -> agent; separate `get_automation_status` call needed.
-- Why it is a defect: an agent acting from the observation cannot see the registered rules or their kinds before Night, and the prompt does not name the status tool in its Night list.
-- Fix: add an `automation` block (enabled rules + asset status) to `Observation` and name `get_automation_status` in the Evening prompt.
-- Evidence status: source-verified; not re-probed.
+- **source-verified** `runNightAutomations` runs its five fixed passes before the rule loop (automation.ts:547-551).
+- **source-verified** the Night runner is invoked once per day at the Night boundary from the canonical `scheduler` system (scheduler/index.ts:2310-2317; tick.ts:26-43).
+- **source-verified** five rule kinds dispatch to real state writers via `applyAutomationEffect` (automation-effects.ts:1002-1048).
+- **source-verified** executions become persisted `AUTOMATION_EXECUTED` notices (scheduler/index.ts:2318-2345).

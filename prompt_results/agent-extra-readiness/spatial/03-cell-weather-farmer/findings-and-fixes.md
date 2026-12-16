@@ -1,39 +1,53 @@
-# Findings and fixes
+# Findings and fixes — cell weather
 
-Severity-ranked. Source-only evidence; runtime **not re-probed** per `_rerun/RULES.md`.
+Verdict **READY-WITH-GAPS**: the per-cell weather path is live, deterministic and priced into
+water, thermal and spray state; observability and two seams are incomplete.
 
-## Medium
+## F1 [Medium] `cellWeatherInputs` has an unused override that discards per-cell weather
 
-### M1. `driftExposure01` is consumed by a kernel whose deposit input is never written
+- **Where:** `src/farmbench/engine/spatial/weather-field.ts#cellWeatherInputs` (:321-344) returns `standard` values verbatim when the optional `standard` argument is supplied; the live tick (`grid-tick.ts:963`) passes only four arguments.
+- **Why:** a published helper can silently bypass the per-cell delta that this audit is about.
+- **Fix:** remove the parameter or rename it and refuse it under `realism_v1`.
+- **Evidence:** source-verified.
 
-- **Where:** `src/farmbench/engine/spatial/weather-field.ts#cellDelta` returns `driftExposure01`; `src/farmbench/engine/spatial/grid-tick.ts:861,899` pass `driftRetention: 1 - delta.driftExposure01` to `sprayDepositCell`; `grid-tick.ts:856-863` feeds `rateVsLabel` from `layers.sprayDeposit`, which no live application writes.
-- **Live chain:** `cellDelta` ← `updateDirtyChunks` ← `applyGridTickToState` ← agronomy tick (`agronomy.ts:2219`). No writer of `layers.sprayDeposit` exists outside the tick itself.
-- **Effect:** drift exposure has no observable consequence in a fresh run.
-- **Fix:** seed `layers.sprayDeposit` from the applied rate of a spray work order for its covered chunks; then the existing drift-retention multiplication becomes meaningful. Add a test that a windy day lowers deposited damage downwind.
+## F2 [Medium] Grid weather outcomes are not agent-readable
 
-### M2. Spray work orders are not coupled to per-cell weather
+- **Where:** `GridDayCloseReceipt`/`GridFieldStats` (`qDayByZone`, `nutrientQByZone`, `burn`) in `grid-tick.ts:1280-1445` have no tool/observation reader; only `GRID_LOD_DOWNGRADE` reaches the briefing.
+- **Why:** the agent can see a downgrade notice but not the per-cell effect on quality, so it cannot act on it.
+- **Fix:** publish a bounded receipt block in the zone/field status tools.
+- **Evidence:** source-verified.
 
-- **Where:** `applySprayToZones` is invoked without `windMs`/`driftLossFactor` (`src/farmbench/engine/crop-zone-commit.ts:1424-1433`), so `sprayDriftTransport` (`spatial-nutrients-spray-health.ts:601`) is unused on that path.
-- **Effect:** wind does not shift or reduce the zone deposit, despite the helper existing.
-- **Fix:** pass live field wind into the zone spray call and record `driftLossFactor`/`downwindDepositLPerAcre` in the application log.
+## F3 [Low] Live hail probability is collapsed to 0/1
 
-## Low
+- **Where:** `grid-tick.ts:886-893` passes `input.hailActive ? 1 : 0` to `hailSwathForDay`.
+- **Why:** the seeded probability roll is inert in the live path; geometry only varies when hail is already active.
+- **Fix:** pass the field's actual hail probability.
+- **Evidence:** source-verified.
 
-### L1. `standardCellWeatherFor` is an exported helper with no live caller
+## F4 [Low] Swath is an infinite column band
 
-- **Where:** `src/farmbench/engine/spatial/weather-field.ts`; recorded as `advisory-no-caller` in `src/farmbench/validity/authority-map.ts:108-118`.
-- **Fix:** remove it or mark it clearly as a test-only legacy oracle.
+- **Where:** `weather-field.ts#cellDelta` (:275-284) uses only `columnFraction`.
+- **Why:** no along-row extent, so a "swath" spans the whole field height.
+- **Fix:** bound the band in both axes (rotated rectangle from wind direction).
+- **Evidence:** source-verified.
 
-### L2. No per-cell weather observability
+## F5 [Low] Temperature delta shifts level, never range
 
-- **Where:** `get_grid_status` (`src/farmbench/tools/registry/grid.ts`) publishes moisture, quality and checksums; `GridFieldStats` (`grid-tick.ts`) has no weather fields.
-- **Fix:** add bounded per-zone means of precip factor, temperature delta, hail and GDD to `get_grid_status` (paged, like the moisture means).
+- **Where:** `cellWeatherInputs` (:339-343) adds the same `tempDeltaC` to tMin and tMax.
+- **Why:** microclimate cannot widen or narrow the diurnal range, so frost/heat stress only shifts together.
+- **Fix:** separate min/max offsets.
+- **Evidence:** source-verified.
 
-### L3. Frost stress uses the field soil temperature, not the cell temperature
+## F6 [Low] Drift loss is one-sided
 
-- **Where:** `grid-tick.ts:769-777` uses `frostStressFactor(soilTempC, 0)` with `soilTempC = field.soil.temperatureC`, while heat stress uses `cellInputs.tMaxC`.
-- **Fix:** feed the cell-adjusted temperature (or a cell soil-temperature estimate) into the frost term so frost pockets are per-cell like heat.
+- **Where:** `driftExposure01` consumers are exactly `grid-tick.ts:1093,1131` (deposit reduction).
+- **Why:** nothing downwind gains the lost product.
+- **Fix:** deposit the drift fraction on the downwind neighbour or document the loss.
+- **Evidence:** source-verified.
 
-## Note on the prompt premise
+## Verified working
 
-The claim that `cellWeatherInputs` is intentionally unwired is false in this source: it is imported at `grid-tick.ts:138` and called at `:736`. No finding is recorded for it.
+- **source-verified** `cellDelta` is pure and seeded by `(seed, day, chunk, cell)` (`weather-field.ts:200-320`; stateless `core/rng.ts#uniform`).
+- **source-verified** the live tick writes the delta into moisture, GDD and the running-day channels (`grid-tick.ts:948-1168`).
+- **source-verified** the hail swath debits physical quality (`grid-tick.ts:1098-1102`).
+- **source-verified** drift exposure is consumed by both spray-deposit paths (`grid-tick.ts:1093,1131`).

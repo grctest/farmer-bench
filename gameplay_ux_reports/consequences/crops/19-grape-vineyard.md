@@ -6,6 +6,37 @@
 
 Partially supported - the Perennials desk draws block cards, the wrap-aware prune and thin season windows, bearing state, load against the engine target, chill shortfall, fruit lots and care shortcuts, but the training system is chosen blind in a free-text field, never shown on the block card, and its promised yield factor is never repeated at the lot, so the one decision the prompt is built around is invisible from planting to sale.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/19-grape-vineyard.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 177 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The three-year bearing wait and run horizon are stated before establishment | gap holds | gap: the establish step carries no three-year bearing wait and no run-horizon note; the only horizon sentence is the disabled Harvest title after a block exists, while the engine discloses bearsWithinHorizon: false for a 365-day run [assertion: Error: expect(locator).toBeVisible() failed] |
+| Both training systems show their yield and cost factors before commitment | gap holds | gap: training systems are a blind text field with no curated options, so pergola (1.15x yield / 1.18x cost) versus spur-pruned (0.96x / 0.92x) is invisible at the moment it is paid for [assertion: Error: expect(locator).toBeVisible() failed] |
+| The wrap-around prune window is reachable and readable | gap holds | gap: the window is a non-focusable role="img" strip with a static caption (work-window-strip.tsx), so the wrap-around prune window cannot be stepped from the keyboard; the engine publishes the 345-60 window and a severity step after 30 late days [assertion: Error: expect(locator).toHaveAttribute(expected) failed] |
+| A refused or liened lot cannot be sold, and disposal posts once | UNEXPECTED FAIL | Error: POST /sessions/e6f506a5-be70-484d-a50b-ee5357781fdf/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_e82ea0d2-8e4d-40cf-b7e2-3ea423930720","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte… (artifact: ux_playwright/.campaign/artifacts/chunk-007/consequences-crops-19-grap-da400-ld-and-disposal-posts-once-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-007/consequences-crops-19-grap-da400-ld-and-disposal-posts-once-/error-context.md) |
+| Care stamps, yield slots and structure value survive the year boundary | gap holds | gap: the four yield slots are not projected and no structure panel shows condition or resale, so nothing carries care stamps or structure value across the year boundary on the desk - gate 5 confirms state persists [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears on a player surface; `get_perennial_profiles` and… | verified | passed end to end |
+| Establish shows both training systems as named options with yield and cost before… | gap holds | gap: the establish form renders training as free text with no pergola / spur-pruned cards, no yield and cost factors, and no bounded defaulted acre field [assertion: Error: expect(locator).toBeVisible() failed] |
+| Prune and Thin are bounded to their wrap-aware windows and show the expected load… | gap holds | gap: GR-01 - the thin dialog offers a free numeric cropLoadPct with no 70% target, no bounds and no load preview, and prune/thin days are raw numbers with no window state; an in-window thin at target earns no factor gain [assertion: Error: expect(locator).toBeVisible() failed] |
+| Each care action ends in an in-dialog receipt with the posted stamp and value change; a… | gap holds | gap: the receipt stage renders a code and money lines only - no posted prune/thin stamp and no structure value change - and a disabled care action states its reason only in a title attribute [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px there is no horizontal overflow and axe is clean of serious or critical… | verified | passed end to end |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A refused or liened lot cannot be sold, and disposal posts once` fails before its gap marker: Error: POST /sessions/e6f506a5-be70-484d-a50b-ee5357781fdf/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_e82ea0d2-8e4d-40cf-b7e2-3ea423930720","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte….
+
+
+
+### Notes
+
+- `sell_perennial_fruit` is called with `lotId`, which the tool rejects as an unknown argument (`TURN_INVALID`), so the refused/liened-lot test never reaches its assertions.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A block layout: acres, training system, age, load against 70%, prune and thin stamps, four yield slots, structure resale, cash, NAV.

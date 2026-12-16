@@ -6,6 +6,43 @@
 
 Partially supported - a student can buy a flock, care for it, collect eggs, treat, sell and run incubate/place/light/molt/retire, and the herd page gives poultry its own Eggs and Lifecycle tabs, but the farmstead card is still a generic herd chip, the egg surface is engine counters with no lots, grade, range premium or price, and the engine's poultry next-action list never reaches the screen.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/scenario-prompts/01-chicken-farmer.e2e.ts` · 11 expected · 4 unexpected · 0 flaky · 181 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-001/scenario-prompts-01-chicke-a16a5--with-no-JSON-or-tool-names/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-001/scenario-prompts-01-chicke-a16a5--with-no-JSON-or-tool-names/error-context.md) |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| No raw tool name, JSON or id appears on the flock surface; housing, treatment and buyer… | gap holds | gap: the flock surface still shows engine vocabulary - the herd page header prints the herd id in monospace, and housing, treatment and buyer are generic form fields rather than pickers labelled with hen counts, product names and outlet names [assertion: Error: the tool name "husbandry_task" must not appear] |
+| With the Sell dialog open: axe has no serious or critical violations, the dialog is… | gap holds | gap: there is no Sell dialog on the herd screen - the Sell tab is a sale-gate banner plus a cull quote inside the office dialog, and the gate has no keyboard-complete confirm of its own [assertion: Error: no serious or critical axe violations] |
+| Treatment withdrawal blocks Sell and states the days remaining | verified | passed end to end |
+| Range premium and the confinement alternative are shown before housing is chosen | gap holds | gap: no housing-choice surface compares coop versus coop + range - housing is one form option and the species housing text is a shop line, so no egg-premium delta is shown before housing [assertion: Error: expect(locator).toBeVisible() failed] |
+| Stale bedding is visible with days elapsed and an enabling action before health falls | gap holds | gap: bedding is one alert word and a herd-risk suggestion - there is no days-since-change readout and no refresh preview with cost and labour [assertion: Error: expect(locator).toBeVisible() failed] |
+| A heat warning appears before mortality rises, with an action the player can take | gap holds | gap: no heat-stress card exists on the HUD, flock page or journal - alerts are flat text and mortality appears only after the day settles [assertion: Error: expect(locator).toBeVisible() failed] |
+| The lifecycle timeline shows current stage, next stage and days remaining | UNEXPECTED FAIL | Error: a poultry herd is published · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0 (artifact: ux_playwright/.campaign/artifacts/chunk-001/scenario-prompts-01-chicke-8383f-t-stage-and-days-remaining-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-001/scenario-prompts-01-chicke-8383f-t-stage-and-days-remaining-/error-context.md) |
+| Manure is visible in holdings and can be applied or sold | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
+| Eggs show today's settled count separately from tomorrow's estimate | gap holds | gap: the egg surface is one unit count - there is no "collected today (settled)" versus "tomorrow (estimate)" split, and no egg lots, grade or price; F-CHK-04 reports a lay multiplier without the clock and F-CHK-05 names the wrong egg sale tool [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every numeric input (head count, egg count, kg feed, treatment days) is bounded,… | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
+| The Sell dialog shows the deal - dozens, grade, premium, price, fees and cash after -… | gap holds | gap: there is no Sell dialog with a deal block - the desk only reports the gate, and eggs are sold through the generic sell_product action which cannot tell range eggs from confined eggs; F-CHK-05 names the wrong enabling tool for egg sales [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the withdrawal block: a sale under an active treatment is refused with… | gap holds | gap: the opening flock has no active treatment, so the block and its days remaining are never demonstrated, and no surface names the treating product that caused a withdrawal [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - `the Guided Farm reads as plain language, with no JSON or tool names` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog') · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The lifecycle timeline shows current stage, next stage and days remaining` fails before its gap marker: Error: a poultry herd is published · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0.
+- **New truth** - `Manure is visible in holdings and can be applied or sold` was marked as a known gap but now passes; re-verify the surface and remove the marker.
+- **New truth** - `Every numeric input (head count, egg count, kg feed, treatment days) is bounded,…` was marked as a known gap but now passes; re-verify the surface and remove the marker.
+
+
+
+### Notes
+
+- The opening shared check lost its click on Start farming because the island had not hydrated yet; `startFarm` now waits for hydration (`support/flows.ts`).
+- Two `test.fail` markers passed (`Manure is visible...`, `Every numeric input...`), so those gaps may already be fixed and the markers need re-checking.
+- `manage_poultry status` published no herd for the opening flock, which failed the lifecycle test before its gap marker.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Buy a starter flock at a published per-head price, choose coop or coop + range, and see the range egg premium before committing.

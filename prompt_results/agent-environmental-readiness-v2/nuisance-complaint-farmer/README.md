@@ -1,46 +1,29 @@
-# Nuisance-complaint farmer - agentic readiness audit (fresh run)
+# Nuisance complaints — agent-readiness audit
 
-Lens: whether neighbour nuisance complaints (odour, runoff, noise, trespass, drift, crop damage)
-are live and consequential for standing, prices and access - or advisory only. Source-first audit
-of `src/farmbench`; `lat.md/community-welfare.md`, `lat.md/environmental-systems.md`,
-`lat.md/compliance-trade.md`, `lat.md/tool-domains.md` and `lat.md/tool-catalog.md` read as
-design intent. Runtime behavior was **not re-probed** (no dispatcher/season run in this batch).
+Lens: neighbour nuisance complaints; odour, runoff, noise and trespass eroding community
+standing. Persona: an AI agent running one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-## Overall verdict
-
-**WORKABLE WITH SERIOUS CAVEATS.** Complaints are real: the six-kind taxonomy is published, both
-catalog event complaints and state-derived causal signals dock persisted neighbour standing,
-standing is mirrored into the reputation graph, priced into NAV (400c per point away from 50) and
-into neighbour trade prices, and `respond_to_complaint` funds a priced mitigation that restores
-standing. The consequential weaknesses are that most catalog-event complaints target the first
-neighbour rather than the nearest/sensitive one, that repeat nuisances collapse under a fixed
-7-day dedup, that the spray bill standing multiplier is explicitly advisory, and that only an
-aggregate complaint count is persisted per neighbour.
-
-- Technical result: taxonomy, recording, standing mutation, NAV book and mitigation are wired.
-- Economic result: standing has real but modest price/NAV effects; the spray path does not settle on it.
+**Verdict: READY-WITH-GAPS.** The six-kind taxonomy, standing book, NAV bucket and price/term
+multipliers are live; non-drift complaints target an arbitrary first neighbour, repeats are
+deduplicated, and no paired lens exists.
 
 ## Stage documents
 
-| Stage | Document | Short result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Standing, count and last interaction readable |
-| 2 Taxonomy | [stage-2-taxonomy.md](stage-2-taxonomy.md) | All six kinds live; crop_damage has no catalog event |
-| 3 Recording | [stage-3-recording.md](stage-3-recording.md) | Event and causal complaints mutate standing |
-| 4 Standing | [stage-4-standing.md](stage-4-standing.md) | NAV book + trade price; spray multiplier advisory |
-| 5 Proximity | [stage-5-proximity.md](stage-5-proximity.md) | Causal signals spatial; event targets not |
-| 6 Price and terms | [stage-6-price-and-terms.md](stage-6-price-and-terms.md) | Neighbour trades reprice; contracts do not |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Standing pays but is small; no paired evidence |
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Standing, complaint history and markets are readable. |
+| 2 | Taxonomy | [02-taxonomy.md](02-taxonomy.md) | Six kinds: drift, odour, runoff, noise, trespass, crop damage. |
+| 3 | Recording | [03-recording.md](03-recording.md) | Events become complaints once, keyed by notice id. |
+| 4 | Standing | [04-standing.md](04-standing.md) | 12-point default dock; bands and multipliers. |
+| 5 | Proximity | [05-proximity.md](05-proximity.md) | Drift/runoff use nearest sensitive neighbour; others use `[0]`. |
+| 6 | Price and terms | [06-price-and-terms.md](06-price-and-terms.md) | 0.95–1.05 price, ±0.001/point terms, NAV bucket. |
+| 7 | Profit | [07-profit.md](07-profit.md) | No paired complaint lens; 7-day dedup. |
 
-See [findings-and-fixes.md](findings-and-fixes.md) (severity counts: Critical 0, High 0,
-Medium 1, Low 5) and [verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Primary evidence
+## Evidence labels
 
-- `src/farmbench/engine/community.ts` - taxonomy, standing, complaint recording, drift chains,
-  `applyCommunityComplaintEvents`, `communityAlerts`.
-- `src/farmbench/engine/scoring.ts` - standing conduct book.
-- `src/farmbench/tools/registry/community.ts` - `respond_to_complaint`, `file_complaint`,
-  neighbour trade pricing, reputation view.
-- `src/farmbench/engine/finance/lifecycle-night.ts` - the Night complaint pass.
-- `src/farmbench/engine/reputation.ts` - counterparty reputation.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

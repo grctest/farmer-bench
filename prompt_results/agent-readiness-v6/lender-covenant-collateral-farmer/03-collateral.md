@@ -1,42 +1,41 @@
 # Stage 3 - Collateral
 
-**Verdict: Partially functional. Pledging is asset-derived and sale guards are broad; a payoff artifact survives re-borrowing, so a lien can be released while operating debt is outstanding (LEND-03).**
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-## Trace
+## Gates
 
-| Gate | Tool/action | Handler / engine | Evidence |
-| --- | --- | --- | --- |
-| Exposed | `pledge_collateral` | `finance-credit.ts:778-890` | source-verified |
-| Exposed | `pay_off_lien` | `finance-credit.ts:995-1115` | source-verified |
-| Exposed | `release_lien` | `finance-credit.ts:895-990` | source-verified |
-| Exposed | `borrow_operating_line` | `finance.ts:358-470` | source-verified |
-| Exposed | `request_credit collateralId=...` | `finance-credit.ts:488-500` records a pending pledge |
-| Effective | collateral value from assets, not caller | `resolveCollateralValueCents` (`lender.ts:735-775`); `collateralValueCents` echoed as ignored (`finance-credit.ts:800-811`) |
-| Effective | stored grain needs a warehouse receipt | `INELIGIBLE_COLLATERAL` (`finance-credit.ts:813-836`), `record_warehouse_receipt` |
-| Effective | refused lot pledges zero | `collateralOutletLotDecision` (`lender.ts:199-231`) |
-| Effective | duplicate pledge is idempotent | `recordCollateralPledge` (`lender.ts:646-657`) |
-| Effective | release needs pledge + payoff | `recordLienRelease` throws otherwise (`:798-810`) |
-| Effective | pending pledge becomes real at disbursement | `settleDueCreditDisbursements` (`finance.ts:858-875`) |
-| Effective | sale guards | `lienSaleGuard` / `lienSaleStatusForLot` consumed by `markets.ts`, `machinery.ts`, `logistics.ts`, `market-channels.ts`, `markets-specialty.ts`, `leases.ts`, `structures.ts` (grep) |
-| Settled | payoff posts operating_loan debit / cash credit | `finance-credit.ts:1085-1100` |
-| Observable | headroom and value in the result | `finance-credit.ts:845-880` |
-| Repeatable | release after release is idempotent | `lender.ts:803-805` |
-| Runtime | a pledge/release cycle | not executed | not re-probed |
+| Gate | Result |
+|---|---|
+| Exposed | Pass - `pledge_collateral`, `release_lien`, `request_credit collateralId`, `borrow_operating_line` registered |
+| Reachable | Pass - M/A/E |
+| Executed | Pass (source) - pledge/release markers written |
+| Effective | Pass (source) - advance rate applied to state-derived eligible value |
+| Observable/recoverable | Pass - `SALE_REQUIRES_LIEN_RELEASE` names payoff/release |
+| Settled/durable | Pass (source) - unique markers, idempotent release |
+| Repeatable/economical | Not established |
 
 ## Evidence matrix
 
-| Claim | Symbol | Class |
-| --- | --- | --- |
-| Caller value cannot set collateral value | `resolveCollateralValueCents` (`lender.ts:735-775`) | source-verified |
-| Borrowing base recomputes pledged values from live assets | `deriveCollateralFunds` (`:696-715`) | source-verified |
-| Payoff is whole operating principal, not per collateral | `accountBalanceCents(state.ledger,'operating_loan')` (`finance-credit.ts:1040-1045`) | source-verified |
-| Payoff artifact is not invalidated by later borrowing | marker only (`recordLienPayoff`, `lender.ts:700-710`); `borrow_operating_line` never removes it (`finance.ts:358-470`) | source-verified |
-| Release consumes only markers | `recordLienRelease` (`lender.ts:798-810`) | source-verified |
-| Loan id on a pledge is not validated | `loanId` echoed (`finance-credit.ts:790-796`, `:880`) | source-verified |
+| Claim | Source symbol | Class |
+|---|---|---|
+| Eligible collateral computed from state | `src/farmbench/engine/lender.ts#eligibleCollateralFromState` | SV |
+| Advance rate is published | `#ADVANCE_RATE_PCT`, `#COLLATERAL_ADVANCE_PCT` | SV |
+| Pledge recorded with lot binding | `#recordCollateralPledge`; `#recordWarehouseReceipt` | SV |
+| Release recorded | `#recordLienRelease` | SV |
+| Released assets do not pad headroom | `src/farmbench/engine/credit.ts#pledgedCollateralValueCents` | SV |
+| Sale guard shared | `src/farmbench/engine/lender.ts#lienSaleGuard`, `#lienSaleStatusForLot` | SV |
 
-## Gaps
+## Trace
 
-- **LEND-03 (Medium):** `pay_off_lien` records a payoff artifact for a collateral id after repaying the whole operating line; nothing invalidates that artifact if the line is drawn again (`finance.ts:358-470`). `release_lien` then clears the pledge and the sale guard while the farm carries fresh operating debt, so pledged security can be sold with the line drawn. Fix: `release_lien` should re-check that operating principal is zero (or that the payoff amount covers current debt), and `borrow_operating_line` should invalidate outstanding payoff artifacts when new debt is drawn.
-- **LEND-04 (Low):** `pledge_collateral` accepts any `loanId` string and echoes it into the notice without checking that the loan exists (`finance-credit.ts:790-796`). Fix: validate the loan id against term/operating loans or drop it.
+- Tools: pledge/release/credit draw.
+- Availability: eligible asset id.
+- Handler mutation: applications markers.
+- Night: collateral covenant.
+- Persisted state: pledge keys validated.
+- Observation: pledged ids and headroom.
+- Ledger/NAV: pledged lot keeps NAV; line headroom at 60%.
+- Rejection/recovery: sale refused until release.
 
-Setup: seed 42 recorded, `realism_v1`, default opening scenario, 365-day horizon. Runtime not re-probed.
+## Notes
+
+`M-43-1` does not reproduce: livestock and insured-crop collateral are state-derived (animal tag, warehouse receipt, outlet decision).

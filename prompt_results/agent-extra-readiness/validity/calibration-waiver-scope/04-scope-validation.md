@@ -1,37 +1,25 @@
 # Stage 4 - Scope validation
 
-Does the lookup check the review's range and sourceVersion against the band?
+## Does the lookup check the review's range and sourceVersion against the band?
 
-## Range
+**Yes (source-verified).**
 
-`deviationReviewFor` (`src/farmbench/validity/calibration.ts:1591-1601`) rejects a review when `result.observed` is outside `[observedMin, observedMax]`, and rejects a null observation whenever either bound is defined. This is a real scope check: an out-of-range review cannot keep the band green.
+- Range: `result.observed` must be a number inside the inclusive
+  `[observedMin, observedMax]` (calibration.ts:1616-1624). A review with no
+  range is never a waiver.
+- Source version: `review.sourceVersion` must equal
+  `CALIBRATION_REVIEW_SOURCE_VERSION = 'packet-v1'` (calibration.ts:1613).
+- Source identity: `review.sourceId` must equal the band's `sourceId`
+  (calibration.ts:1612).
 
-Limits:
+## What is not checked
 
-- Both bounds are optional (`CalibrationDeviationReview`, `:1473-1490`). If a review omits them, any observed value matches.
-- The bounds are compared to the raw `observed`, while `withinBand` already includes the tolerance. That is consistent: only genuinely out-of-band values reach the review path.
-- Nothing validates `observedMin <= observedMax` or that the range is numeric.
-
-## sourceVersion
-
-`deviationReviewFor` (`:1586-1590`) accepts a review only when its `sourceVersion` equals the module constant `CALIBRATION_REVIEW_SOURCE_VERSION = 'packet-v1'` (`:1569`). The band carries no source version, and `SourceRecord` has an `edition` field (`src/farmbench/catalog/source-register.ts:34-35`) that is never consulted. Therefore a review signed against `packet-v1` still applies after the band's source is updated to `packet-v2`; the "wrong-sourceVersion" check only catches a review whose own string differs from the global constant.
-
-## What works
-
-- Range enforcement and the global version guard are implemented and exercised by unit tests (`tests/unit/validity/recompute.test.ts:98-115`).
-
-## What is broken or missing for an agent
-
-1. Optional scope fields turn a scoped waiver into an unbounded one by omission.
-2. Source version is global, not per band/source edition.
-3. No structural validation of review records (unlike `assertCalibrationBlockerRegistry`, `:336-385`).
-
-## How to fix
-
-- Bind `sourceVersion` to the band's `SourceRecord.edition` (fail closed when the edition is null or differs).
-- Make `observedMin`/`observedMax`/`expiresOn` required for an `accept` decision, or reject absent scope.
-- Add a review-registry validator.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+- The review's `issue`/`owner` are not validated against any registry (unlike
+  `CALIBRATION_ACCEPTANCE_BLOCKERS`, which `assertCalibrationBlockerRegistry`
+  validates by kind/owner/duplicate).
+- The review's `decision` is not part of scope; a `reject` review still
+  "covers" the band and only the caller's check decides.
+- Range bounds are not checked against the band itself: a review could span
+  the whole number line and still be "scoped". No assertion ties
+  `observedMin/Max` to `[band.min - tol, band.max + tol]`.
+- Duplicate reviews for one band are allowed; only the first is consulted.

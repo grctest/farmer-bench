@@ -1,54 +1,28 @@
-# Verification
+# Verification - specialist-consultant second-opinion farmer
 
-## Method
+## Recorded inputs
 
-1. Read the design docs named by the prompt: `information-programs.md`
-   (Professional consultations, Advice and rumours, Information dating),
-   `compliance-trade.md` (Employment compliance and PPE, Specialty contracts),
-   `marketing-channels.md` (Specialty contracts, Elevator and freight),
-   `community-welfare.md`, `events-markets.md`, `finance.md`, `finance-night.md`,
-   `enterprise-economics.md`, plus `README.md` and `CHANGELOG.md`.
-2. Re-derived current reality from source before consulting any prior audit:
-   `src/farmbench/engine/consultation.ts` (read in full), the consultation tool
-   registry, `src/farmbench/tools/registry.ts` (registration/alias/export
-   paths), the sale handlers that call `contractReviewBlock`, and the payroll
-   handler that calls `unionRepLabourBlock`.
-3. Searched every named helper for callers (grep over `src`), and checked the
-   state invariant `assertConsultationState`.
+Seed `111`, ruleset `realism_v1`, opening `standard`, horizon 365 days, individual livestock detail. No dispatcher run, provider call, `bun test` or check chain was run: runtime behavior is **not re-probed**.
 
-## Evidence classes used
+## Symbols confirmed in current source
 
-| Claim | Class |
-| --- | --- |
-| Tool schema, registration, handler wiring, engine mutations, callers | source-verified |
-| Fees, lags, accuracy, caps, staleness window | source-verified (constants) |
-| Any claim that a 365-day strategy is profitable | NOT MADE - no run executed |
-| Any claim that a specific dispatcher call succeeds at runtime | NOT MADE - runtime not re-probed |
+| Symbol | Location |
+|---|---|
+| `SPECIALISTS`, `MAX_CONSULTATIONS` 24, `MAX_CONSULTS_PER_SPECIALIST` 6, `MIN_BRIEF_CHARS` 12, `STALE_ADVICE_DAYS` 90 | `src/farmbench/engine/consultation.ts:36,97,103,105,107` |
+| `requestConsultation` | `src/farmbench/engine/consultation.ts:367` |
+| `advanceConsultationNight` (Night caller) | `src/farmbench/engine/consultation.ts:593`; `src/farmbench/engine/finance-system.ts:184` |
+| `resolveSecondOpinion`, `SECOND_OPINION_TOPICS` | `src/farmbench/engine/consultation.ts:1084,1068` |
+| `unionRepLabourBlock` | `src/farmbench/engine/consultation.ts:1293`; consumed at `src/farmbench/tools/registry/labor-payroll.ts:51` |
+| `contractReviewBlock` | `src/farmbench/engine/consultation.ts:1355`; consumed at `markets.ts:181,765,1002` and `market-channels.ts:502` |
+| `ConsultDeliverableKind` | `src/farmbench/engine/consultation.ts:195` |
+| `consultationToolEntries` | `src/farmbench/tools/registry/consultation.ts:37` |
 
-## Not re-probed
+## What the source establishes
 
-Per batch rules, no test suite, check chain, dispatcher probe or live model
-provider was run. Runtime behavior is marked **not re-probed**. The audit frame
-(seed `farmbench-audit-111`, standard ruleset, standard opening, 365 days) is
-declared for reproducibility of a future probe, not executed here.
+- Fees, lags, accuracy and caps are table-driven and bounded; replies resolve on the Night pass with a 90-day freshness window.
+- Both gates are live in at least one handler, but the contract gate is absent from `sell_spot` and `settle_elevator`.
 
-## Environment
+## What the source cannot establish
 
-- Workspace: `/workspace/farmer-bench` (read-only for this audit except the
-  target folder).
-- No EIO (Input/output error) was encountered on any path read.
-- `rg` (ripgrep) is not installed in the environment; the built-in grep tool was
-  used instead. This is an environment detail, not a source finding.
-
-## Design-doc map note
-
-The prompt names `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`,
-`lat.md/code-quality-improvements.md` and `lat.md/navigation.md` as part of the
-current implementation map. Those files are not present in this checkout's
-`lat.md/` directory; `tool-catalog.md`, `tool-plumbing.md` and `tools.md` are.
-The absence was treated as the post-remediation doc set, not as a source defect.
-
-## Scope
-
-Agentic farming operations only. Hired labour is treated as a capacity input.
-No source, test, catalog, config or `lat.md/` file was modified.
+- Whether a 365-day run turns consultation spend into a better NAV outcome.
+- Exact economic value of the union-rep or contract-review gates on a fixed seed.

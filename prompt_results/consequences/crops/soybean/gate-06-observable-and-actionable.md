@@ -1,23 +1,10 @@
-# Gate 6 — Observable and actionable (`soybean`)
+# Gate 6 — Observable and actionable (soybean)
 
-Gate verdict: **Partial (not exhaustively traced)**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `get_field_status`, pollination/weather/grain alerts |
-| Registration / availability | Status tools read persisted state |
-| Handler | `buildObservation`; `observe-alerts.ts` |
-| Engine mutation | Read-only |
-| Scheduler/Night caller | Night alerts |
-| Persisted state / invariants | Reads stand, hives, lots |
-| Observation / alert | Pollination and wet-bin alerts; `enablingTool` on rejections |
-| Recovery action | Advertised tools |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | n/a |
-| Source symbol | `observe.ts#buildObservation` |
-| Evidence class | source-verified existence; partial coverage |
+- `get_field_status`/`buildObservation` publish stage/GDD, yield limiters with their settlement helper, quality split and `pollinationPct` (soybean is pollinated; `harvestExplainView`, `src/farmbench/engine/observe-views.ts#harvestExplainView`).
+- Planting-window deadlines name `plant_field` and `get_replant_advice` (`src/farmbench/tools/work-order-planning.ts:306`); canola-specific crust alert exists via `canolaCrustAlertDeadlineRunDay` (not soybean).
+- Pollination/heat, pest and grain/storage alerts flow through `observe-alerts.ts`, `pestObservationAlerts` and storage heating notices; enabling-tool hints are validated (`noticeEnablingTool`, `src/farmbench/engine/enabling-tool-integrity.ts`).
+- Advisory forecasts are labelled non-settlement (`ObservationBasis`), while settlement reads persisted lot truth.
 
-## Assessment
-
-Alerts and rejection codes exist and are specific. Full proof that each fires before irreversible
-loss for soybean was not established in this read-only audit.
+Gap: no next-season unharvested alert for soybean (marker absent). Evidence: source-verified.

@@ -1,109 +1,46 @@
-# Findings and fixes
-
-Severity per shared contract. Every claim is **source-verified** unless marked.
+# Findings and fixes - farm structures, fuel and energy
 
 ## Resolved since prior audit
 
-- **Prior F12-4 (barnCapacityLossHead counts machine sheds, Low): RESOLVED.**
-  `barnCapacityLossHead` now filters only `structure.id === 'barn'`
-  (`infrastructure-assets.ts:1174-1180`).
-- **Prior F12-5 (stormDamagePct records only the latest event, Low): RESOLVED
-  for structures and infrastructure assets.**
-  `accumulatedStormDamagePct` is used at `infrastructure-assets.ts:1358`,
-  `:1405` and `:1848`. Residual: the machine storm stamp still assigns
-  `stormDamagePct: damagePct` (`:1515`) - a coupling path, noted as F5.
-- **Prior F12-1 (High): STILL OPEN** as F1.
-- **Prior F12-2 (Medium): STILL OPEN** as F2.
-- **Prior F12-3 (Low): STILL OPEN** as F4.
-- **Prior NEW-01 (Medium): STILL OPEN** as F3.
+None (no prior equipment audit).
 
-## Critical
+## Open findings
 
-None.
+### F-12-01 - Medium - Two disagreeing authorities for yard-tank leak litres
 
-## High
+- File/symbol: `src/farmbench/engine/machinery-system.ts#applyYardTankLeak`
+  (draw via `machinery.ts#fuelTankLeakLitres`, `(100-cond)/100 * 2` L, floored)
+  versus `src/farmbench/engine/fuel-pricing.ts#postFuelTankLeakCostOnce`
+  (priced via `#fuelTankLeakSettlement` -> `#tankLeakLossLitres`, `(40-cond) * 2` L).
+- Caller chain: Night -> `applyYardTankLeak` -> inventory draw + cash settlement.
+- Before/after (condition 20): the diesel lot loses 1 L, while containment
+  (`850c/L`) + cleanup (`1,200c/L`) is billed on 40 L = 82,000c. At condition
+  45 the lot still loses ~1.1 L/night while the settlement bills nothing.
+- Ledger/NAV: the cash charge is not tied to the physical litres lost; the
+  "cleanup restores the leaked quantity" claim is not true at these conditions.
+- Fix: make one function the litre authority (e.g. `fuelTankLeakLitres`) and
+  have both the draw and the settlement read it; restore exactly those litres.
+- Regressions:
+  - Negative: condition 20 -> drawn litres equal priced litres and the restored quantity.
+  - Positive: condition 100 -> no draw, no bill.
 
-### F1 - Protected-cultivation benefit ignores its structure's condition (prior F12-1)
+### F-12-02 - Medium - One sandbag action protects every structure
 
-- **Evidence:** source-verified.
-- **Location:** `protectedYieldFactor` (`protected-cultivation.ts:127-132`) and
-  `frostBufferC` (`:93-97`) read only `field.protectedStructure.kind`; storm
-  damage lowers the paired `state.structures` row (`infrastructure-assets.ts`).
-- **Why it matters:** a storm-damaged or failed greenhouse keeps its full yield
-  multiplier and frost buffer while its NAV is written down. The benefit
-  out-earns the marked asset.
-- **Exact fix:** persist the installed structure id on the field seam (or pass
-  `FarmState`), read that structure's condition, and scale the multiplier and
-  buffer by `condition/100` (zero below `STRUCTURE_FAILED_CONDITION_PCT`).
-- **Positive regression:** condition-100 greenhouse keeps 1.35x and its buffer.
-- **Negative regression:** failed greenhouse grants no multiplier/buffer and
-  the notice names `repair_structure`.
+- File/symbol: `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect`
+  (`kind === 'flood' && action === 'sandbag'` maps every structure to
+  `floodProtected: true` for the 2,500c playbook action).
+- Before/after: one fee protects barn, shed, bin, fuel tank, water system and
+  fence simultaneously; no per-asset selection or cost.
+- Fix: scope the action to a named structure id (or price per structure), and
+  consume the protection per flood event.
+- Regressions: Negative: two structures need two actions or a per-asset fee.
+  Positive: protected structure takes reduced flood exposure once.
 
-## Medium
+### F-12-03 - Low - Sub-litre tank weep disappears silently
 
-### F2 - Protected-structure energy is silently skipped when cash is short (prior F12-2)
-
-- **Evidence:** source-verified.
-- **Location:** `advanceProtectedNight` (`protected-cultivation.ts:293-319`),
-  early return at `:301`.
-- **Why it matters:** no posting, no notice, no throttling; the structure still
-  yields its multiplier that night. Expenses are understated and the condition
-  is invisible.
-- **Exact fix:** post a partial charge plus an uncovered obligation
-  (`postUncoveredObligation` pattern), or throttle the protected benefit, and
-  emit a notice with an enabling tool.
-- **Positive regression:** solvent farm is charged once.
-- **Negative regression:** insolvent farm records a payable or loses benefit,
-  never free energy.
-
-### F3 - Protected-structure cap is enforced only by an invariant (prior NEW-01)
-
-- **Evidence:** source-verified.
-- **Location:** `MAX_PROTECTED_STRUCTURES = 20` (`protected-cultivation.ts:59`);
-  `buildProtectedStructure` (`:210-289`) has no cap check; the only other use is
-  the invariant throw (`state/invariants-extra.ts:182`).
-- **Why it matters:** the 21st paid build returns OK and then throws a
-  `TypeError` at the next invariant sweep - a harness fault, not a coded refusal.
-- **Exact fix:** check the cap before the ledger posting and return a registered
-  code (e.g. `LIMIT_REACHED` with `limit`).
-- **Positive regression:** 20th build succeeds and passes invariants.
-- **Negative regression:** 21st build is refused with a code, no cash spent, and
-  state still valid.
-
-## Low
-
-### F4 - Structure sale has no protected-cultivation occupancy check (prior F12-3)
-
-- **Evidence:** source-verified.
-- **Location:** `structureInUse` (`tools/registry/structures.ts:51-130`) checks
-  perennial blocks, inventory, fuel delivery, housing, laid-up machines, energy
-  sites and digesters, but not a standing crop under a protected structure;
-  the sale then calls `clearProtectedStructureSeams`.
-- **Why it matters:** a greenhouse with a growing crop can be sold, silently
-  removing protection and climate from the crop mid-season.
-- **Exact fix:** treat an occupied protected field as in-use (enabling
-  `harvest`/`abandon`), or require acknowledgment.
-- **Positive regression:** empty greenhouse sells normally.
-- **Negative regression:** occupied greenhouse is refused without acknowledgment.
-
-### F5 - Machine storm stamp is latest-event-only (residual of prior F12-5)
-
-- **Evidence:** source-verified.
-- **Location:** `infrastructure-assets.ts:1515` `stormDamagePct: damagePct` in
-  `applyMachineStormDamage` (structures/assets use
-  `accumulatedStormDamagePct`).
-- **Why it matters:** observation understates cumulative weather history for a machine.
-- **Exact fix:** use `accumulatedStormDamagePct` (bounded to `100 - condition`)
-  for machines too.
-- **Positive regression:** one storm shows its severity.
-- **Negative regression:** two storms are not reported as one.
-
-## Enhancement summary
-
-| ID | Severity | Disposition |
-|---|---|---|
-| F1 | High | prior F12-1, still open |
-| F2 | Medium | prior F12-2, still open |
-| F3 | Medium | prior NEW-01, still open |
-| F4 | Low | prior F12-3, still open |
-| F5 | Low | residual of prior F12-5 |
+- File/symbol: `machinery-system.ts#applyYardTankLeak` (`Math.floor(...)`).
+- Before/after: at high condition the draw is < 1 L and floors to 0 with no
+  notice, though the seep is real.
+- Fix: accumulate fractional litres on the lot or document the floor.
+- Regressions: Negative: condition 99 over many nights accumulates to a whole litre.
+  Positive: condition 100 stays exactly zero.

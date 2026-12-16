@@ -1,75 +1,19 @@
-# Verification
+# Verification record: futures margin → Night call → solvency
 
-## Fixed evidence setup
+## What was checked and how
 
-- Seed: **42**
-- Ruleset: **current** repository source (`realism_v1` where configurable)
-- Opening scenario: **standard diversified farm**
-- Horizon: **365 days**
-- Runtime: **not re-probed** - no dispatcher probe, no test run, no model provider.
+- Method: source-first static audit. No `bun test`, no full check chain, no live model provider, no dispatcher probe (none authorized).
+- Evidence frame: seed 1, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed).
+- Labels: **source-verified** for current statements; **historical** only for prior-audit caveats. No **runtime-probed** or **committed-artifact** claim.
 
-## Design documents read
+## Source files inspected
 
-All 57 non-test Markdown files directly under `lat.md/`, plus root `README.md`
-and `CHANGELOG.md`, with focus on `finance.md#Night settlement`,
-`finance.md#Credit and debt`, `enterprise-economics.md#Options and negotiation`
-and `scoring.md`.
+- `src/farmbench/engine/market-system.ts` (`futuresSettlementEntries` `:1187`; `futuresMaintenanceFloorCents` `:1238`; `FUTURES_MARGIN_CURE_DAYS` `:1250`; `FUTURES_MARGIN_ENABLING_TOOL` `:1251`; `depositFuturesMargin` `:1255`; `enforceFuturesMaintenance` `:1348-1443`; `futuresMarginAssetCents` `:1478`; `futuresMarkOf` `:1850`; `futuresPositionMarks` `:1877`; `nightlyPositionMarks` `:1954`; `markFuturesToMarket` `:1970`; `settleExpiredFutures` `:2000`)
+- `src/farmbench/engine/observe-views.ts:1360-1412`
+- `src/farmbench/engine/scoring.ts:817`, `:853`, `:905`, `:964-987`
+- `src/farmbench/tools/registry/markets.ts:1355`
 
-## What was verified (source-verified)
+## Limits
 
-- `buy_futures`/`close_position`/`deposit_futures_margin` handlers
-  (`tools/registry/markets.ts:1113-1385`).
-- `futuresSettlementEntries` (`market-system.ts:1197-1239`),
-  `futuresMaintenanceFloorCents` (`:1247-1256`),
-  `depositFuturesMargin` (`:1263-1352`), `enforceFuturesMaintenance`
-  (`:1356-1451`), `futuresMarginAssetCents` (`:1486-1490`),
-  `markFuturesToMarket` (`:1970-1992`), `settleExpiredFutures` (`:2000-2087`),
-  `postOptionMarginCalls` (`:2124-2180`), and the Night order (`:552-565`).
-- The agent-facing position view (`engine/observe-views.ts:954-1010`).
-- NAV margin bucket (`scoring.ts:851`, `:1063-1068`) and obligations
-  (`:1575-1600`).
-- Option margin shortfall (`options.ts:541-560`).
-
-## What could not be verified
-
-- Any runtime behaviour: whether a seeded 365-day run opens a futures position,
-  triggers a call, or crosses the year boundary. Source reads establish the
-  logic; they cannot prove a dispatcher path succeeds.
-- The exact mark path for every crop (calibration provisional per source).
-- Full state invariants for futures positions (read, not executed).
-
-## CLN-01 and SM-03 re-check (historical caveats)
-
-- CLN-01: no overnight distress-fee compounding was found in these paths; the
-  margin settlement is once per position lifecycle and the distress fee is
-  year-marked (`credit.ts:595-631`).
-- SM-03: no NAV-delta mismatch was found in the margin bucket: the margin
-  account is counted once (`scoring.ts:851`). The remaining label drift
-  (option margin in the futures bucket) is F5.
-
-## Commands / queries used
-
-```text
-futuresMaintenanceFloorCents|futuresSettlementEntries|futuresMarginAssetCents
-depositFuturesMargin|FUTURES_MARGIN_ENABLING_TOOL|FUTURES_MARGIN_CURE_DAYS
-marginCallDeadlineDay|marginCallYearIndex|enforceFuturesMaintenance
-markFuturesToMarket|settleExpiredFutures|postOptionMarginCalls
-buy_futures|close_position|deposit_futures_margin
-FUTURES_INITIAL_MARGIN_RATE|FUTURES_MAINTENANCE_MARGIN_RATE
-```
-
-No `bun test`, no check chain, no dispatcher or model-provider run, no `lat check`.
-
-## Evidence-class summary
-
-| Class | Use |
-|---|---|
-| source-verified | all stage facts and all six findings |
-| committed-artifact | none relied on |
-| runtime-probed | none |
-| historical | FMN-01 the prompt's resolved notes (exposed top-up, once-per-position mark, balanced payable leg, expiry removes positions) were re-checked |
-
-## lat.md
-
-No `lat.md/` change was made; this audit only writes reports inside its target
-folder.
+- No 365-day run proves repeatability or economics.
+- The year-boundary and recovery defects were derived from source, not exercised.

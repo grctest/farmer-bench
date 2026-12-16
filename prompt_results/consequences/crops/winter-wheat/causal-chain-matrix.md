@@ -1,23 +1,14 @@
-# Causal-chain matrix — `winter_wheat`
+# Causal-chain matrix — winter wheat
+
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, **730 days for harvest/year-boundary**, `realism_v1` for winter survival, runtime **not re-probed**. `winter_wheat`: 1650 GDD at 0/25 C with vernalization, plant Aug 25–Oct 5 (opt Sep 1–20), harvest Jul 5–20 `year_offset 1`, 80 bu/ac at 600¢/bu, 1.35M seeds/ac, 0.85 stand, N ref 90, flags `stubble_crop,storage_sensitive,straw_yielding`, 60 lb/bu.
 
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | Optimum autumn plant Sep 1–20, adequate chill, harvest Jul 5–20 year 1 | Stand + chill counter | Vernalizes, flowers, matures | Rotation residue | Stand crosses Day 365 | None | Field status | Grain + straw lots | Ledger + NAV once | source-verified |
-| Neglected | Never harvest | Mature stand persists | Misses the single year-1 window | Blocks replant | Stand survives boundary | Free terminate | No wheat unharvested alert | **Permanently unharvestable after year 1** | No writedown on terminate | source-verified (`registry-work-order-harvest.ts:334-343`) |
-| Delayed | Late planting Oct 5 | Late tier penalty | Less chill/tillering | Next crop | Stand | Replant | Window warning | Lower yield | `calibratedPlantingYieldFactor` | source-verified (`timing-curves.ts:381-389`) |
-| Severe | Warm autumn, chill unmet | Stage held `vegetative` (`phenology.ts:603-611`) | No flowering/grain | n/a | Chill hours persist | Wait | Vernalization progress | No grain minted | n/a | source-verified |
-| Cross-entity | Frost/winterkill on thin stand | Kill gate / failed stand | Replant debt | Seedbank | Failed stand persists | Replant | Frost alert | Near-zero | Seed cost | source-verified (`agronomy.ts:1842-1856`) |
-| Disease | Miss Feekes 10.5.1 spray | Disease pressure rises | DON risk, sample grade | Neighbour fields | Lot DON | Spray/dry | Alert | Discounted/refused | `mycotoxinRiskIndex` | source-verified |
-| Year-boundary | Snapshot before/after Day 365 | No reset of stage/chill | No duplicate ledger | n/a | Stand + ledger persist | n/a | n/a | n/a | Invariants hold | source-verified (`crop-completion.ts:1773-1852`) |
-| Bypass | Phantom straw/grain from failed stand | None: no stand → no lot | n/a | n/a | n/a | n/a | n/a | Harvest requires stand | n/a | source-verified (`registry-work-order-harvest.ts:266-280`) |
-| Recovery | Timely spray + drying | Bounded paid | Grade preserved | n/a | Lot condition | Paid | Alert resolves | Normal ticket | Ledger once | source-verified |
-
-## Identity record
-
-| Dimension | Value |
-|---|---|
-| Field id | opening field |
-| `cropStand.cropId` | `winter_wheat` |
-| `vernalizationHours` | persisted counter, 0 at planting, +24×(1 or 0.15)/night |
-| Grain lot `cropId` | `winter_wheat` |
-| Straw lot | `straw-bedding` (separate inventory item) |
+| Baseline: optimum autumn plant, chill met, Feekes spray, harvest next July, dry, sell grain+straw | None | Autumn stand with chill hours | Vernalized, heading, mature | Rotation memory to successor | Stand persists across day 365 and is harvested once | Normal inputs | 730-day horizon warning at planting | Grain + straw lots priced | Two-year ledger reconciles | source-verified |
+| Neglected: miss Feekes spray in wet heading | Omitted spray | `infectionPressure`/blight risk | DON risk, sample grade, germination loss | Rotation pressure | DON persists on lot | Paid spray, partial | Fusarium/DON alert | Refused/discounted grain; straw priced from same truth | Single posting | source-verified |
+| Delayed: plant Oct 5 into a warm autumn | Late plant | Reduced chill accumulation | Vernalization unmet → stand stays vegetative; no grain/straw | None | Stand persists vegetative across boundary | Only next-season replant/terminate options | Stage/GDD readout | No lot minted | No phantom revenue | source-verified |
+| Severe/repeated: winterkill a thin autumn stand | Frost/winter exposure | Stand loss persists | No harvest; replant debt | Shared seed/crew | Failed stand persists | Paid replant | Kill-gate alert | No grain or straw | Seed debited once | source-verified |
+| Cross-entity: damp wheat with DON into a warm bin | No aeration | Wet clock; DON risk | Heating, shrink, sample grade; mates damaged | `binMixingSpoilageShare` | Lot condition persists | Dry/aerate/isolate | Storage heating readout | Sample refusal at outlets | Shrink/fee once | source-verified |
+| Year-boundary: leave a mature stand unharvested across day 365 | No harvest order | Stand remains | Sprout/DON/shatter risk; blocks replant | Successor blocked | Survives rollover; **no unharvested marker** | Harvest only; no auto-harvest | Horizon warning only | No lot, no cash | No mint from standing crop | source-verified (F2) |
+| Attempted recovery: Feekes spray + drying | Paid actions | Lower pressure/moisture | Bounded gain, residual DON history | Same field/lot | Residual grade history | Chemical + fuel once | Label, drying status | Still discounted | Once-key prevents double charge | source-verified |
+| Attempted bypass: relabel DON-suspect lot or mint straw from failed stand | Caller label / no harvest | Truth unchanged | None | Every outlet | Persisted grade | Paid disposal | Refusal code | Refused at spot/contract/donation; no straw lot exists | No posting | source-verified |

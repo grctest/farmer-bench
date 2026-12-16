@@ -6,6 +6,43 @@
 
 Partially supported. The Pest desk has a real pressure-versus-threshold meter, scouting and treatment compare, and the greenhouse card shows humidity with a disease factor, but humidity is absent from the Guided weather surface, leaf-wetness hours and infection pressure are projected and unread, and there is no canopy card, pressure band or rainfast treatment preview.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/17-humidity-leaf-wetness-disease-farmer.e2e.ts` · 12 expected · 3 unexpected · 0 flaky · 84 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The field card shows humidity, rain and leaf-wetness hours as engine values, not a… | UNEXPECTED FAIL | Error: the weather view publishes relative humidity · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0 (artifact: ux_playwright/.campaign/artifacts/chunk-016/environmental-prompts-17-h-5db9b-stant-or-a-neutral-default-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-016/environmental-prompts-17-h-5db9b-stant-or-a-neutral-default-/error-context.md) |
+| Infection pressure is a labelled estimate with its driver, and scouting is the… | UNEXPECTED FAIL | Error: field status publishes the infection pressure · expect(received).toContain(expected) // indexOf · Expected substring: "infectionPressure" · Received string: "{\"turnId\":\"0b3be288-812e-47a4-af6e-5f2fc1825564\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_field_status\",\"details\":{\"total\":… (artifact: ux_playwright/.campaign/artifacts/chunk-016/environmental-prompts-17-h-8602f-g-is-the-confirmation-path-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-016/environmental-prompts-17-h-8602f-g-is-the-confirmation-path-/error-context.md) |
+| A spray previews cost, rainfast interval and expected pressure reduction before commit | gap holds | gap: the spray dialog is the generic action dialog - it previews engine dry-run output but no rainfast interval and no expected pressure reduction, because infection pressure is not modelled on the surface and action-fields.ts has no rainfast or re-entry line; the engine does suppress pressure to 30% for 21 days after a completed fungicide, but none of that is previewed [assertion: Error: the preview should name the rainfast interval] |
+| The greenhouse shows its own humidity-driven disease factor and air levers | gap holds | gap: GreenhouseBoard exists but renders only when a covered crop does, and its air levers depend on a greenhouse action in the session list; there is no dedicated air panel previewing a humidity change, and HL-04 shows the greenhouse humidity helpers bypass the regime-aware weather resolver [assertion: Error: expect(locator).toBeVisible() failed] |
+| Disease-attributed quality and yield loss appear in the harvest summary | gap holds | gap: attribution accepts disease records in the engine and harvest prices the persisted pressure into quantity, grade and lot price, but the Crop desk summary lists lots and alert text only - no harvest summary attributes quality or yield loss to disease (HL-05 prices a latched pressure) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Any value the engine does not publish shows an honest unavailable state | gap holds | gap: wetness has no published field on the Guided surface at all, so no unavailable state can render - the shared NotPublished component is used for other values but never for humidity, wetness or pressure; HL-05 means a latched wet-day pair can even read as fresh, and HL-08 omits humidity from the microclimate readout entirely [assertion: Error: expect(locator).toBeVisible() failed] |
+| A scout or spray ends in an in-dialog receipt with the field, wetness hours, the… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-016/environmental-prompts-17-h-7d2ed--after-and-the-cost-posted-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-016/environmental-prompts-17-h-7d2ed--after-and-the-cost-posted-/error-context.md) |
+| The treatment dialog preselects the field, derives acres read-only, and uses a product… | gap holds | gap: the spray dialog is the generic action dialog - no field is preselected with its band, acres are typed rather than derived read-only, and there is no product picker with label rate or rainfast interval and no bounded rate stepper [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unavailable scout is a disabled option grouped with its reason, and the default… | gap holds | gap: the scout action has no scout picker, so a busy scout is neither listed grouped with "busy until tomorrow" nor skipped by default [assertion: Error: expect(locator).toBeVisible() failed] |
+| Missing wetness hours read "not reported", distinct from 0 hours | gap holds | gap: no wetness-hours value renders at all - the field card has no wetness field, so "not reported" cannot be distinguished from 0 hours and no last-measured day is kept; HL-05 makes it worse because a stale pair survives a dry spell [assertion: Error: expect(locator).toBeVisible() failed] |
+| The treatment dialog at 360 px has no horizontal overflow, is axe serious/critical… | gap holds | gap: no treatment dialog and no pressure band exist; the band has no accessible name of its level word plus value ("moderate, 62") [assertion: Error: no serious or critical axe violations] |
+| A test names the behaviour: a spray inside the rainfast interval warns and offers the… | gap holds | gap: no spray form knows the rainfast interval, so it never warns about rain inside it nor offers the next label window before commit [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The field card shows humidity, rain and leaf-wetness hours as engine values, not a…` fails before its gap marker: Error: the weather view publishes relative humidity · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0.
+- **New truth** - `Infection pressure is a labelled estimate with its driver, and scouting is the…` fails before its gap marker: Error: field status publishes the infection pressure · expect(received).toContain(expected) // indexOf · Expected substring: "infectionPressure" · Received string: "{\"turnId\":\"0b3be288-812e-47a4-af6e-5f2fc1825564\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_field_status\",\"details\":{\"total\":….
+- **New truth** - `A scout or spray ends in an in-dialog receipt with the field, wetness hours, the…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+
+
+
+### Notes
+
+- `get_observation` carried no `relativeHumidityPct` value (regex matched 0 occurrences; expected > 0).
+- `get_field_status` details carried no `infectionPressure`, only `{"total":1}`.
+- `runAction(page)` opened the `Apply lime` dialog, where `Review` stayed disabled because the required `Tons per acre` spinbutton was empty (slider "0"); `review.click()` timed out after 20000ms with "element is not enabled".
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Daily humidity and rain on the field card, distinct from a neutral default, so a dry spell and a disease-window week look different.

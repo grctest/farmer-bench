@@ -1,40 +1,56 @@
-# Findings and fixes - 47 deadstock-versus-cull farmer
+# Findings and fixes — deadstock versus cull
 
-| id | Severity | Title |
-|---|---|---|
-| FB-47-01 | Low | Live cull sale ignores caller price instead of rejecting it |
-| FB-47-02 | Low | Night waste inspection uses a fixed 0.5 carcass severity for the deadstock deadline |
-| FB-47-03 | Low | Deadstock sale gate reads individual records only, not outstanding death movements |
+Verdict **READY-WITH-GAPS**: deadstock is clocked and priced, culls sell, and deadstock is explicitly unsaleable; disposal plumbing and the deadline pairing are the weak points.
 
----
+## F1 [Medium] Disposal is paired to deaths by ordinal only
 
-## FB-47-01 - Low - Live cull sale ignores caller price instead of rejecting it
+- **Where:** `src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock` (`:1560-1580`) and
+  `pairedDisposalClear`.
+- **Why:** a dispose task on the same day as another death can clear the wrong death, and severity is read from current herd health rather than at death.
+- **Fix:** attach disposal to a death movement id and freeze severity at death.
+- **Evidence:** source-verified.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock` (2742-2754, 3017-3021).
-- **Why:** `priceCentsPerHead`/`priceCentsPerKg` are silently moved into `ignoredArgs` and the sale returns `OK`. `priceDefaulted` is always true. An agent can believe its price was used; contrast `sellLivestockProduct`, which rejects price args with `INVALID_SALE` (`registry-livestock-sales.ts:519-531`).
-- **Exact fix:** return `INVALID_SALE` with `reason: 'cull price is state-derived'` for any supplied price arg, or emit a typed `IGNORED_ARGUMENT` warning.
-- **Positive regression scenario:** supplying a price returns the warning/rejection and the engine quote still settles.
-- **Negative regression scenario:** omitting price keeps the current payload.
+## F2 [Medium] Disposal is spread across three tools with different semantics
 
----
+- **Where:** `animal-care.ts:655-690`, `registry-livestock-followups.ts:1350`, `predation.ts:98`.
+- **Why:** an agent can file a feed-safety lot disposal and still leave a dead animal outstanding, or file the care task in the wrong place.
+- **Fix:** one `dispose_deadstock` action keyed to death ids, with the feed-safety lot path separately named.
+- **Evidence:** source-verified.
 
-## FB-47-02 - Low - Night waste inspection uses a fixed 0.5 carcass severity for the deadstock deadline
+## F3 [Medium] Two late-disposal prices
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/waste-system.ts` (662) versus `src/farmbench/engine/livestock-husbandry.ts#disposalClock` (1506, 1585-1586), `#staleDisposalClock` (1572-1600) and `src/farmbench/engine/observe-views.ts` (1170-1176).
-- **Why:** the inspection judges overdue deadstock at `deadStockDeadlineHours(0.5)` = 48 h while every other path uses the herd's condition severity (24-72 h). A diseased carcass with severity 0.9 gets a 67 h deadline everywhere except the inspection that actually charges the missed duty.
-- **Exact fix:** compute `deadStockConditionSeverity({healthPct: herd.healthPct, diseaseSeverity: herd.disease?.severity})` per herd in the inspection loop and use it for `deadStockDeadlineHours`.
-- **Positive regression scenario:** a high-severity carcass is not charged by inspection before its condition-derived deadline.
-- **Negative regression scenario:** a healthy carcass (severity 0.5) keeps the current 48 h behavior.
+- **Where:** `LATE_DISPOSAL_FINE_CENTS` 15,000 (`livestock-husbandry.ts:1439`, `:1490-1500`) vs the
+  compounding Night charge (1,500 c × 1.5^n, cap 30,000).
+- **Why:** the status helper reports a fixed fine while the actual posting is geometric; they can disagree and the agent cannot tell which will bind.
+- **Fix:** publish one charge authority.
+- **Evidence:** source-verified.
 
----
+## F4 [Low] Dead-animal disposal itself is free
 
-## FB-47-03 - Low - Deadstock sale gate reads individual records only, not outstanding death movements
+- **Where:** dispose care task handlers.
+- **Why:** no rendering cost is posted for the carcass, only a penalty for lateness.
+- **Fix:** price disposal.
+- **Evidence:** source-verified.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/livestock-sale-gate.ts:673-688` (filters `herd.individuals` for `status/healthStatus === 'dead'`); `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd` (1761-1772); disposal clock in `src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock` (1572-1600).
-- **Why:** if a death exists as a `movements` record but no individual is marked dead (legacy/aggregate state, imported snapshot), the sale gate does not see it, even though the disposal clock does. In the fixed `individual` detail mode deaths do mark individuals (`livestock-cohorts.ts:592-593`, `livestock-detail-tick.ts:454-455`), so this is a robustness gap rather than a live exploit.
-- **Exact fix:** in the sale gate, also block when `staleDisposalClock(herd, clockOrdinal)` is non-null (undisposed death past deadline), independent of individual records.
-- **Positive regression scenario:** a herd with a movement-only death past deadline is refused for sale.
-- **Negative regression scenario:** a herd with all deaths disposed keeps selling normally.
+## F5 [Low] Deadstock rejection names no disposal tool/deadline
+
+- **Where:** `registry-livestock.ts:2850-2885`.
+- **Why:** explicit but not actionable.
+- **Fix:** add `enablingTool: animal_care dispose` and the deadline.
+- **Evidence:** source-verified.
+
+## F6 [Low] Herd-level withdrawal can strand clean animals
+
+- **Where:** `registry-livestock.ts:1649-1670`.
+- **Why:** a partial withdrawal blocks the whole herd unless the agent names `animalIds`.
+- **Fix:** default to clean animals and report the mixed cohort.
+- **Evidence:** source-verified.
+
+## Verified working
+
+- **source-verified** `deadStockDeadlineHours` is 24-72 h by severity and is used by the live Night
+  compounding clock, observation and preview.
+- **source-verified** Late disposal posts cash charges, cuts neighbour standing and seeds an outbreak.
+- **source-verified** Selling deadstock fails explicitly with `DEADSTOCK_NOT_SALEABLE` and posts no cash.
+- **source-verified** `saleGateForHerd` distinguishes deadstock from live cull/withdrawal gates.
+- **source-verified** A live cull sale uses the engine cull quote, ignores caller prices and posts cash.

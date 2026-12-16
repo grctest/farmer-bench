@@ -1,32 +1,25 @@
-# Findings and fixes - flower-bouquet-value-added farmer (prompt 61)
+# Findings and fixes - flower bouquet value-added
 
-Severity: high = value flow wrong/unreachable; medium = reachable but mis-gated; low = polish/consistency. Source-only run; runtime not re-probed. Each finding names a file/symbol pair and live-caller chain; no fixed-seed observed result is claimed.
-
-Counts: **0 high, 1 medium, 2 low, 2 informational.**
+Severity: Critical / High / Medium / Low, defect class labelled. No runtime probe was executed; seed convention `--seed 1`.
 
 ## Medium
 
-### F1 - Finished-good outlets bypass the hold/quarantine/unsound-lot gate
-
-- Evidence: `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` (`:156-260`) checks `finishedGoodSaleGate` but never `lotConsumptionBlock`/`lotGradeHoldQuarantineBlock` (`engine/food-safety.ts:551-588`); `sell_direct` skips `lotConsumptionBlock` when `finishedPrice !== undefined` (`tools/registry/market-channels.ts:890-912`). `finishedGoodSaleGate` (`engine/value-added-processing.ts:533-570`) covers spoilage, expiry, traceability and withdrawal only.
-- Impact: a held, quarantined or unsound-grade finished bouquet can still be sold, unlike raw lots.
-- Fix: call `lotConsumptionBlock(lot, clock)` before `finishedGoodSaleGate` in both outlets and surface its code plus `enablingTool`.
+### F61-1 - Processing intake bypasses the shared unsound-lot block
+- `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` (`:887-1190`) checks graded-lot expiry (`:903-908`) and herd withdrawal (`:940-949`) but never calls `lotConsumptionBlock`.
+- The output inherits the source grade (`:1120-1125`) and `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` (`:157-260`) gates only spoilage/expiry/traceability/withdrawal, so an unsound/cull source can be sold as a finished good at the cull haircut.
+- Fix: call `lotConsumptionBlock(source, clock, ...)` at intake and return its code/enabling tool.
 
 ## Low
 
-### F2 - Caller price keys are ignored, not rejected
+### F61-2 - Finished-good register price is a code literal
+- `PROCESSING_LINES[...].salePriceCentsPerKg` (`:56-196`) is the only price authority for `processed_*`; no catalog row or provisional register entry exists, and `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE` (`:398`) is a literal 25 c/min.
+- Fix: add catalog/provisional-register rows with provenance so the price is tracked and calibratable.
 
-- Evidence: `markets.ts:140-148` (`FINISHED_GOOD_PRICE_ARGS`), echoed at `:928-940`; `market-channels.ts:915-925`.
-- Impact: no value leak, but a caller mark returns `OK` instead of a validation error.
-- Fix: closed schemas or `VALIDATION_ERROR` for price/grade keys.
+## Passing checks (no finding)
 
-### F3 - Florist finished goods record standing against the elevator counterparty
-
-- Evidence: `sellFinishedGoodLot` blocks on `buyerStandingBlock(state, 'elevator')` and calls `recordBuyerSale(state, 'elevator', revenue)` (`markets.ts:175`, `:255-260`).
-- Impact: a blacklisted elevator blocks a bouquet sale and a bouquet sale moves elevator standing; the florist counterparty in `markets.json#florist_direct` is never used here.
-- Fix: resolve the counterparty from the product/channel (florist buyer) through `buyer-standing.ts#resolveBuyerStandingKey`.
-
-## Informational
-
-- **N1 - The bouquet/wreath lines already exist.** `PROCESSING_LINES` has `bouquet`, `wreath` and `dried_flowers` (`value-added-processing.ts:158-195`), contradicting the prompt's suspected missing wiring. The nearest owner is the same table.
-- **N2 - Shelf-life write-down is cash-neutral by design.** `advanceProcessingNight` posts `losses`/`inventory` (60% haircut), not cash (`:1040-1110`); this reconciles NAV with the ledger and is correct accounting. Finishing labour remains a real cash cost via `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE = 25`.
+- `bouquet`/`wreath`/`dried_flowers` lines exist and are buildable (`PROCESSING_LINES:157-195`; `buildProcessingLine` caller `tools/registry/value-added-processing.ts:101`).
+- Source grade is preserved into the output and the sale price (`:1120-1128`; `markets.ts:193-201`).
+- `finishedGoodPriceCentsPerKg` has live sale/observation callers (`markets.ts:172`; `market-channels.ts:515`).
+- Expiry blocks the sale and the Night write-down is cash-neutral (`finishedGoodSaleGate:625-666`; `advanceProcessingNight:1196-1305`, caller `labor-system.ts:533`).
+- Disposal is once-keyed and posts the disposal cost (`disposeExpiredFinishedGood:1308-1381`).
+- Caller price aliases ignored on both sale paths (`IGNORED_SALE_PRICE_ARGS`, `FINISHED_GOOD_PRICE_ARGS`).

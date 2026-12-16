@@ -1,27 +1,23 @@
-# Stage 8 - Settlement and evidence: where animal-product value lands
+# Stage 8 — Settlement and evidence
 
-## What the loop needs
+**Question:** does a fixed-seed 365-day year show the value landing in cash,
+receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-Wool, fish and carcass sales should land in cash or receivables, move NAV, and leave replayable evidence.
+## What the source shows
 
-## Source trace
+- Wool sales, fish sales, processor payouts and auction/cull outlets post cash and reduce inventory/herd head through the ledger; price multipliers and acceptance gates are inside the posted amounts.
+- Rejected loads leave cash and head unchanged.
+- Product grades, pond health, herd weights and market paths are deterministic per seed.
+- No committed `--seed 1` artifact isolates a wool/fish/carcass sale; no targeted probe was run here.
 
-- **Wool:** the clip books a wool inventory lot with grade and value (`livestock-husbandry.ts:2094-2119`); the sale settles through `sellLivestockProduct` with the catalog quote and grade.
-- **Fish:** harvest books a fish lot (`animal-enterprises.ts:1365-1379`); `sellFish` posts `cash` debit / `livestock_sales` credit (1629-1636) and removes inventory.
-- **Carcass/processor:** payout posts to `receivables` (a deferred processor settlement), with book value removed (`markets.ts:1844-1897`); the scheduled item pays on its due day.
-- **NAV:** `src/farmbench/engine/scoring.ts#computeNav` reads inventory value and cash/receivables; pond structures write down through `pondStructureConditionCents`.
-- **Standing:** processor standing moves via `recordWelfareReputation`/`getBuyerStanding` (`markets.ts:1898-1909`); auction and product sales record buyer reputation.
-- **Evidence:** wool lot id `WOOL-<year>-<herd>` is replay-guarded (`livestock-husbandry.ts:2059-2062`), fish lot ids are unique per pond/day (`animal-enterprises.ts:1352-1355`), and processor deliveries are persisted as scheduled items with the payout.
+## Verdict
 
-## What works
+**Not cosmetic.** Source-verified cash transmission. Evidence gap: no artifact compares dressing yields or fish grades.
 
-All three product families post real value with persisted, replay-safe identifiers, and processor payout is evidenced as a receivable.
+## Evidence
 
-## What is broken or missing
-
-- The processor `deliveryAcceptance.priceMultiplier` is echoed but not applied (Stage 6), which can confuse evidence readers.
-- A C-grade fish lot carries value on the books but can never be sold or disposed of (Stage 4), so it inflates NAV indefinitely.
-
-## Fix
-
-See F-21-01 and F-21-03.
+Source-verified: `tools/registry/animal-care.ts`,
+`tools/registry/crop-animal-expansion.ts` (`sell_fish`),
+`engine/livestock-processing.ts#processorDeliveryAcceptance`.
+Committed-artifact: `lat.md/livestock.md`, `lat.md/livestock-systems.md`
+("Movement, processing, and reportables"). Runtime-probed: none.

@@ -6,6 +6,39 @@
 
 Partially supported. The engine already prices a controlled outlet's bounded retention (35% rising to a 60% cap), the 0.25 blocked-outlet derate and the trafficability gain, and publishes retention, effective coefficient, outlet mode and trafficability per field; the dashboard renders them as read-only table rows, but Guided Farm has no outlet verb, no days-held counter (the seam stores only a boolean), and no preview, receipt, inbox notice or season summary.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/67-controlled-drainage-retention-farmer.e2e.ts` · 14 expected · 1 unexpected · 0 flaky · 266 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The field card shows outlet mode, blocked days, retained share, effective coefficient… | gap holds | gap: the field environment board shows a retained drainage percentage with a basis sentence and a trafficability badge; there is no outlet mode control, blocked-days counter or effective coefficient; DR-2: the coefficient path uses a frozen 0.35 retention while the flux and readout grow to 0.6, and DR-6: outletSetDay is not stamped on block/unblock so held days cannot even be reconstructed [assertion: Error: expect(locator).toBeVisible() failed] |
+| Blocking the outlet changes the next day's field water and trafficability, and the… | gap holds | gap: there is no outlet control to block or open, so the next day's field water and trafficability can never change from a player action; DR-1: even in the engine a blocked outlet is a constant 0.25 derate, so a 1-day and a 30-day block reopen identically [assertion: Error: expect(locator).toBeVisible() failed] |
+| The retained share is labelled a bounded model estimate with its cap shown | gap holds | gap: the retained share prints as "Drainage retained X%" with a basis, but carries no model-estimate label and no cap - neither the 35% start, the 1%/day growth nor the 60% cap is written anywhere; DR-2: after 30 days the readout says 0.6 while the trafficability path still prices 0.35 [assertion: Error: expect(locator).toBeVisible() failed] |
+| Queued field work visibly waits on trafficability, with the reason and the next likely… | gap holds | gap: work orders carry no waiting-on-trafficability state and the field board names no next likely open day estimate; stage 4: no days-to-trafficable projection is published, and the reopen check prices the frozen retention (DR-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A failed asset derate is distinguished from a player-blocked outlet | gap holds | gap: no asset service derate row is shown, and a player-blocked outlet cannot be represented at all - the effective coefficient silently folds in both; DR-1: the block is a fixed derate with no published fraction, and DR-4: the drainage improvement carries no NAV bucket to show its condition [assertion: Error: expect(locator).toBeVisible() failed] |
+| Where the engine does not publish the derived retention fraction, the card shows the… | gap holds | gap: a missing retention fraction reads "Drainage retention not reported." with no explicit "not available" state and no coefficient explanation; DR-1: the blocked outlet's retained fraction is never published, only the controlled-mode one [assertion: Error: expect(locator).toBeVisible() failed] |
+| The field is a picker showing acres and trafficability, and the outlet mode is a… | gap holds | gap: there is no field picker pairing acres with trafficability, and no outlet radio group (Open / Controlled / Blocked) anywhere; the outlet actions exist only in the raw manage_water_ops form [assertion: Error: expect(locator).toBeVisible() failed] |
+| The retained-share target is bounded by the cap, unit-labelled and defaulted to the… | gap holds | gap: no retained-share target input exists, so it has no cap, no unit chip and no default from the current share; DR-1: the blocked branch has no age-based share to default to [assertion: Error: expect(locator).toBeVisible() failed] |
+| The confirmation shows both sides - share kept and field closed - before commitment,… | gap holds | gap: there is no outlet confirmation showing share kept against field closed, and no receipt repeating them as settled-model values; DR-3: the Night advisory computes drained mm as if the outlet were free, so the settled numbers would not match the flux [assertion: Error: expect(locator).toBeVisible() failed] |
+| The retained share is labelled a model estimate with its cap wherever shown; the… | gap holds | gap: the retained share has no model-estimate label, no cap, and there is no work-window day to label an estimate; DR-2: the same setting is published as two different values (0.35 vs 0.6) [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the Drainage block has no horizontal overflow, targets are 44 px, and axe is… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-67-c-fa551-ith-the-outlet-dialog-open-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-67-c-fa551-ith-the-outlet-dialog-open-/error-context.md) |
+| A test names the behaviour: blocking raises the share and closes the field, opening… | gap holds | gap: no outlet action can be taken in the UI, so blocking, opening and the culvert derate can never be shown as distinct outcomes; DR-1: blocking does not raise a share over time in the engine either, and DR-2: opening is priced with the frozen retention [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `At 360 px the Drainage block has no horizontal overflow, targets are 44 px, and axe is…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Axe with the outlet dialog open: the single blocking violation is `scrollable-region-focusable: Scrollable region must have keyboard access`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A Drainage block on the Field card: outlet mode (open, blocked, controlled), days blocked, retained share with its cap, effective coefficient against design, and trafficability with the engine's reason.

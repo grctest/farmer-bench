@@ -8,7 +8,9 @@
     "e2e": "node node_modules/@playwright/test/cli.js test",
     "generate": "bun run scripts/generate-specs.ts --write",
     "check": "bun run scripts/check-specs.ts && tsc --noEmit",
-    "parse-prompt": "bun run scripts/parse-prompt.ts"
+    "parse-prompt": "bun run scripts/parse-prompt.ts",
+    "campaign": "bun run scripts/run-campaign.ts",
+    "reports:evidence": "bun run scripts/enhance-reports.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

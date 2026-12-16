@@ -6,6 +6,29 @@
 
 Partially supported - the Crop desk does publish a per-crop variety table with maturity offset, yield potential, disease resistance and seed-cost premium, plus field stress chips, harvest moisture and a labelled sale estimate, but there is no hybrid chooser, no frost-escape meter, no ceiling or harvest window on the crop card, no identity-preserved sale surface, and the plant form's variety is a free-text field.
 
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/02-corn-early.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 222 s · Guided Farm, slot 2
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| Guided Farm reads as plain language | verified | criterion passed end to end |
+| Expensive action previews before confirm | verified | criterion passed end to end |
+| Turn result visible in the journal | verified | criterion passed end to end |
+| Hybrid chooser shows ceiling, disease rating, seed premium | UNEXPECTED FAIL | welcome dialog never appeared after Start farming; a rerun reached the chooser assertions, so this is a startup flake |
+| Frost-escape meter shows when the advantage is spent | gap holds | `text /frost escape/i` never renders; the desk does show 'Corn (early hybrid)' and '1250d' |
+| Chill or disease event names cause and remaining action | gap holds | `text /chill event/i` not found; only the empty 'Loss explanations' surface renders |
+| IP refusal consumes the same identity truth | gap holds | `text /identity gate/i` not found; 'Harvest readiness' renders |
+| Seed premium and lower ceiling survive the year boundary | gap holds | `text /year boundary/i` not found; 'Rotation timeline' renders |
+| Chooser shows GDD, ceiling, rating, price, window | gap holds | both variety rows render; `region /hybrid chooser/i` not found |
+| Plant preview shows escape left, date bounded | gap holds | Target F-001, the Crop combobox and 'Whole number · 0 or more' render; no `/escape/i` text and no plant-date control in the dialog |
+| IP sale preview shows IP and spot price, identity gates | gap holds | `text /IP price/i` not found; 'Harvest readiness' renders |
+| 360 px: no overflow, 44 px targets | gap holds | no horizontal overflow, but 77 visible buttons measure 26-28 px |
+| Axe clean with hybrid chooser and sale dialogs | gap holds | axe is clean on the plant dialog; there is no hybrid or sale dialog to open |
+
+- **New truth** - the 360 px audit finds 77 visible targets under 44 px, some as short as 26 px, so the shortfall is broader than the 28 px `size="sm"` buttons named in the Accessibility section.
+- **New truth** - the variety table already prints both hybrids' disease ratings (55% / 45%) and signed seed deltas (-4% / +6%) side by side, so the missing part of the chooser is the ceiling, GDD and window, not the comparison itself.
+
 ## What the prompt asks for
 
 - Baseline: hybrid identity (95RM), 1,250 GDD, the Sep 5-Oct 15 harvest window, the 195 bu/ac ceiling, the 55% disease rating, the seed premium paid, and the field's frost-pocket exposure.

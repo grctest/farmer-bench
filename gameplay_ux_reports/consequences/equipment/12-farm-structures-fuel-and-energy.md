@@ -6,6 +6,42 @@
 
 Partially supported - fuel, the power seam, energy export, bin risk and incident response are each genuinely strong, but they live on four different desks with no Homestead structure ledger, no storm-protection comparison before an event, no fuel grade or contamination surface, and no commit path from the fuel board.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/12-farm-structures-fuel-and-energy.e2e.ts` · 9 expected · 4 unexpected · 0 flaky · 176 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Storm and flood exposure, with the protection comparison, is shown before the event | gap holds | gap: storm and flood are readouts on the structure; no card compares forecast exposure with sandbag cost before the event, and the structure ledger is split across Storage, Security, Equipment and Water (report; verification passes bounded, event-stamped storm/flood write-downs, and F1 keeps a damaged greenhouse at full protected yield) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Fuel reserve and grade are visible on the fuel board and at each machine | gap holds | gap: reserve is shown, but grade is invisible - the only grade surface is a winter-diesel badge on power assets, with no grade select, contamination state or machine-level grade (report; gate 8 proves fuelLotExitGate gates every outlet once a grade exists) [assertion: Error: expect(locator).toBeVisible() failed] |
+| An outage shows which automation is at risk and whether the generator can cover it | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Fuel on hand') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Fuel on hand') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--99e2f-the-generator-can-cover-it-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--99e2f-the-generator-can-cover-it-/error-context.md) |
+| A failed structure's contents are itemised as saved or lost | gap holds | gap: the structure detail lists the lots inside, but no failed-structure card itemises them as saved or lost when the bin heats or fails (report; gate 4 proves a failed bin raises Night spoilage on the stored lots engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A fence failure reaches livestock escape and predation through the asset state | gap holds | gap: the fence is one asset row - no escape or predation consequence is carried from its state, because gates live on Security and predation on Animals with no shared state (report; gate 4 proves a failed enclosure feeds predation risk engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Repair, cleanup, fuel and energy entries reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--23f1d-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--23f1d-concile-once-in-the-ledger-/error-context.md) |
+| No raw structure id (`grain_bin_hopper`, `fuel_tank`), tool name or JSON appears on a… | gap holds | gap: structures are named in words, but their raw ids also print inline (row, detail and meter labels) outside any disclosure [assertion: Error: expect(locator).toBeVisible() failed] |
+| Fuel litres, parts and repair cost are bounded, unit-labelled and defaulted; an… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Not published - no yard tank capacity\.\|Yard tank \d+ L/) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--74c72--reads-not-published-not-0-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--74c72--reads-not-published-not-0-/error-context.md) |
+| The repair and fuel dialogs show the deal (cost, condition gain or exposure reduction,… | gap holds | gap: the board previews a delivery but has no Order diesel button - the commit path is the generic Order supplies verb elsewhere - and no fuel receipt with "Do another" (report; gate 7 prices the repair and flood protection recoveries) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The outage dialog is 360 px overflow-free and axe serious/critical clean, and reserve… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--1231e-ad-reads-without-the-gauge-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/consequences-equipment-12--1231e-ad-reads-without-the-gauge-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `An outage shows which automation is at risk and whether the generator can cover it` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Fuel on hand') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Fuel on hand') resolved to 2 elements:.
+- **New truth** - `Repair, cleanup, fuel and energy entries reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+- **New truth** - `Fuel litres, parts and repair cost are bounded, unit-labelled and defaulted; an…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Not published - no yard tank capacity\.|Yard tank \d+ L/) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The outage dialog is 360 px overflow-free and axe serious/critical clean, and reserve…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Strict-mode ambiguity, not missing text, in 2 tests: `getByText('Fuel on hand')` matched 2 elements (the "Fuel reserve is an estimate…" paragraph and the `· Fuel on hand` span) and `getByText('Year boundary')` matched 2 (the heading and the "No carryover is reported yet…" paragraph).
+- `getByText(/Not published - no yard tank capacity\.|Yard tank \d+ L/)` timed out after 20000ms even though the fuel board reads `Yard tank 1000 / 2000 L` - the regex only accepts a single number before `L`, not the current/capacity form.
+- `axeClean` found one serious violation in the outage dialog: `color-contrast: Elements must meet minimum color contrast ratio thresholds`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The baseline: barn, shed, bin, fuel tank, water system and fence with condition and resale, protected-cultivation kinds, solar/wind/digester/generator power state and fuel reserve.

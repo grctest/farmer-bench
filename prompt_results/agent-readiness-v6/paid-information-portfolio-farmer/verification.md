@@ -1,34 +1,33 @@
 # Verification - paid-information-portfolio farmer
 
-Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days.
+## Recorded inputs
 
-## Probed?
+Seed `110`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks, individual livestock detail. No dispatcher run, no model provider, no `bun test`/check chain was executed: the runtime column is **not re-probed**.
 
-No. No dispatcher probe was authorized; runtime behavior is **not re-probed**. No full test suite, check chain or live model provider was run. Claims are **source-verified**.
+## Symbols confirmed in current source
 
-## Verified (source-verified)
+| Symbol | Location |
+|---|---|
+| `sensorNoiseMultiplier` | `src/farmbench/engine/info-sensors.ts:203` |
+| `publishedSensorNoiseMultiplier` | `src/farmbench/engine/info-sensors.ts:101` |
+| `duplicateActiveSensor` | `src/farmbench/engine/info-sensors.ts:189` |
+| `sensorResidualCents` | `src/farmbench/engine/info-sensors.ts:272` |
+| `subscriptionNoiseMultiplier` | `src/farmbench/engine/info-subscriptions.ts:162` |
+| `pruneExpiredSubscriptions` | `src/farmbench/engine/info-subscriptions.ts:142` |
+| `adviceQualityMultiplier` | `src/farmbench/engine/info-network.ts:490` |
+| `infoEconomyToolEntries` | `src/farmbench/tools/registry/info-economy.ts:271` |
+| `createStripTrialRecord` / `stripTrialEstimate` / `stripTrialVarietyDecision` / `settleStripTrialsNight` | `src/farmbench/engine/strip-trials.ts:88/173/249/329` |
+| `createForecastSubmission` / `forecastCalibrationReport` | `src/farmbench/engine/marketing-plan.ts:332/466` |
+| `settleStripTrialsNight` caller | `src/farmbench/engine/finance-system.ts:189` |
 
-- State-bound, catalog-priced sensor/subscription purchase and duplicate refusal (`src/farmbench/engine/info-sensors.ts#duplicateActiveSensor`, `#publishedSensorNoiseMultiplier`; `src/farmbench/engine/info-subscriptions.ts#pruneExpiredSubscriptions`; `src/farmbench/tools/registry/info-economy.ts`).
-- Fidelity multipliers and their consumers (`info-sensors.ts#sensorNoiseMultiplier`; `info-subscriptions.ts#subscriptionNoiseMultiplier`; `info-network.ts#adviceQualityMultiplier`; `info-economy.ts`; `info-advice.ts`; `observe.ts#buildObservation`).
-- Forecast resolution (`src/farmbench/tools/registry/info-economy.ts#submit_forecast`; `src/farmbench/engine/observe-alerts.ts#resolvedForecastOutcomes`).
-- Strip-trial record, estimate, recommendation and Night settlement (`src/farmbench/engine/strip-trials.ts`; `src/farmbench/engine/finance-system.ts`).
-- Variety yield factor shared by trial response and planting (`src/farmbench/engine/varieties.ts`; `src/farmbench/tools/registry-work-order-planting.ts`).
-- NAV single authority (`src/farmbench/engine/scoring.ts#computeNav`).
+## What the source establishes
 
-## Not verified
+- Purchases are guarded, catalog-priced and capped by cash and owner hours; NAV prices an installed sensor at or below cost.
+- Fidelity multipliers have live consumers in observation and advice, but no settlement consumer.
+- Trial and forecast inference are computed and persisted, with no engine consumer of their recommendations.
 
-- Any runtime noise draw, advice value, trial interval, recommended variety or NAV figure.
-- Whether a fixed-seed 365-day run reaches terminal state without harness faults.
-- Economic viability: spend on information versus realised benefit.
+## What the source cannot establish
 
-## Queries used
-
-- `grep "sensorNoiseMultiplier|subscriptionNoiseMultiplier|adviceQualityMultiplier"`.
-- `grep "stripTrials|stripTrialVarietyDecision|settleStripTrialsNight"`.
-- `grep "yieldPotentialFactor"`.
-- `grep "pruneExpiredSubscriptions|duplicateActiveSensor"`.
-- Direct reads of the cited files and `lat.md/information-programs.md`, `lat.md/precision-agronomy.md`.
-
-## Environment limitations
-
-None. No Input/output error was encountered.
+- Whether the information portfolio is profitable over 365 days (needs a fixed-seed dispatcher run with an authorized probe).
+- Exact ledger account names for each purchase (not re-derived in this pass).
+- Any claim that a given seed reaches a terminal state without harness faults.

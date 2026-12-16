@@ -1,98 +1,52 @@
-# Findings and fixes - 40 malting-barley settlement farmer
+# Findings and fixes — malting barley settlement
 
-Verdict: **partial**. The malting premium and feed discount are real ledger
-amounts and both constants are consumed, but the receipt misreports the
-settlement, the claim reads stale germination, and two outlets apply different
-malting gates. Severities: **3 high, 6 medium, 4 low**. Source-only audit:
-runtime not re-probed.
+Verdict **READY-WITH-GAPS**: the settlement pays spec-dependent cash, but the two malting outlets apply different spec checks.
 
-## High
+## F1 [Medium] Elevator outlet trusts the lot grade instead of the spec report
 
-### H1 - The malting receipt reports the commodity figure, not the posted settlement
-- Evidence: cash posts `maltingSettlementCents`
-  (`src/farmbench/tools/registry/markets-specialty.ts:1555-1573`,
-  `1789-1822`) but the response returns `settlementCents: amount`
-  (`markets-specialty.ts:1352-1356`, `1575`) plus `ipSettlementCents`
-  (`:1585`).
-- Fix: return `settlementCents: maltingSettlementCents` and a separate
-  `commoditySettlementCents`.
+- **Where:** `src/farmbench/tools/registry/logistics.ts:1822-1848` versus
+  `src/farmbench/tools/registry/markets-specialty.ts:1490-1545`.
+- **Why:** the elevator's `specsMet` checks only `grade === 'malting'`, Fusarium and DON; protein,
+  moisture and germination are re-checked only at the specialty outlet via
+  `maltingContractClaimStatus`. The same lot can pay the premium at one outlet and feed at the other.
+- **Fix:** extract one `maltingSettlementForLot(lot)` and call it from both handlers.
+- **Evidence:** source-verified.
 
-### H2 - The claim reads harvest-time seed germination, while storage decay updates the lot
-- Evidence: claim input `report.germinationPct`
-  (`markets-specialty.ts:1468-1482`) is stamped from the planted seed lot at
-  harvest (`src/farmbench/engine/crop-completion-harvest.ts:756`, `1386`);
-  `advanceStoredCropQuality` decays `lot.germinationPct`
-  (`src/farmbench/engine/crop-quality.ts:1519-1585`) and the shared refusal
-  re-grades from lot state (`crop-quality.ts:2325-2350`).
-- Fix: recompute the claim from current lot moisture/germination/DON with
-  `maltingBarleyQuality` at settlement.
+## F2 [Medium] Premium is flat inside the protein band
 
-### H3 - Two divergent malting settlement authorities
-- Evidence: specialty path requires a signed `malting_barley` contract and
-  harvest-report specs (`markets-specialty.ts:1423-1493`); elevator path pays
-  the premium from `lot.grade` + DON/Fusarium only, without a contract
-  (`src/farmbench/tools/registry/logistics.ts:1806-1818`). Both call
-  `maltingBarleySettlementCents` (`markets-specialty.ts:1555`,
-  `logistics.ts:1831`).
-- Fix: extract one `settleMaltingLot` helper used by both outlets with the same
-  gates.
+- **Where:** `src/farmbench/tools/registry/logistics.ts:1834-1837`;
+  `markets-specialty.ts` malting branch; `maltingBarleyQuality` `valueFactor`
+  (`crop-quality.ts:1971-1977`).
+- **Why:** the quality factor priced at harvest is not used at settlement, so 9.1% and 12.4% protein pay the same 150 c/bu.
+- **Fix:** scale the premium by the bounded value factor.
+- **Evidence:** source-verified.
 
-## Medium
+## F3 [Low] Missing spec is a refusal at one outlet and a feed fallback at the other
 
-### M1 - `MALTING_SPEC_REQUIRED` names a read tool as the fix
-- Evidence: `enablingTool: 'get_specialty_terms'` (`markets-specialty.ts:1450`,
-  `1500`) while the missing input is the field N program
-  (`crop-completion-harvest.ts:750-780`).
-- Fix: point at the N-program/fertilizer recording tool.
+- **Where:** `markets-specialty.ts:1440-1485` (`MALTING_SPEC_REQUIRED`) vs
+  `logistics.ts:1822-1840` (feed price).
+- **Why:** `maltingContractClaimStatus.missingSpec` is only consulted at the specialty outlet.
+- **Fix:** share the claim gate and make the fallback explicit and identical.
+- **Evidence:** source-verified.
 
-### M2 - Germination is seed-derived and defaults to 96%
-- Evidence: `resolvedSeedGerminationPct` returns 96 for an absent seed lot
-  (`src/farmbench/engine/crop-completion.ts:378-398`), so the ≥95 gate passes
-  with no grain evidence.
-- Fix: derive germination from harvested-lot state.
+## F4 [Low] No protein projection before harvest
 
-### M3 - Claim status is not exposed before settlement
-- Evidence: `maltingContractClaimStatus` is only called in
-  `settle_specialty_contract` (`markets-specialty.ts:1468`); observation lacks
-  it (`src/farmbench/engine/observe-views.ts:855`).
-- Fix: add a read-only claim-status tool or observation row.
+- **Where:** `src/farmbench/engine/crop-completion-harvest.ts:975-1010`; field `proteinInputs`.
+- **Why:** the agent cannot see the projected protein or band position when choosing nitrogen.
+- **Fix:** publish the projection at fertilize time.
+- **Evidence:** source-verified.
 
-### M4 - Premium duplicated between terms and constants
-- Evidence: `specialty-contracts.ts:733` (`malting_barley` terms 150) vs
-  `src/farmbench/engine/market-sale-paths.ts:709`
-  (`MALTING_PREMIUM_CENTS_PER_BU` 150); the malting branch uses the constant
-  (`markets-specialty.ts:1542`).
-- Fix: one authority.
+## F5 [Low] No multi-year rotation memory
 
-### M5 - Elevator malting gate ignores stored germination and effective grade
-- Evidence: `specsMet = lot.grade === 'malting' && ...`
-  (`logistics.ts:1806-1818`) while `effectiveGrade` already accounts for stored
-  decay (`:1799`).
-- Fix: gate on `effectiveGrade` and current lot germination.
+- **Where:** field `proteinInputs` (per-season); no prior-crop term in `maltingBarleyQuality`.
+- **Why:** the prompt asks whether quality carries forward; it only carries within a season.
+- **Fix:** add a prior-year protein/rotation term if rotation effects are intended.
+- **Evidence:** source-verified.
 
-### M6 - The protein `valueFactor` curve does not price the settlement
-- Evidence: `maltingBarleyQuality.valueFactor`
-  (`crop-quality.ts:1932-1937`) feeds lot value at harvest
-  (`crop-completion-harvest.ts:1255`) while settlement pays `price + 150`
-  (`markets-specialty.ts:1542`).
-- Fix: use one curve for both.
+## Verified working
 
-## Low
-
-### L1 - No N program silently drops the lot to feed at 0.7
-- Evidence: `crop-completion-harvest.ts:783-788`.
-- Fix: emit an explicit notice/alert.
-
-### L2 - No per-contract quantity accounting
-- Evidence: `settledLotIds` only (`markets-specialty.ts:1039-1045`,
-  `1884-1903`).
-- Fix: track delivered quantity and close the contract.
-
-### L3 - Rotation/quality history is not observable
-- Evidence: harvest report `qualityHistory` (`crop-completion-harvest.ts:1347-1352`)
-  is not surfaced by `observe-views.ts:855`.
-- Fix: publish it in the sales slice.
-
-### L4 - Spec band is inline literals in the tool
-- Evidence: `markets-specialty.ts:1456-1457`, `1506-1507`.
-- Fix: read the band from the terms row.
+- **source-verified** `maltingBarleyQuality` is computed from real state (N-derived protein, harvest moisture, seed germination, DON/Fusarium) and stamps the lot grade.
+- **source-verified** `MALTING_PREMIUM_CENTS_PER_BU` and `MALTING_FEED_DISCOUNT_CENTS_PER_BU` are consumed by both settlement calls.
+- **source-verified** `maltingBarleySettlementCents` pays the contract price in spec and the discounted feed price out of spec, with a per-unit clamped discount.
+- **source-verified** `maltingContractClaimStatus` is live at the specialty outlet and returns a readable reason.
+- **source-verified** In-spec and out-of-spec lots settle at materially different cash.

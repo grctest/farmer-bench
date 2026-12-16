@@ -1,37 +1,33 @@
 # Stage 2 - Outcome classification
 
-From `--seed 1` runs, are outcomes classified as rankable or not via the exposed helpers?
+## Are outcomes classified through the exposed helpers?
 
-## Trace
+**Yes (source-verified).** `isRankable(record)` is exactly
+`!shouldExcludeFromRanking(record)` (rankability.ts:87-90). The exclusion rules
+in `shouldExcludeFromRanking` (rankability.ts:71-85), in order:
 
-`shouldExcludeFromRanking(record)` (`src/farmbench/runner/rankability.ts:70-85`) excludes when:
+1. explicit `excludedFromRanking === true`;
+2. any `failureClass` (including `harness_error`, `context_overflow`,
+   `provider_failure`);
+3. delegated-review telemetry: `reviewedBad > 0` or
+   `unreviewed > verified` (reason `UNVERIFIED_DELEGATED_WORK`);
+4. outcome outside `completed`/`bankrupt`, reading `record.outcome` or
+   `record.score.outcome`.
 
-1. `record.excludedFromRanking === true` (`:72`);
-2. `failureClass` is non-null (`:73-75`);
-3. delegated-review telemetry shows reviewed-bad work or more unreviewed than verified (`:76-82`, `verificationRankabilityConsequence`, `:58-68`, reason `UNVERIFIED_DELEGATED_WORK`);
-4. `outcome ?? score.outcome` is defined and not in `RANKABLE_OUTCOMES` (`:83-84`).
+`RankabilityRecord` also accepts `verification` as a backward-compatible alias
+of `delegatedReview` (rankability.ts:38-45, 77-79).
 
-`isRankable` (`:88-90`) is its negation.
+## Live callers
 
-Live callers: `leastLossRanking` (`:119-136`), `buildSeasonLeaderboard` (`src/farmbench/season/reports.ts:254`), `buildSeasonReport` (`:335`), `exportLeaderboard` (`src/farmbench/runner/results.ts:1347`), `buildLeaderboard` (`:1103`), season orchestration (`src/farmbench/season/orchestration.ts:616`), the dashboard (`src/_elysia/app/src/sessions/leaderboard.ts:93`), run routes (`:592`) and the human baseline (`src/farmbench/season/human-baseline.ts:656`).
+- `src/farmbench/runner/results.ts#buildLeaderboard` (via
+  `validateRunResultRecord` and the explicit `isRankable` check at
+  results.ts:1102-1109).
+- `src/farmbench/season/reports.ts#buildSeasonLeaderboard` (reports.ts:252-255).
+- `src/farmbench/runner/rankability.ts#leastLossRanking` (rankability.ts:119-136).
 
-## What works
+## Edge case
 
-- Classification is one shared predicate; there is no second allowlist elsewhere.
-- Failure classes, explicit exclusion and delegated-review telemetry all exclude.
-- V2 (`src/farmbench/validity/gates.ts:746-786`) checks that each outcome's recorded `excluded` flag matches the policy and requires forced liquidation on bankruptcy and same-seed replacement for harness errors.
-
-## What is broken or missing for an agent
-
-1. **Undefined outcome is rankable.** The guard at `:84` only excludes when an outcome exists; a bare `RankabilityRecord` with no outcome and no failure class is rankable. Validated run results always carry `score.outcome`, but `isRankable` is public and accepts the loose shape.
-2. **Delegated-review telemetry is optional and advisory**: if both `delegatedReview` and `verification` are absent, no exclusion occurs; nothing requires the telemetry to be supplied.
-3. **No observable classification during play** (stage 1).
-
-## How to fix
-
-- Treat an undefined outcome as excluded (fail closed).
-- Require delegated-review telemetry on manifests that contain delegated work, or document that absence means no delegation.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+A record with **no** outcome at all passes rule 4 (`outcome !== undefined` is
+required to exclude). `buildLeaderboard` first runs `validateRunResultRecord`,
+which requires a score outcome, so the leaderboard path is safe; a bare
+`RankabilityRecord` consumer could rank an outcome-less row.

@@ -1,36 +1,17 @@
 # Stage 3 — Provider view
 
-Does `providerVisibleTools` hide only gated placeholders, not usable info tools?
+Question: does `providerVisibleTools` hide only gated placeholders, not usable info tools?
 
-**It hides nothing at all today.** `providerVisibleTools()` returns
-`nonPlaceholderTools()` (`tools/registry.ts:981-988`), i.e. every entry of `TOOL_REGISTRY`
-whose `placeholder !== true`. No registry entry sets `placeholder: true` (source scan of
-`tools/registry/**` and `tools/livestock/**` returns zero matches), so
-`PLACEHOLDER_TOOL_NAMES` is empty and the filter is a no-op.
+## What works
 
-That means the named information tools are included, and so is everything else registered.
-The function is phase- and state-agnostic by design; the session narrows it later.
+- `src/farmbench/tools/registry.ts#providerVisibleTools` is `[...TOOL_REGISTRY, ...ALIAS_TOOL_ENTRIES].filter(isAgentAdmitted)`, with `isAgentAdmitted = placeholder !== true && agentSafe !== false` (source-verified, lines 905–919). It hides no usable info tool: none of the info tools is a placeholder.
+- It is not phase- or state-aware by design; its consumers are capability/evidence checks (`src/farmbench/validity/capabilities.ts` lines 245 and 307, `validity/evidence.ts` line 488, `validity/production-verifiers.ts` line 97).
+- The live enabling-tool name set is installed from it at module load (`installRegisteredToolNames(providerVisibleTools())`) and asserted non-empty.
 
-## Live callers
+## What is broken or missing
 
-- `validity/production-verifiers.ts:107-130` uses it as the *declared* tool set for
-  `capabilityEnforcementReport`.
-- Other callers use `nonPlaceholderTools` through `exportToolSchemas` and
-  `installRegisteredToolNames` (`tools/registry.ts:868`, `1052-1068`).
+- Nothing at this stage. Note that because it is not state-aware, it cannot be used to prove "everything declared is callable" - the session-level `availableTools` is the right authority.
 
-## Defect
+## Evidence
 
-`exportToolSchemas()` is *larger* than `providerVisibleTools()`: it adds the alias tools
-(`registry.ts:1064-1068`). `capabilityEnforcementReport` feeds
-`declaredTools = providerVisibleTools()` and `exposedTools = exportToolSchemas()` to
-`measureToolBoundary`, which requires exact set equality
-(`validity/capabilities.ts:283-296`, `305-343`). The seven aliases are "undeclared", so
-`declaredToolsOnly` is false and the produced security report has `pass: false`. A V9
-evidence section built from it would fail the release gate
-(`validity/gates.ts` V9, `validity/production-verifiers.ts:180-190`).
-
-This is source-derived from the sets, not a runtime observation: `ENV_TOOL_NAME_ALIASES`
-has six keys and `CONSULTATION_TOOL_ALIASES` one (`input-schema-fallbacks.ts:16-23`,
-`registry/consultation.ts:30-32`).
-
-**Runtime not re-probed.**
+- Source-verified: `registry.ts` lines 900–930.

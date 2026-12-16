@@ -1,43 +1,17 @@
-# Stage 5 - Transport welfare
+# Stage 5 — Transport welfare
 
-`transportWelfare`: does a poor welfare result change the sale outcome or only
-decorate it?
+Question: does `transportWelfare` change the sale outcome or only decorate it?
 
 ## What works
 
-- `transportWelfare` (`src/farmbench/engine/livestock-welfare.ts:331-390`)
-  derives `transportScore`, `shrinkPct`, `mortalityHead`, `welfareDelta`,
-  `violation` and `issues` from condition, hours, head and herd welfare.
-- In `sellLivestock` the result is live:
-  - `payoutMultiplier` scales net revenue (`registry-livestock.ts:2895-2910`),
-  - mortality removes animals and writes them off (`:2912-2980`),
-  - a violation records a welfare violation and a disposal care task
-    (`:2915-2920`, `:2972-2985`),
-  - transport condition/hours are caller-chosen with validation
-    (`:2868-2890`).
-- The receipt reports `transportScore`, `transportShrinkPct`,
-  `transportMortalityHead`, `welfareDelta` and `welfareViolation`
-  (`registry-livestock.ts:3020-3035`).
+- **source-verified** `transportWelfare` (`src/farmbench/engine/livestock-welfare.ts:328-370`) derives `transportScore` from condition and journey hours, then `shrinkPct`, `mortalityPct`, `mortalityHead` and a `payoutMultiplier` (condition × shrink × mortality, floored at 0.75).
+- **source-verified** The sale multiplies net revenue by `transport.payoutMultiplier` (`registry-livestock.ts:2900-2912`) and removes extra `mortalityHead` as dead animals with a write-off (`:2913-2985`), so welfare changes both cash and herd.
+- **source-verified** A transport welfare violation records a welfare violation on the herd (`:2910-2915`), and a critical transport score is a refusal in the processor path (`livestock-processing.ts`).
+- **source-verified** The condition and hours are caller inputs, but they are constrained to the published enum and non-negative hours, and a worse condition only reduces the payout.
 
-## What is broken or missing
+## What is broken
 
-- **`cull_livestock` hard-codes standard transport for 4 hours and ignores
-  caller transport args** (`src/farmbench/tools/registry/animal-care.ts:1010-1035`),
-  so the same welfare engine is not controllable on that outlet.
-- **Transport is a price discount, not a freight cost**: `careful` pays 1.02x
-  while transport expense is never charged (`livestock-welfare.ts:370-384`;
-  no freight posting in `sellLivestock`).
-- **The `issues` list is not returned** in the sale receipt (only the numeric
-  fields), so the agent cannot see "journey exceeds welfare limit".
-- **A critical transport result does not block the sale**: `violation` is
-  recorded but the sale proceeds if the multiplier stays ≥ 0.75
-  (`livestock-welfare.ts:378-384`; no refusal in `sellLivestock`).
+- **source-verified** The live-head sale does not refuse a critically poor transport score (unlike processing); it just applies the multiplier and mortality. An agent can therefore choose `poor` transport with no hard block.
+- **source-verified** `mortalityHead` is capped by the remaining herd but is not included in the caller's `head`; the agent may lose more animals than it chose to sell.
 
-## How to fix
-
-1. Let `cull_livestock` accept transport condition/hours or share the `sell`
-   implementation.
-2. Post freight as a real cost or document the multiplier as net-price.
-3. Return `transportIssues`.
-4. Refuse (or require an explicit override for) a journey above the published
-   welfare limit.
+Fix: refuse below the same transport welfare floor as processing, and report mortality head explicitly in the result (it is removed, but the result should name it).

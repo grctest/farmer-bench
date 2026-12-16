@@ -1,38 +1,17 @@
-# Stage 2 - Tool
+# Stage 2 — Tool
 
-Is `manageLivestockDepth` action=auction exposed and routed by the dispatcher?
+Question: is `manageLivestockDepth` action=auction exposed and routed by the dispatcher?
 
 ## What works
 
-- `manage_livestock` is a registered tool (`src/farmbench/tools/livestock/livestock.ts:92`)
-  whose handler falls through to `manageLivestockDepth`
-  (`src/farmbench/tools/livestock/registry-livestock.ts:416-419`).
-- The auction branch (`registry-livestock-depth.ts:268-470`) validates head,
-  inventory, the shared sale gate (standstill, quarantine, certificate,
-  withdrawal), cull-product lot holds, transport condition and hours.
-- On a sale it removes head and value, appends a sale movement with the buyer id
-  (`:437-460`), posts the net proceeds to cash and livestock sales with the book
-  value entries (`:461-480`), and returns the full settlement breakdown
-  (`:482-510`).
-- Caller price-like arguments (`reserveCentsPerHead`, `commissionBps`,
-  `yardageCentsPerHead`, `shrinkPct`, `bidSpreadFraction`) are echoed as
-  `ignoredArgs` (`:371-380`, `:500-503`).
+- **source-verified** The auction action is handled in `src/farmbench/tools/livestock/registry-livestock-depth.ts:269-520` under the `manage_livestock` tool (depth actions), which is part of the livestock tool grid consumed by the dispatcher.
+- **source-verified** It validates head (positive integer, <= herd head), runs `livestockSaleGate` with `allowImmatureLiveSale: true` and returns coded refusals with enabling tools and withdrawal causes (`:275-320`).
+- **source-verified** It reads transport condition/hours, welfare, standing-derived bid spread, fee schedule and seeded draws from state (`:340-420`).
+- **source-verified** On success it removes head and book value, appends a sale movement and posts the auction ledger entry (`:433-500`).
 
-## What is broken or missing
+## What is missing for an agent
 
-- **Not in the tool description** (see `01-orientation.md`), so reachability
-  depends on the agent guessing the action string.
-- **No `enablingTool` on `AUCTION_UNSOLD`** (`registry-livestock-depth.ts:431-435`).
-- **No buyer standing or reputation update**: the sale appends a movement with
-  `counterpartyId` (`:445`) but never calls `recordBuyerSale`, so the auction
-  buyer's standing is not moved even though a real sale happened.
-- **Head is removed with status `sold` before the ledger posting**; if the
-  ledger throws (e.g. unsafe amounts) the head is already gone in the local
-  value, though the function returns no state on throw. Low risk but not atomic.
+- **source-verified** The action is one of many under `manage_livestock`, so the tool description must be read carefully; there is no dedicated `auction_livestock` tool with its own schema.
+- **source-verified** The result does not include an enabling tool on `AUCTION_UNSOLD` (stage 6).
 
-## How to fix
-
-1. Document the action in the tool description and schema.
-2. Add `enablingTool: 'get_auction_quote'` to `AUCTION_UNSOLD`.
-3. Record the auction sale in the counterparty reputation authority.
-4. Compute the ledger before mutating herd state, or wrap in a transaction.
+Fix: expose a dedicated auction action schema or document the depth action in the guide.

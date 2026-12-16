@@ -1,15 +1,11 @@
-# Findings and fixes
+# Findings and fixes - forage/hay enterprise farmer
 
-Counts: Critical 0, High 0 open, Medium 0, Low 1.
+Source-only audit; no runtime probe. F23-01 is treated as resolved per the prompt.
 
-## F23-A - Low - Night spoilage reduces inventory without posting a ledger loss
+## F23-A (Low) - Night spoilage consumes inventory without a ledger loss
 
-- **Evidence (source-verified):** `src/farmbench/engine/forage.ts#advanceForageNight` - ordinary spoilage computes `lossKg` and calls `consumeInventoryQuantity(inventory, held.id, lossKg)` (`:727-729`) with no ledger entry, while the spontaneous-combustion branch on the same lot posts `losses` debit / `inventory` credit (`:762-781`).
-- **Impact:** the physical lot and its value fall while the `inventory` ledger account keeps the lost value, so the ledger stops being the inventory authority; any read that trusts the ledger account (borrowing base, balance sheet) overstates the asset. NAV reads lots, so the score itself is not inflated.
-- **Exact fix:** in the spoilage branch of `advanceForageNight`, when `lossKg > 0`, post `losses` debit / `inventory` credit for `lossKg x lot.valueCentsPerKg` (mirroring the combustion posting) before/after consuming the quantity.
-- **Positive regression:** Hold a lot for one Night with a positive spoilage rate -> inventory quantity falls by `lossKg` and a balanced `losses`/`inventory` entry for the same value is posted once.
-- **Negative regression:** No spoilage (loss rate 0 or depleted lot) -> no ledger entry; a combustion Night still posts its own single entry, not two.
-
-## Carried-forward item now verified resolved
-
-- **F23-01 (prior High):** `sell_forage` certification coverage now prefers the lot's persisted `storageQuality.cropId` and echoes a conflicting caller `cropId` in `ignoredArgs` (`src/farmbench/tools/registry/markets.ts:829-852`). Source-verified resolved; the prompt's "still open" note no longer matches current source.
+- Claim (source-verified): in `advanceForageNight` (`src/farmbench/engine/forage.ts:773`), the ordinary spoilage path computes `lossKg` and calls `consumeInventoryQuantity` on the bound lot (`:48-49` of the function body) but posts no ledger entry. Only the combustion branch posts a balanced `losses`/`inventory` entry (`:65-98`).
+- Effect: inventory shrinks while the books (and therefore NAV) carry the spoiled value - a silent overstatement that grows over a year of storage.
+- Fix: in the spoilage branch, post `losses` debit / `inventory` credit for `lossKg * lot.valueCentsPerKg` through `postLedgerEntry`, mirroring the combustion branch, and update `finance` from the ledger.
+- Positive regression: a spoiled storage lot reduces both inventory quantity and inventory book value by the same cents.
+- Negative regression: a clean, dry storage Night makes no posting and leaves the lot byte-identical.

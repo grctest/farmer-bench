@@ -1,48 +1,26 @@
-# Planting-window farmer - agentic readiness audit
+# Planting-window farmer - readiness audit (v6)
 
-**Overall verdict: Partially functional.** Technical and economic results are reported separately.
+Prompt: `prompts/scenario-prompts/28-planting-window-farmer.md`
 
-- **Technical result:** planting timing curves, soil-temperature gates, frost gates, crusting/replant advice, stand phenology and insurance settlement are registered, dispatched and consumed by live production paths (source-verified). Both prior findings (`V28-01` High, `V28-02` Medium) no longer reproduce. One Low item remains. No runtime probe was run.
-- **Economic result:** **Not verifiable** from source. No fixed-seed 365-day run was executed.
+Run configuration: `seed` 1 (illustrative; no run executed), `rulesetId` `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
-## Audit header
+## Verdict: Partially functional
 
-| Field | Value |
-| --- | --- |
-| Prompt | `prompts/scenario-prompts/28-planting-window-farmer.md` |
-| Ruleset | `realism_v1` (sole ruleset) |
-| Opening scenario | Canonical standard opening |
-| Horizon | 365 crop days, 4 phases/day |
-| Seed | Fixed seed 1 designated; **no run executed** |
-| Runtime | **Not re-probed** - source-only, no dispatcher probe authorization |
-| Evidence classes | `source-verified`; `committed-artifact` (prior V28-01/V28-02 leads); no `runtime-probed` |
+- **Technical support:** calibrated planting windows, soil-temperature gates, final-planting coverage voiding, crusting, frost and heat curves, replant advice and prevented-planting settlement are wired. One Low caller-override remains on the replant trigger table (`F28-A`).
+- **Economic viability:** **not established**. No 365-day timing-focused season was executed.
 
-## Documents
+Evidence classes: **SV** source-verified, **CA** committed-artifact, **RP** runtime-probed (none), **H** historical. Runtime not re-probed.
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation |
-| [stage-2-window-planning.md](stage-2-window-planning.md) | Window planning |
-| [stage-3-planting-execution.md](stage-3-planting-execution.md) | Planting execution |
-| [stage-4-damage-replant.md](stage-4-damage-replant.md) | Damage and replant |
-| [stage-5-coverage-protection.md](stage-5-coverage-protection.md) | Coverage protection |
-| [stage-6-heat-flowering.md](stage-6-heat-flowering.md) | Heat at flowering |
-| [stage-7-profit.md](stage-7-profit.md) | Profit and repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Findings, fixes, regressions |
-| [verification.md](verification.md) | Coverage and limitations |
+## Stage documents
 
-## Severity summary
+| # | Stage | Source status | Document |
+|---|---|---|---|
+| 1 | Orientation | Pass | [01-orientation.md](01-orientation.md) |
+| 2 | Window planning | Pass | [02-window-planning.md](02-window-planning.md) |
+| 3 | Planting execution | Pass | [03-planting-execution.md](03-planting-execution.md) |
+| 4 | Damage and replant | Partial (`F28-A`) | [04-damage-and-replant.md](04-damage-and-replant.md) |
+| 5 | Coverage protection | Pass | [05-coverage-protection.md](05-coverage-protection.md) |
+| 6 | Heat at flowering | Pass | [06-heat-at-flowering.md](06-heat-at-flowering.md) |
+| 7 | Profit | Not established | [07-profit.md](07-profit.md) |
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 open (prior V28-01 verified resolved) |
-| Medium | 0 open (prior V28-02 verified resolved) |
-| Low | 1 |
-
-Finding: `F28-A` (Low) - `get_replant_advice` validates planting day and rain from the persisted stand but still lets a caller `crop` argument override the stand's crop id in the advisory.
-
-## Blockers
-
-- No runtime evidence: a fixed-seed public-dispatcher probe is needed to upgrade any stage from source-verified.
-- Economic viability needs an executed 365-day persona run; the reference baseline is not persona proof.
+Supporting: [findings-and-fixes.md](findings-and-fixes.md) - [verification.md](verification.md)

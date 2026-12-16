@@ -1,40 +1,31 @@
-# Findings and fixes - 50 machine-age-condition farmer
+# Findings and fixes - machine age and condition
 
-| id | Severity | Title |
-|---|---|---|
-| FB-50-01 | Medium | Opening-fleet NAV re-bases to the haircut quote on first condition write, so repair spend is not recovered |
-| FB-50-02 | Low | Two different age/hours depreciation authorities for the same machine |
-| FB-50-03 | Low | `sell_machine` ignores caller price keys instead of rejecting them |
+Severity: Critical / High / Medium / Low. Every finding cites a file/symbol pair and caller chain. No runtime probe was executed; probe convention `--seed 1`.
 
----
+## Medium
 
-## FB-50-01 - Medium - Opening-fleet NAV re-bases to the haircut quote on first condition write, so repair spend is not recovered
+### F50-1 - NAV condition writes use the hours age proxy while sale quotes use calendar age
+- `src/farmbench/engine/machinery.ts#withRecomputedResale` (`:539-552`) calls `realisticResaleValueCents(machine, bounded)` with no `asOf`, so `machineAgeYears(engineHours)` (hours/1000) sets the age factor.
+- Callers without `asOf`: `#applyMachineWear` (`:281`), `#repairMachine` (`:450`), the shop completion path.
+- Callers with `asOf`: `#machineSaleQuoteCents` (`:1889-1894`), `src/farmbench/engine/observe-views.ts:1883`, machinery status `:1606`.
+- Effect: for an old, low-hour machine, NAV (hours age) exceeds the sale quote (calendar age); a repair can raise NAV more than it raises realizable cash. Documented but unrepaired in `lat.md/scoring.md`.
+- Fix: pass `state.clock` (or an `asOf`) through every condition write; `withRecomputedResale(machine, condition, clock)`.
 
-- **Evidence class:** source-verified; the underlying NAV-vs-quote split is disclosed in `lat.md/scoring.md`.
-- **Where:** opening fleet stamps catalog-anchor resale without hours/age/haircut (`src/farmbench/engine/scenario.ts:601-640`); every condition write goes through `withRecomputedResale` (`src/farmbench/engine/machinery.ts:594-608`), which calls `realisticResaleValueCents` (`machinery.ts:618-640` -> `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` 127-150); repair uses it (`machinery.ts:501-513`); NAV reads the stored field (`src/farmbench/engine/scoring.ts:814-817`).
-- **Why:** the first wear or repair on an opening machine replaces the anchor resale with `full x condition x hoursAgeFactor x 0.75`. Even a repair that raises condition can lower the stored resale, so the repair cost is not recovered in NAV and can be doubly lost. Prompt 50 explicitly asks whether repairs compound NAV; on opening stock the answer is "not reliably, and the first write can reduce it".
-- **Exact fix:** at scenario build, stamp `resaleValueCents` through the same `realisticResaleValueCents(machine, condition, clock)` basis (keeping the catalog anchor as `fullConditionValueCents`), so the first condition write is continuous. Alternatively price the NAV machinery bucket with the as-of quote. Add a test that a repair's NAV delta equals `newResale - oldResale - repairCost`.
-- **Positive regression scenario:** repairing an opening machine changes NAV only by the condition gain minus the cost, and the machine's resale before/after is continuous.
-- **Negative regression scenario:** a machine already on the realistic basis keeps the same value across a no-op write.
+## Low
 
----
+### F50-2 - Opening-fleet resale invariant is one-sided
+- `src/farmbench/engine/scenario.ts:625-640` throws only when `resaleValueCents > row.resale_value_cents`; zero or negative resale passes.
+- Fix: assert the persisted resale equals `realisticResaleValueCents(machine, machine.condition, clock)` (and is > 0).
 
-## FB-50-02 - Low - Two different age/hours depreciation authorities for the same machine
+### F50-3 - Stale doc statement about the opening resale basis
+- `lat.md/scoring.md` says the opening fleet's recorded resale is "un-haircut"; source `scenario.ts:598-618` persists it through `withRecomputedResale`, i.e. condition-scaled × hours/age × 0.75 haircut.
+- Fix: correct the doc or, if un-haircut is intended, remove the appraisal from the opening write - but that would move every opening hash.
 
-- **Evidence class:** source-verified.
-- **Where:** auction factors `hoursFactor = 1/(1+h/4000)` and `ageFactor = max(0.4, 1 - age*0.04)` (`src/farmbench/engine/machinery.ts:2055-2070`, constants 1898-1913) versus `appraisalResaleCents` `wear = min(0.6,h/5000)`, `aging = min(0.4,age*0.05)` plus 25% haircut (`src/farmbench/engine/transaction-friction.ts:127-150`; `machinery.ts:618-640`).
-- **Why:** the same machine has two different depreciated values depending on outlet, on top of the haircut difference. An agent cannot build one mental model of age/condition -> value, and calibration claims differ by path.
-- **Exact fix:** extract one depreciation function (hours and age -> factor) in `transaction-friction.ts` and consume it from both `appraisalResaleCents` and `auctionRealisedGrossCents`.
-- **Positive regression scenario:** both outlets agree on the hours/age factor, differing only by the documented haircut.
-- **Negative regression scenario:** the auction noise and reserve behavior are unchanged.
+## Passing checks (no finding)
 
----
-
-## FB-50-03 - Low - `sell_machine` ignores caller price keys instead of rejecting them
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/machinery.ts#sell_machine` (1485-1488, 1618-1620), `IGNORED_SELL_MACHINE_PRICE_KEYS` (637-652).
-- **Why:** supplied price keys return `OK` with only an echo; an agent may believe its price was used.
-- **Exact fix:** return a typed `INVALID_ARGUMENT` or `IGNORED_ARGUMENT` warning when any ignored price key is present.
-- **Positive regression scenario:** a supplied price yields the warning and unchanged engine proceeds.
-- **Negative regression scenario:** no price key keeps the current payload.
+- `machineAgeYears` has live valuation callers, not display-only (`machinery.ts:569`, `:1971`; via `machineAgeYearsAt`).
+- `AUCTION_AGE_DEPRECIATION_PER_YEAR` reduces settled auction gross (`machinery.ts:1971-1975`).
+- `fullConditionValueCents` is a stable stamped basis (hours-independent) used by sale, repair and auction quotes.
+- `USED_MACHINE_CONDITION` is applied on used purchase/replay paths (`machinery.ts` tool `:947`, `:1177-1201`).
+- `collectRawSums` machinery bucket uses condition-scaled `resaleValueCents`, not purchase cost (`scoring.ts:780-783`).
+- Repairs post real cash and recompute resale atomically (`machinery-repair.ts:320-370`).

@@ -1,20 +1,22 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Are inventory, daily need, cover, deficiency flags, BCS trend and copper band visible without implying a diagnosis the engine cannot make?
+Verdict: **fully functional**
+Evidence: source-verified.
 
-Evidence class: **source-verified**. Runtime **not re-probed**.
+## Question
+Do `assess_mineral_status`, `get_herd_status`, `get_welfare_report` and `track_condition` show inventory, daily need, cover, deficiency flags, BCS trend and copper band without implying a diagnosis the engine cannot make?
 
 ## Trace
 
-| Gate | Public tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Mineral status | `assess_mineral_status` | `w3-read-tools.ts#w3ReadToolEntries` order 2.01, domain `observe`, phase `*`, read-only | inline | none | - | reads `herd.minerals` | inventory kg, days since supplement, deficiency flags, deficient, daily need | none | `src/farmbench/engine/livestock-nutrition.ts#mineralStatus` | source-verified |
-| Balance report | same tool | same | `mineralBalanceReport` | none | - | same | balance readout | none | `#mineralBalanceReport` | source-verified |
-| Herd status | `get_herd_status` | `foundation.ts` order 1 | herd view | none | - | condition, health, minerals | BCS trend, minerals | none | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` | source-verified |
-| Welfare | `get_welfare_report` | `animal-care.ts#animalCareToolEntries` order 91 | inline | none | - | reads herd welfare inputs | welfare score and reasons | none | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | source-verified |
-| Condition | `track_condition` | `animal-care.ts` order ~92 | inline | none | - | reads/records BCS | BCS trend | none | same, `src/farmbench/engine/livestock-depth.ts#bodyConditionScore`, `#bcsTrend` | source-verified |
-| Copper band | `assess_copper_risk herdId productId quantityKg` | `w3ReadToolEntries` order 2.02, read-only | `assessCopperPoisoning` | none | - | species/head from state | `assessment` with band/severity/dose, `provisional: true`, `enablingTool` | none | `src/farmbench/engine/livestock-nutrition.ts#assessCopperRisk`, `#assessCopperPoisoning` | source-verified |
+| Element | Value |
+|---|---|
+| Public tools | `assess_mineral_status` (`src/farmbench/tools/registry/w3-read-tools.ts:494`), `assess_copper_risk` (`w3-read-tools.ts:545`), `get_herd_status` (`foundation.ts:282`), `get_welfare_report`, `track_condition` (`animal-care.ts:902`) |
+| Engine | `src/farmbench/engine/livestock-nutrition.ts#mineralStatus` (215), `#mineralBalanceReport` (348), `#assessCopperRisk` (675) |
+| Persisted state | `herd.minerals` inventory and deficiency flags, condition history |
+| Observation | mineral status block in herd status; copper risk band is explicitly `provisional: true` |
+| Ledger/NAV | read-only |
+| Invariant | `assertLivestock` |
+| Evidence class | source-verified |
 
-## Assessment
-
-All reads exist and are state-derived; `assess_copper_risk` is explicitly a dry run (`mutatesState: false`) with a provisional basis, so it does not imply a diagnosis. No finding at this stage.
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass (provisional labelled); Observable pass; Settled n/a; Repeatable pass.

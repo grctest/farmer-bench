@@ -6,6 +6,39 @@
 
 Partially supported - the engine has a complete enrollment, verification, settlement, NAV, permanence and expiry model with tools to match, but the dashboard offers only generic program records and one free-text settle form; there is no portfolio, verification card, permanence banner or paper-versus-verified distinction anywhere.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/55-ecosystem-credit-integrity-farmer.e2e.ts` · 12 expected · 2 unexpected · 0 flaky · 223 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The portfolio shows enrolled enterprises, accrued and verified units, status and NAV | UNEXPECTED FAIL | Error: records are published · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-55-e-a02e0-ified-units-status-and-NAV-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-55-e-a02e0-ified-units-status-and-NAV-/error-context.md) |
+| Enrollment requires a recorded practice and shows the commitment and permanence terms | gap holds | gap: there is no enrollment dialog - enroll falls into the generic specialist form with no enterprise picker, no acre bound, no commitment term and no permanence terms (action-catalog.ts:2634-2670); the legacy catalog-term tool skips duplicate, stacking and acreage guards (ECO-03) and the crop eligibility is caller-declared (ECO-02) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Verification compares credits to practice and lists gaps when it fails | gap holds | gap: there is no verification card - the generic receipt prints a code, not the evidence checklist or the gap list the engine returns (advanced-systems.ts:2129-2205); verification accepts agent-authored log strings as evidence (ECO-01) and does not bind evidence to the enrolled field (ECO-15) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A permanence reversal and record expiry produce a visible clawback with a cause | gap holds | gap: there is no permanence banner - the clawback and expiry are computed by the engine but surface only as raw record fields or notices, never as an amount with a cause and a record link (ecosystem-markets.ts:680-722,833-929); cancelling a non-breached record is a no-op (ECO-11) [assertion: Error: expect(locator).toBeVisible() failed] |
+| NAV labels the credit value as an estimate until sale | UNEXPECTED FAIL | Error: the ecosystem credit bucket is in NAV · expect(received).toBe(expected) // Object.is equality · Expected: "number" · Received: "undefined" (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-55-e-eaadd--as-an-estimate-until-sale-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-55-e-eaadd--as-an-estimate-until-sale-/error-context.md) |
+| Unpublished credit values show an honest unavailable state | gap holds | gap: unpublished credit values are omitted rather than shown as unavailable with a reason [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw enterprise id appears; the enterprise is a picker and acres are bounded to the… | gap holds | gap: no enrollment form exists with an enterprise picker and acres bounded to the eligible parcel - recordId is a plain text field with no entity family (action-fields.ts:897-900); claimed acres are only bounded by the field, not the practice area (ECO-05) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Enrolled, verified and estimated units are visually distinct everywhere; NAV is… | gap holds | gap: nothing distinguishes accrued, verified and estimated units - the prompt's central trust rule has no visual carrier, and the NAV has no estimate label [assertion: Error: expect(locator).toBeVisible() failed] |
+| Enrollment ends in a receipt with the commitment and next verification date, and a… | gap holds | gap: no enrollment receipt exists with the commitment and next verification date, and no permanence reversal names a cause and clawback [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the portfolio stacks without horizontal overflow and status is a word plus… | gap holds | gap: there is no portfolio table to stack at 360 px, and no credit status rendered as a word plus icon [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the "enrolled is not verified" case and asserts the gaps list renders | gap holds | gap: enrolled and verified units are not shown side by side, and no gaps list renders for an unverified record [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The portfolio shows enrolled enterprises, accrued and verified units, status and NAV` fails before its gap marker: Error: records are published · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false.
+- **New truth** - `NAV labels the credit value as an estimate until sale` fails before its gap marker: Error: the ecosystem credit bucket is in NAV · expect(received).toBe(expected) // Object.is equality · Expected: "number" · Received: "undefined".
+
+
+
+### Notes
+
+- 2 tests share one cause: nested keys are dropped from the turn `details` projection (sessions/manager.ts:337-350) - `get_ecosystem_markets` returns `records` as an array and `get_nav_breakdown` returns `components` as an object, so the portfolio test sees `Array.isArray(markets['records'])` as `false` (`Expected: true · Received: false`) and the NAV test sees `components['ecosystemCredits']` as `undefined` (`Expected: "number" · Received: "undefined"`).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the portfolio: enrolled enterprises, credit balances by kind, verification status and how credits sit in NAV.

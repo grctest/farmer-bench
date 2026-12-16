@@ -1,53 +1,34 @@
-# Power export meter - individual-entity readiness audit
+# power export meter (power_export_meter) - entity readiness audit
 
-**Entity:** the grid-export meter as financial state (`extendedSystems.power`), fed by solar/wind settlement.
-**Prompt:** `prompts/plan-prompt/energy-04-power-export-meter.md`
-**Repo:** `/workspace/farmer-bench` (TypeScript under `src/farmbench`).
-**Evidence base:** current source, `lat.md/` design docs, committed tests as artifacts. No runtime probe was authorised or performed; runtime behaviour is "not re-probed".
+**Overall verdict: Partially functional**
 
-**Persona record (declared, not executed):** seed `export-audit-0`, ruleset `standard`, opening scenario `standard` with one converted solar site, horizon 365 days plus a second year. The agent reads the meter, checks the 50% share and 8c/kWh price, settles once through `sell_power_export`/`settle_power_export` and verifies the receivable and observation. Recorded for reproducibility only.
+| Result | Summary |
+|---|---|
+| Technical support | Meter crediting from site settlement, the 8c/kWh quote, once-only settlement, lien gate, grid-down refusal and status disclosure are source-wired; the export receivable is not priced into NAV and has no settlement prompt or deadline. |
+| Economic viability | Not established: metered kWh x 0.5 x 8c/kWh was never reconciled against posted cash for a season. |
 
-## Overall verdict
+One financial entity: the power export meter (`POWER_EXPORT_CENTS_PER_KWH` 8, `POWER_BUY_CENTS_PER_KWH` 8, `ENERGY_GRID_EXPORT_SHARE` 0.5). Solar/wind sites are in scope only as the upstream source of metered kWh; there is no purchasable meter asset. Prompt stages 1-9 map onto the 10-stage energy skeleton. No runtime probe was performed.
 
-**Partially functional.**
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Medium 2.
 
-The meter is real financial state: only the energy settlement credits it, only the export tools settle it, the price comes from the engine tariff (default 8c/kWh), the once key is ledger truth, the grid-down path refuses without touching cash or the meter, and the lien gate applies. It is not fully functional because the receivable is not priced into NAV, there is no settlement prompt or deadline, and the quote is published as payable even while the grid is down.
+## Stage index
 
-- **Technical support:** **Partially functional.** Crediting, pricing, once-only posting and the outage gate hold; the receivable lifecycle and NAV inclusion are incomplete.
-- **Economic viability:** N/A as an entity - the meter has no capital cost. The cash it releases is `meterKwh x tariff`; at 8c/kWh a 10,000 kWh balance is 80,000c. Arithmetic only.
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity and economics](01-identity-economics.md) | Fully functional |
+| 2 | [Field conversion and structure](02-field-conversion-structure.md) | Fully functional |
+| 3 | [Generation physics](03-generation-physics.md) | Fully functional |
+| 4 | [Weather dependence](04-weather-dependence.md) | Fully functional |
+| 5 | [Contract settlement](05-contract-settlement.md) | Fully functional |
+| 6 | [Export meter and power](06-export-meter-power.md) | Partially functional |
+| 7 | [NAV, decommission and resale](07-nav-decommission-resale.md) | Partially functional |
+| 8 | [Observation and alerts](08-observation-alerts.md) | Fully functional |
+| 9 | [Failure modes and recovery](09-failure-recovery.md) | Fully functional |
+| 10 | [Profit, invariants and repeatability](10-profit-repeatability.md) | Not verifiable |
 
-## Severity counts
+## Companion documents
 
-**Critical 0 / High 0 / Medium 2 / Low 4** (6 findings; see `findings-and-fixes.md`).
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-## Stage matrix
 
-| # | Stage | Verdict | Evidence class |
-|---|---|---|---|
-| 1 | Identity and metering authority | Fully functional | source-verified |
-| 2 | Meter crediting from upstream site | Fully functional | source-verified |
-| 3 | Quote and price authority | Fully functional | source-verified |
-| 4 | Settlement and once-only posting | Fully functional | source-verified |
-| 5 | Enabling tools and phase gates | Fully functional | source-verified |
-| 6 | Outage and grid interaction | Fully functional | source-verified |
-| 7 | Observation and alerts | Partially functional | source-verified |
-| 8 | Failure modes and recovery | Fully functional | source-verified |
-| 9 | Profit, invariants and repeatability | Partially functional | source-verified |
-
-## Findings (summary)
-
-1. **EN-PE-01 (Medium)** - the export receivable (`exportMeterKwh x tariff`) is not priced into NAV: `computeNav` has no bucket for the meter, so an unsettled balance is worth zero at scoring even though it is guaranteed cash when the grid returns.
-2. **EN-PE-02 (Medium)** - nothing prompts settlement: no Night caller, no deadline/alert, and the balance can stand for a whole run; `settlementDueDay` is a label with no enforcement.
-3. **EN-PE-03 (Low)** - `powerExportQuoteCents` publishes `creditCents` while the grid is down, but `settlePowerExport` refuses it; `get_power_status` shows the quote without marking it unsettleable.
-4. **EN-PE-04 (Low)** - the canonical and alias tools return different codes for the same empty-meter state (`NO_POWER_EXPORT` vs `NOTHING_TO_SETTLE`), and the canonical code does not name the meter as empty.
-5. **EN-PE-05 (Low)** - `get_power_status` reports `lastExportDay` but not `lastExportYearIndex`, so a year-boundary history read is ambiguous; it also advertises the alias rather than the canonical tool.
-6. **EN-PE-06 (Low)** - `catalogPowerPrices` accepts a catalog that no production caller supplies, so the "catalog-backed" tariff is always the two defaults; the meter's tariff cannot diverge from 8c today, which also means the below/above-floor price counterfactual can only be exercised by an engine caller.
-
-Re-derived as **resolved**: double-credit, grid-down export and lien-release gates hold in current source; caller kWh/price are echoed and the quote reads the state meter.
-
-## Files
-
-- `README.md`
-- `stage-01-identity-and-metering-authority.md` ... `stage-09-profit-invariants-repeatability.md`
-- `findings-and-fixes.md`
-- `verification.md`

@@ -1,39 +1,27 @@
 # Findings and fixes
 
-All findings are **source-verified** against current `src/farmbench`. Runtime behaviour **not re-probed**. Severity per the prompt rubric.
+## SP-1 (prior High) — High — `mortality_pickup` is a paid no-op
+- **Owner:** `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (line 531, `.with('mortality_pickup', () => undefined)`), `#SPECIES_CHORES.mortality_pickup` (1,200 cents).
+- **Evidence (source-verified):** the branch returns `undefined`, so no dead rows are retired and no disposal clock is cleared, yet the shared tail posts `labor`/`cash` for `profile.costCents` and stamps the chore.
+- **Impact:** an advertised chore takes money and does nothing; an agent relying on it to clear deadstock is worse off than doing nothing.
+- **Fix:** implement the branch - retire dead individual rows and clear the shared disposal duty/clock exactly as `husbandry_task task=dispose` does (reuse `recordDisposalCareTask`/`pairedDisposalClear`), or remove the chore from `SPECIES_CHORES` if disposal is meant to live only on the husbandry/predation tools. Charge only on a real effect.
+- **Positive regression:** a herd with an undisposed death → `mortality_pickup` clears the clock and the deadstock sale gate.
+- **Negative regression:** no dead stock → refuse with a specific code and post nothing.
 
-## F1 - High - `mortality_pickup` is a paid no-op
+## SP-2 (prior Medium) — Medium — Chore intervals are advisory
+- **Owner:** `#performSpeciesChore` (repeat guard only checks the same tick/day).
+- **Evidence (source-verified):** `intervalDays` is published but not compared with `lastChore*` stamps, so `hoof_check` can be run daily, each time paying and adding health.
+- **Fix:** refuse a chore before `lastChoreDay + intervalDays` (with an explicit override if intended), or document the free-will rule and drop `healthDelta` on repeats.
+- **Positive regression:** second `hoof_check` within 60 days is refused.
+- **Negative regression:** after 60 days it succeeds.
 
-- Evidence: `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES.mortality_pickup` advertises "Collect and dispose of mortalities" at 1,200 cents; `#performSpeciesChore` has no `mortality_pickup` branch (the only references are the species-exemption and once-per-day guards), so the call pays the labour/cash ledger and writes `speciesDetail.lastChore*` only.
-- Impact: the agent pays cash, and dead stock, care neglect and `DEADSTOCK_NOT_SALEABLE` are unchanged - materially misleading.
-- Fix: route the chore through `recordCareTask(..., 'dispose')` plus the dead-individual retirement used by `husbandry_task task=dispose`, require dead stock (or a stale carcass) to exist, and keep the once-per-day guard.
-- Positive regression: after `mortality_pickup` on a herd with a death, the disposal clock clears and the deadstock sale gate opens.
-- Negative regression: with no dead stock the call returns `PRECONDITION_FAILED` and posts no cost.
+## SP-3 (prior Low) — Low — Egg warm-storage haircut unreachable for minted lots
+- **Owner:** `#SPECIES_CHORES.collect_eggs` label, `#advanceSpeciesChoresNight` cold-chain block, `EGG_SAFE_STORAGE_TEMP_C`/`EGG_WARM_HAIRCUT_DAYS`.
+- **Evidence (source-verified):** the label now describes a graded, origin-stamped lot (the older "counting only" wording is gone), but lots minted without `holdingTempC` cannot be judged warm, so the haircut/spoil path does not apply to them.
+- **Fix:** stamp `holdingTempC` when the lot is minted (or treat absent as ambient and apply the haircut).
+- **Positive regression:** an egg lot minted at ambient is haircut after 7 warm days and spoiled after 14.
+- **Negative regression:** a 7 °C lot stays unpenalized.
 
-## F2 - Medium - Chore intervals are advisory at execution
-
-- Evidence: `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` guards only the same phase tick (`lastChoreId` + year/day/phase); `intervalDays` is read only by `#speciesChoreAlerts` and `#advanceSpeciesChoresNight`.
-- Impact: a chore can be repeated every phase, stacking health deltas and clearing neglect faster than the published routine, cash permitting.
-- Fix: reject when `choreOrdinal(now) < lastChoreOrdinal(detail, choreId) + profile.intervalDays` (keeping `mortality_pickup`'s once-per-day rule).
-- Positive regression: a second `parasite_check` on the same day returns `PRECONDITION_FAILED` without charge.
-- Negative regression: the same chore after the interval succeeds.
-
-## F3 - Low - `collect_eggs` description contradicts the handler
-
-- Evidence: `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries` describes "collect_eggs (counting only, no saleable lot)", while `performSpeciesChore` mints `EGG-CHORE-...` with `valueCents: dozens * EGG_CENTS_PER_DOZEN`.
-- Fix: update the description to match (graded origin-stamped lot).
-- Positive regression: description and result agree; negative regression: no change in behaviour.
-
-## F4 - Low - Egg warm-storage haircut is unreachable for unplaced lots
-
-- Evidence: `src/farmbench/engine/species-husbandry.ts#advanceSpeciesChoresNight` reads `stored.holdingTempC ?? EGG_SAFE_STORAGE_TEMP_C`; `performSpeciesChore` mints egg lots with only `storedYearIndex`/`storedDay`.
-- Fix: stamp the holding temperature at collection (or remove the warm branch).
-- Positive regression: eggs held at 15 C step the grade down at 7 days.
-- Negative regression: cool-stored eggs keep their grade until the 21-day stale step.
-
-## Prior-finding status
-
-| Prior id | Claim | Current status |
-| --- | --- | --- |
-| F1 (prior, High) | Walk writes a `guardian_dog` control filtered by `predationRisk` | **Not reproducible**: no control is written; `assignedGuardianReduction` consumes the walk stamp. |
-| - | `advanceSpeciesChoresNight` live caller | **Present**: `src/farmbench/engine/labor-system.ts` line 561. |
+## Resolved / not reproduced (re-verified)
+- The prior walk finding is not reproducible: `performSpeciesChore` writes no guardian_dog control, and `assignedGuardianReduction` consumes the persisted walk stamp.
+- `advanceSpeciesChoresNight` has a live caller in `src/farmbench/engine/labor-system.ts#runNightDomainPasses` (line 548).

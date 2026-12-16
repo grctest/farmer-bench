@@ -1,36 +1,16 @@
-# Stage 6 - Booking-fee fallback: does misalignment collapse settlement?
+# Stage 6 - Booking-fee fallback
 
-Verdict: **WORKS** for crop-window contracts; **PARTIAL** for the calendar fallback.
+## What works (source-verified)
 
-## Evidence
+- `POLLINATION_BOOKING_FEE_SHARE = 0.25` in `src/farmbench/engine/apiary-booking-fee.ts`, re-exported through `bees.ts`, is applied when no colony is fulfilled: `round(feePerHive * colonyIds.length * 0.25)` with kind `booking`.
+- The invariant recomputes a settled contract's cents from its persisted kind and fee factor, so the fallback cannot drift between settlement and validation.
+- Deposit, refund and settlement each use separate once-keys on the offer identity, and `pollinationDepositPostedCents` reads the posted advance back from the journal.
 
-- `POLLINATION_BOOKING_FEE_SHARE = 0.25` (`apiary-booking-fee.ts` 4), re-exported
-  from `bees.ts` (473).
-- With zero delivered colonies the settlement is the 25% booking fee
-  (`bees.ts` 1762-1771), with kind `booking`; the acceptance deposit is exactly
-  that share (`registry-apiary-contracts.ts` 467-469), so the final night
-  payable is usually zero and the beekeeper keeps the deposit already received.
-- `lat.md/livestock.md#Pollination booking-fee fallback` documents the same
-  rule and says the invariant re-derives `settlementCents` from the kind and
-  fee factor.
+## Gaps for an agent
 
-## What is broken for an agent
-
-1. The calendar fallback offer has no `fieldId`
-   (`registry-apiary-contracts.ts` 194-207). At acceptance no seams are written
-   (`508-519` skip when `offer.fieldId === undefined`), so delivery is judged
-   against `contract.fieldId ?? a colony seam field` (`1700-1706`). If the hives
-   are unseamed, no colony can ever be delivered and the contract always
-   settles at the booking fee, even in a perfect season. See F38-08.
-2. The fallback offer is unacceptable while today is inside the nectar season
-   (F38-07), so the only acceptable fallback is the pre-season or next-year
-   one.
-3. The 25% deposit is kept even when the computed delivery settlement is below
-   it (F38-06).
+- The fallback is a quarter of the fee for zero delivered service - a windfall when the agent intentionally books and does nothing. That is the documented design ("the contract was signed and the beekeeper held the slots"), but it creates an incentive to book speculative offers (and with the no-stand fallback in stage 2, a guaranteed 25% for no work) (Medium).
+- No consequence (standing, buyer reputation) attaches to a booking-only settlement (Low).
 
 ## Fix
 
-- For a fallback contract, judge delivery by bloom-calendar overlap on the
-  hives' actual forage fields (or require the agent to name a field at
-  acceptance), and return the full/partial fee when service was real
-  (F38-08).
+Pay the booking share only when the beekeeper held colonies through the window (delivered attempts or a reserved slot), not when none were ever assigned/at the field; add a standing hit for no-delivery settlements.

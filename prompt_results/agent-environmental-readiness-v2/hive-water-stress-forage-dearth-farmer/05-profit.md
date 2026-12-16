@@ -1,43 +1,21 @@
-# Stage 5 - Profit
+# Stage 5 — Profit
 
-Does a fixed-seed hot dry period show a real honey and colony-health loss versus a watered
-counterfactual?
+Question: does a fixed-seed hot dry period show a real honey and colony-health loss versus a watered counterfactual?
 
-**Verdict: REAL HONEY LOSS REACHABLE; HEALTH LOSS WEAK; NO PRE-BUILT COUNTERFACTUAL.**
+## What works
 
-## Mechanism
+- **source-verified** the stress reduces honey gain by half and health by 0.5/tick (2/day) whenever the reserve is empty, and the honey lot's value and colony survival read that health - so a watered colony genuinely out-produces a thirsty one over a hot dry stretch.
+- **source-verified** the refill is cheap (2 cents/L, ≤ 300 L) relative to a colony's value, so the trade-off is real and the watered arm should win.
+- **source-verified** `colonyWaterHaulCostCents` bounds the per-call litres, so the comparison is affordable in a normal run.
 
-On the same seed and day, a colony with no water draws nothing, gets
-`nectarFactor = 0.5` (`src/farmbench/engine/bees.ts`, lines 129-139), and therefore adds
-half the honey kilograms that a watered colony adds (`updateColony`, lines 436-441). Honey
-kilograms are valued in NAV (`src/farmbench/engine/scoring.ts`, lines 839-876) and graded
-by `honeyGradeFromHiveState` (`src/farmbench/engine/apiary-quality.ts`, lines 691-709).
-The health leg is mostly cancelled by the +1/tick recovery (HWS-01), and grade only reacts
-below 70 health (health penalty line 702), so the measurable profit loss is the honey
-kilogram leg, about half the seasonal nectar gain while dry.
+## Gaps
 
-Water cost is 2 cents/L with a 300 L cap; at 4 L/day a full tank lasts 75 days for 600
-cents. Whether watering pays depends on the honey price per kilogram and the nectar flow,
-which is exactly the tradeoff the agent should be able to measure.
+- **committed-artifact** no paired lens exists; **source-verified** no lens in
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` compares a
+  watered apiary with a dry one. The prompt's counterfactual is asserted, not measured.
+- The default 4 L reserve means a colony needs a refill only every four ticks; on a mild seed the dry and watered arms may be identical.
+- The honey value also depends on grade (moisture/purity), which the water stress does not touch - only quantity is affected.
 
-## Why it is not pre-built
+## Fix
 
-The harness has no apiary water lens and no arm that fixes a hot-dry period. Because
-watering is an agent action, a replay of the same seed with and without `manage_bees
-action=water` is a legitimate counterfactual, but it must be driven manually; there is no
-report that pairs the two arms or publishes the delta. This is HWS-06.
-
-## Caveats
-
-- The exact honey kilogram and cash delta depends on colony size, bloom, placement and
-  market day and is **not re-probed**.
-- Because demand is flat (HWS-04), a "hot dry period" does not itself raise water draw;
-  the loss comes from the dearth nectar multiplier and the empty reserve, not from
-  heat-driven thirst.
-- `updateColony` recovers health every tick, so a colony can stay near full health while
-  dehydrated, which understates the welfare signal in the profit readout.
-
-## References
-
-- `lat.md/enterprise-economics.md#Apiary quality` (honey grade and value).
-- `lat.md/scoring.md`.
+- Add a `apiary_watered`/`apiary_dry` lens with a hot dry opening (drought armed, water at zero), a multi-week horizon and a NAV metric; publish honey kg, colony health and haul cost deltas.

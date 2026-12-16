@@ -1,48 +1,34 @@
 # Stage 5 - Drift check
 
-Trace `scripts/check-reference-year.ts`; which recorded fields are actually compared for drift?
+## Recorded fields actually compared (source-verified)
 
-## Fields compared
+For each recomputed attempt, `scripts/check-reference-year.ts` compares against
+the committed row with the same seed:
 
-Attempts, per seed (`check-reference-year.ts:151-220`):
+| Field | Line | On mismatch |
+|---|---|---|
+| `finalHash` | 187-194 | problem "finalHash drift" |
+| `profitable` | 195-202 | problem "profitability drift" |
+| `outcome` | 203-210 | problem "outcome drift" |
+| `openingNavCents` | 211-229 | problem "<field> drift" |
+| `terminalNavCents` | 211-229 | problem |
+| `profitCents` | 211-229 | problem |
+| `harvestedCropLots` | 211-229 | problem |
 
-- `finalHash` (`:176-183`)
-- `profitable` (`:184-189`)
-- `outcome` (`:191-199`)
-- `openingNavCents`, `terminalNavCents`, `profitCents`, `harvestedCropLots` (`:200-219`)
+It also checks `years` (145-150), scenario seed and bands (259-287), each sales
+mechanic scenario's hash/ledger/value-flow/outcome/core designation (289-330),
+and every lens counterfactual delta/hash (332-358).
 
-Other sections:
+## Also compared
 
-- `kind` (`:142-144`) and `years` (`:145-149`).
-- `scenarioSeed` (`:259-261`).
-- `mechanicBands`: `basis`, `minTerminalNavRatio`, `maxTerminalNavRatio` compared to the constants (`:262-287`).
-- `mechanicScenarios`: `finalHash`, `ledgerBalanced`, `targetValueFlowCents`, `outcome`, `core` (`:289-330`), plus core scenarios must have positive target value flow and a balanced ledger.
-- `lensCounterfactuals`: `deltaCents`, `seed`, `carefulHash`, `controlHash`, `metric`, `pass`, and `actual.pass` must be true (`src/farmbench/runner/scenario-library.ts:985-1019`).
+- Prose: for the full run only, `README.md` must contain
+  `seeds 1-3: <profits> cents` and `lat.md/validity-evidence.md` must contain
+  `<profits> cents profit` (lines 240-257).
 
-## Fields recorded but not compared
+## Seam notes
 
-- Artifact metadata: `schemaVersion`, `driver`, `ruleset`, `days`, `allFields`, `seeds` (`reference-year.ts:57-63`).
-- `mechanicScenarios[]`: `seed`, `openingNavCents`, `terminalNavCents`, `profitCents`, `targetAccount`, `toolCodes` (`reference-year.ts:34,38-44`).
-- `mechanicBands` are checked for their constant values but never applied to the scenario results (the scenario's terminal/opening NAV ratio is not computed).
-
-## What works
-
-- Every economically meaningful attempt field is compared, including all three NAV/profit numbers and the harvested-lot count, not just the boolean.
-- The README and `lat.md/validity-evidence.md` profit prose is checked against the recomputed line (`check-reference-year.ts:224-245`), so documentation drift fails too.
-- The lens comparison is strong: hashes, metric, delta and a positive-delta requirement.
-
-## What is broken or missing for an agent
-
-1. The published mechanic bands are decorative: a scenario could fall outside `[0.5, 3] × opening NAV` and still pass because only the band constants are compared.
-2. Scenario NAV/profit fields are recorded but never verified; a regression that changes them without changing `finalHash` (e.g. a reporting-only bug) is invisible.
-3. Artifact metadata can lie about the driver/ruleset/days it represents.
-
-## How to fix
-
-- Compute `terminalNavCents / openingNavCents` per scenario and assert it lies in the recorded band.
-- Compare the recorded scenario NAV/profit fields.
-- Validate metadata fields on read.
-
-## Evidence class
-
-Source-verified + committed artifact. Runtime not re-probed.
+- No `baseSeed`, `runNumber`, catalog hash or engine version is compared; the
+  finalHash covers engine identity indirectly.
+- The partial modes deliberately skip the prose check (248) and print
+  `partial - not full verification` (108-113).
+- The check is read-only: it never writes the artifact.

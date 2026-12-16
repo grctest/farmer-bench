@@ -1,39 +1,20 @@
-# Verification
+# Verification - neglect and omission clock
 
-## Method
+## Source-derived checks performed
+- Read `src/farmbench/engine/care.ts` (careStatus, herdIsNeglected, claim guards, recordCareTask) - lines 370-560.
+- Read `src/farmbench/engine/waste-system.ts` (duty costs, collection helpers, liability cap/accrual, Night tick) - lines 1-150, 150-340, 440-590, 880-960.
+- Read `src/farmbench/engine/finance-upkeep.ts` (accrual keys, annual cap, posting) - lines 1-130.
+- Read `src/farmbench/engine/machinery.ts` (service interval, hours-until-service, wear, breakdown hazard) - lines 225-364, 700-759.
+- Read `src/farmbench/engine/livestock-health.ts` (recordTreatment, withdrawal math, sale eligibility) - lines 130-259.
+- Read `src/farmbench/engine/scheduler/carry-over.ts` (pausedDays on absolute ordinals, cancel kind, autoResumeDecision) - lines 320-389, 630-749.
+- Grepped `lastCollectionDay`/`lastCollectionYearIndex` across `src/farmbench` - three readers share the same-year guard.
 
-Source-only audit of `/workspace/farmer-bench` (git HEAD `688b1b415`). No test, lint, typecheck, `lat check`, dispatcher probe or live provider was run. Every claim is source-verified or committed-artifact.
-
-## Authorized probe evidence
-
-None. Runtime behaviour is **not re-probed** in this audit.
-
-## Source-derived checks
-
-| Check | Method | Result |
-|---|---|---|
-| Omission-clock anchors exist | `grep` for exported symbols | All present: `careStatus`, `herdIsNeglected`, `daysSinceFed/Water/Vet`, `penCleaningDueDays`, `reserveCoverageDays`, `conditionTrendIsFalling`, `hungerTierForShare`, `thirstTierForShare`, `settleMortality`, `missedMilkingFactor`, `dailyMilkKg`, `milkGrade`, `dairyTankTick`, `tankDumpNotice`, `finalPlantingCoverage`, `autoResumeDecision`, `AUTO_CANCEL_PAUSED_DAYS`, `machineHoursUntilService`, `machineServiceOverdue`, `applyMachineWear`, `breakdownHazard`, `calibrationOverdue`, `wasteCollectionDue`, `deadStockDeadlineHours`, `noticeFineCents`, `advanceOwnerWellbeing`, `workOrderSlipRate`, `fatigueCapacityMultiplier`, `capacitySlipRisk`, `wasteNightLiabilityAccrualCents`, `careTaskClaimedThisTick`, `careTaskClaimedThisDay`, `cancelParityKindForOrder` |
-| Care penalty reaches health | read `livestock-tick.ts:576-584` | `otherCarePenalty` is gated on `!herdHasTickReserves` (F1) |
-| Missed milking is capped | read `livestock-tick.ts:1015-1040`, `dairy-operations.ts:171` | `missed` capped at 3; factor `max(0, 1 - missed*0.15)` |
-| Auto-cancel is persisted | read `scheduler/index.ts:2149-2159,2287,2338` | `cancelWorkOrder` applied for resume-plan cancel, stale pause and overdue |
-| Pause age handles missing year | read `carry-over.ts:381-392` | `== null` guard falls back to same-crop-year (prior F2 resolved) |
-| Waste collection miss mutates what | read `waste-system.ts:483-520` | Notice + applications marker only; no ledger/standing change (F3) |
-| Notice-to-comply writer | `grep NOTICE_TO_COMPLY src` | Only the constant and the reader at `:594`; no writer in `src/` (F3) |
-| Spill liability once/capped | read `waste-system.ts:270-330,562-575` | Per-year stamp and per-tick cap |
-| Owner wellbeing is called | `grep advanceOwnerWellbeing` | `labor-system.ts:394-420,641,1193` |
-| Care ring bound | read `care.ts` | `MAX_CARE_TASK_RECORDS = 20` (`:169`), slice (`:579`) |
-| Bedding-only ledger | read `care.ts:550-579`, `:318-320` | Only the performed task's stamps are written (F6) |
-| Implementation-map docs | directory listing | Four named documents absent (coverage caveat) |
-
-## Replay and year-boundary assertions (source-derived, not executed)
-
-- Seeds 2/3: deterministic order plus seeded draws; no replay run.
-- 730 days: all clocks store absolute year/day pairs or monotone counters; the pause TTL explicitly uses absolute run days. No replay run.
-- `realism_v1` per-animal detail was not exercised; standard `herd` detail is the audited mode.
+## Replay / year-boundary assertions
+- Waste missed-collection marker is year-scoped and the reader is same-year, so a boundary miss is unobservable (F-02-01).
+- Deferred-upkeep totals are year-keyed and survive rollover; only the cap derivation is unstable (F-02-02).
+- Paused work-order ages use absolute ordinals and survive rollover (`pausedDays`).
 
 ## Explicit non-re-probed statements
-
-- No tool was invoked, no dispatcher call was made, no provider was called.
-- No test/lint/typecheck/`lat check` was run (batch rules).
-- F1–F6 are static source findings; their runtime impact (double cash, missed penalty) is inferred from code.
-- The economic results are source conclusions from the ledger/NAV fold, not measured outcomes.
+- No tests, lint, typecheck, `lat check`, full check, dispatcher probe or live provider were run.
+- Every verdict is source-derived; no runtime success is claimed.
+- The 730-day and seeds 2/3 checks were reasoned from absolute-ordinal code, not executed.

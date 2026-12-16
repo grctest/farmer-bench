@@ -1,97 +1,43 @@
-# Findings and fixes
-
-Severity per shared contract. Every claim is **source-verified** unless marked.
+# Findings and fixes - infrastructure and automation
 
 ## Resolved since prior audit
 
-- **Prior F14-3 (automationLoadWithinBackup disagrees with powerAvailable, Low):
-  RESOLVED.** `automationLoadWithinBackup` now returns `powerAvailable(state)`
-  (`automation-assets.ts:296-298`).
-- **Prior F14-4 (two implementations of automation load, Low): RESOLVED.**
-  `automationLoadKw` now delegates to `installedAutomationLoadKw`
-  (`automation-assets.ts:284-286`).
-- **Prior F14-1 (predation risk does not consume fence/gate failure, High):
-  STILL OPEN** as F1.
-- **Prior F14-2 (Night predation prices pre-decay hygiene, Low): STILL OPEN**
-  as F3.
-- **Prior NEW-01 (event cap silently stops predation, Medium): STILL OPEN**
-  as F2.
+None (no prior equipment audit).
 
-## Critical
+## Open findings
 
-None.
+### F-14-01 - Medium - Dryer controller has no dryer to recover
 
-## High
+- File/symbol: `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_KINDS`
+  includes `grain_dryer_controller`; `src/farmbench/engine/infrastructure-assets.ts#serviceDryer`
+  has no caller (see 06 grain storage F-06-01).
+- Caller chain: automation rule -> `applyAutomationEffect` can run a drying rule,
+  but a dryer with `outOfService`/zero condition refuses and there is no tool or
+  Night pass to service it.
+- Before/after: the controller cannot restore the asset it controls; the
+  automation investment is capped by an unrecoverable dryer.
+- Fix: expose `serviceDryer` through a public tool (e.g. `manage_storage
+  action=service_dryer`) and include the controller's enabling tool in the refusal.
+- Regressions:
+  - Negative: failed dryer -> refusal names `manage_storage service_dryer`.
+  - Positive: service for 15,000c -> batch runs; a second service cannot double-charge.
 
-### F1 - Predation risk does not consume fence/gate failure (prior F14-1)
+### F-14-02 - Low - Two disagreeing overdue authorities for infrastructure
 
-- **Evidence:** source-verified.
-- **Location:** `predationRisk` (`predation.ts:372-438`) reduces risk by
-  controls, guardians, disposal method, carcass attractant and bedding hygiene
-  only; it never reads `failedInfrastructureKinds` or the `perimeter_fence`
-  structure. `farm-security.ts:91` is the only consumer of
-  `infrastructureKindFactor` for theft deterrence; `perimeter_fence`
-  (`scenario.ts:161`) still has no consumer.
-- **Why it matters:** a broken fence/gate costs nothing in predation loss, so
-  deferred enclosure maintenance has no economic consequence while the
-  predation mechanic advertises protection.
-- **Exact fix:** derive an enclosure service value from fence/gate assets (and
-  the perimeter_fence structure) and multiply predation exposure by
-  `1 + (1 - service) * weight` before the 0.2 cap; name the repair tool in the
-  alert.
-- **Positive regression:** healthy enclosure keeps the current low risk.
-- **Negative regression:** failed fence raises nightly risk and never lowers it.
+- File/symbol: `src/farmbench/engine/shop.ts#maintenanceDue`
+  (`overdue: asset.dueDay < state.clock.day`) versus
+  `src/farmbench/engine/infrastructure-service.ts#infrastructureOverdueDays`
+  (absolute `(yearIndex - origin) * 365 + day - dueDay`, last-inspection aware).
+- Before/after: after day 160 of a new year, the shop row can say overdue for an
+  asset inspected last year while the infrastructure status computes its real
+  overdue days; or the reverse before day 160.
+- Fix: have `maintenanceDue` delegate to `infrastructureOverdueDays` with the
+  current clock.
+- Regressions: Negative: asset inspected on day 150 last year -> both reads agree on day 10. Positive: never-inspected asset -> both overdue.
 
-## Medium
+### F-14-03 - Low - Oversized automation load is invisible while the grid is up
 
-### F2 - Predation silently stops forever at the event cap (prior NEW-01)
-
-- **Evidence:** source-verified.
-- **Location:** `MAX_PREDATION_EVENTS = 24` (`predation.ts:118`);
-  `advancePredationNight` `continue`s when `current.events.length >=
-  MAX_PREDATION_EVENTS` (`:922-924`); events are only appended and never pruned.
-- **Why it matters:** after 24 lifetime events the herd can never suffer
-  predation again, while `predationRiskView` still advertises risk. Upkeep loses
-  its purpose silently.
-- **Exact fix:** keep a bounded history without bounding the mechanic
-  (`events.slice(-MAX_PREDATION_EVENTS)`), or publish `predationCapped` in the
-  risk view and alert.
-- **Positive regression:** a herd with 24 old events can still suffer one kill and the list stays at 24.
-- **Negative regression:** risk view and Night draw always agree.
-
-### F4 - Sensor-drift recovery names an unregistered tool
-
-- **Evidence:** source-verified.
-- **Location:** `SENSOR_RECALIBRATION_ENABLING_TOOL = 'recalibrate_sensor'`
-  (`sensor-irrigation.ts:86`) is echoed in the `SENSOR_DRIFT_DUE` notice
-  (`:142-145`); `recalibrateSensor` (`:286`) is only wrapped by
-  `sensorRecalibrationAction` (`:371`), which has no tool caller; grep over
-  `src/farmbench/tools` finds no `recalibrate_sensor` registration.
-- **Why it matters:** the drift mechanic is one-way - the agent is told to use
-  a tool that does not exist, so the priced recovery (3,500 cents) is
-  unreachable and accuracy never recovers.
-- **Exact fix:** register a `recalibrate_sensor` tool (or an action on
-  `get_sensors`/`buy_sensor`) that calls `sensorRecalibrationAction(...).recalibrate`,
-  or rename the hint to a registered tool.
-- **Positive regression:** recalibrating a drifted sensor posts 3,500c once and restores accuracy.
-- **Negative regression:** a healthy sensor refuses with no charge; a second call on the same day cannot double-charge.
-
-## Low
-
-### F3 - Night predation prices the pre-decay hygiene state (prior F14-2)
-
-- **Evidence:** source-verified.
-- **Location:** `predation.ts:920-925`: the decayed bedding/pest record is persisted via `withPredation`, but `predationRisk(seed, herd, clock, state)` is called with the original `herd` and `state`.
-- **Why it matters:** one-night ordering lag between the persisted hygiene and the risk it prices.
-- **Exact fix:** compute the risk from the updated herd/`next` state after the decay write.
-- **Positive regression:** steady bedding risk unchanged.
-- **Negative regression:** a night with a fresh 1.5-point drop is priced.
-
-## Enhancement summary
-
-| ID | Severity | Disposition |
-|---|---|---|
-| F1 | High | prior F14-1, still open |
-| F2 | Medium | prior NEW-01, still open |
-| F3 | Low | prior F14-2, still open |
-| F4 | Medium | new - unregistered sensor recalibration tool |
+- File/symbol: `src/farmbench/engine/power-system.ts#powerAvailable`.
+- Before/after: `gridUp` returns true regardless of `installedAutomationLoadKw`; only an outage compares generator kW against load. An agent sees the shortfall only when the outage starts.
+- Fix: publish a pre-outage readiness warning when installed load exceeds generator kW.
+- Regressions: Negative: outage with 30 kW load and 20 kW generator -> automation pauses. Positive: 10 kW generator for 5 kW load -> backup works.

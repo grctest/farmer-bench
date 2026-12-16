@@ -1,31 +1,42 @@
-# Peach orchard block (`peach`) - FarmBench entity audit
+# peach orchard block - FarmBench individual-entity readiness audit
 
-Overall verdict: **Partially functional**.
+Entity: `peach` perennial block. Prompt: `prompts/plan-prompt/perennial-03-peach-orchard.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-- **Technical support: partially supported.** Establishment, training, crop load, dormant pruning, thinning, NAV, removal and the fruit-sale path are source-wired and post once. Four block tools (`prune_perennial_block`, `harvest_perennial_block`, `record_block_yield`, `remove_perennial_block`) have provider-facing schemas that omit `field_id` (H-01), and care-window alert metadata has defects (M-01, M-02, L-01).
-- **Economic result: not viable within the 365-day horizon.** Peach bears at age 3 while the scored run horizon is one year (`PERENNIAL_RUN_HORIZON_YEARS = 1`), so there is no peach sale inside a single 365-day run. The block is a multi-year capital/NAV play; multi-year payback is plausible on paper but not established by one seed and was not runtime-probed.
+## Verdict
 
-Entity facts (source-verified in `PERENNIAL_PROFILES`): 800 chill hours, dormancy days 350-60 (wrap), thinning days 90-150, bearing at 3 years, 1,500,000c/acre establishment, 15,000 lb/acre at 50c/lb, biennial strength 0.12, target crop load 60%, prune 22,000c/acre, thin 30,000c/acre.
+- Overall: **Partially functional**
+- Technical support: establishment, training/load, once-yearly prune/thin windows,
+  a three-year bearing gate, biennial factor (0.12), grade-based harvest and
+  lien-guarded sale exist. No peach sale is possible inside one 365-day run, and
+  the NAV basis differs from the removal resale basis.
+- Economic viability: **not established**.
 
-Fixed evidence setup: seed 42, current ruleset, opening scenario "standard diversified farm", horizon 365 days. All evidence is **source-verified**; **runtime behaviour was not re-probed**.
+## Stage index (section 3)
 
-## Finding counts
+All stages with matrices are in [stages.md](stages.md).
 
-**Critical 0, High 1, Medium 5, Low 11** (see [findings-and-fixes.md](findings-and-fixes.md)).
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity, catalog exclusion, discovery | fully functional |
+| 2 | Establishment and block creation | fully functional |
+| 3 | Training system and crop load | fully functional |
+| 4 | Dormant pruning and annual work | fully functional |
+| 5 | Multi-year maturation and bearing gate | partially functional (horizon) |
+| 6 | Yield factor mechanics | fully functional |
+| 7 | Harvest and grade | not reachable in 365 days |
+| 8 | Sale and outlet gates | not reachable in 365 days |
+| 9 | NAV, value and removal | partially functional |
+| 10 | Alerts and observation | fully functional |
+| 11 | Failure modes and recovery | fully functional |
+| 12 | Profit and repeatability | not verifiable |
 
-## Files
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-- [Stage 01 - Identity, catalog exclusion and discovery](stage-01-identity.md) - Fully functional
-- [Stage 02 - Establishment and block creation](stage-02-establishment.md) - Fully functional
-- [Stage 03 - Training system and crop load](stage-03-training-crop-load.md) - Partially functional
-- [Stage 04 - Dormant pruning and annual work](stage-04-pruning.md) - Fully functional
-- [Stage 05 - Multi-year maturation and the bearing gate](stage-05-bearing-gate.md) - Fully functional (honest multi-year gate)
-- [Stage 06 - Yield factor mechanics](stage-06-yield-factor.md) - Fully functional
-- [Stage 07 - Harvest and grade](stage-07-harvest-grade.md) - Partially functional (schema gap; age-unreachable in one run)
-- [Stage 08 - Sale and outlet gates](stage-08-sale-outlets.md) - Partially functional
-- [Stage 09 - NAV, value and removal](stage-09-nav-removal.md) - Partially functional (NAV/salvage bucket gap)
-- [Stage 10 - Alerts and observation](stage-10-alerts-observation.md) - Partially functional
-- [Stage 11 - Failure modes and recovery](stage-11-failure-recovery.md) - Partially functional
-- [Stage 12 - Profit, invariants and repeatability](stage-12-profit-invariants.md) - Partially functional (technically durable, not in-horizon viable)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Entity anchors (source-verified)
+
+- `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES.peach`: 800 chill
+  hours, 3-year bearing, 1,500,000c/ac, 15,000 lb/ac, biennial 0.12, target load 60,
+  prune 22,000c/ac, thin 30,000c/ac, dormancy 350-60, thinning 90-150.
+- `#harvestBlock` returns `NOT_BEARING` while age < 3.

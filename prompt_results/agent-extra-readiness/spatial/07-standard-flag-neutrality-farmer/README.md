@@ -1,38 +1,31 @@
-# Standard-flag-neutrality farmer audit
+# Standard-flag-neutrality farmer — agent-readiness audit
 
-Lens: explicit standard flags do not change stateHash or enable realism-only physics.
+Lens: explicit standard flags do not change `stateHash` or enable realism-only physics. Persona:
+an AI agent running the same seeded farm with implicit defaults and with an explicit spatial
+selection equal to the defaults, comparing hash, system order and NAV (no live model provider).
 
-**Verdict: PARTIAL** (0 High, 2 Medium, 2 Low)
+**Verdict: READY-WITH-GAPS.** An explicit override equal to `SPATIAL_DEFAULTS` resolves to the
+identical config, so the hash is neutral; `cellM` is honored. But `zonesEnabled`/`gridEnabled`
+are persisted and hashed without ever gating the grid or zone physics, and the `livestockDetail`
+selection is accepted and ignored.
 
-Premise corrections:
-- `STANDARD_SPATIAL`, `REALISM_SPATIAL` and `parseRulesetId` do not exist in this source. There is a single ruleset (`RulesetId = 'realism_v1'`) and a single `SPATIAL_DEFAULTS` (`cellM: 1, zonesEnabled: true, gridEnabled: true`).
-- There is no CLI or tool flag for spatial settings; the only surface is the programmatic `RunConfigSelection.spatial` passed to `resolveRunConfig`.
+## Stage documents
 
-What survives of the lens: `resolveSpatialConfig(undefined)` and `resolveSpatialConfig({cellM:1, zonesEnabled:true, gridEnabled:true})` return the identical object, so an explicit equal flag is hash-neutral. But `zonesEnabled`/`gridEnabled` are hashed without any consumer, so a *different* value changes stateHash while changing no physics — exactly the "different standard hashes with identical NAV" shape.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Resolved config is in state; no tool passes overrides. |
+| 2 | Ruleset parsing | [02-ruleset-parsing.md](02-ruleset-parsing.md) | `realism_v1` always stamped. |
+| 3 | Spatial resolution | [03-spatial-resolution.md](03-spatial-resolution.md) | Explicit defaults resolve identically. |
+| 4 | Hash neutrality | [04-hash-neutrality.md](04-hash-neutrality.md) | Equal config → equal state → equal hash. |
+| 5 | Physics gating | [05-physics-gating.md](05-physics-gating.md) | `gridEnabled:false` is hash-affecting, physics-inert. |
+| 6 | System order | [06-system-order.md](06-system-order.md) | No flag adds or drops a system. |
+| 7 | NAV comparability | [07-nav-comparability.md](07-nav-comparability.md) | Equal NAV can hide hash drift via config. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Invariants validate flags; no neutrality test. |
 
-Evidence policy: source-only audit. No dispatcher probe, app run, full test suite or live model provider, per `_rerun/RULES.md`. Runtime behavior (stateHash comparison) is **not re-probed**.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Documents
+## Evidence labels
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: resolved ruleset/spatial flags and how to pass them |
-| [stage-2-ruleset-parsing.md](stage-2-ruleset-parsing.md) | Ruleset parsing (the surviving invariant) |
-| [stage-3-spatial-resolution.md](stage-3-spatial-resolution.md) | `resolveSpatialConfig` with explicit defaults |
-| [stage-4-hash-neutrality.md](stage-4-hash-neutrality.md) | stateHash with and without explicit flags |
-| [stage-5-physics-gating.md](stage-5-physics-gating.md) | Do flags gate rasters or zone/cell physics? |
-| [stage-6-system-order.md](stage-6-system-order.md) | `CANONICAL_SYSTEM_ORDER` under flags |
-| [stage-7-nav-comparability.md](stage-7-nav-comparability.md) | Equal NAV hiding hash drift |
-| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fixed-seed evidence |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
-| [verification.md](verification.md) | Method and coverage limits |
-
-## Core reading
-
-- `lat.md/architecture.md#Rulesets and comparability`
-- `lat.md/engine-support.md#Rules and calibration`
-- `lat.md/spatial-realism.md`
-- `lat.md/design-decisions.md#Determinism first`, `#Comparability contracts`, `#Immutable state`
-- `lat.md/simulation.md#Tick ordering`
-- `src/farmbench/engine/run-config.ts`
-- `src/farmbench/engine/tick.ts`
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

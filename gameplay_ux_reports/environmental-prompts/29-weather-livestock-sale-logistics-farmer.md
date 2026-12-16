@@ -6,6 +6,35 @@
 
 Partially supported - livestock sales, processor pickups, weather-driven misses, discounts and a processor reputation hit are real engine behaviour, and a generic sale wizard with an itemised quote exists, but the pickup risk the engine publishes is never shown, the pickup day is a bare number, and no livestock pickup card, reschedule dialog or weather-aware ticket exists.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/29-weather-livestock-sale-logistics-farmer.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 55 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The pickup card shows the weather risk for each pickup day as a labeled forecast | UNEXPECTED FAIL | Error: the herd read publishes pickup risk and the due day · expect(received).toMatch(expected) · Expected pattern: /processorPickup\|pickup/i · Received string: "{\"turnId\":\"8ef961f5-e3bb-4ef3-a83c-5ea233dad73c\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-29-w-1fb23--day-as-a-labeled-forecast-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-29-w-1fb23--day-as-a-labeled-forecast-/error-context.md) |
+| The sale preview shows the net and every discount with its cause before confirm | gap holds | gap: the sale estimate itemises grade, standing, moisture, dockage and the engine haircut, but no weather-driven discount row (heat shrink, rain delay, welfare refusal) with its cause appears (SL-01: the miss discount never posts a loss) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A missed pickup explains its cause and offers a reschedule with cost | gap holds | gap: the engine posts PROCESSOR_PICKUP_MISSED with reason and penalty, but no card shows it, no recovery action exists and there is no reschedule verb for the processing receivable (SL-01: the cut is never written off; SL-07: the notice names no enabling tool) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The receipt matches the preview row for row | gap holds | gap: the herd sale ends in a generic action receipt, not a ticket reconciled row by row with its preview - only the grain wizard pairs a preview with SettlementTicket (SL-05: weight is silently ignored, so a preview cannot be trusted row for row) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Species, lot, channel, quantity and reschedule date are pickers; no lot or channel id… | gap holds | gap: the wizard picks a lot and channel but shows the raw lot id as its option label, and there is no reschedule date picker at all (SL-04: pickupDay is validated against day-of-year only) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Review shows net, every discount with its cause and the pickup-day weather risk before… | gap holds | gap: Review shows the estimate rows and net, but no pickup-day weather risk and no weather-driven discount with its cause; the ticket repeats no such rows (SL-03: the risk band is not the forecast the agent acts on) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A reschedule previews the holding cost and both dates' risk side by side | gap holds | gap: there is no reschedule dialog, so no holding cost and no side-by-side risk for the old and new pickup dates (SL-02: no pre-emptive reschedule or cancel; SL-08: a delay has no holding cost because head is removed at booking) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Market desk and sale wizard at 360 px have no horizontal overflow, and confirm and… | gap holds | gap: the sale wizard has no reschedule control, so its 44 px target cannot be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+| Axe reports no serious or critical violations with the sale wizard open | gap holds | gap: the sale wizard is an inline section with no pickup or discount ticket, so axe cannot be run against the promised surface [assertion: Error: no serious or critical axe violations] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The pickup card shows the weather risk for each pickup day as a labeled forecast` fails before its gap marker: Error: the herd read publishes pickup risk and the due day · expect(received).toMatch(expected) · Expected pattern: /processorPickup|pickup/i · Received string: "{\"turnId\":\"8ef961f5-e3bb-4ef3-a83c-5ea233dad73c\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}".
+
+
+
+### Notes
+- `get_herd_status` returns no `details` - `/processorPickup|pickup/i` does not match results `[{"ok":true,"name":"get_herd_status"}]`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Pickup risk ahead: weather forecast, sale-ready animals, pickup schedule and channel terms on one card, with the risky day marked.

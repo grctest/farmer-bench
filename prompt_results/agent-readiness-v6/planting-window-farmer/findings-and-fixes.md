@@ -1,16 +1,27 @@
-# Findings and fixes
+# Findings and fixes - planting window
 
-Counts: Critical 0, High 0 open, Medium 0 open, Low 1.
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-## F28-A - Low - `get_replant_advice` lets a caller `crop` override the persisted stand crop
+## F28-A - Low - Caller `crop` overrides the persisted stand crop in replant advice
 
-- **Evidence (source-verified):** `src/farmbench/tools/registry/observability.ts#getReplantAdvice` (`:2758-2761`) resolves `cropArg = caller crop/cropId/crop_id || stand?.cropId`, then uses `REPLANT_TRIGGERS[cropId]` for the target population while `emergedPlantsPerAcre` comes from the actual stand. Planting day and rain are correctly persisted-only (`:2762-2766`).
-- **Impact:** a caller can get a trigger verdict for a crop that is not planted, which is a misleading advisory (read-only; no cash or stand change).
-- **Exact fix:** when `stand !== undefined`, ignore a caller `crop` that differs from `stand.cropId` and report it in `ignoredArgs` (keep the caller crop only when no stand exists).
-- **Positive regression:** Stand of corn + caller `crop: 'wheat'` -> `cropId` reported as `corn`, `ignoredArgs` includes `crop`, and the trigger uses corn's target.
-- **Negative regression:** No stand + caller `crop: 'wheat'` -> the wheat trigger table is used and `emergedPlantsPerAcre` is null.
+- **Evidence (SV):** `src/farmbench/tools/registry/observability.ts` `get_replant_advice` computes `cropArg = stringArgAny(input,'crop','cropId','crop_id') || stand?.cropId`, then reads `REPLANT_TRIGGERS[cropId]`. `plantingDay` and `rainMmLast48h` are already state-derived and caller copies are echoed as ignored, so this is the remaining override.
+- **Impact:** the agent can read a trigger row for a crop it is not growing; no state or cash changes.
+- **Fix:** use `stand?.cropId` only, echo a caller `crop` in `ignoredArgs`, and return `cropId: null` when there is no stand.
+- **Positive regression:** a corn stand queried with `crop: 'potato'` still reports the corn trigger table and lists `crop` as ignored.
+- **Negative regression:** a bare field returns no trigger regardless of caller crop.
 
-## Carried-forward items now verified resolved
+## F28-B - Low - Window default vs explicit late-tier behavior is not disclosed in the result
 
-- **V28-01 (prior High):** `createPlantingWorkOrder` rejects `finalPlantingOverride` with `VALIDATION_ERROR` and never stores it (`src/farmbench/tools/registry-work-order-planting.ts:1277-1288` legacy, `:1759-1773` zoned). Source-verified resolved.
-- **V28-02 (prior Medium):** `get_replant_advice` now reads `stand.plantingDay` and `stand.crustRain48hMm` and echoes caller `plantingDay`/`rainMmLast48h` as ignored (`observability.ts:2762-2766`). Source-verified resolved.
+- **Evidence (SV):** `plantingWindowsForCrop` prefers `CALIBRATED_PLANTING_WINDOWS` and falls back to `PLANTING_SLOPES`; the view carries `lateTiers` but not which authority produced them (`lat.md/scheduler.md#Planting windows and deadlines`).
+- **Impact:** the agent cannot tell calibrated from legacy advice.
+- **Fix:** add a `windowSource: 'calibrated' | 'legacy-slopes'` field to `PlantingWindowView`.
+- **Positive regression:** corn reports `calibrated`; a crop without a calibrated window reports `legacy-slopes`.
+- **Negative regression:** no crop reports both.
+
+## F28-C - Low - Replant advice does not price the replant itself
+
+- **Evidence (SV):** `get_replant_advice` returns `trigger`/`feasible` but no seed, fuel or opportunity cost; the actual replant is a separate `plant_field` booking.
+- **Impact:** the agent must estimate economics itself.
+- **Fix:** add an advisory `replantCostEstimateCents` from catalog seed + machine hours, labelled advisory.
+- **Positive regression:** the estimate appears beside the trigger.
+- **Negative regression:** it never enters settlement.

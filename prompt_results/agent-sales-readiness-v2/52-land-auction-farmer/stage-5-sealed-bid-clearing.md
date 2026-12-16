@@ -1,21 +1,22 @@
 # Stage 5 - Sealed-bid clearing
 
-Question: `settleLeaseAuction` - is the winning bid posted to cash and the lease/parcel state changed?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/lease-engine.ts#settleLeaseAuction` (909), `src/farmbench/tools/registry/land-auctions.ts` win branches (494-660).
 
 ## What works
 
-- `settleLeaseAuction` (`src/farmbench/engine/lease-engine.ts:909-1000`) is pure and returns `won`, `reason` (`WON`/`BELOW_RESERVE`/`OUTBID`), reserve, agent bid, clearing bid, top neighbour and all bids.
-- On a win the handler mutates real state (`src/farmbench/tools/registry/land-auctions.ts:480-681`):
-  - **rent/renewal**: appends a `LeaseAgreement` (`createLeaseAgreement`, source `auction`), a leased parcel and a field, and records the lot `won`.
-  - **sale**: requires cash >= bid + 2% closing costs (`INSUFFICIENT_FUNDS` with `borrow_operating_line` otherwise), posts a balanced `land` debit / `cash` credit, adds an owned parcel with `marketValueCents = min(catalog quote, total paid)` so a discounted reserve cannot mint NAV, adds a field, records the lot `won`.
-- The lot record stores `currentBidCents` and `currentBidder` from the clearing result, and `lastAuctionDay/YearIndex`.
-- First-price rule is explicit: `bidSource: 'first_price_sealed_bid'`; the winner pays its own bid, not the second-highest.
+- `settleLeaseAuction` compares the agent bid with the reserve and the top neighbour bid and returns `WON`, `BELOW_RESERVE` or `OUTBID` with the full bid list.
+- On `WON` the bid tool mutates real state:
+  - rent/renewal: creates the lease (`createLeaseAgreement`), adds a leased parcel and a field, and records the won lot (`:494-572`);
+  - sale: checks cash for bid + 2% closing, posts a balanced `land` debit / `cash` credit, adds an owned parcel (market value capped at cash paid) and a field, and records the won lot (`:575-660`).
+- The lot is stamped `won`, so it cannot be won twice (`AUCTION_CLOSED` on retry).
 
-## What is broken or missing
+## What is broken
 
-- **The sealed bid is retriable and fully informed.** A losing bid writes nothing, and the failure payload spreads the whole `LeaseAuctionResult` including every neighbour bid (`land-auctions.ts:445-500`). Combined with the pre-bid preview in `get_land_auctions`, an agent can bid top+1 on the first try or retry until it wins. The auction is effectively open ascending, not sealed. See FB-52-02.
-- **Unit mislabel:** for sale lots the handler passes total cents into `settleLeaseAuction`'s per-acre parameters, so `clearingBidCentsPerAcre`, `topNeighbourBidCentsPerAcre` and the stored `currentBidCents` are total cents for sale lots but per-acre for rent lots. See FB-52-03.
+- `settleLeaseAuction` takes `reserveCentsPerAcre`/`agentBidCentsPerAcre`, but for sale lots the bid tool passes total cents (`land-auctions.ts:430-432`), and the returned `clearingBidCentsPerAcre` is a total. The comparison is internally consistent (both sides total) but the names lie, and a future caller mixing units would clear incorrectly.
+- The cleared rent is the agent's own bid (`annualRentCentsPerAcre: bidCents`), not `clearingBidCentsPerAcre` - first-price as labelled `bidSource: 'first_price_sealed_bid'`, but the result also publishes a "clearing" figure an agent may mistake for the price paid.
 
 ## Fix
 
-See FB-52-02 and FB-52-03.
+Make the helper unit-explicit (per-acre or total) or convert at the boundary; either settle at the second price or rename `clearingBidCentsPerAcre` to `topBidCentsPerAcre`.

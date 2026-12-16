@@ -1,54 +1,34 @@
-# Acreage-report and spot-check farmer - agent-readiness audit
+# Acreage-report and spot-check farmer — agent readiness audit (v6)
 
-Entity: `prompts/scenario-prompts/91-acreage-report-spot-check-farmer.md`.
-Source audited: current `/workspace/farmer-bench/src/farmbench` on 2026-12-13.
-No dispatcher probe was authorized; runtime behavior is **not re-probed**.
-Claims are **source-verified** unless labelled otherwise.
+**Persona:** program-paperwork filer. Edge is clean FSA ground: acreage reports that survive spot checks, closed documents, intact stacking.
+**Verdict: Partially functional.** Technical support: filing, spot checks, closure markers, stacking and once-keyed receivables are live; two FSA deadline authorities contradict and filing is caller-asserted until payment day. Economic result: not established (source-only, no authorized probe).
 
-## Verdict
+## Audit basis
 
-**Overall: Partially functional.**
+- Standard ruleset, default opening, 365-day horizon; suggested `--seed 1` not probed (no dispatcher probe authorized).
+- Docs: all non-test `lat.md` (structural pass) with targeted information-programs, land-water, compliance-trade, crops, finance, scoring, invariants, tool-domains, tool-catalog, tool-plumbing; root `README.md`, `CHANGELOG.md`.
+- Trace: `get_fsa_payment`/`get_field_status`/`get_upcoming_obligations` → `file_acreage_report`/`apply_grant` → `fsaPlantedAcresForCrop`/`acreageSpotCheck` → `close_program_documents` → `postFsaArcPlc`/`grantReceiptsNight` → ledger/NAV.
 
-- **Technical support: partially functional.** Filing, deadline checks,
-  spot checks, payment settlement, stacking and document markers exist, but
-  two FSA deadline authorities contradict each other, caller-listed documents
-  can close the payment gate, and the spot check falls back to base acres.
-- **Economic result: not established.** No fixed-seed season was run.
+## Stages
 
-## Fixed setup
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Acreage reports | partially functional | [stage-2-acreage-reports.md](stage-2-acreage-reports.md) |
+| 3 | Spot checks | partially functional | [stage-3-spot-checks.md](stage-3-spot-checks.md) |
+| 4 | Document closure | partially functional | [stage-4-document-closure.md](stage-4-document-closure.md) |
+| 5 | Stacking | fully functional | [stage-5-stacking.md](stage-5-stacking.md) |
+| 6 | Receivables | fully functional | [stage-6-receivables.md](stage-6-receivables.md) |
+| 7 | Profit | partially functional | [stage-7-profit.md](stage-7-profit.md) |
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon -
-recorded; runtime not re-probed.
+## Findings
 
-## Documents
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| AR-1 | High | Two FSA deadline authorities remain published: day-30 enrolment in reads/eligibility versus the day-259-345 signup window in the election gate, with the handler substituting day 30 (prior A-01) | `src/farmbench/engine/programs.ts#FSA_ENROLMENT_DEADLINE_DAY`, `src/farmbench/engine/calibrated-finance.ts#fsaSignupOpen`, `src/farmbench/tools/registry/programs.ts#programsToolEntries` |
+| AR-2 | Medium | `file_acreage_report` records caller-asserted acres with no planted/history binding; only the payment-day spot check validates | `src/farmbench/tools/registry/finance.ts#financeToolEntries` |
+| AR-3 | Medium | `close_program_documents` accepts caller `documents` as filed evidence (except acreage report and crop proof-of-loss) | `src/farmbench/tools/registry/programs.ts#programsToolEntries`, `src/farmbench/engine/programs.ts#programDocumentClosureStatus` |
+| AR-4 | Medium | Spot-check evidence is field-granular: it sums whole field acres for standing/history, ignoring zone-level stands and partial harvests | `src/farmbench/engine/programs.ts#fsaPlantedAcresForCrop` |
+| AR-5 | Low | Election eligibility is satisfied by substituting the day-30 constant whenever signup is open, hiding rather than reconciling the contradiction | `src/farmbench/tools/registry/programs.ts#programsToolEntries` |
 
-| File | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | 1. Orientation |
-| [02-acreage-reports.md](02-acreage-reports.md) | 2. Acreage reports |
-| [03-spot-checks.md](03-spot-checks.md) | 3. Spot checks |
-| [04-document-closure.md](04-document-closure.md) | 4. Document closure |
-| [05-stacking.md](05-stacking.md) | 5. Stacking |
-| [06-receivables.md](06-receivables.md) | 6. Receivables |
-| [07-profit.md](07-profit.md) | 7. Profit |
-| [findings-and-fixes.md](findings-and-fixes.md) | all |
-| [verification.md](verification.md) | method and limits |
-
-## Headline findings
-
-- **High AC-01** (prior A-01, still open) - the day-30 `FSA_ENROLMENT_DEADLINE_DAY`
-  is both published and enforced by `fsaEligibility`, while the Sep 16-Dec 11
-  signup window is used for elections and `fsaElectionDayFor` rewrites a
-  signup-window election day to 30 (`programs.ts:122-185, 336-341`).
-- **High AC-02** - `close_program_documents` accepts caller-listed document
-  ids as filed evidence (only acreage report and crop proof-loss get state
-  checks), then writes filed/closed markers that release the FSA payment
-  (`tools/registry/programs.ts:1845-1895`; `programs.ts:1588-1604`).
-- **Medium AC-03** - the spot check's planted evidence falls back to base
-  acres, so a filed report equal to base acres passes with nothing planted
-  and the payment still posts (`programs.ts:1138-1169, 1528-1565`).
-- **Medium AC-04** - zone-planted fields count the whole field acreage as
-  planted evidence (`programs.ts:1147-1161`).
-- **Medium AC-05** - the FSA receivable haircut is quoted by
-  `get_fsa_payment` but carried by no NAV bucket (`programs.ts:429-460`;
-  `tools/registry/finance.ts:1727`).
+A-03 is partially mitigated (`get_fsa_payment` returns `acreageSpotCheck`; `fsaElectionDayFor` exists) and no prior finding is fully removed. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

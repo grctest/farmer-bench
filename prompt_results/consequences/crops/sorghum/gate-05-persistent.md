@@ -1,19 +1,12 @@
 # Gate 5 — Persistent (sorghum)
 
-Verdict: **Partial (source structure present, year boundary not re-probed).**
+Verdict: **Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Night tick across year rollover. |
-| Handler | State persistence + `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`). |
-| Engine mutation | Stand failure, field history, seedbank and lot condition are part of persisted state. |
-| Scheduler/Night caller | `runTick` (`src/farmbench/engine/tick.ts`). |
-| Persisted state | `cropStand`, `fieldHistory`, `weedSeedbank`, inventory lots. |
-| Observation/alert | n/a. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | Receivables/lots persist. |
-| Source symbol | `assertStateInvariants`, `runTick`. |
-| Evidence class | source-verified that state fields exist; 730-day rollover not re-probed. |
+Survives:
+- The `cropStand` survives Day-365 rollover (clock-only rollover; no `cropStand` clearing) and blocks replanting unless failed (`src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Seedbank, pathogen pressure, lot moisture/grade and debts persist.
 
-No silent reset was found in the code read, but the day-365/730 replay was not executed.
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:689`) has no `sorghum` entry, so an unharvested sorghum year writes no carry-over marker and the successor's `unharvestedCarryoverFitnessFactor` is 1.
+
+Evidence: source-verified.

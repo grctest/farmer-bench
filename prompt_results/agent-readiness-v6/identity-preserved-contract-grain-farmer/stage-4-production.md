@@ -1,22 +1,25 @@
 # Stage 4 - Production
 
-Planting under a contract with real seed-lot provenance, staged nitrogen, malting N guidance, spraying and sprayer cleanout. Evidence **source-verified**; runtime not re-probed.
+Verdict: **Fully functional**.
 
-## Evidence matrix
+Goal: plant with `contractId`, real `seedLotId`, machine and operator; staged N; protein timing guidance; spray and sprayer hygiene; queued versus bound seed consumption; completion; label gates; cleanout evidence.
 
-| Gate | Detail | Source symbol | Evidence | Verdict |
-| --- | --- | --- | --- | --- |
-| Exposed | `plant_field`, `fertilise_field`, `get_malting_n_guidance`, `spray_field`, `manage_sprayer` registered once | `src/farmbench/tools/registry/field-work.ts`; `src/farmbench/tools/registry/observability.ts:2141`; `src/farmbench/tools/registry/sprayer-hygiene.ts:48` | source-verified | Pass |
-| Contract-linked planting | Planting resolves the programme from `contractId` via `programmeIdForContract`, then checks `seedSkuGateMet` for the SKU; a non-approved SKU is blocked with the programme context | `src/farmbench/tools/registry-work-order-planting.ts:1255,1262`; `src/farmbench/engine/specialty-contracts.ts#programmeIdForContract`, `#seedSkuGateMet` | source-verified | Pass |
-| Activation re-check | Work-order activation repeats the seed-SKU gate, so a queued order cannot become runnable with a bad SKU | `src/farmbench/tools/registry-work-order-activation.ts:678-679` | source-verified | Pass |
-| Queued vs bound | A planting order is a proposal until resources bind, or activates immediately with `requireRunnable`; pending results carry `activate_work_order` | `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder` | source-verified | Pass |
-| Nitrogen | Fertiliser settles through the nutrient path; protein guidance comes from `get_malting_n_guidance` (read-only) and the persisted harvest protein is what settlement reads | `src/farmbench/engine/crop-nutrients.ts#barleyProteinPctFromNitrogen`; `observability.ts:2141` | source-verified | Pass |
-| Label gates | Spray tickets are checked by `applySprayLabelChecks`; strict mode adds stage, pollinator, rate, RUP, wind, drift, rainfast and inversion blocks | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `#STRICT_BLOCKING_LABEL_REASONS` | source-verified | Pass |
-| Spray cleanout | `manage_sprayer` supports `register`, `clean` and `status`; cleanout evidence is persisted and later read by the specialty gates | `sprayer-hygiene.ts:48`; `src/farmbench/engine/specialty-contracts.ts#cleanoutEvidenceStatus` | source-verified | Pass |
-| Completion | Crop work-order completion writes stand, quality and protein inputs | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | Pass |
-| Rejections | Bad SKU, label block and sprayer state are specific non-destructive codes | `registry-work-order-planting.ts`; `work-order-label-checks.ts` | source-verified | Pass |
+## Trace
 
-## Notes
+| Element | Evidence | Class |
+|---|---|---|
+| Planting | `plant_field` (`src/farmbench/tools/registry/field-work.ts`), `'*'` phase; `createPlantingWorkOrder` requires real seed lot | source-verified |
+| Seed draw | `requireSeedInventoryForPlantOrder` (`input-market.ts`) - seed consumed when the order binds, not merely queued | source-verified |
+| Protein | `barleyProteinPctFromNitrogen` (`src/farmbench/engine/crop-nutrients.ts`) = 9.5 + (N-60)*0.022, top-dress 1.6 / side-dress 1.2 | source-verified |
+| Malting quality | `maltingBarleyQuality` (`src/farmbench/engine/crop-quality.ts`) - 9-12.5% acceptance band | source-verified |
+| N guidance | `get_malting_n_guidance` tool over the MRTN band | source-verified |
+| Spray | `spray_field` -> `createSprayWorkOrder` (label, changeover); `manage_sprayer` (`src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries`) for register/clean/status | source-verified |
+| Completion | `applyCropWorkOrderCompletion` / `applySprayWorkOrder` (`src/farmbench/engine/crop-operations.ts`) | source-verified |
+| Cleanout evidence | cleanout hours from `cleanoutHoursRequired` (2 h/machine + 1/bin), consumed by the contract gate | source-verified |
+| Refusals | no-till conflict, PHI/REI, duplicate spray, insufficient seed | source-verified |
 
-- The seed-SKU gate is checked both at planting and at activation (source-verified), closing the queued-order bypass.
-- Cleanout evidence is state-backed; the settlement path reads it through `cleanoutEvidenceStatus`, not from caller hours (source-verified; caller cleanout hours are echoed as ignored at settlement).
+## Gate Results
+
+All applicable gates pass: one work-order table, state-derived protein inputs, label truth, and cleanout hours that are not self-certified.
+
+No findings at this stage.

@@ -1,27 +1,11 @@
-# Gate 09 — Settled and durable
+# Gate 9 - Settled and durable
 
-Lot removal, energy/fee, cash, receivable, liability and NAV post once and survive replay.
+**Verdict: PASS**
 
-## Trace tuple
-
-- **Public tool/action and schema**: drying, disposal, sale, processing, year close.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: handlers calling [[src/farmbench/engine/ledger.ts#postLedgerEntry]].
-- **Engine mutation**: postings and cash.
-- **Scheduler/Night caller**: `finance`, `scoring`.
-- **Persisted state**: `LedgerState.postings` (`onceKey`), cash, obligations.
-- **Observation/alert**: payables.
-- **Recovery action**: pay.
-- **Buyer/disposal gate**: n/a.
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]], [[src/farmbench/engine/scoring.ts#forcedLiquidationNav]].
-- **Exact source symbols**: `postLedgerEntry` (`ledger.ts:147`), `elevatorSettlementTicketId` (`elevator.ts`).
-- **Evidence class**: source-verified.
-
-## Assessment
-
-- Drying energy/drying fees, disposal losses, processor cash and elevator settlement post through the balanced, once-keyed ledger.
-- The elevator ticket id is derived from persisted lot/settlement state, not a caller price.
-- Lot quantity removal and cash credit happen in one handler result.
-- The invariant hub reconciles cash to the ledger and unique posting ids.
-
-**Result: PASS.**
+- Evidence class: source-verified.
+- Ledger: `src/farmbench/engine/ledger.ts#postLedgerEntry` (balanced, monotonic ids), `#accountBalanceCents`, `#assertLedgerBalanced`.
+- Once-only: `#postOnceKeyedLedgerEntry`, `#hasLedgerOnceKey`; drying `src/farmbench/engine/drying.ts#dryerBatchOnceKey`; elevator ticket `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId`.
+- NAV: `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`.
+- Snapshot/replay: `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`/`#parseSnapshotRow`.
+- Energy/fee posts once, lot removal reconciles, and a retried elevator settlement is refused by ticket id before any ledger write (committed-artifact, `lat.md/marketing-channels.md`).
+- Low note: `settleDueCollections` (`src/farmbench/engine/marketing-contracts.ts`) posts scheduled collection cash without a ledger once-key; idempotency rests on removing the scheduled item in the same committed state write.

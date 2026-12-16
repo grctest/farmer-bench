@@ -1,21 +1,22 @@
 # Stage 1 - Orientation
 
-Grounding root-crop windows, price units, rotation pressure and storage prerequisites. Evidence **source-verified**; runtime not re-probed.
+Verdict: **Fully functional**.
 
-Audit header: ruleset `realism_v1`, canonical standard opening, 365-day horizon, fixed seed 1 designated, no run executed.
+Goal: planting/harvest windows, root price units, rotation pressure and storage prerequisites are visible before committing.
 
-## Evidence matrix
+## Trace
 
-| Tool | Registration | Availability | Handler behaviour | Evidence | Verdict |
-| --- | --- | --- | --- | --- | --- |
-| `get_field_status` | `src/farmbench/tools/registry/observability.ts:500` (`observe`, `*`) | always advertised | Per-field stand, soil and history projection | `#observabilityToolEntries` | Functional read |
-| `get_soil_status` | `observability.ts:2297` (`observe`, `*`) | always advertised | Soil pH/nutrients/water from persisted field soil | `#observabilityToolEntries` | Functional read |
-| `get_crop_guide` | `src/farmbench/tools/registry/observability.ts#getCropGuide` (7.5, `*`) | always advertised | Catalog GDD targets/stages, alias map and per-crop prose; potato/sugar-beet guidance available when the catalog defines them | `#getCropGuide`; `lat.md/tool-domains.md` | Functional read |
-| `get_weather_forecast` | `src/farmbench/tools/registry/observe.ts:496` (`observe`, `*`) | always advertised | Seeded forecast with published skill band for work windows and blight-favourable weather | `#observeToolEntries` | Functional read |
-| `get_profit_levers` | `src/farmbench/tools/registry/profit-levers.ts:21` | always advertised | Read-only levers with prerequisite tools | `#profitLeversToolEntries` | Functional read |
+| Element | Evidence | Class |
+|---|---|---|
+| Field status | `get_field_status` (`src/farmbench/tools/registry/observability.ts`) - stage, stress, harvest readiness, storage lot fields | source-verified |
+| Soil | `get_soil_status`/`get_soil_report` (`soil.ts` readers) |
+| Crop guide | `get_crop_guide` (`observability.ts:getCropGuide`) - stages, GDD, aliases | source-verified |
+| Weather | `get_weather_forecast` with p10/p50/p90 | source-verified |
+| Levers | `get_profit_levers` (`profit-opportunities.ts`) - storage/soil/pest levers | source-verified |
+| Root units | `rootQuantityCwt` (`src/farmbench/engine/storage-logistics.ts`), cwt/t conversion | source-verified |
+| Storage redirect | `src/farmbench/engine/observe-views-slices.ts:160` enables `store_root_crop` when a root structure exists, otherwise `store_grain` | source-verified |
+| Rotation | `refinedRotationQualityFactor` (`crop-quality.ts`) with `ROTATION_INTERVAL_YEARS` for potato/sugar beet 3 | source-verified |
 
-## Notes
+Read-only stage.
 
-- Root price units are weight units (`cwt`, `t`, `short_ton`), converted by `src/farmbench/engine/storage-logistics.ts#rootQuantityCwt`; orientation tools do not convert or relabel them (source-verified).
-- Storage prerequisites are discoverable from `store_root_crop` rejections: `NO_ROOT_QUALITY`, `INVALID_ROOT_UNIT`, `CAPACITY_EXCEEDED` with `enablingTool: build_root_storage` (source-verified).
-- Rotation pressure is visible through field history in `get_field_status`; acceptance is enforced at planting (`src/farmbench/engine/field-history.ts#rotationAcceptance`).
+No findings at this stage.

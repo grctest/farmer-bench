@@ -1,29 +1,37 @@
-# Evidence-assembly-completeness farmer - audit index
+# Evidence assembly completeness audit
 
-Lens: an evidence bundle is complete only when every section is present and release paths honor that completeness.
-
-## Overall verdict
-
-**Conditional pass.** Assembly omits absent sections rather than defaulting them, absent sections evaluate to failing `missing()` gate results, and the `publish` path calls `validityEvidenceComplete` and refuses to publish an incomplete bundle (`src/farmbench/validity/publish-gate.ts:68-73`). The weaknesses are in the collection seam: `--base` evidence can supply V7 dominance (which has no production verifier) instead of the live sweep, and `--base` cannot carry V11/V12 at all, so disclosure evidence can never enter the collected artifact.
-
-## Technical result
-
-- 0 High, 2 Medium, 2 Low, 2 Info findings (see `findings-and-fixes.md`).
-- Runtime: **not re-probed**. Source-only audit; `--collect` was not executed.
-
-## Economic result
-
-Not applicable: this lens is evidence completeness, not farm economics. The 365-day season matters only as the source of attempt archives and result records; no economic rule changes.
+Lens: an evidence bundle is complete only when every section is present and
+release paths honor that completeness.
 
 ## Documents
 
-- `stage-1-orientation.md` ... `stage-8-evidence-settlement.md`.
-- `findings-and-fixes.md`.
+| Stage | Document |
+|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) |
+| 2 Assemble | [02-assemble.md](02-assemble.md) |
+| 3 Automated collection | [03-automated-collection.md](03-automated-collection.md) |
+| 4 Completeness check | [04-completeness-check.md](04-completeness-check.md) |
+| 5 Missing-section report | [05-missing-section-report.md](05-missing-section-report.md) |
+| 6 Partial probe | [06-partial-probe.md](06-partial-probe.md) |
+| 7 Release wiring | [07-release-wiring.md](07-release-wiring.md) |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Design docs cited
+## Verdict
 
-`lat.md/validity-evidence.md#Automated evidence assembly`; `lat.md/validity.md#Publication gates`; `lat.md/validity-evidence.md#Baselines`; root `README.md`.
+`buildValidityEvidence` genuinely omits absent sections, and
+`validityEvidenceComplete` requires all ten mandatory gate ids to be present
+and passing. The two release entry points disagree: `farmbench publish` calls
+`validityEvidenceComplete`, while `validity:gates --collect` uses only
+`report.publishable`, which omits conditional V10-V12 when unsupplied.
+`--strict` is unreachable from the CLI, and `--base` sections do substitute for
+live V6/V7/V9/V13 collection (though V7 is re-verified).
 
-## Source anchors
+## Sources read
 
-`src/farmbench/validity/evidence.ts`, `src/farmbench/validity/gates.ts`, `src/farmbench/validity/publish-gate.ts`, `scripts/validity-gates.ts`, `scripts/release.ts`.
+`lat.md/validity-evidence.md#Automated evidence assembly`,
+`lat.md/validity.md#Publication gates`,
+`lat.md/validity-evidence.md#Baselines`; code:
+`src/farmbench/validity/evidence.ts`, `src/farmbench/validity/gates.ts`,
+`src/farmbench/validity/publish-gate.ts`, `scripts/validity-gates.ts`,
+`scripts/release.ts`.

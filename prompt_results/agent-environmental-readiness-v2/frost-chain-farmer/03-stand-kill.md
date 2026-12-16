@@ -1,39 +1,32 @@
 # Stage 3 - Stand kill
 
-Question: does a frost event kill tender stands through a real factor that mutates the stand, not just a notice?
+## What works (source-verified)
 
-## Path
+- `src/farmbench/engine/timing-curves.ts#frostKillFactor` grades kill by the gap below hardiness; `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`
+  resolves `killCause = 'frost'` when the kill factor is zero and no guard
+  applies, and the agronomy tick sets the stand `failed` with
+  `deathCause: 'frost'`, `dailyQuality: 0` and cumulative quality capped
+  (agronomy lines 1922-1935). That is a real state mutation, not a notice.
+- The guard buffer is added at kill time (`protectedBufferC = frostBufferC(field) + (guardedLastNight ? FROST_GUARD_BUFFER_C : 0)`),
+  and `frostGuardSurvivalFactor` can rescue a stand the guard covered.
+- `frostKillMinC` comes from the field weather with the microclimate frost
+  pocket applied (`frostPocketOffsetForProfile`, clamped to -5.5..-0.5 C).
 
-`crop-kill-gates.ts#evaluateCropKillGates` (shared by whole-field agronomy and zone stands):
+## Gaps for an agent
 
-- `frostKillGate` calls `timing-curves.ts#frostKillFactor(minTemp + protectedBuffer, hardiness, winterWheat)`.
-- `frostKillFactor` returns 1 at or above hardiness, else `max(0, 1 - gap/slope)` with slope 12 for hardened winter wheat and 2.2 otherwise.
-- `gradedFrostFactor` is the clamp; if it reaches 0 and no live guard is present, `killCause = 'frost'`.
-- The caller sets the stand to `failed` with `deathCause: 'frost'`, `dailyQuality: 0` and cumulative quality capped at 0.02.
+- **One-night guard offset.** `agronomy.ts` line 1865 treats a guard as active
+  only when `frostGuardOrdinal === yearIndex * 365 + day - 1`, i.e. the previous
+  night, while `advanceWaterOpsNight` stamps arms with the day it resolves
+  (`water-operations.ts` line 502, `now`). A guard armed for tonight is not
+  seen by tonight's kill check (High; the prompt's caveat).
+- **The survival factor is an unconditional quality penalty.** The guarded
+  stand's frost quality loss is applied through the graded frost factor even
+  when the guard fully prevented kill, so protecting still costs quality
+  (Medium; the prompt's caveat).
 
-## What works
+## Fix
 
-- The kill is a real state mutation, not a notice: the stand fails and settles near zero.
-- The guarded-night exception is explicit (`guardedLastNight && frostSurvivalFactor > 0`).
-- The same gate serves whole-field and zoned stands, and the protected-structure buffer is passed (`frostBufferC(field) + FROST_GUARD_BUFFER_C` when guarded).
-
-## Problem - two hardiness tables (FC-04)
-
-`crop-kill-gates.ts#hardinessThresholdC` (the kill authority) uses:
-
-- -5 C for winter_wheat, oats, barley, canola;
-- -8 C for alfalfa, cover_mix;
-- 0 C for everything else.
-
-`water-rights.ts#FROST_CROP_HARDINESS_C` (the planting/harvest/protection authority) uses +2 C for pumpkin, dry bean, potato, early corn, sugar beet and flowers; -5 for oats/barley; -2 for orchard blocks; -1 for strawberry.
-
-So a pumpkin stand can survive to roughly -2.2 C in the kill path while it is gated at +2 C at planting, and canola/alfalfa are treated as hardy in the kill path but absent from the tender list. The prompt note that C-05 was only partly resolved is confirmed: the shared table exists and is exported, but the kill path still has its own switch.
-
-## Other notes
-
-- Mature stands are exempt from all kill gates, including frost.
-- The graded ramp (2.2 C slope for non-hardened tissue) means a frost just below hardiness only trims quality, and the stand dies only once the threshold is ~2.2 C below hardiness.
-
-## Stage verdict
-
-Real kill factor: yes. Consistent with the rest of the frost chain: no.
+Stamp the arm with the ordinal the agronomy reader expects (or have agronomy
+read the same `frostGuardActiveOn(ordinal, year, day)` predicate the water ops
+uses), and price guarded frost as reduced kill only, not as an extra quality
+haircut.

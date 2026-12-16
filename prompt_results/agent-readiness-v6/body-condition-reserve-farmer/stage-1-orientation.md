@@ -1,23 +1,27 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Trace `get_herd_status`, `get_observation`, and `track_condition mode=start|stop`: are condition, history, trend, reserve days, quality, freeze state, and next actions discoverable?
+Verdict: **fully functional**
+Evidence: source-verified.
 
-Verdict: **Functional** (source-verified).
-
-## Evidence matrix
-
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `get_herd_status` registered once (`src/farmbench/tools/registry/foundation.ts:135-170`, domain `livestock`, phase `*`); `track_condition` registered once (`src/farmbench/tools/registry/animal-care.ts:903-985`, domain `livestock`, phase M/A/E, `available` when livestock exist). |
-| Aliases | `herd_id` mirrored to `herdId` by `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys`; `detail`, `cursor`, `limit` pagination on the status read (`foundation.ts:142-168`). |
-| Reachable | Reads need no cash; `track_condition` needs a herd. |
-| Executed | `herdStatus` (`foundation.ts:283-560`) builds condition score (persisted or health-derived), reserves, BCS trend, housing/bunk, withdrawal, care, colostrum, minerals and alerts. `track_condition` seeds or clears the bounded history and returns the trend (`animal-care.ts:917-985`). |
-| Effective | Trend is `bcsTrend(herd.conditionScoreHistory)` from `src/farmbench/engine/livestock-depth.ts#bcsTrend` (`livestock-depth.ts:44-80`), computed only from real stored scores. |
-| Observable | Status publishes `conditionScore`, `bcsTrend`, `reserves` (feed/water days, quality, frozen fraction, alerts), `waterReserveL`, `herdRationStatus`, plus herd alerts. |
-| Recoverable | `track_condition stop` clears history (documented); `start` reseeds from the current score. |
+## Question
+Are condition, history, trend, reserve days, quality, freeze state and next actions discoverable?
 
 ## Trace
 
-- `get_herd_status { herdId?, detail, cursor, limit }` -> `herdStatus` -> one row per herd.
-- `track_condition { herdId, mode }` -> history seeded (`[conditionScore]` or `[]`) or dropped; response carries `history` and `trend`.
-- Next actions: alerts name `manage_livestock`, `manage_water`, `give_colostrum`, `get_observation`, `manage_herd_work`.
+| Element | Value |
+|---|---|
+| Public tools | `track_condition` (`src/farmbench/tools/registry/animal-care.ts:902`), `get_herd_status` (`src/farmbench/tools/registry/foundation.ts#herdStatus`, line 282), `get_observation` |
+| Registration | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries`; `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` |
+| Handler | `track_condition` invoke → herd condition-history seam; `herdStatus` → `reserveQualityReport`, `bcsTrend`, `colostrumStatus`, `mineralStatus`, `replacementTargetForHerd`, `standstillStatus`, `disposalCompoundingPreview`, `herdRationStatus`, sale eligibility |
+| Engine reads | `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport` (feed/water quality, frozen fraction, usable reserves, days remaining, alerts); `src/farmbench/engine/livestock-depth.ts#bcsTrend`; `src/farmbench/engine/livestock-reserves.ts#conditionScoreFromHealth` fallback |
+| Persisted state | `herd.conditionScoreHistory` (bounded), `herd.feedReserveKg`/`feedReserveValueCents`/`waterReserveL`, `herd.waterQuality` |
+| Observation/alert | `reserves.alerts` (`low feed quality`, `water frozen`, `feed under one day`, `water under one day`); observation alerts from `reserveAlerts` |
+| Ledger/NAV | read-only |
+| Invariant | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` |
+| Evidence class | source-verified |
+
+## Gates
+Exposed pass (one entry each); Reachable pass; Executed pass; Effective pass; Observable pass at the reserve-days level; Settled n/a; Repeatable pass.
+
+## Note
+`bcsTrend` fits a least-squares slope with a ±0.05 dead band and reports `steady` with fewer than two entries; history is appended nightly only for tracked herds and retains 14 entries (`nextBcsHistory`).

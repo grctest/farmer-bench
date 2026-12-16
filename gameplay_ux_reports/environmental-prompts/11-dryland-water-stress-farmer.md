@@ -6,6 +6,38 @@
 
 Partially supported. Soil water, rain and a stress percent are visible, but the ET deficit, the Ky stage weighting, the dry-spell overlap and the rainfed framing are invisible, so a dry week and a dry stage look the same.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/11-dryland-water-stress-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 283 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Soil water, recent rain, ET demand and the dry spell outlook are visible together | gap holds | gap: soil water and rain are shown on separate surfaces and ET demand is not shown anywhere, so the four reads never sit together; etDemandMm, etActualMm, etDeficitMm and etDeficitFactor are all published but no dashboard module reads them, and get_climate carries no soil moisture, ET or dry-spell fields [assertion: Error: expect(locator).toBeVisible() failed] |
+| The daily balance updates from infiltration, ET and drainage rather than a fixed… | gap holds | gap: the Water desk shows a derived stress percent, but no daily balance from infiltration, ET and drainage - and ET deficit is never published to the client; the soil removes ET at reference et0 while the deficit denominator uses et0 * Kc, so a high-Kc stage books a structural deficit even on a well-watered field (D-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The deficit is weighted by stage and the sensitive stage is named | gap holds | gap: the stress alert names a stage in engine text, but no Ky band or stage weight is shown and the sensitive stage is never named on the water surface; WATER_STRESS_KY publishes corn at overall 1.3, V6_V12 0.4, VT_R1 1.5 and R2_R5 0.8, and those weights are never rendered [assertion: Error: expect(locator).toBeVisible() failed] |
+| Irrigation is absent and stated as unavailable, never implied as a rescue | gap holds | gap: no surface states that irrigation is unavailable in a rainfed scenario - the Water desk always offers a pass and the rainfed flag is never published; the water-stress alert even tells the player to "check irrigation" in a scenario with no rescue (D-4), and the irrigated counterfactual is a fixed 15% haircut keyed to a boolean (D-3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The water-stress factor flows into the harvest settlement and the recap explains it | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-11-d-afac3--and-the-recap-explains-it-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-11-d-afac3--and-the-recap-explains-it-/error-context.md) |
+| Every forecast dry run shows uncertainty, and any unpublished Ky value shows an… | gap holds | gap: the run chip carries a length and p(wet tomorrow) but no uncertainty state of its own, and an unpublished Ky value can say nothing because no Ky surface exists; several catalog crops (cover mix, pumpkin) have no Ky table entry at all, so they get no stage weighting [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears on the Drought tab or planting wizard;… | gap holds | gap: the Field desk lists the field as the raw engine id F-001, and there is no Drought tab or planting wizard that names it [assertion: Error: the tool name "get_grid_status" must not appear] |
+| Soil water, deficit and rain are mm, the stress factor is decimal and percent, and the… | gap holds | gap: the stress factor appears only as a percent - never as a decimal beside it - and no deficit in mm is published to any surface; the stand field is schema-bounded but the moisture-fit verdict is not shown per date [assertion: Error: expect(locator).toBeVisible() failed] |
+| The planting preview shows moisture fit, early demand and stage risk before Confirm,… | gap holds | gap: the planting preview prints soil water as a bare millimetre figure - no good/marginal/poor fit, no early demand and no stage risk - so the receipt cannot keep them; cropCoefficient also ignores cropId, so the demand behind the fit is stage-only (D-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No irrigation control is shown or implied; the note appears once, plainly | gap holds | gap: the irrigation control is always shown and no rainfed note exists, so the scenario implies a rescue it may not have; the alert copy itself suggests irrigation (D-4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: the same deficit at flowering costs more than at emergence… | gap holds | gap: no Ky bands, no stage marker and no harvest water-stress line exist, so the same deficit cannot be shown costing more at flowering; today the Kc asymmetry means a well-watered flowering field books a loss anyway (D-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The water-stress factor flows into the harvest settlement and the recap explains it` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The `Season recap` opens only once the session is `completed`; the final day settle takes ~18 s (measured through the API on a 1-day session), which is right at the 20 s expect timeout - the recap assertions time out, so give this wait a longer timeout instead of building a recap.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Soil water, recent rain, ET demand and the forecast dry spell in one place.

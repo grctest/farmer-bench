@@ -6,6 +6,36 @@
 
 Partially supported - the engine validates money and quantities as safe non-negative integers and many surfaces attach units, but no surface previews exact versus stored values, names a rounding, or offers the season audit the prompt asks for.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/integrity/04-safe-integer-quantity-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 209 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every quantity and money field shows a unit | UNEXPECTED FAIL | Error: locator.evaluate: ReferenceError: UNIT is not defined (artifact: ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-04-e49ec-d-money-field-shows-a-unit-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-04-e49ec-d-money-field-shows-a-unit-/error-context.md) |
+| A conversion previews both the exact and the stored value before commit | gap holds | gap: no unit-conversion surface exists - nothing shows an exact value, a conversion factor and the stored value before commit; units.ts owns the t/kg/bu factors but no UI imports them [assertion: Error: expect(locator).toBeVisible() failed] |
+| A fractional or negative value is refused with a whole-unit suggestion | gap holds | gap: integer inputs are clamped and rounded by the control, and the generic refusal "Enter a whole number." never suggests a whole-unit alternative [assertion: Error: expect(locator).toBeVisible() failed] |
+| The audit reads stored values, not display values | gap holds | gap: there is no whole-number audit; the desk only shows formatted display values [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unavailable money field says "unavailable", never zero | gap holds | gap: the unpublished money field reads "Not published" and never the word "unavailable" [assertion: Error: expect(locator).toContainText(expected) failed] |
+| No bare number appears in any quantity or money field; every value carries a unit | verified | passed end to end |
+| Every numeric input has a minimum, maximum, step and whole-number rule, and an invalid… | gap holds | gap: the numeric controls carry the engine bounds but a fractional entry is refused with a generic "Enter a whole number.", never a whole-unit suggestion [assertion: Error: expect(locator).toBeVisible() failed] |
+| The preview shows exact and stored values before commitment, and the receipt repeats… | gap holds | gap: the review step shows changed sections and a state digest, not exact versus stored values; the receipt has no rounding line [assertion: TimeoutError: locator.click: Timeout 20000ms exceeded.] |
+| The conversion and audit surfaces work at 360 px without horizontal overflow | gap holds | gap: no conversion preview or whole-number audit surface exists to render at 360 px [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the storage rule: a fractional conversion stores the rounded whole unit… | gap holds | gap: no labelled probe names the storage rule; the probe families are Dry run, Replay, Alias, Phase lock, Batch and Gate [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Every quantity and money field shows a unit` fails before its gap marker: Error: locator.evaluate: ReferenceError: UNIT is not defined.
+
+### Notes
+
+- The failure comes from the probe itself: `unitsOnNumbers` (`support/probes.ts:358`) runs a browser-side `evaluate` callback that references `UNIT`, a Node-side constant at `support/probes.ts:342` that is not available in the page, so the callback throws `ReferenceError: UNIT is not defined` and the unit check produces no result.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Every quantity and money field carries its unit, never a bare number.

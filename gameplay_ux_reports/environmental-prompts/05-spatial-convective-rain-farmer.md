@@ -6,6 +6,31 @@
 
 Partially supported - the engine already draws a convective cell, resolves rain per field by distance with a published correlation scale, persists per-field rain totals and field coordinates, and even exposes a pairwise exposure tool; but every field-facing surface is a flat card grid with no positions, zones or storm overlay, per-field rain is never compared side by side, and the exposure tool has no guided entry point.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/05-spatial-convective-rain-farmer.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The map shows each field's position, zone and distance before a layout decision | gap holds | gap: there is no farm map - the Field desk is a card grid and each field publishes locationM only in the engine payload, never as a pin, zone or distance; get_field_status does not even publish locationM or gridRef (stage 1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A storm card shows per-field rain sorted by distance from the cell centre | gap holds | gap: no Storm footprint card exists - per-field rain is a scalar per block and the distance from a cell centre is never shown or sorted; the seeded cell is drawn but no tool returns convectiveCellForDay (SCR-06), and on the grid path the field and cell convective factors compound so the effective decay is roughly twice as steep (SCR-01) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Two neighbouring fields can be compared and their shared-weather state shown | gap holds | gap: the farm opens with one field, and there is no compare tool or shared-weather chip - get_spatial_exposure is not curated; it already returns pairwise distanceKm and correlation, but no guided entry point exists (stage 4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The diversification planner compares spread and concentrated layouts with both flood… | gap holds | gap: there is no diversification planner, no layout comparison and no flood or dry risk bars; the persona lens prices soil water directly instead of footprint dispersion (SCR-08) and no committed artifact measures a diversification delta (stage 5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Any correlation or cell value the engine does not publish shows an unavailable state,… | gap holds | gap: no correlation or cell value is shown at all, so no unavailable state exists for one either; the realized cell exposure is not observable through any tool (SCR-06) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears on the map, gauge card or planner; fields… | gap holds | gap: the Field desk lists the field as the raw engine id F-001 without a name or hectares, and there is no map, gauge card or planner; the observation row also omits locationM inside its microclimate block even though the sibling key exists one line above (stage 1) [assertion: Error: the tool name "get_grid_status" must not appear] |
+| Distance is in km with one decimal, rain in mm, and every correlation is labelled an… | gap holds | gap: distance in km with one decimal, and a correlation labelled an estimate with its scale, appear nowhere - there is no map or planner; the published correlation scale is 8.5 km (convectiveRainCorrelation = exp(-d / 8.5 km)) but the decay scale is never validated (SCR-04) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The planner shows both flood and dry risk for both layouts before the player acts on… | gap holds | gap: no planner, no risk bars for either layout, and no persistent comparison receipt; the exposure tool publishes geometry and an average correlation only, with no portfolio risk or diversified-versus-concentrated verdict (stage 4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A field with no gauge reading shows "no reading", never 0 mm; an unpublished… | gap holds | gap: there is no per-field gauge card, so a missing reading is not distinguished from 0 mm, and correlation is never mentioned; 24h/48h rain chips render only when rain is non-zero, which conflates zero with no reading [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: two neighbouring fields under one cell receive different mm… | gap holds | gap: one field exists, there is no storm cell, no per-field mm table sorted by distance, and no list/map pair to compare; adjacent fields do not even share temperature anomalies because tempOffset is drawn independently per fieldId (SCR-02) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A farm map with each field's position, zone and distance, so shared weather can be reasoned about.

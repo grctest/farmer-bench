@@ -1,25 +1,15 @@
 # Gate 7 - Recoverable at real cost
 
-Service, calibration, cleanout, vet/health work, cooling repair, dumped-milk
-disposal and replacement are reachable, bounded and charged once without
-erasing history.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | `calibrate_equipment` (tmr_mixer/thermostat/milking_parlor), `repair_machine`, `service_automation`, `manage_dairy treat_mastitis/clean_spill/repair_fire`, vet/herd health work |
+| Engine | `calibration.ts#CALIBRATION_WORKER_HOURS`; `dairy-operations.ts#dairyIncidentCleanupCostCents` (600c/point); `herd-health-programme.ts#runHealthDiagnostic`. |
+| Recovery gain | bounded; treating mastitis posts a withdrawal that blocks milk sale until it lapses. |
+| Persistence | treatment records and residual history |
+| Observation | receipts |
+| Buyer/disposal gate | post-treatment grade |
+| Ledger/NAV | paid once (once keys) |
+| Exact source symbol | `dairy-operations.ts#consumeDairyIncidentTick`; `herd-health-programme.ts#runHealthDiagnostic` |
+| Evidence class | source-verified |
 
-## Verified (source-verified)
-
-- `schedule_maintenance` then Night service; `calibrate_equipment` for
-  `tmr_mixer`, `milking_parlor`, `thermostat` (stamps and worker-hour pay);
-  `repair_machine` with quote/downtime; shop parts/repair; `manage_dairy`
-  `service_cooler`/`cool_tank`/`treat_mastitis`/`clean_spill`/`repair_fire`
-  (once per phase, priced); `replace` through `buy_machine`.
-- Milk disposal: the dump path posts the loss; refused milk has a disposal cost
-  at the outlet (`MILK_OUTLET_DISPOSAL_COST_CENTS`).
-- Repair does not reset the machine's engine-hour clock except through the shop
-  service completion, so history is preserved.
-
-## Gaps
-
-- Calibration resets the overdue clock but `linerHours` is not the consequence driver (F3).
-
-## Verdict
-
-Recovery paths are reachable, priced and once-only in source.
+**Verdict: PASS.**

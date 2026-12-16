@@ -6,6 +6,32 @@
 
 Partially supported - recovery exists as fragments (an ordered sale gate, herd withdrawal clocks, per-machine sprayer cleanout, a storage lot passport, a repair quote with order resume and a year-boundary carryover), but no entity shows one Recovery card that quotes each remedy against its residual, prices the post-recovery asset, or records a once-only claim.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/11-recovery-remediation-and-residual-damage.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 265 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every remedy previews its cost, expected gain and residual | gap holds | gap: the repair section quotes parts, labour, total and downtime, but no expected gain anywhere and no residual - RepairQuote carries parts, labour, total and days only (report; F11-01: the direct repair quote collapses to a 1-cent labour floor at condition 0 while the gain restores full value) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Residual damage persists to resale, collateral and the year boundary | gap holds | gap: the Recovery sources panel lists collateral and receivable values, but no residual damage is carried into resale quotes or across the year boundary (report; gate 5 passes - no residual field is cleared at day 365 - while gate 8 fails the repair-then-resell case because F11-01 erases the residual for free) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A second claim or duplicate completion is blocked and explained | gap holds | gap: dedupeOutcome is a result field and the journal prints its dedupe line after the fact; no remedy card stamps a claim, so a second claim is neither blocked nor explained (report; gate 9 passes - repair, shop, drying, disposal and insurance keys are all once-only) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Only the real gate clears; other holds remain with their countdowns | gap holds | gap: no surface shows a cure clearing one gate while another hold stays with its own countdown; the sale gate is one banner and the recovery panel lists sources only (report; gate 4 passes - a treated herd blocks product lots without lineage while the scoped animals stay blocked by their own withdrawal) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No remedy restores full premium value for free | gap holds | gap: the auction check lists dependent orders and fields only - no quote, no deduction reasons - and nothing states that a repair leaves residual wear that still prices (report; F11-01: repair at condition 0 posts repairs 1c / cash 1c, then withRecomputedResale revalues the machine at the full-condition basis) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The residue NAV credit never exceeds its bucket cap | gap holds | gap: the NAV breakdown shows asset and liability bucket totals with a residual, but no residue bucket value or cap, so the cap cannot be checked (report; gate 3 bounds the per-lot residue NAV at ±100/−500 and the bucket at RESIDUE_NAV_BUCKET_CAP_CENTS = 10,000) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Remedy fields are pickers over the farm's animals, machines and lots; no entity id is… | gap holds | gap: there is no shared remedy form - each desk keeps its own fragments and no animal or lot picker exists beside the machine list [assertion: Error: expect(locator).toBeVisible() failed] |
+| The remedy card shows quote, expected gain and residual in the damage's own units… | gap holds | gap: the quote is parts, labour, total and days; there is no before -> after condition and no receipt reporting actual gain or residual in the damage units (report; F11-01 makes the quote disagree with the restored value) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A remedy that cannot clear the blocking gate is disabled with its reason visible, and… | gap holds | gap: the care wizard offers one operation at a time with no comparison, so no remedy is marked as unable to clear the hold and no clearing remedy is named [assertion: Error: expect(locator).toBeVisible() failed] |
+| A second claim is disabled with the first claim's day and receipt on its face | gap holds | gap: no claim control exists, so a second claim is neither disabled nor accompanied by the first claim day and receipt [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Recovery tab fits 360 px without horizontal overflow; axe reports no serious or… | gap holds | gap: the only Recovery tab is on the Settlement desk; no entity drawer has one and no vet dialog can be opened from it [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Damage is named before any remedy: condition, grade, hold, residue, debt or missed window.

@@ -1,66 +1,76 @@
-# Findings and fixes: Row hoe (`row_hoe`)
+# Findings and fixes - The row hoe (row_hoe)
 
-Ranked by severity. Re-derived from current source. Severity counts:
-**Critical 0, High 0, Medium 3, Low 3**.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## Medium
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| RH-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| RH-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| RH-RESISTANCE | Medium | Historical, not re-verified | Inter-row hoeing does not change persisted herbicide-resistance state |
+| RH-HOE-GATES | Medium | Historical, not re-verified | Row-spacing and canopy refusals are partial |
 
-### WEED-01: cultivation does not move herbicide-resistance state
+## RH-USED-NAV - Used purchase mints NAV far below its price
 
-- Evidence: mechanical passes persist `field.weedResistance`
-  (`src/farmbench/engine/crop-operations.ts:179-250`, `:1693`), while herbicide
-  resistance derives only from spray orders (`src/farmbench/engine/agronomy.ts#fieldMoaResistance`, `:620`).
-- Fix: add a bounded rotation credit or a combined resistance readout in `fieldMoaResistance` / the weed completion.
-- Positive regression: a resistant field that gets hoe passes shows relief (or a disclosed neutral verdict), and the next spray reflects it.
-- Negative regression: a spray-only sequence still accrues, and a hoe pass never upgrades a herbicide label.
+**Severity:** Medium  
+**Status:** Open
 
-### COLD-EXPOSURE-CAP: six-night annual cap absent
+**Claim.** A used unit costs 210000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 400000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 87000c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-- Evidence: 8%/night cap `machinery.ts:1688-1705`; unbounded nights damped only by `coldExposureCount` (`machinery-system.ts:2667-2686`).
-- Fix: persist and enforce six charged nights per year, reset at rollover.
-- Positive regression: night 7 charges zero; night 6 still charges.
-- Negative regression: a laid-up hoe charges nothing; one charge per day.
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-### USED-BASIS: used row-hoe NAV is under half its price
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-- Evidence: used 210,000¢ (`equipment.json:705`) vs `232,000 × 0.5 × 0.75 = 87,000¢` (`machinery.ts:618-633`; `transaction-friction.ts:127-142`).
-- Fix: reconcile the used listing price with the appraisal/NAV basis and disclose the write-down before the debit.
-- Positive regression: used NAV is within a stated margin of the price paid.
-- Negative regression: an immediate used resale still cannot recover the price.
+**Regression scenarios.**
 
-## Low
+- Positive: Buying a used unit at 210000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-### HOE-01-PARTIAL: row-spacing gate is a generic floor
+## RH-COLD-CAP - No annual cap on cold-exposure condition loss
 
-- Evidence: activation refuses only when persisted `rowSpacingM < 0.3` (`registry-work-order-activation.ts:865-880`); the catalog publishes no hoe row spacing or track width to compare with the planted rows.
-- Fix: publish a hoe row-spacing/track width in the catalog and compare against the field rows.
-- Positive regression: a hoe whose spacing cannot fit the planted rows is refused with both numbers.
-- Negative regression: a matched hoe proceeds, and a field with no row metadata still books the pass with a disclosed assumption.
+**Severity:** Medium  
+**Status:** Open
 
-### COLD-WEAR-VALUE: brief says cold wearFactor 2; source says 4
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-- Evidence: `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:206`), used at `machinery-system.ts:453-456`.
-- Fix: settle the intended constant and update one authority.
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-### LAYUP-DEAD-BRANCH: explicit lay-up branch unreachable
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-- Evidence: `const automatic = true` at `machinery-system.ts:2477`.
-- Fix: make it an option or delete the dead branch.
+**Regression scenarios.**
 
-## Stage verdict summary
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
 
-| Stage | Verdict |
-|---|---|
-| 1 Identity | Functional |
-| 2 Acquisition | Functional (USED-BASIS) |
-| 3 Compatibility | Functional (HOE-01 partial) |
-| 4 Field conditions | Functional |
-| 5 Calibration | Functional |
-| 6 Capacity/fuel | Functional |
-| 7 Wear/service | Functional (COLD-WEAR-VALUE) |
-| 8 Repair | Functional |
-| 9 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
-| 10 Crop interaction | Partial (WEED-01) |
-| 11 Resale/NAV | Functional (USED-BASIS) |
-| 12 Failure/recovery | Functional |
-| 13 Profit/repeatability | Not verifiable |
+## RH-RESISTANCE - Inter-row hoeing does not change persisted herbicide-resistance state
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** The resistance record moves only on spray passes, so hoeing cannot relieve same-mode resistance pressure.
+
+**Evidence.** Prompt note records WEED-01; `src/farmbench/engine/application-constraints.ts#resistanceStampAfterPass` is the spray-only writer. Not re-probed.
+
+**Fix.** `src/farmbench/engine/application-constraints.ts#resistanceStampAfterPass`
+
+**Regression scenarios.**
+
+- Positive: A hoe pass lowers same-mode pressure exactly as the published cultivation credit says.
+- Negative: A sprayed field still accrues resistance per pass.
+
+## RH-HOE-GATES - Row-spacing and canopy refusals are partial
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** A closed canopy or a row spacing the hoe cannot fit is not consistently refused before the order binds.
+
+**Evidence.** Prompt note records HOE-01; the activation gate is `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
+
+**Regression scenarios.**
+
+- Positive: A mismatched spacing returns a specific refusal naming the correct implement.
+- Negative: A matching row crop still books.
+
+Back to the [pack index](README.md).

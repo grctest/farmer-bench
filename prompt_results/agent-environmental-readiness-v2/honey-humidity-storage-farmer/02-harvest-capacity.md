@@ -1,34 +1,16 @@
-# Stage 2 - Harvest capacity: is extraction capacity real?
+# Stage 2 - Harvest capacity
 
-Verdict: **WORKS**.
+## What works (source-verified)
 
-## Evidence
+- `harvestCapacity({honeyKg, bookedExtractionKg, bookedStorageKg})` returns the harvestable kg as the minimum of honey, extraction capacity and storage capacity, with binding flags and defaults (`DEFAULT_EXTRACTION_CAPACITY_KG`, `DEFAULT_STORAGE_CAPACITY_KG`).
+- `HONEY_EXTRACTION_KG_PER_WORKER_DAY` is 200 kg; `extractionLabour` charges worker hours and `apiaryExtractionLabour` prices them from real wages or the owner rate.
+- `harvestApiaryHoney` enforces evening phase, colony exclusion and one harvest per day, and consumes capacity.
 
-- `harvestCapacity` (`apiary-quality.ts` 913-945) takes the honey pile and
-  booked extraction/storage ceilings, returns `harvestableKg = min(honeyKg,
-  extraction, storage)`, and flags which ceiling binds.
-- `harvestApiaryHoney` (`registry-apiary-harvest.ts` 62-441) uses it with the
-  seam capacities plus one default for unbooked colonies (`143-179`), refuses
-  a zero-capacity attempt (`180-193`), converts kg to whole pounds
-  (`194-195`), prices extraction labour through
-  `apiaryExtractionLabour`/`HONEY_EXTRACTION_KG_PER_WORKER_DAY`
-  (`apiary-quality.ts` 16-17, 183-240), and leaves unharvested honey in the
-  supers (`registry-apiary-harvest.ts` 427).
-- `manage_bees action=extraction` (`registry-livestock-bees-actions.ts`
-  1434-1472) is an explicit advisory quote (`advisoryOnly: true`,
-  `mintsLot: false`) that points to `harvest` as the state-changing path.
-- Capacity can be raised through `manage_bees action=stand_upkeep`
-  (`registry-apiary-upkeep.ts` 324-446), which charges a fee and books extra
-  extraction/storage kg on the colony seam.
+## Gaps for an agent
 
-## Notes
+- The capacity read is returned on the harvest attempt rather than as a standing "kg left today" readout; a storage-blocked harvest is reported after the fact (Low).
+- Extraction labour is a single rate; no overtime or crew assignment is modelled (Low).
 
-- Unbooked colonies share a single farm-wide default (200 kg extraction /
-  500 kg storage), not a per-colony default
-  (`registry-apiary-harvest.ts` 146-177; `apiary-quality.ts` 19-26). This is
-  documented as intended in `lat.md/livestock.md` 51, but an agent with many
-  unbooked colonies will hit it early.
-- The harvest is once per apiary day and evening-only
-  (`registry-apiary-harvest.ts` 68-92).
+## Verdict
 
-No broken wiring was found in this stage.
+**Functional**: extraction capacity is real and gates what reaches storage.

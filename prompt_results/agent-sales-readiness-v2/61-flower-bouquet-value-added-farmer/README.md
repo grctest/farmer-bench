@@ -1,30 +1,24 @@
-# Flower-bouquet-value-added farmer audit (prompt 61)
+# 61 - The flower-bouquet-value-added farmer
 
-Narrow lens: bouquets and wreaths as value-added finished goods with a published price, bounded shelf life, preserved source grade and spoilage rejection.
+Audit of the bouquet/wreath finished-good lens: published price, bounded shelf life, preserved source grade and spoilage rejection.
 
-Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime is *not re-probed* and no observed ledger delta is claimed. Each stage names the probe that would be run, the fixed seed, and the source symbols inspected.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention and "no runtime ledger delta measured" where a probe would appear.
 
 ## Verdict
 
-**Works with findings.** The current tree already has the flower-specific wiring the prompt suspected missing: `PROCESSING_LINES` contains `bouquet`, `wreath` and `dried_flowers` with published yields, costs, prices and shelf lives; `process_value_added_batch`, `advanceProcessingNight`, `finishedGoodPriceCentsPerKg`, `finishedGoodSaleGate` and the finished-good sale all have live callers; source flower grade is inherited by the output lot; expired lots are written down and refused at sale. The remaining gap is that finished-good outlets skip the shared hold/quarantine/unsound-lot gate.
-
-Severity counts: **0 high, 1 medium, 2 low** (plus 2 informational).
+Works: `bouquet`, `wreath` and `dried_flowers` are real lines in `PROCESSING_LINES`; a batch consumes a raw flower lot, inherits the source florist grade, books a dated shelf life, posts real labour/energy cash, and the finished-good sale prices from the engine register with the grade haircut. Expiry is enforced twice (Night write-down plus a sale gate). One Medium gap: the processing intake does not run the shared unsound-lot block, so a cull/unsound source can be converted and sold as a finished good (at the cull haircut) instead of being refused like every other outlet.
 
 ## Stage documents
 
-| Stage | Document |
-| --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
-| 2 Finishing lines | [stage-02-finishing-lines.md](stage-02-finishing-lines.md) |
-| 3 Grade preservation | [stage-03-grade-preservation.md](stage-03-grade-preservation.md) |
-| 4 Published price | [stage-04-published-price.md](stage-04-published-price.md) |
-| 5 Shelf life and spoilage | [stage-05-shelf-life-spoilage.md](stage-05-shelf-life-spoilage.md) |
-| 6 Sale tool | [stage-06-sale-tool.md](stage-06-sale-tool.md) |
-| 7 Caller price | [stage-07-caller-price.md](stage-07-caller-price.md) |
-| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
+| Stage | Document | Status |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Finishing lines | [stage-2-finishing-lines.md](stage-2-finishing-lines.md) | works |
+| 3 Grade preservation | [stage-3-grade-preservation.md](stage-3-grade-preservation.md) | works |
+| 4 Published price | [stage-4-published-price.md](stage-4-published-price.md) | works (literal register) |
+| 5 Shelf life and spoilage | [stage-5-shelf-life-and-spoilage.md](stage-5-shelf-life-and-spoilage.md) | works |
+| 6 Sale tool | [stage-6-sale-tool.md](stage-6-sale-tool.md) | works (intake gap) |
+| 7 Caller price | [stage-7-caller-price.md](stage-7-caller-price.md) | works |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | works |
 
-Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
-
-## Grounding
-
-Design docs: `README.md`, `lat.md/marketing-channels.md`, `lat.md/crops.md#Yield and harvest`, `lat.md/compliance-trade.md#Food safety`, `lat.md/catalog-domains.md#Products, markets, and finance`, `lat.md/enterprise-economics.md#Chains and sale paths`, `lat.md/flowers.md`. Source roots: `src/farmbench/engine/value-added-processing.ts`, `engine/market-sale-paths.ts`, `engine/food-safety.ts`, `engine/markets.ts`, `tools/registry/{markets,market-channels,value-added-processing}.ts`, `catalog/data/products/`.
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

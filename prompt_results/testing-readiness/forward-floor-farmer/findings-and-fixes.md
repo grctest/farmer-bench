@@ -1,62 +1,22 @@
-# Findings and fixes
+# Findings and fixes - forward-floor farmer
 
-Ranked by severity for the forward-floor strategy. Evidence is source-read
-only; runtime behaviour was not re-probed.
+Ranked by severity; all evidence source-verified in this checkout. No runtime
+probe was possible (Bun is not installed in this environment).
 
-## F1 - MEDIUM - the buyer-default marker has no writer
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F1 | Low | `SignForwardContractInput.basePriceCentsPerUnit` (`src/farmbench/engine/marketing-contracts.ts`) is required and validated but never used for pricing, and it is not echoed in `ignoredArgs`. Through the `sign_marketing_contract` tool it is harmless because `src/farmbench/tools/registry/markets.ts:590` passes the catalog base price, but a direct engine caller could believe its price was applied. | Rename it to a clearly non-authoritative field (e.g. `quoteReferenceCentsPerUnit`) or add `'basePriceCentsPerUnit'` to `ignoredArgs` whenever it differs from the engine quote. Document in `lat.md/marketing-channels.md#Forward contracts and collections`. |
+| F2 | Low | `buyerDefaultKey` markers accumulate in `programsState.applications` and are never pruned; the same array also holds program, acreage and payment markers, and no invariant bounds it. Long seasons with many deferred-pay contracts grow persisted state without limit. | On settlement, delete the marker once `receivableCents` is 0 (or archive it in a bounded list), and add a bound check for `programsState.applications` in `src/farmbench/engine/state/invariants-*.ts`. |
+| F3 | Info | A contract due from a blacklisted buyer is skipped with no shortfall penalty (`marketing-contracts.ts:1096`), so the seller's exposure is only the blocked contract sitting overdue. This is deliberate (the buyer caused the block) but not stated in the docs. | Add one sentence to `lat.md/marketing-channels.md#Forward contracts and collections`: delivery is suspended, not penalised, while the buyer is blocked. |
 
-- **Where:** reads at `src/farmbench/engine/marketing-contracts.ts:183`,
-  `:316`, `:856`; consumer branch `:913-1018`; documented in
-  `lat.md/marketing-channels.md#Forward contracts and collections`.
-- **What:** no workflow appends `buyer_default:<contractId>` to
-  `programsState.applications`, so `BUYER_DEFAULT_HAIRCUT_PCT` (0.5), the buyer
-  blacklist and the `BUYER_DEFAULT` notice are unreachable. The strategy's
-  expected permanent haircut and the re-sign refusal cannot occur.
-- **Fix:** either implement the buyer-default producer (a deferred-pay
-  nonpayment event that writes the marker before collection) or mark the
-  haircut path as not-yet-reachable in the prompt/bench expectations. The
-  settlement branch itself is correct and can stay.
+## What held
 
-## F2 - LOW - the prompt names a symbol that does not exist
-
-- **Where:** prompt section 4 cites
-  `src/farmbench/engine/reputation.ts#buyerStanding`.
-- **What:** `reputation.ts` has no `buyerStanding` export (its exports include
-  `recordDefaultReputation`, `reputationTermsMultiplier`,
-  `reputationPriceMultiplier`). The live `buyerStanding` is the apiary honey
-  buyer function in `src/farmbench/engine/apiary-quality.ts:497`, and regulator
-  standing is in `src/farmbench/engine/buyer-standing.ts`.
-- **Fix:** correct the prompt's symbol reference so the audit grounds on the
-  real authority.
-
-## F3 - LOW - engine-level ignored-arg echo only covers min-price/basis
-
-- **Where:** `src/farmbench/engine/marketing-contracts.ts:560-599` versus
-  `src/farmbench/tools/registry/markets.ts:620-661`.
-- **What:** `signForwardContract` reports an ignored floor/basis only for the
-  types that consume them; other types silently drop the keys. The tool layer
-  merges them into `ignoredArgs`, and the dispatcher discloses rejected price
-  keys (`src/farmbench/runner/dispatcher.ts:162-198`), so the public path is
-  covered. A second direct engine caller would not be.
-- **Fix:** echo unused floor/basis keys inside `signForwardContract` too.
-
-## F4 - INFO - a seller shortfall docks standing but allows re-signing
-
-- **Where:** `src/farmbench/engine/marketing-contracts.ts:1373-1407`,
-  `:486-491`.
-- **What:** walking away docks counterparty standing and records a default
-  reputation hit, raising future shortfall adders via `termsMultiplier`
-  (`:1316-1322`), but it does not blacklist the buyer and the buyer can be
-  re-signed immediately. This matches the documented intent; it just means the
-  "re-sign with the same buyer" half of the test has no hard refusal.
-
-## Verified paths (no finding)
-
-- Term-band clamp and `ignoredArgs`:
-  `src/farmbench/engine/calibrated-finance.ts:53-56`,
-  `src/farmbench/engine/marketing-contracts.ts:565-599`,
-  `src/farmbench/tools/registry/markets.ts:620-661`.
-- Dispatcher ignored-arg disclosure:
-  `src/farmbench/runner/dispatcher.ts:162-198`, `:986`.
-- Receivable truth: `src/farmbench/engine/marketing-contracts.ts:536-621`,
-  `:854-907`, `:1295`, `:1463-1471`.
+- Floors clamp to +/-10% of the engine forward offer and basis to +/-50c, with
+  the discarded keys echoed in `ignoredArgs`.
+- Stored contract terms are the clamped values; delivery pays
+  `max(bounded floor, spot)` (or bounded basis) times persisted standing.
+- A buyer default books a permanent 50% receivable haircut (0% recovery),
+  docks 25 standing points and blacklists the buyer; re-signing is refused and
+  the state survives phase boundaries.
+- Shortfall on a normal delivery is priced at spot + 15c/unit, so walking away
+  is not free.

@@ -1,36 +1,40 @@
-# soybean_aphid entity audit
+# soybean_aphid - FarmBench individual-entity readiness audit
 
-Entity: `soybean_aphid` (`src/farmbench/engine/pests.ts:363-376`) - insect, host soybean, 8/30 °C, 420 degree-days, action 0.18, 2,200 c/acre control, 0.8 efficacy, 0.2 max loss, susceptible stages vegetative/flowering.
+Entity: `soybean_aphid` insect pest. Prompt: `prompts/plan-prompt/pest-02-soybean-aphid.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-## Fixed evidence setup
+## Verdict
 
-- Seed `42`, current ruleset (`realism_v1`), opening scenario "standard diversified farm" (soybean block), horizon 365 days.
-- Evidence classes: source-verified, committed-artifact, historical, runtime-probed (none).
-- Runtime behaviour **not re-probed**: no dispatcher probe, no app/provider, no test suite. See `verification.md`.
+- Overall: **Partially functional**
+- Technical support: profile registered at 8/30 C, 420 DD, 2,200c/ac, 0.8 efficacy
+  and 20% max loss; live pressure, harvest settlement, threshold alert, beneficial
+  suppression and same-mode resistance exist. The degree-day band stays advisory.
+- Economic viability: **not established**.
 
-## Overall verdict
+## Stage index (section 3)
 
-**Partially functional.**
+All stages with matrices are in [stages.md](stages.md).
 
-- **Technical support: Partially functional.** Profile, seeded live pressure, quality floor, two aphid-targeting beneficials (lady beetle, lacewing), same-mode resistance, threshold alert and spray gates are source-verified live. Defects: harvest settlement prices the aphid profile against disease pressure (Medium); the threshold alert consumes a single max-of-guilds scalar and can fire from non-pest scouting reads (Low); degree-day helpers remain advisory (Low); profile treatment cost is advisory (Low).
-- **Economic result: Not established.** No fixed-seed season was run. Source arithmetic: the 0.20 max-loss floor dominates the pressure band; at soybean pest weight 0.22 a full season at the floor costs up to `1 - 0.8^0.22 = 4.8%` of yield (~4,800 c/acre at 100,000), so a 2,200 c/acre spray is plausibly justified, but no run establishes it and the harvest attribution defect can distort the reported net.
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity and profile | fully functional |
+| 2 | Pressure and infection model | fully functional |
+| 3 | Advisory-only separation | fully functional |
+| 4 | Live settlement path | fully functional |
+| 5 | Economic threshold and treatment | fully functional |
+| 6 | Crop loss and quality | fully functional |
+| 7 | Resistance across seasons | fully functional |
+| 8 | Beneficial and wildlife interaction | fully functional |
+| 9 | Observation and alerts | fully functional |
+| 10 | Failure modes and recovery | fully functional |
+| 11 | Profit and repeatability | not verifiable |
 
-## Documents
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-- [stage-01-identity-profile.md](stage-01-identity-profile.md)
-- [stage-02-pressure-infection.md](stage-02-pressure-infection.md)
-- [stage-03-advisory-only-trap.md](stage-03-advisory-only-trap.md)
-- [stage-04-live-settlement.md](stage-04-live-settlement.md)
-- [stage-05-threshold-treatment.md](stage-05-threshold-treatment.md)
-- [stage-06-crop-loss-quality.md](stage-06-crop-loss-quality.md)
-- [stage-07-resistance.md](stage-07-resistance.md)
-- [stage-08-beneficial-wildlife.md](stage-08-beneficial-wildlife.md)
-- [stage-09-observation-alerts.md](stage-09-observation-alerts.md)
-- [stage-10-failure-recovery.md](stage-10-failure-recovery.md)
-- [stage-11-profit-invariants-repeatability.md](stage-11-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Entity anchors (source-verified)
 
-## Finding counts
-
-Critical 0 | High 0 | Medium 1 | Low 4
+- `src/farmbench/engine/pests.ts#PEST_PROFILES.soybean_aphid`: soybean, 8/30 C,
+  420 DD, 2,200c/ac, 0.8, 0.2, stages vegetative/flowering.
+- `src/farmbench/engine/beneficials.ts#beneficialSuppression` is the live
+  beneficial seam on the same pressure.

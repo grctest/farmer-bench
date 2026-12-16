@@ -1,38 +1,40 @@
 # Stage 1 - Orientation
 
-**Verdict: Exposed/Executed source-supported; Effective and Observable partially verified; runtime not re-probed.**
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-The persona's first move is to read safety state without spending money: `get_food_safety_status` for withdrawal countdowns, holds and lineage; `get_herd_status` for herd-level withdrawal/treatment and standstill; `get_observation` for alerts. All three exist as registered, provider-visible read tools, and the safety readout is built from persisted state rather than a seeded buyer outcome.
+## Gates
 
-## Trace
-
-| Gate | Tool/action | Handler / engine | Evidence |
-| --- | --- | --- | --- |
-| Exposed | `get_food_safety_status` | `src/farmbench/tools/registry/w3-read-tools.ts#foodSafetyStatusTool` (`:400`), registered in the same file's entry list (`:676`), domain `observe`, phase `*`, `readOnly: true` | source-verified |
-| Exposed | `get_herd_status` | `src/farmbench/tools/registry/foundation.ts` placeholder (`:137`) dispatched by name at `:1041`; `herdStatus` builder at `:285` | source-verified |
-| Exposed | `get_observation` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` → `src/farmbench/engine/observe.ts#buildObservation` | source-verified |
-| Reachable | any phase | reads have no prerequisite or capacity gate; `get_food_safety_status` returns `UNKNOWN_ID` for an unknown herd id | source-verified |
-| Executed | status derivation | `herdWithdrawalActive` (`food-safety.ts:61`), `checkLivestockSaleAllowed` (`livestock-health.ts:201`), `traceabilityComplete` (`food-safety.ts:388`), `lotHoldActive` (`food-safety.ts:473`), `finishedGoodSaleBlock` (`food-safety.ts:420`) | source-verified |
-| Effective | countdown = `max(0, startedTick + withdrawalTicks - tick)` | `withdrawalTicksRemaining` (`livestock-health.ts:175`) | source-verified |
-| Observable | per-treatment `ticksRemaining`, blocking treatment id, lot traceability/hold, apiary block | `foodSafetyStatusTool` invoke body (`w3-read-tools.ts:418-490`) | source-verified |
-| Settled | n/a (read-only) | no ledger or inventory mutation | source-verified |
-| Repeatable | pure read | no state change, same output for same state | source-verified |
-| Runtime | fixed-seed 365-day season | not executed | not re-probed |
+| Gate | Result |
+|---|---|
+| Exposed | Pass - `get_food_safety_status`, `get_herd_status`, `get_observation` registered |
+| Reachable | Pass - phase `*` |
+| Executed | Pass (source) |
+| Effective | Pass (source) - withdrawal countdowns, holds, lineage from state |
+| Observable/recoverable | Pass - enabling tools |
+| Settled/durable | n/a |
+| Repeatable/economical | Not established |
 
 ## Evidence matrix
 
-| Claim | Symbol | Class |
-| --- | --- | --- |
-| Withdrawal is persisted per treatment record, not caller label | `TreatmentRecord.startedTick/withdrawalTicks` (`livestock-health.ts:18-26`) | source-verified |
-| Safety status lists each treatment with remaining ticks | `foodSafetyStatusTool` (`w3-read-tools.ts:427-440`) | source-verified |
-| Safety status does not preview the seeded buyer test | tool description and `basis` field (`w3-read-tools.ts:410-412`, `:488`) | source-verified |
-| Lot lineage walk is bounded at 8 hops | `lotSourceHerdIds` (`food-safety.ts:104-131`) | source-verified |
-| No buyer test is consumed by the status read | no `residueTestOutcome` call in `w3-read-tools.ts` | source-verified |
-| Alerts disclose blockers with an enabling tool | `operationsLogAlerts` / `noticeEnablingTool` consumed by `buildObservation` (`observe-alerts.ts`) | source-verified (existence); alert content not enumerated |
+| Claim | Source symbol | Class |
+|---|---|---|
+| Food-safety read is a registered read-only tool | `src/farmbench/tools/registry/w3-read-tools.ts#foodSafetyStatusTool` (line 404) | SV |
+| Herd status read | `src/farmbench/tools/registry/foundation.ts#herdStatus` | SV |
+| Withdrawal remaining is integer ticks | `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` | SV |
+| Observation publishes blockers | `src/farmbench/engine/observe.ts#buildObservation` | SV |
+| Residue fine is published | `src/farmbench/engine/food-safety.ts#RESIDUE_TEST_FINE_CENTS` | SV |
 
-## Gaps
+## Trace
 
-- `get_food_safety_status` computes each lot's `saleBlock` with `matchingWithdrawalActive` and no source-herd lineage (`w3-read-tools.ts:466-472`), so its advisory block can understate a lineage-specific withdrawal for processed goods with no lineage (see H-37-1 in [findings-and-fixes.md](findings-and-fixes.md)). It is advisory only; the sale gates are separate.
-- Exact provider schema for `get_food_safety_status` is the registry entry's inline shape; full registry/export parity was not re-derived in this pass.
+- Tools: read-only.
+- Availability: none.
+- Mutation: none.
+- Night: withdrawal decrement.
+- Persisted state: herd treatments, lots.
+- Observation: safety status.
+- Ledger/NAV: none.
+- Rejection: unknown herd/lot.
 
-Setup: seed 42 recorded, `realism_v1`, default opening scenario, 365-day horizon. Runtime not re-probed.
+## Notes
+
+The status is a read of persisted clocks; it does not reveal the seeded buyer-test outcome.

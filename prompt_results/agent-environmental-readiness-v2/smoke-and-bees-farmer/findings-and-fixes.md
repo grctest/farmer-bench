@@ -1,77 +1,55 @@
 # Findings and fixes - smoke and bees
 
-Ranked Critical / High / Medium / Low. All findings are **source-verified**;
-no runtime probe was performed.
+Severity-ranked, source-verified unless labelled otherwise. No runtime probe.
 
-Summary: 0 Critical, 0 High, 2 Medium, 3 Low.
+## High
 
----
+### H1. Honey storage age and smoke taint accrue four times per day
 
-## F40-01 (Medium) - Smoke taint and storage age accrue per tick, not per day
+- Evidence: `src/farmbench/engine/bees.ts` line 1485 calls
+  `settleApiaryWinterAndStorage` on every phase tick; in
+  `src/farmbench/engine/bees-winter-storage.ts` only the deficit assessments are
+  Night-gated (lines 56-57), while `advanceHoneyStorage` (storageDays + 1 per
+  call) and the `smokeHoneyTaintRisk` addition run unconditionally. The prompt's
+  caveat records the per-tick accrual.
+- Impact: a calendar day of storage is charged as four, and smoke taint quadruples - a lot can be forced to processing grade in a quarter of the intended time.
+- Fix: gate the storage/taint block on `night`, or pass an elapsed-days factor; add a test that four phases settle one day.
 
-- Evidence class: source-verified.
-- Location: `src/farmbench/engine/bees-winter-storage.ts` (90-106);
-  `src/farmbench/engine/apiary-quality.ts#smokeHoneyTaintRisk` (77-90) and
-  `#advanceHoneyStorage` (309-336); `src/farmbench/engine/bees.ts#createApiarySystem`
-  (1487-1507).
-- Why: `settleApiaryWinterAndStorage` is called on all four apiary ticks per
-  day and passes `days = 1` to `smokeHoneyTaintRisk`. At smoke index 80 the
-  risk is about 2.2 points per tick, 8.9 per day, so a single smoky day drops
-  grade A to B and three days reach processing. `advanceHoneyStorage` likewise
-  adds 1 to `storageDays` per tick, so the day counter runs about 4x the
-  calendar and `sqrt(days)` loss is overstated. The parameters are named
-  `days`, so this is a unit mismatch rather than a documented tick basis.
-- Exact fix: call both helpers once per day (night phase) or pass
-  `1 / PHASES_PER_DAY` per tick, and rename the parameter if a tick basis is
-  intended.
-- Positive regression: four ticks of one smoky day add the same taint as one
-  night call.
-- Negative regression: a clean day adds zero taint.
+## Medium
 
-## F40-02 (Medium) - In-field pollination ignores smoke and drought while hive/contract forage includes them
+### M1. In-field pollination ignores smoke (and drought)
 
-- Evidence class: source-verified.
-- Location: `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`
-  (8-33) -> `src/farmbench/engine/bees.ts#forageWeatherFactor` (734-758)
-  versus `src/farmbench/engine/apiary-quality.ts#forageIndex` (398-448) used
-  at `bees.ts` 1295-1303 and 1728-1737.
-- Why: the shared pollination path has temperature, rain and wind but no smoke
-  or drought term, so a smoky bloom day still credits full pollination service
-  to the crop, while the same day cuts hive honey and contract fees. Two
-  "forage weather" authorities disagree.
-- Exact fix: use `forageIndex` in `canonicalPollinationFactor` (with bloom,
-  smoke and drought inputs) or add smoke/drought terms to
-  `forageWeatherFactor`.
-- Positive regression: a smoke-index-80 day reduces the pollination factor.
-- Negative regression: a clean moderate day keeps the current factor.
+- Evidence: `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`
+  applies `forageWeatherFactor` (temperature/rain/wind) but no smoke index or
+  drought factor, while the colony uses `forageIndex` with both. The prompt's
+  caveat records this.
+- Fix: pass the work-window smoke index and drought severity into the pollination path (or use `forageIndex` there).
 
-## F40-03 (Low) - Apiary smoke alert lacks an enabling tool
+### M2. `get_apiary_quality` shows taint without smoke index or window
 
-- Evidence class: source-verified.
-- Location: `src/farmbench/engine/bees.ts#apiaryAlerts` (908-916).
-- Why: the smoke-taint alert has `requires` text but no `enablingTool`, while
-  the water, mite, dearth and split alerts publish one. The action it should
-  name is `manage_bees action=clean_storage`
-  (`registry-livestock-bees-actions.ts` 1475-1543).
-- Exact fix: add `enablingTool: 'manage_bees action=clean_storage'`.
+- Evidence: the projection reports `smokeTaintPct` and grade, not the smoke index, work-window verdict or today's forage factor.
+- Fix: publish `smokeIndex`, `workWindow` verdict and `forageIndex` per apiary in the observation.
 
-## F40-04 (Low) - Apiary reads the raw cached smoke index, not the event-adjusted one
+### M3. Smoke index is a uniform draw rather than a smoke model
 
-- Evidence class: source-verified.
-- Location: `src/farmbench/engine/bees.ts` (1136-1140) versus
-  `src/farmbench/engine/work-windows.ts#assessWorkWindow` (206-212) and
-  `#advanceWorkWindowNight` (166-181).
-- Why: with a work-window seam present, `??` takes `today.smokeIndex` and
-  ignores an active `wildfire_smoke` event; the work-window readout takes the
-  max with the event smoke. An event that starts after the night cache is seen
-  by the field tools before the bees.
-- Exact fix: share one effective-smoke helper (cached index max event index)
-  between the apiary and `assessWorkWindow`.
+- Evidence: `workWindowForDay` draws `uniform(seed,'weather.ops',...)`; only an active event overrides.
+- Fix: derive from drought regime, wind and fire events with a bounded seeded residual (shared across this prompt set).
 
-## F40-05 (Low) - No apiary readout of smoke index or work-window restriction
+## Low
 
-- Evidence class: source-verified.
-- Location: `foundation.ts#apiaryQuality` (757-870);
-  `observe-views.ts#projectApiaryBlocks` (3683-3834).
-- Why: both publish downstream `forageIndex` and `smokeTaintPct` but not the smoke index or the work-window status that explains them; the agent must correlate a separate tool.
-- Exact fix: include `smokeIndex` and `workWindowRestricted` in the apiary block.
+### L1. Grain smoke damage has no honey analogue
+
+- Evidence: `recordBinEntry` regrades grain lots `smoke_damaged`; honey uses taint percentage only.
+- Fix: optionally stamp honey lots with a smoke-damage share for the disposal path.
+
+### L2. Wildfire event does not scale the apiary smoke index
+
+- Evidence: `WILDFIRE_SMOKE_INDEX` is fixed.
+- Fix: scale by event severity.
+
+## Checked and working
+
+- `forageIndex` reads smoke and reduces forage, and the colony tick supplies the work-window or event index.
+- Smoke taint accrues in storage and forces processing grade at 25%, with a real price cut.
+- Wildfire smoke events fire, are visible, and raise the work-window index.
+- Work-window smoke restrictions are computed, cached and enforced on outdoor orders.

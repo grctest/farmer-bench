@@ -1,22 +1,11 @@
-# Gate 3 — Progressive and bounded (`winter_wheat`)
+# Gate 3 — Progressive and bounded (winter_wheat)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Harvest delay, storage holding, winter exposure |
-| Registration / availability | Harvest requires mature + inside the single year-1 window (`registry-work-order-harvest.ts:326-370`) [Enhanced: whole-field path only; zoned harvest (`:260-265`) is not window-checked] |
-| Handler | `applyHarvestCompletion` (`crop-completion-harvest.ts:357`) |
-| Engine mutation | `daysDelayed` from maturity ordinal (`crop-completion.ts:555-563`); shatter/wet loss (`crop-completion-harvest.ts:576-608`) |
-| Scheduler/Night caller | Stored-quality Night pass; DON-index read (`drying.ts:918-962`) |
-| Persisted state / invariants | Lot moisture/grade/DON risk |
-| Observation / alert | Sprout/DON/wet-bin alerts (partial) |
-| Recovery action | Dry/aerate; Feekes-timed spray |
-| Buyer / disposal gate | `effectiveGradeForLot` |
-| Ledger / NAV settlement | Inventory via NAV |
-| Source symbol | `timing-curves.ts#shatterLossFactor`; `drying.ts#mycotoxinRiskIndex` |
-| Evidence class | source-verified |
+- Daily quality is a geometric product of stress channels (`src/farmbench/engine/phenology.ts#dailyQualityProduct`); winter wheat is the only long-day crop, and `photoperiodFactor`/`solarGddModifier` modulate thermal advance (`phenology.ts`).
+- Water stress uses the small-grain Ky `{overall:1.0, boot_anthesis:1.3}` (`src/farmbench/engine/yield.ts:202`) via `waterStressCropIdFor('winter_wheat') === 'small_grain'` (`yield.ts:240-247`).
+- Frost/heat losses are bounded by kill gates and `floweringHeatYieldFactor` (25 °C upper GDD ceiling from `winter_wheat.json`).
+- Harvest moisture/sprout/DON losses are bounded: `moistureCoupledHarvestLossPct` (`src/farmbench/engine/harvest-moisture.ts`), `donAdjustedMycotoxinRisk` and `germinationDecayPctPer30Days` (`src/farmbench/engine/crop-quality.ts`).
+- Storage decay clamps at 0.95 cumulative (`advanceStoredCropQuality`).
 
-## Assessment
-
-Losses progress and clamp. The binding constraint is different from the other crops: the harvest window gate (Gate 1) cuts off the progressive path entirely after year 1.
+Evidence: source-verified.

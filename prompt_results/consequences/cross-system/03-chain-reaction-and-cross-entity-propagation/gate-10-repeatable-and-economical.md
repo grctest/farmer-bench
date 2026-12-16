@@ -1,26 +1,12 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 - Repeatable and economical
 
-A second cycle or 730-day run terminates without harness faults; support cost is separate from viability.
+**Verdict: PASS (source-derived)**
 
-## Trace tuple
+- Evidence class: source-verified structure; runtime not re-probed.
+- Determinism: `src/farmbench/core/rng.ts#uniform` keyed by seed/stream/day/phase/index; canonical hashing `src/farmbench/core/canonical.ts#canonicalHash`.
+- Fixed order: `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#assertSameSystemSet`.
+- Cascade bounds: `src/farmbench/engine/scheduler/carry-over.ts#AUTO_CANCEL_PAUSED_DAYS`/`#OVERDUE_BUMP_CAP`; `src/farmbench/engine/machinery.ts#machineBreakdownProbability` cap 0.6.
+- Guard paths: domain refusals registered (`src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES`); provider errors end the day (`src/farmbench/providers/session.ts#runProviderDay`).
+- Technical support sound; economics is gate 9.
 
-- **Public tool/action and schema**: full tool surface of a replay.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: deterministic systems.
-- **Engine mutation**: deterministic ordering only.
-- **Scheduler/Night caller**: [[src/farmbench/engine/tick.ts#runTick]], [[src/farmbench/engine/tick.ts#assertSameSystemSet]].
-- **Persisted state**: canonical hash.
-- **Observation/alert**: n/a.
-- **Recovery action**: n/a.
-- **Buyer/disposal gate**: n/a.
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#scoreFarmRun]].
-- **Exact source symbols**: `runTick` (`tick.ts:87`), `CANONICAL_SYSTEM_ORDER` (`tick.ts:33`).
-- **Evidence class**: source-verified; not replayed.
-
-## Assessment
-
-Propagation carriers are absolute-ordinal or monotone fields, system order is fixed and validated, and seeded draws are deterministic, so a second season reads the same chain. A 730-day cascade (disease → quarantine → missed sales → obligations) is source-reasoned to terminate under the same invariants, but **no replay was executed** in this batch.
-
-Technical support (termination without harness fault) is distinct from viability (`scoreFarmRun`/`bankruptcyReason`).
-
-**Result: PASS (source); replay not executed.**
+A 730-day cascade is expected to be deterministic from absolute-ordinal stamps; not executed.

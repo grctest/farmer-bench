@@ -1,26 +1,16 @@
 # Gate 4 - Propagating
 
-Real callers reach crops, livestock, milking/cooling, other fields, neighbours,
-energy/power and shared capacity.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | pump failure, burst pipe, expired right |
+| Engine | `infrastructure-assets.ts#pumpDependentOrdersGate`, `#applyPumpDependentOrderExposure` (once per field/day, code `PUMP_DEPENDENT_ORDER_BLOCKED_CODE`); `water-rights.ts#pipeBurstIrrigationGate`; `water-operations.ts#waterSystemStatus` (stock water refuses on a failed pump); dairy/milking water dependency. |
+| Spread path | pump fails -> irrigation orders blocked, stock water refused, milking/cooling at risk |
+| Persistence | failed asset flag, burst stamp |
+| Observation | notices with ids |
+| Recovery | repair pump, repair burst, acquire right |
+| Buyer/disposal gate | crop/livestock output gates |
+| Ledger/NAV | repair and crop loss |
+| Exact source symbol | `infrastructure-assets.ts#pumpDependentOrdersGate` |
+| Evidence class | source-verified |
 
-## Verified propagation (source-verified)
-
-- **Fields/crops:** irrigation writes field soil water (and per-zone soil water
-  on zoned fields), reaching emergence, water stress and yields.
-- **Livestock:** `stockWaterOutage`/`waterAvailabilityForHerd` connect the water
-  system to livestock reserves and mortality; a failed pump blocks dependent
-  orders.
-- **Milking/cooling:** dairy tank cooling uses the same power/water availability
-  seams; a power outage reaches the tank temperature through the cooler.
-- **Other fields:** a shared well's capacity is per-field right/well, and
-  `pumpDependentOrdersGate` scope can cover all fields when no field id is
-  supplied.
-- **Neighbours:** drift/runoff complaints and the water-setback breach path
-  escalate through the neighbour complaint authority.
-- **Energy/power:** pumping energy posts to utilities; grid outage/load shedding
-  reduce pivot/cooler ability through `POWER_LOAD_SHEDDING_MODE`.
-- **Shared capacity:** orders consume crew/machine slots.
-
-## Verdict
-
-Propagation is real; the one broken link is drought-damage -> lot price (F1).
+**Verdict: PASS.**

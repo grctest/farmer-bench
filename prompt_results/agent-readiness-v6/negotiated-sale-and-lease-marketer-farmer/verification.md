@@ -1,38 +1,16 @@
-# Verification - negotiated-sale-and-lease marketer farmer
+# Verification - negotiated sale and lease marketer farmer
 
-Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days.
+## Checked this session (source-verified)
 
-## Probed?
+- `src/farmbench/tools/registry/advanced-systems.ts:129-165` `catalogSubjectMarkCents` (no lease branch); `:390-420` open handler's zero-mark rejection.
+- `src/farmbench/engine/negotiation.ts:373-389` `isExpired`; `:391-470` `submitNegotiationOffer` (accept/refuse); `:608-617` `expireNegotiationSession` (open-only); `:620-628` `expireNegotiationSessions`.
 
-No. No dispatcher probe was authorized; runtime behavior is **not re-probed**. No full test suite, check chain or live model provider was run. Claims are **source-verified**.
+## Not done
 
-## Verified (source-verified)
+- No `bun test`, no full check, no live provider, no dispatcher probe (not authorized).
+- No negotiated-sale/lease 365-day run.
+- Settlement into the lease and spot paths was traced from lat.md owners rather than full handler reads.
 
-- Session creation, hidden seeded reservation and relationship factor (`src/farmbench/engine/negotiation.ts#createNegotiationSession`, `#seededReservationPriceCents`, `#negotiationRelationshipFactor`).
-- Redaction of reservation and old counterparty rounds (`src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions`).
-- Bounded counterquotes (`negotiation.ts#openingCounterQuoteCents`, `#counterQuoteForRound`, `#submitNegotiationOffer`).
-- In-session concession memory (`negotiation.ts:463-476`).
-- Expiry sweep and notice (`financial-lifecycle.ts:211`; `negotiation.ts#expireNegotiationSessions`).
-- Reopen re-seeds reservation (`negotiation.ts#reopenNegotiationSession`).
-- Negotiated sale settlement, lot identity and band check (`advanced-systems.ts`; `negotiation.ts#negotiatedSalePriceWithinBand`).
-- Negotiated lease binding, band clamp and identity gate (`leases.ts`; `lease-engine.ts#createLeaseAgreement`, `#clampLeaseRentPerAcreCents`, `#leaseIdentityConflict`, `#nextLeaseSequenceId`).
-- Reachability gap: no lease branch in the subject-mark resolver; parcel ids overlap no crop/product id (checked against `catalog/data/parcels.json`, crops and products).
+## Committed-artifact evidence
 
-## Not verified
-
-- Any runtime negotiation outcome, agreed price, lease id or settlement amount.
-- Whether a fixed-seed 365-day run reaches terminal state without harness faults.
-- Economic viability of negotiated versus posted pricing.
-
-## Queries used
-
-- `grep "subjectKind"` across `src/farmbench`.
-- `grep "settle_negotiated\|reopen_negotiation"` in `leases.ts`/`advanced-systems.ts`.
-- `grep "expireNegotiationSessions"`.
-- `grep "publicNegotiationSessions"`.
-- Direct reads of `negotiation.ts`, the negotiation tool entries and `leases.ts`.
-- Catalog id overlap check for parcels versus crops/products.
-
-## Environment limitations
-
-None. No Input/output error was encountered.
+- `docs/reference/scripted-year-baseline.json` - mixed driver, unprofitable on all three seeds.

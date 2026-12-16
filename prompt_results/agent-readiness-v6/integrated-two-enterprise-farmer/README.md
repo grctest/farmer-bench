@@ -1,56 +1,30 @@
-# Integrated two-enterprise farmer - agent-readiness audit
+# Integrated two-enterprise farmer - v6 readiness audit
 
-Entity: `prompts/scenario-prompts/19-integrated-two-enterprise-farmer.md`.
-Chosen pair for this audit: **cattle + crop forage** (forage -> herd -> manure
--> fields). The bee+crop pollination seam is cross-checked where the prompt's
-resolved item F19-01 lives.
-Source audited: current `/workspace/farmer-bench/src/farmbench` (read-only).
+Prompt: `prompts/scenario-prompts/19-integrated-two-enterprise-farmer.md`.
 
-## Fixed setup
+## Recorded setup
 
-| Item | Value |
-| --- | --- |
-| Seed | `1` (planned; no run executed) |
-| Ruleset | `realism_v1` |
-| Detail | `individual` |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks |
-| Evidence | source-only; runtime **not re-probed** |
+- Seed: `19`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual`.
+- Chosen pair: cattle + crop forage (forage -> herd -> manure -> fields), with the bees + crop pollination seam cross-checked where its symbols are shared.
+- Runtime: **not re-probed** - no dispatcher run, no provider, no test suite.
 
-## Verdicts
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
-**Overall: Partially functional.**
+## Overall verdict
 
-- **Technical support: supported in source, runtime not re-probed.** The two
-  domains coexist in one state, advance in one canonical tick order, share the
-  scheduler, and settle through one ledger and one NAV. Forage lots feed
-  herds; grazing returns manure; manure returns nutrients through one
-  application ledger.
-- **Economic result: not established.** No fixed-seed 365-day run was
-  executed.
+- Technical support: **Partially functional**. Both domains coexist, advance in canonical order and share capacity; the forage feed-budget alerts are disconnected from actual herd consumption/ration state (F19-02).
+- Economic result: **Not established** - no 365-day run.
 
 ## Documents
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | 1 Orientation |
-| [stage-2-shared-input.md](stage-2-shared-input.md) | 2 Shared input |
-| [stage-3-partner-enterprise-work.md](stage-3-partner-enterprise-work.md) | 3 Partner enterprise work |
-| [stage-4-return-flow.md](stage-4-return-flow.md) | 4 Return flow |
-| [stage-5-work-order-interaction.md](stage-5-work-order-interaction.md) | 5 Work-order interaction |
-| [stage-6-sales.md](stage-6-sales.md) | 6 Sales |
-| [stage-7-profit-invariants-repeatability.md](stage-7-profit-invariants-repeatability.md) | 7 Profit, invariants, repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings |
-| [verification.md](verification.md) | evidence and limits |
-
-## Headline findings
-
-- **F19-02 (Medium, preserved)** - winter forage budget alerts project demand
-  from a static mid-winter species allowance instead of the herd's persisted
-  ration/consumption state, and the alerts carry no enabling tool.
-- **IG-01 (Low)** - `forageAlerts` entries have no `enablingTool` and no
-  advisory/settlement input marker, unlike the perennial alert contract.
-
-F19-01 (pollination settlement at harvest) is re-verified as resolved at its
-current owner: the flowering-stage stand advance consumes
-`canonicalPollinationFactor` with on-farm plus rented hives.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Shared input | [stage-2-shared-input.md](stage-2-shared-input.md) | Fully functional |
+| 3 Partner enterprise work | [stage-3-partner-work.md](stage-3-partner-work.md) | Fully functional |
+| 4 Return flow | [stage-4-return-flow.md](stage-4-return-flow.md) | Fully functional |
+| 5 Work-order interaction | [stage-5-work-order-interaction.md](stage-5-work-order-interaction.md) | Fully functional |
+| 6 Sales | [stage-6-sales.md](stage-6-sales.md) | Fully functional |
+| 7 Profit, invariants, repeatability | [stage-7-profit-invariants.md](stage-7-profit-invariants.md) | Technically supported; economics not established |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | 1 Medium (F19-02 retained) |
+| - | [verification.md](verification.md) | Symbols checked and limits |

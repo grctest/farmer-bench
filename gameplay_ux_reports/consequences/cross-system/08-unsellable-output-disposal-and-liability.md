@@ -6,6 +6,31 @@
 
 Partially supported - the Manure hub's waste board already tracks duties, notices, posted fines and the pollution rider, and the Finance desk has a guided insurance-claim wizard; but there is no Disposal desk or disposal decision, no unsound-lot card, no donation counter and no liability card that links an obligation to its source, and the disposal projection is still a generic engine slice.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/08-unsellable-output-disposal-and-liability.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 222 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Donation, neighbour sale, feed and processing refuse an unsound lot with the same reason | gap holds | gap: there is no Disposal desk and no unsound-lot card, so no outlet list shows the same unsound refusal at donation, neighbour sale, feed and processing - gate 8 confirms the engine refuses a condemned animal and a contaminated egg lot at every outlet, and donation disposes a refused lot at cost [assertion: Error: expect(locator).toBeVisible() failed] |
+| Disposal is once-only and never creates sale value or NAV credit | gap holds | gap: no disposal action or receipt exists to show a once-only removal with no sale value - the disposal slice is a generic engine card; verification confirms every disposal posting is a losses/fines/expense debit, never income [assertion: Error: expect(locator).toBeVisible() failed] |
+| Waste duty and fines accrue under their published caps and post once per event | gap holds | gap: the waste board states "Interval, last done, cost and penalty: not published for this duty", so no accrual against a cap or once-per-event posting is shown - F08-02 also shows spill liability posting once per spill per crop year instead of per tick [assertion: Error: expect(locator).toBeVisible() failed] |
+| An insurance claim shows its notice window, cap and deductible before it is assumed | gap holds | gap: the claim wizard shows coverage, deductible and a premium but never the notice window, coinsurance, cap or the claim state after filing [assertion: Error: expect(locator).toBeVisible() failed] |
+| Unsound grades, holds, claim keys and liabilities survive the year boundary | gap holds | gap: nothing carries an unsound grade, hold, claim key or liability across the year boundary - desks.carryover is an unknown blob; gate 5 confirms the stamps themselves persist [assertion: Error: expect(locator).toBeVisible() failed] |
+| Disposal methods are pickers with fee, duration and remaining liability on each row; no… | gap holds | gap: no disposal method picker shows a fee, duration or remaining liability per row - the method is a plain form input on collect_waste [assertion: Error: expect(locator).toBeVisible() failed] |
+| The insurance claim shows notice window, coinsurance, deductible and cap before it is… | gap holds | gap: no insurance claim dialog previews coinsurance or cap, and no receipt repeats the posted payout [assertion: Error: expect(locator).toBeVisible() failed] |
+| The payment amount is bounded to the outstanding obligation and defaults to the full… | gap holds | gap: no obligation payment field is bounded to the outstanding balance - obligations are unlinked deadline rows [assertion: Error: expect(locator).toBeVisible() failed] |
+| The disposal card and claim dialog fit 360 px without horizontal overflow; axe reports… | verified | passed end to end |
+| A refused donation keeps the lot selected with the lawful next step and the same… | gap holds | gap: no donation counter keeps a refused lot selected with the same code as the cash buyer - the food bank is a static neighbour line; the engine already disposes a refused donation at the posted cost instead of gifting it [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Unsound is unsound: a condemned, held or unsafe lot is blocked at cash sale, donation, neighbour sale, feed and processing alike.

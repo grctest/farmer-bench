@@ -1,102 +1,76 @@
-# Findings and fixes: Lime-capable spreader (`lime_capable_spreader`)
+# Findings and fixes - The lime-capable spreader (lime_capable_spreader)
 
-Ranked by severity. Every finding cites current source and was re-derived for
-this audit. Severity counts: **Critical 0, High 1, Medium 4, Low 2**.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## High
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| LM-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| LM-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| LM-HOPPER | Medium | Historical, not re-verified | The 400 kg hopper is a weight stamp, not a per-pass tonnage cap |
+| LM-STALE-GATE | Medium | Historical, not re-verified | Stale lime and pH sufficiency are not hard booking gates |
 
-### LIME-WIDTH-CAPACITY: lime order is planned at 6 m, not the 12.2 m spreader
+## LM-USED-NAV - Used purchase mints NAV far below its price
 
-- Evidence: `createLimeWorkOrder` calls `createOperationWorkOrder` without an
-  equipment catalog and never passes the spreader as the capacity implement
-  (`src/farmbench/tools/registry-work-order-lime.ts:180-189`), so
-  `implementRow` is undefined and the legacy 6 m / 6 kph / 0.8 defaults apply
-  (`src/farmbench/tools/registry-work-orders.ts:869-995`). The same handler
-  returns `workingWidthM: 12.2` (`registry-work-order-lime.ts:251`), and
-  activation prices session hours from the stale `order.areaRateAcH`
-  (`registry-work-order-activation.ts:984`).
-- Fix: pass `context?.catalog?.equipment` to `createOperationWorkOrder` and
-  resolve the bound `spreaderId` as the capacity implement (extend
-  `implementIds` for `lime_soil`, or supply `attachmentId`).
-- Positive regression: a 40-acre lime order on a 12.2 m spreader plans the
-  same passes/distance as `planOperation` at width 12.2 and reports that width;
-  session hours and fuel match.
-- Negative regression: a 75 hp tractor is still required, and a kit-less
-  spreader is still refused.
+**Severity:** Medium  
+**Status:** Open
 
-## Medium
+**Claim.** A used unit costs 1260000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 2400000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 522000c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-### LIME-HOPPER-CAP: 400 kg hopper is metadata, not a per-pass cap
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-- Evidence: `LIME_HOPPER_CAPACITY_KG` is used only for
-  `hopperLoads = ceil(tons × 1000 / 400)` (`registry-work-order-lime.ts:22`,
-  `:99-101`); `hopperLoads` is persisted and shape-checked
-  (`state/invariants.ts:927-929`) but never bounds a pass or forces a refill.
-- Fix: either cap `tonsPerAcre × acres` per pass at the hopper capacity and
-  split/queue refills, or remove the buffer claim and the load count.
-- Positive regression: an order above 400 kg is split into priced refill passes,
-  and an empty hopper pauses with a refill code.
-- Negative regression: an order within one hopper still completes in one pass
-  and consumes exactly its tonnes.
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-### LIME-INVENTORY-OVERSOLD: lime is not reserved between orders
+**Regression scenarios.**
 
-- Evidence: booking checks on-hand tonnes (`registry-work-order-lime.ts:106-116`)
-  but nothing reserves them; completion consumes lots and throws when short
-  (`src/farmbench/engine/crop-operations.ts:741-745`), which the dispatcher
-  classifies as a harness error.
-- Fix: reserve tonnes on the order/lot at booking (or re-check at dispatch) and
-  pause with `INSUFFICIENT_INVENTORY` + `order_input` instead of throwing.
-- Positive regression: two orders for the same tonnes leave the second queued
-  with an actionable refusal, and the first completes.
-- Negative regression: cancelling the first releases the tonnes to the second.
+- Positive: Buying a used unit at 1260000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-### COLD-EXPOSURE-CAP: six-night annual cap absent
+## LM-COLD-CAP - No annual cap on cold-exposure condition loss
 
-- Evidence: per-night cap `src/farmbench/engine/machinery.ts:1688-1705`; Night
-  damping only by `coldExposureCount` (`machinery-system.ts:2667-2686`).
-- Fix: persist and enforce six charged nights per `yearIndex`, reset at year
-  rollover.
-- Positive regression: night 7 charges zero; night 6 still charges.
-- Negative regression: a laid-up machine charges nothing; one charge per day.
+**Severity:** Medium  
+**Status:** Open
 
-### USED-BASIS: used spreader NAV is under half its price
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-- Evidence: used 1,260,000¢ (`equipment.json:651`) vs
-  `appraisalResaleCents` basis 1,392,000 × 0.5 × 0.75 = 522,000¢
-  (`machinery.ts:618-633`; `transaction-friction.ts:127-142`).
-- Fix: reconcile the used listing price with the appraisal/NAV basis and
-  disclose the write-down before the debit.
-- Positive regression: used NAV is within a stated margin of the price paid.
-- Negative regression: an immediate used resale still cannot recover the price.
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-## Low
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-### COLD-WEAR-VALUE: brief says cold wearFactor 2; source says 4
+**Regression scenarios.**
 
-- Evidence: `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:206`), used at
-  `machinery-system.ts:453-456`.
-- Fix: settle the intended constant and update one authority.
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
 
-### LAYUP-DEAD-BRANCH: explicit lay-up branch unreachable
+## LM-HOPPER - The 400 kg hopper is a weight stamp, not a per-pass tonnage cap
 
-- Evidence: `const automatic = true` at `machinery-system.ts:2477`.
-- Fix: make it an option or delete the dead branch.
+**Severity:** Medium  
+**Status:** Historical, not re-verified
 
-## Stage verdict summary
+**Claim.** The lime kit's 400 kg capacity is recorded on the machine but does not cap the tonnes one pass can spread, so an order larger than the hopper applies in one pass.
 
-| Stage | Verdict |
-|---|---|
-| 1 Identity | Functional |
-| 2 Acquisition | Functional (USED-BASIS) |
-| 3 Factory option | Functional |
-| 4 Field conditions | Functional |
-| 5 Calibration | Functional |
-| 6 Capacity/fuel | Partial (LIME-WIDTH-CAPACITY) |
-| 7 Wear/service | Functional (COLD-WEAR-VALUE) |
-| 8 Repair | Functional |
-| 9 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
-| 10 Crop interaction | Partial (LIME-HOPPER-CAP, LIME-INVENTORY-OVERSOLD) |
-| 11 Resale/NAV | Functional (USED-BASIS) |
-| 12 Failure/recovery | Functional (LIME-INVENTORY-OVERSOLD carried) |
-| 13 Profit/repeatability | Not verifiable |
+**Evidence.** Prompt note records LIME-01 as open; `src/farmbench/tools/registry-work-order-lime.ts#LIME_HOPPER_CAPACITY_KG` is the published authority and the lime order handler reports hopper loads instead of refusing. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder`
+
+**Regression scenarios.**
+
+- Positive: An order above 400 kg is split into multiple loads or refused with the load count, and the total applied stays equal to the tonnes drawn from inventory.
+- Negative: An order at or below 400 kg applies in one pass unchanged.
+
+## LM-STALE-GATE - Stale lime and pH sufficiency are not hard booking gates
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** A field with recent lime or already-sufficient pH can still be booked for more lime; only the pH ceiling blocks, so money can be spent on lime that cannot lift sufficiency.
+
+**Evidence.** Prompt note records LIME-02; `src/farmbench/tools/registry-work-order-lime.ts#LIME_PH_CEILING` is the only enforced block and warnings are advisory. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder`
+
+**Regression scenarios.**
+
+- Positive: A sufficient-pH field gets a specific refusal or a priced warning that is echoed in the result, and the lime recommendation matches the soil test.
+- Negative: An acidic field below the ceiling is still bookable.
+
+Back to the [pack index](README.md).

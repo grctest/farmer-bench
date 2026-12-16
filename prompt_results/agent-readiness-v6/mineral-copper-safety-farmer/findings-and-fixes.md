@@ -1,27 +1,13 @@
 # Findings and fixes
 
-All findings are **source-verified** against current `src/farmbench`. Runtime behaviour **not re-probed**. Severity per the prompt rubric.
+## MN-01 — Medium — Copper attribution cap leaves tier-dependent sale gates and no persisted group withdrawal
+- **Owner:** `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning` (781), `#COPPER_DOSING_PER_HEAD_CAP` (100, line 105), `#copperAttributionDisclosure`; gate consumers `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`.
+- **Evidence (source-verified):** only `min(head, 100)` animals are stamped. Above the cap, `attributionCapped` and `attributionDisclosure` publish a clamped group withdrawal, but `CopperPoisoningOutcome.treatment` is documented as present only without individuals, so with individual detail no herd-level treatment/withdrawal record exists for the gate to read. The gate therefore sees per-head stamps at cohort/individual tiers and herd-level decay at herd tier.
+- **Impact:** a large flock can have a weaker sale block than its actual exposure, and the published group withdrawal is advisory only.
+- **Fix:** whenever `capped` is true, write one herd-level group treatment record with the full 28-day withdrawal (and reuse the existing once key), make `livestockSaleGate` treat it as a herd-wide block, and keep per-head stamps as attribution detail. Return the same `attributionCapped` code at every tier.
+- **Positive regression:** 150-head sheep flock dosed with `mineral-mix` → every live/product outlet is blocked at herd, cohort and individual detail for 28 days; after that all clear.
+- **Negative regression:** 40-head flock → per-head stamps only, no group record, no cap flag.
 
-## F1 - Medium - Capped copper attribution is disclosed but the documented group withdrawal is not applied
-
-- Evidence: `src/farmbench/engine/livestock-nutrition.ts#CopperAttributionDisclosure` (doc: "the whole dosed flock shares one bounded group withdrawal"); `#applyCopperPoisoning` individual branch (lines 869-885) appends no treatment record and stamps only `COPPER_DOSING_PER_HEAD_CAP` (100) animals; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` sets `attributionCapped`/`attributionCapHead` in `base` but never branches on it.
-- Impact: with individual detail, head above the cap has no withdrawal and remains saleable during a real copper withdrawal (`COHORT_MIXED_WITHDRAWAL`), while herd detail blocks the whole herd (`WITHDRAWAL_BLOCKED`) - the prior MN-01 tier asymmetry. The disclosed `groupWithdrawalDays` is not backed by state.
-- Fix: in `applyCopperPoisoning`, append one bounded group treatment (or set a herd withdrawal-until day) whenever `attributionCapped`, and make `livestockSaleGate` treat it as a herd withdrawal for the uncapped head.
-- Positive regression: a 200-ewe cattle-mineral dose blocks all 200 at every outlet under both detail tiers and reports `attributionCapped: true`.
-- Negative regression: a 50-ewe dose keeps the per-head `WITHDRAWAL_ACTIVE` outcome.
-
-## F2 - Low - `mineralStatus.dailyNeedKg` and the tick's quarter-day need share a magic rate
-
-- Evidence: `src/farmbench/engine/livestock-nutrition.ts#mineralStatus` uses `head * MINERAL_KG_PER_HEAD_DAY`; `#applyMineralTick` divides by 4 (phases/day). The rate is one constant but the per-tick division assumes exactly four ticks per day.
-- Impact: if the phase count ever changes, consumption silently deviates from the published daily need.
-- Fix: derive the divisor from `PHASES_PER_DAY` (`src/farmbench/core/calendar.ts`).
-- Positive regression: daily consumption equals the published daily need at any phase count.
-- Negative regression: no change at four phases.
-
-## Prior-finding status
-
-| Prior id | Claim | Current status |
-| --- | --- | --- |
-| MN-01 | Attribution cap tier asymmetry; no `attributionCapped` in the gate | Partially resolved: the gate now publishes `attributionCapped`/`attributionCapHead`, but the outcome asymmetry and missing group withdrawal remain (F1). |
-| (prior) | Caller-forged deficiency flags | Refuted: `deficienciesFollowup` ignores caller flags and derives from state. |
-| (prior) | Hazard helpers have no live tick caller | Refuted: `feedHazardTrigger`, `assessFeedHazard`, `feedHazardHealthFactor` are called from `advanceHerdForTick`. |
+## Resolved / not reproduced (re-verified)
+- Caller-forged deficiency flags: `setMineralDeficiencies` validates against a published set and `mineralStatus`/`mineralBalanceReport` derive from persisted flags.
+- Hazard helpers have live callers: `feedHazardTrigger` (via `feedHazard`), `assessFeedHazard` (feed handler), `feedHazardHealthFactor` (Night tick).

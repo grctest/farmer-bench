@@ -1,35 +1,24 @@
-# The lens-seed reconciler
+# Lens-seed reconciler - testing-readiness record
 
-Documentation-versus-artifact audit of the counterfactual lens harness. The artifact (`docs/reference/scripted-year-baseline.json`) is treated as authoritative over prose. This is an audit, not a production strategy.
+Prompt: `prompts/testing_prompts/51-lens-seed-reconciler.md`.
 
-**Runtime not re-probed**: no lens counterfactual, scripted year, check chain, dispatcher probe or model provider was executed. Every claim below is read from the committed artifact or source.
+Lens: docs disagree about which seed is profitable for the counterfactual lens harness; reconcile the prose against `docs/reference/scripted-year-baseline.json`. Persona: an auditor who trusts the artifact over the prose; no live provider was invoked.
 
-Fixed setup for any future replay: the seeds recorded in the artifact (`1`, `2`, `3` for the reference attempts; `3` for every lens pair), current ruleset, 365-day reference year.
-
-## Overall verdict
-
-**Partially consistent.**
-
-- The artifact is internally coherent: three reference attempts, all `profitable: false`; 120 lens pairs, all on seed `3`, all `pass: true`, all deltas strictly positive, no arm pair has identical careful/control hashes, and every lens id is unique.
-- `validity-evidence.md` and `scoring.md` agree with it: all three seeds lose money, seed 3 is only the fallback, and the 120 lenses are recorded on seed 3.
-- The claim that the harness grades only profitable seeds is not what the code does: with no profitable seed it grades fallback seed 3, which the artifact shows is unprofitable.
-- The 120 lenses are not 120 independent probes: they collapse to 62 unique careful/control hash pairs (77 lenses sit in a duplicate group).
-- `scripts/check-reference-year.ts` requires a profit line in `README.md` that no longer exists there.
-- The two conflicting documents named by the prompt (`lat.md/environmental-sales-remediation.md`, `lat.md/agent-readiness.md`) are absent from the working tree; only out-of-scope cache copies remain.
-
-Severity counts: Critical 0 / High 0 / Medium 2 / Low 5.
+**Verdict: PASS WITH NOTES.** The committed artifact is internally consistent: 120 lenses, all recorded on seed 3, all with positive careful-minus-control deltas and `pass: true`, distinct terminal hash pairs, and all three reference attempts (`seeds: ["1","2","3"]`) marked unprofitable. The docs and code comments that call a seed "profitable" are wrong; `lat.md/validity-evidence.md` and `lat.md/scoring.md` state the true situation.
 
 ## Documents
 
-- [seed-selection.md](seed-selection.md) - which seed is graded and why
-- [lens-artifact-reconciliation.md](lens-artifact-reconciliation.md) - per-lens flags, delta signs, hashes, duplicates
-- [doc-reconciliation.md](doc-reconciliation.md) - which prose claims are right or wrong, and the artifact entry that settles each
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with symbol-level fixes
-- [verification.md](verification.md) - what was and was not verified
+| # | Reconciliation | Document | Headline |
+|---|---|---|---|
+| 1 | Artifact truth | [01-artifact-authority.md](01-artifact-authority.md) | All 120 lenses on seed 3, all pass, all seeds unprofitable. |
+| 2 | Seed selection | [02-seed-selection.md](02-seed-selection.md) | `selectLensCounterfactualSeed` falls back to 3; nothing is graded on a profitable seed. |
+| 3 | Doc reconciliation | [03-doc-reconciliation.md](03-doc-reconciliation.md) | Which claims are wrong and what settles each. |
 
-## Design references
+## Evidence labels
 
-- `lat.md/validity-evidence.md#Counterfactual lens harness`
-- `lat.md/scoring.md#NAV and counterfactual evidence`
-- `lat.md/validity.md#Publication gates`
-- `lat.md/scripts-and-tooling.md`
+- **committed-artifact** - `docs/reference/scripted-year-baseline.json` (read and summarized).
+- **source-verified** - `src/farmbench/runner/scenario-library.ts`, `scripts/check-reference-year.ts`.
+- **runtime-probed** - none: replaying every lens pair means 240 scripted years; that is a full reference replay, not a targeted test.
+- **historical** - earlier `CHANGELOG.md` prose about a profitable-seed check.
+
+See [findings-and-fixes.md](findings-and-fixes.md).

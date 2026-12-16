@@ -1,48 +1,39 @@
-# Stage 3 - Context feed: does `contractorContext` accumulate prior drawdown into `bookContractor`?
+# Stage 3 - Context feed
 
-## Design intent
-
-Repeated bookings in one week must see each other, or the pool is oversubscribed.
-
-## What the code does
-
-- `bookedCrewDaysForWeek` (`src/farmbench/tools/registry/machinery/hire-contractor.ts:108-131`)
-  filters `state.scheduled` items of kind `contractor_booking` for the service
-  and **current clock year**, maps each item's start/end days to week indices,
-  splits its `quantity` evenly across the weeks it spans (with a remainder
-  distribution), and sums.
-- `contractorContext` (`:135-146`) returns
-  `{ bookedCrewDays, contractorScore: getCounterpartyReputation(state,'contractor').score }`.
-- Live callers: `:157` (tiling rate), `:181` (next available week), `:510` (horizon
-  hint), `:548` (future booking), `:693` (booking result readout), `:711` (immediate
-  booking); and `src/farmbench/tools/registry/machinery.ts:476` (market view).
-- `bookContractor` consumes it through `bookedCrewDaysForWeek`/`contractorContext`
-  (`hire-contractor.ts:544-554`; `contractor-capacity.ts:370-395`).
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-On the live tool path the feed is real: every booking made through `hire_contractor`
-is persisted as a scheduled item, so the next booking in the same year+service+week
-sees the drawdown. `bookContractor` computes both the reputation-adjusted remaining
-percentage and the physical free percentage and takes the minimum
-(`contractor-capacity.ts:381-395`), so standing can never exceed the physical pool.
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts#contractorContext`
+  (hire-contractor.ts:137-146) returns
+  `{ bookedCrewDays: bookedCrewDaysForWeek(state, service, weekIndex),
+  contractorScore }`.
+- `bookedCrewDaysForWeek` (hire-contractor.ts:106-133) sums every scheduled
+  `contractor_booking` for that service and year, splitting each item's
+  `quantity` across its start..end weeks with largest-remainder distribution, so
+  a multi-week booking draws the right amount from each week.
+- That context is threaded into `bookContractor`
+  (`bookContractor({..., ...contractorContext(state, service, weekIndex)})`,
+  hire-contractor.ts:709-717) and into every quote path
+  (hire-contractor.ts:159, 183, 511, 549, 699).
 
 ## What is broken or missing
 
-- **The drawdown is filtered by `state.clock.yearIndex`, not by the year of the
-  week being quoted or booked** (`hire-contractor.ts:114-117`). The booking path
-  deliberately prices future-year windows with `bookingYearIndex`
-  (`:489-493`, `:550-552`), but `bookedCrewDaysForWeek(state, service, week)`
-  then drops every booking whose `dueYearIndex` is that future year. Two bookings
-  for the same future week/year each see zero prior drawdown and can together
-  oversubscribe the pool (F2, medium). The function's own doc comment says the
-  crop year comes from `dueYearIndex` - it does for the *stored* items, but it
-  compares them to the session year instead of the requested year.
+- `bookedCrewDaysForWeek` filters on `(item.dueYearIndex ?? clock.yearIndex) ===
+  clock.yearIndex` (hire-contractor.ts:116). A booking whose start day is
+  before the current day is stamped for the next year (hire-contractor.ts:490-493),
+  so its crew days are invisible to the pool check this year - correct for the
+  current year's pool, but the *quote* for that future week is still computed
+  with `contractorWeekQuote(..., state.clock.yearIndex)` in
+  `contractorContext` (no year parameter), i.e. against this year's seeded
+  pool and NPC share.
+- The context has no per-enterprise identity, so all enterprises booking the
+  same service share the drawdown (good) but the agent cannot see which booking
+  consumed it.
 
-## How to fix
+## Fix
 
-Pass the target `yearIndex` into `bookedCrewDaysForWeek(state, service, week, yearIndex)`
-and compare `item.dueYearIndex ?? yearIndex` to that, or derive the context from
-the same `ContractorWeekQuote` year used to price the booking. Add a regression
-test: two future-year bookings for the same week must have the second one rejected
-or shrunk when the pool is small.
+- Pass the booking year through `contractorContext` to `contractorWeekQuote`
+  (and to `bookedCrewDaysForWeek`), so a future-week quote uses that week's
+  pool. Return the contributing booking ids in the context for disclosure.

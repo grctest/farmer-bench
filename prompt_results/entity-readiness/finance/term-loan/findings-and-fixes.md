@@ -1,48 +1,37 @@
-# Findings and fixes - term loan
+# Findings and fixes — term loan
 
-Fresh source audit. Ids are this run's. Severity per the prompt rubric.
+All re-derived from commit `04d291f4c`.
 
-## TL-1 - Medium - The term loan is a balloon, not an amortising loan
+## TERM-A — Medium [source-verified] — new term debt bypasses the `no_new_debt` covenant
 
-- Evidence: `TermLoanState` (`src/farmbench/engine/state/types.ts`) carries only
-  balance, rate and due date; `src/farmbench/engine/finance.ts#accrueTermLoanInterest`
-  capitalises interest nightly and `#serviceDueTermLoans` pays the entire balance
-  only once the due date arrives. No installment schedule is generated anywhere.
-  The credit catalog/description calls it a longer-dated amortising loan.
-- Impact: an agent that budgets for monthly amortisation gets a single balloon
-  that can force an operating-line draw or default at maturity.
-- Fix: add a persisted amortisation schedule to `TermLoanState` and settle
-  installments in `serviceDueTermLoans` (or correct the advertised description
-  and tool text to "interest-only balloon").
-- Regression (positive): a loan with a 12-month term posts 12 principal+interest
-  installments and ends at zero.
-- Regression (negative): a caller-supplied installment or rate still cannot
-  change the schedule.
+- Where: `src/farmbench/tools/registry/finance-credit.ts#request_credit`, `src/farmbench/engine/finance.ts#issueTermLoan`, `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`; reader `src/farmbench/engine/lender.ts#covenantInputsFromState`.
+- Why: only `borrow_operating_line` writes `new_debt_without_consent`/`lender_consent:new_debt`.
+- Fix: one debt-recording helper used by every debt path; decide explicitly whether lender-approved term products count as consented.
+- Positive regression: an unconsented term disbursement produces a `no_new_debt` breach at day 306.
+- Negative regression: a consented draw records `lender_consent:new_debt` and no breach.
 
-## TL-2 - Medium - A defaulted term loan has no in-run cure path
+## TERM-B — High [source-verified] — permanent `new_debt_without_consent` marker
 
-- Evidence: once `termLoanDefaultSettled` is recorded,
-  `src/farmbench/engine/finance.ts#serviceDueTermLoans` skips the loan forever,
-  `#accrueTermLoanInterest` skips it, and `refinance_loan`
-  (`src/farmbench/tools/registry/finance.ts`) refuses it with
-  `VALIDATION_ERROR: defaulted loans cannot be refinanced`. No tool repays a
-  loan by id.
-- Impact: a default is a permanent quarantine; the agent cannot recover short of
-  terminal bankruptcy settlement, which contradicts the recoverable-path gate.
-- Fix: expose a `repay_term_loan` action (or allow refinance of a defaulted loan
-  after paying the arrears) that clears the quarantine marker on full payment.
-- Regression (positive): a defaulted loan repaid in full clears
-  `defaultedLoanId`/the marker and stops appearing as enforcement.
-- Regression (negative): a partial repayment cannot clear the marker.
+- Where: `src/farmbench/engine/credit.ts#withCovenantMarker`; no removal path.
+- Why: repeated annual waiver fees/step-ups and eventual default even after payoff.
+- Fix: year-scope the marker or clear on payoff/consent.
+- Positive regression: year 1 is clean after the line is repaid.
+- Negative regression: an outstanding unconsented draw still breaches.
 
-## TL-3 - Low - Status lists terms but not the next installment or payoff amount
+## TERM-C — Medium [source-verified] — silent operating-line auto-draw to service a term loan
 
-- Evidence: `get_credit_status.termLoans` publishes id/balance/rate/due date
-  only; the exact amount due at maturity (balance after capitalized interest)
-  must be recomputed by the agent, and no payoff quote tool exists.
-- Fix: add `payoffQuoteCents` (balance plus accrued-to-date) and the next
-  obligation to the status projection from the same engine helper used by
-  `serviceDueTermLoans`.
-- Regression (positive): the published payoff equals the amount the Night
-  repayment debits.
-- Regression (negative): it never includes another loan's balance.
+- Where: `src/farmbench/engine/finance.ts#serviceDueTermLoans` calls `borrowOperatingLine` with no notice and no covenant marker.
+- Fix: emit a bounded auto-draw notice with loan id, drawn cents and line balance.
+- Positive regression: a due loan with no cash produces the notice and the exact draw in the ledger.
+- Negative regression: a loan covered by cash draws nothing.
+
+## TERM-D — Low [source-verified] — `issueTermLoan` accepts a zero rate
+
+- Where: `src/farmbench/engine/finance.ts#issueTermLoan` validates `annualInterestBps < 0` only.
+- Fix: require a positive safe integer and add a unit regression.
+- Positive regression: a normal persisted rate issues.
+- Negative regression: rate 0 throws `RangeError`.
+
+## Prompt-citation notes
+
+- TL-01..TL-06 notes in the prompt are treated as historical; TL-06's `-refi-` guard and TL-04's horizon guard are present in current source and were re-verified, not re-reported.

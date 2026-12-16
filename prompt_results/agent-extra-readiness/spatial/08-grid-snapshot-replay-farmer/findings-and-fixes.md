@@ -1,38 +1,52 @@
-# Findings and fixes
+# Findings and fixes — grid snapshot replay
 
-Severity-ranked. Source-only evidence; runtime **not re-probed** per `_rerun/RULES.md`.
+Verdict **READY-WITH-GAPS**: the SQLite commit and restore chain is wired end to end, but the
+newest-snapshot read can lose grid rows, replay is CLI-only, and persisted replay is untested.
 
-## Medium
+## F1 [Medium] `readLatestGridSnapshots` only looks at the newest state snapshot
 
-### M1. No automated replay verdict: the resumed checksum is printed, not compared
+- **Where:** `src/farmbench/persistence/grid-snapshots.ts#latestGridSnapshotId` (:117-127) takes the max `state_snapshot` id; `#readLatestGridSnapshots` (:86-114) then queries only that id. `persistGridSnapshots` is skipped when there are no records (`snapshot-storage.ts:103-105`).
+- **Why:** a later snapshot committed with an empty grid world hides the earlier grid rows, so replay restores nothing.
+- **Fix:** query the newest `snapshot_id` that actually has grid rows for the run (or fall back to the previous).
+- **Evidence:** source-verified.
 
-- **Where:** `src/farmbench/cli/commands/replay.ts:330-365` prints `resumedChecksum` from `gridLiveChecksum(resumedSession.gridWorld)`; `restoreGridSnapshotsForReplay` (`src/farmbench/persistence/grid-snapshots.ts:228-269`) returns a checksum and verified per-field checksums, but no caller compares them against a recorded pre-stop value or computes a post-replay `stateHash` equality.
-- **Effect:** a replay that diverges can still exit 0. The persisted replay guarantee is operator-observed, not enforced.
-- **Fix:** record the live checksum (and stateHash) at stop time, compare it on resume, and fail the command on mismatch. Add a scripted test that stops mid-season, replays, and asserts equal final `stateHash`.
+## F2 [Medium] No agent-facing replay/restore path
 
-### M2. Missing grid rows are indistinguishable from an empty grid
+- **Where:** restoration lives in `cli/commands/replay.ts:214,355` and session creation (`runner/dispatcher.ts:433`); the grid tool only reports status (`tools/registry/grid.ts:174`).
+- **Why:** an AI agent playing through tools cannot restore persisted rasters or verify replay; only an operator can.
+- **Fix:** add a read-only snapshot inspection and, if intended, a guarded restore action.
+- **Evidence:** source-verified.
 
-- **Where:** `readLatestGridSnapshots` (`grid-snapshots.ts:86-124`) returns `[]` when the newest `state_snapshot` has no `grid_snapshot` rows; `persistGridSnapshots` writes nothing for an empty record list (`snapshot-storage.ts:103-105`).
-- **Effect:** if grid rows were lost or a snapshot was written before any grid allocation, replay silently continues without grid instead of failing loudly.
-- **Fix:** persist an explicit marker (or a count row) per snapshot, or have `readLatestGridSnapshots` consult older snapshots and warn when the newest has none while an older one does.
+## F3 [Low] Persisted record stores full rasters plus redundant deltas
 
-## Low
+- **Where:** `snapshotFieldGrid` stores every layer, and `encodeAllLayerDeltas`/`persistGridSnapshots` (`grid-snapshots.ts:40-83`) additionally store dirty-chunk deltas of the same layers.
+- **Why:** doubles the payload and the restore overlays deltas onto the same base values.
+- **Fix:** persist deltas with an allocation descriptor, or drop them.
+- **Evidence:** source-verified.
 
-### L1. Base rasters are stored in full alongside dirty-chunk deltas
+## F4 [Low] In-memory integrity is FNV, not the sha256 record hash
 
-- **Where:** `persistGridSnapshots` stores `{ ...record, kind: 'grid-chunk-delta-v1', deltas }` (`grid-snapshots.ts:55-60`), where `record.layers` is the complete raster and `deltas` covers the dirty chunks.
-- **Effect:** the dirty cells are stored twice; snapshot size is closer to full raster than to delta.
-- **Fix:** null out the dirty-chunk slices of `record.layers` (or store only clean-chunk cells) before writing, since `restoreGridSnapshotsForReplay` overlays deltas anyway.
+- **Where:** `spatial/io.ts#restoreGrid` checksum vs `grid-snapshots.ts` sha256 `record_hash`.
+- **Why:** a collision could forge an in-memory record; the strong hash is only on the SQLite read.
+- **Fix:** verify the sha256 hash on restore too.
+- **Evidence:** source-verified.
 
-### L2. Replay is CLI-only, not agent-dispatchable
+## F5 [Low] Replay is restore, not re-simulation
 
-- **Where:** `src/farmbench/cli/commands/replay.ts`; `invokeTool` (`src/farmbench/runner/dispatcher.ts#invokeTool`) has no replay action. `get_grid_status` only reports snapshot metadata.
-- **Effect:** an agent can inspect persisted grid state but cannot restore it within a session.
-- **Fix:** if agents should recover from a bad world, expose a bounded restore action (or document replay as an operator-only recovery).
+- **Where:** `cli/commands/replay.ts` reads committed snapshots (`readSnapshotStates`) and restores them.
+- **Why:** the final stateHash is the persisted one; the replay does not prove that re-running the decisions reproduces it.
+- **Fix:** document it, or add a transcript re-simulation mode.
+- **Evidence:** source-verified.
 
-## Confirmed working (not findings)
+## F6 [Low] No SQLite-backed replay test
 
-- `commitSessionPhase` passes a grid-snapshot callback into `commitPhase`, which `snapshot-storage` persists to SQLite.
-- `readLatestGridSnapshots` verifies each record's SHA-256 and orders by `field_id`.
-- `restoreFieldGrid` rejects a tampered checksum; `decodeFieldDelta` validates chunk geometry.
-- The replay path restores base rasters plus deltas into a fresh world and re-verifies checksumV2.
+- **Where:** no committed test runs `commitPhase` → `readLatestGridSnapshots` → `restoreGridSnapshotsForReplay` and compares checksums.
+- **Fix:** add the round-trip test (and the empty-later-snapshot case).
+- **Evidence:** committed-artifact (test inventory).
+
+## Verified working
+
+- **source-verified** `commitSessionPhase` passes live grid records into `commitPhase`, and `writeSnapshot` persists them (`session-commit.ts:95-120`; `run-store.ts:1286-1300`; `snapshot-storage.ts:104`).
+- **source-verified** persisted records are canonical JSON with a verified sha256 (`grid-snapshots.ts:40-69,101-113`).
+- **source-verified** replay restores rasters, applies deltas and verifies per-field checksums (`grid-snapshots.ts:228-265`).
+- **source-verified** `restoreFieldGrid` rejects tampered/truncated records (`spatial/io.ts#restoreGrid`).

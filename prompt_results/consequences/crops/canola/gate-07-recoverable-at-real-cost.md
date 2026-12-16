@@ -1,19 +1,11 @@
 # Gate 7 — Recoverable at real cost (canola)
 
-Verdict: **Partial (helpers exist).**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Replant / hive / spray / drying. |
-| Handler | `replantEconomics`, `clearWetClockIfDry` (`drying.ts:119`). |
-| Engine mutation | Cash debit, stand reset, moisture removal. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | Cash, stand, lot. |
-| Observation/alert | Not traced. |
-| Recovery | Bounded by helper design. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | Replant/drying cash. |
-| Source symbol | `replantEconomics`. |
-| Evidence class | source-verified helpers. |
+- Replant: paid and only on a failed stand (`replantTriggered`/`replantEconomics`, `src/farmbench/engine/timing-curves.ts`; guard `src/farmbench/tools/registry-work-order-planting.ts:793`); the 5.5 lb/ac seed is debited again.
+- Hive booking/placement: paid capacity action (`manage_bees`); cannot retroactively pollinate a closed bloom.
+- Corrective spray: public with label checks (`applySprayLabelChecks`, `src/farmbench/tools/work-order-label-checks.ts`); reduces but does not erase pressure.
+- Drying/aeration: rewrites lot moisture and restarts aging with once-only fuel/fee (`dryGrainLot`, `dryerBatchOnceKey`, `src/farmbench/engine/drying.ts`).
+- Refused lots: shared zero-value disposal fallback; no free restoration.
 
-Canola is `oilseed`, so its wet clock can clear below the 10% safe ceiling (`drying.ts:126`).
+Evidence: source-verified.

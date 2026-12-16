@@ -6,6 +6,37 @@
 
 Partially supported - the sprayer care card is already strong (per-machine tank residue, label pre-flight, stored-product expiry, pollinator notices, legal versus illegal rinsate costs, contamination and boom spills, with honest not-published states), and the spray form plus weather strip cover the basic inputs, but there is no planner that disables illegal or expired products, no drift gauge with buffers and neighbours, no REI/PHI countdown strip, no tank-mix verdict and no resistance record.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/03-sprayers-and-application.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The label, REI and PHI gates are shown in plain language before dispatch, and a… | gap holds | gap: the pre-flight names label block reasons but no REI or PHI dates or countdowns are stated before dispatch, it covers only the first field, and no violation names the crop, stage and product together (report; V5 proves the label gate refuses at booking, but P3-03: a never-calibrated sprayer skips the over-apply notice) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Contamination is tracked per sprayer and per field, and cleaning one does not clear… | gap holds | gap: residue is tracked per registered machine, but no surface states in words that a cleanout leaves the sibling sprayer or the contaminated field untouched (report; V14 proves cleanSprayer clears only the named machine, gate 3 keeps the field maximum from the remaining machines) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Drift, buffer and neighbour exposure are visible before the pass and the complaint… | gap holds | gap: there is no drift gauge with a numeric readout, buffer distance or sensitive neighbour, water and pollinator icons, and no drift complaint record persists after a pass; wind is one warning line on the machine dossier (report; V6 proves the complaint reaches neighbour standing engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Rinsate disposal posts a waste fee once and keeps the record | gap holds | gap: no sprayer is registered at the start, so the rinsate drawer is unreachable; once registered the card quotes legal disposal and the illegal-dump fine, but keeps no per-record receipt proving the waste fee posted once (report; V15 proves the RINSE-<year>-<day>-<machine> id is idempotent) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Contaminated output is refused or discounted consistently at every outlet | gap holds | gap: the price board lists outlets and prices but carries no residue refusal or discount consistently across every outlet; the sale gate lives in the grain wizard (report; P3-01: sprayResidueRefusal is consumed by no outlet, so residue-stamped grain sells normally) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Product and field are pickers; an illegal or expired product is disabled with the crop,… | gap holds | gap: stored product rows can show an expiry badge, but there is no product picker in a spray planner and nothing is disabled with a crop, stage or date reason before submission (report; P3-06: applied expiry is only a lot-id substring, not persisted lot truth) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Rate is bounded to the label range and defaults inside it, carrier defaults from the… | gap holds | gap: rate_l_ac has a minimum of 0 only - no label range, no carrier default from the tank and no product-needed-versus-store line exists in the UI (report; gate 3 bounds over-apply at UNCALIBRATED_SPRAY_OVERAPPLY_PCT = 15% and overlap waste at 7.5%) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The planner shows efficacy, drift, REI/PHI and cost before confirm, and the receipt… | gap holds | gap: no spray planner preview combines efficacy, drift, REI/PHI and cost, and no receipt repeats them with a settled product delta; the engine dry run is the only preview (report; gate 2 settles REI, plant-back, carryover and residue on completion) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The planner and cleanout dialog fit 360 px without horizontal overflow; axe reports no… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-03--6b85e-ous-or-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-03--6b85e-ous-or-critical-violations-/error-context.md) |
+| Cleaning one sprayer leaves another sprayer's residue visible | gap holds | gap: the card tracks residue per registered machine, but no second sprayer is ever registered and nothing demonstrates that a cleanout on one leaves another sprayer's residue on screen (report; V14 passes cleanSprayer isolation, but P3-04: an unclean override rewrites the residue record and erases the prior mode) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The planner and cleanout dialog fit 360 px without horizontal overflow; axe reports no…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Axe reports `color-contrast` violations on the planner/cleanout dialog at 360 px.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline: sprayer condition, hours, service, calibration, tank and fuel, registered hygiene state, product inventory and expiry, field weather, buffer, REI and PHI, operator certification.

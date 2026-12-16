@@ -1,25 +1,35 @@
 # Stage 4 - Harvest-grade gate
 
-Question: does frost before harvest downgrade grade and price through a real gate at settlement?
+## What works (source-verified)
 
-## Path
+- `src/farmbench/engine/weather.ts#frostHarvestGate` requires an explicit
+  override for frost-sensitive harvests and persists accepted quality risk on
+  the work order's `WorkOrderEffectData` for settlement
+  (`lat.md/crop-operations.md#Harvest losses and field history`).
+- Harvest work-order tools call it (`src/farmbench/tools/registry-work-order-harvest.ts`
+  lines 533/874, `registry-work-orders.ts` line 681), and the info-advice read
+  exposes it (line 140).
+- `assertFrostHarvestGateParity` pins the field wrapper against the engine gate.
 
-- Booking (`tools/registry-work-order-harvest.ts`, both whole-field and zoned): a forecast minimum is resolved from `dailyWeather` (sugar beet uses a forward-horizon forecast), then `weather.ts#frostHarvestGate` is called with `protectedBufferC: frostBufferC(field)`. A required override returns `FROST_RISK`; an accepted override persists `frostQualityRisk` on the work-order effect.
-- Settlement (`engine/crop-completion-harvest.ts`): `frostQualityRisk` is clamped to 0.5 and applied as `frostFactor = 1 - frostQualityRisk` to the harvested lot.
-- The paid-weather advice read path (`registry-work-orders.ts`) also gates harvest on an active paid forecast.
+## Gaps for an agent
 
-So the grade/price gate is real and reaches settlement.
+- **The field-level wrapper has no production caller.**
+  `src/farmbench/engine/water-operations.ts#frostHarvestFieldGate`ForField`
+  (line 777) is called only by `assertFrostHarvestGateParity` in tests; the live
+  path calls the generic `frostHarvestGate`. That is acceptable if the generic
+  gate is complete, but the perennial-block fallback documented for
+  `frostHarvestGateForField` (crop id from a block when no annual stand exists)
+  is then not reached in production (Medium; the prompt's caveat).
+- The gate returns a quality-risk acknowledgement, not a projected grade loss,
+  so the override is under-priced (Low).
 
-## Problems
+## Fix
 
-**FC-03 - private tender list and hardcoded threshold.** `weather.ts` keeps its own 5-entry `FROST_TENDER_CROPS` (pumpkin, dry bean, potato, early corn, sugar beet) instead of the shared 14-entry table, and `frostHarvestGate` gates on a fixed `effectiveForecast > 2` threshold rather than the crop's hardiness. Consequences: oats, barley, flowers, apple, grape, peach, cherry and strawberry harvests are never frost-warned; adding them to the list without a per-crop threshold would over-gate hardy oats/barley at -5 C.
+Either route the harvest call sites through `frostHarvestGateForField` (so the
+perennial block fallback applies) or delete the wrapper and move its block
+fallback into `frostHarvestGate`.
 
-**Dead field-level delegate.** `water-operations.ts#frostHarvestGateForField` resolves the crop from `cropStand` or the perennial block, packages `frostBufferC(field)` and calls `assertFrostHarvestGateParity`. A search finds no production caller: harvest tools call `frostHarvestGate` directly. Its perennial-block crop-id fallback and the parity assertion never run. (The prompt caveat that the call sites omit the buffer is stale in this tree - both main harvest call sites pass `frostBufferC(field)`.)
+## Verdict
 
-**FC-08 - coarse quality risk.** The risk is a two-level 0.4 (severe) / 0.15 value, not scaled by how far below the threshold the forecast is, by crop stage, or by hardiness.
-
-**FC-07 - perennial blocks bypass harvest frost entirely.** `perennial-blocks.ts#harvestBlock` is the only settlement consumer for a pure block and never calls a frost gate, even though apple/grape/peach/cherry/strawberry are in the shared hardiness table.
-
-## Stage verdict
-
-Real gate at settlement: yes for the five listed annual crops. Complete and consistent: no.
+**Reachable and functional** through the generic gate; the field wrapper is
+dead.

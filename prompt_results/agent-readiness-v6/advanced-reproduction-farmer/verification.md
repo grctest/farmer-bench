@@ -1,31 +1,20 @@
 # Verification
 
-## Method
+## Evidence basis
+- Ruleset `realism_v1`; 365-day horizon; documented `--seed 1`; default opening; detail `individual` by default.
+- Runtime probing: **none**.
 
-- Read the prompt contract plus the relevant `lat.md` design docs (livestock systems, herds/detail levels, finance ledger, tool plumbing/domains/catalog, state seams, invariants, simulation, scoring).
-- Traced `advancedReproductionToolEntries` through `TOOL_REGISTRY`, `availableToolsForState`, `exportToolSchemas`, `fallbackArgKeysFor`, `normalizeToolArgKeys`, `validateToolArgs` and `invokeTool` into `scheduleSyncProtocol`, `advanceReproductionNight`, `transferEmbryo`, `syncProtocolConception`, `advanceHerdGestation` and `recordHerdBirth`.
-- No source, test, catalog, configuration or `lat.md` file was modified.
-- No `bun test`, full check chain, dispatcher probe or live model provider was run.
+## What was checked
+- `src/farmbench/engine/advanced-reproduction.ts`: `SYNC_PROTOCOLS` (52), `EMBRYO_TRANSFER_SUCCESS` (80), `breedable` (128), `scheduleSyncProtocol` (158), `advanceReproductionNight` (232), `transferEmbryo` (362), due-day clamp (460).
+- Night caller `src/farmbench/engine/labor-system.ts:532` (no `insemination`).
+- `src/farmbench/engine/livestock-genetics.ts#syncProtocolConception` (877) and `#syncProtocolSireSelection` (893).
+- `src/farmbench/engine/state/foundation-seams.ts` `maxSyncProtocols: 8`.
+- Tool registration `src/farmbench/tools/registry/advanced-reproduction.ts` (`schedule_sync_protocol` 21, `transfer_embryo` 49).
 
 ## Evidence classes
+- source-verified: all claims.
+- historical: AR/ET ids from the prompt.
+- runtime-probed: none.
 
-| Class | Count |
-| --- | --- |
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | prior AR ids only |
-
-## Run parameters
-
-None: no run was executed. Context horizon 365 days / 1,460 ticks (`TICKS_PER_CROP_YEAR`); sole ruleset `realism_v1`; default livestock detail `individual` (`resolveLivestockDetail`). Seed/opening herd/NAV not claimed.
-
-## What was not verified
-
-- Runtime resolution of timed AI, ET success, calving and ledger postings: **not re-probed**. Findings are schema/readiness/record-cap defects established from source.
-- Persona profitability over 365 days: not established.
-- Committed artifacts: not consulted as proof.
-
-## Environment limits
-
-None; no EIO errors on the paths read.
+## Limits
+No tests, check chain, live provider or dispatcher probe. Economic viability not concluded. Frontend docs out of scope.

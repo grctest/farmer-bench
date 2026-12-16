@@ -1,30 +1,13 @@
 # Gate 6 - Observable and actionable
 
-`get_machinery_status`, `get_upkeep`, `bulkTankObservation`, `herdHealthAlerts`,
-`herdWorkAlerts` or equivalents disclose cause, severity, ids, deadline and
-enabling tool in time.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | `get_machinery_status`, `get_upkeep`, `manage_dairy status`, `get_herd_status`, `get_herd_health_status`, `get_observation` |
+| Observation/alert | tank temperature/dump notice, SCC band, missed milking, bad ration, overdue service, grounded machine; `bulkTankObservation` |
+| Recovery action | named (`manage_dairy treat_mastitis/cool`, `repair_machine`, `service_automation`, `mix_tmr`) |
+| Buyer/disposal gate | hold/quarantine reasons visible |
+| Ledger/NAV | read-only |
+| Exact source symbol | `dairy-operations.ts#bulkTankObservation` |
+| Evidence class | source-verified |
 
-## Verified (source-verified)
-
-- Dry fuel / reserve / overdue service / grounding codes with enabling tools
-  (`refuel`, `schedule_maintenance`, `repair_machine`).
-- `WARM_TANK`/`COOLER_FAILURE` notices naming the herd and dump state
-  (`livestock-tick.ts:613-631`), plus `bulkTankObservation` in observation
-  (`observe-views.ts`).
-- Parlor calibration notice with `calibrate_equipment kind=milking_parlor`
-  (`registry-livestock.ts:1964-1974`).
-- TMR calibration notice (`NOTICE-CALIBRATION` in `inputs.ts`) and fuel-reserve
-  notice.
-- Mastitis/withdrawal alerts and `herdHealthAlerts`, `herdWorkAlerts`.
-- Tank serviceability refusal names `repair_machine`.
-
-## Gaps
-
-- No alert for a mixer operating without a bound tractor/operator because that
-  binding is not required (F2).
-- Liner-hours wear is shown in machinery status but raises no alert of its own;
-  only the 180-day calibration clock does (F3).
-
-## Verdict
-
-Actionable for every implemented loss path.
+**Verdict: PASS.**

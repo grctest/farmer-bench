@@ -8,7 +8,12 @@ import type { ServerContext } from './context.ts';
 import { errorEnvelope, toApiError } from './errors.ts';
 import type { ErrorContext, HandleContext, RequestContext } from './http.ts';
 import { ensureRequestId, requestIdFor } from './ids.ts';
-import { SECURITY_HEADERS, securityPlugin } from './plugins/security.ts';
+import {
+  inlineHashesForDist,
+  SECURITY_HEADERS,
+  securityHeaders,
+  securityPlugin,
+} from './plugins/security.ts';
 import { staticRoutes } from './plugins/static.ts';
 import { createAuthRoutes } from './routes/auth.ts';
 import { createConfigRoutes } from './routes/config.ts';
@@ -26,8 +31,11 @@ export interface ServerAppOptions {
   readonly secureCookies?: boolean;
 }
 
-function applySecurityHeaders(headers: Record<string, string | number>): void {
-  for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+function applySecurityHeaders(
+  headers: Record<string, string | number>,
+  source: Readonly<Record<string, string>> = SECURITY_HEADERS,
+): void {
+  for (const [name, value] of Object.entries(source)) {
     headers[name] = value;
   }
 }
@@ -41,6 +49,11 @@ export async function createServerApp(
   const operatorSessions = new OperatorSessionStore({
     idleTimeoutMs: sessionIdleTimeoutMs,
   });
+  // The web client ships inline scripts (Astro's island runtime), so the
+  // strict CSP only works when it carries their hashes.
+  const headers = securityHeaders(
+    await inlineHashesForDist(context.webDistDir).catch(() => undefined),
+  );
   let app = new Elysia({ name: 'farmbench-server' })
     .onRequest(({ request }: RequestContext) => {
       ensureRequestId(request);
@@ -55,6 +68,7 @@ export async function createServerApp(
           : { tokenSecret: options.tokenSecret }),
         sessions: operatorSessions,
         secureCookies: options.secureCookies === true,
+        headers,
       }),
     )
     // Registered before the routes: Elysia scopes an onError handler to the
@@ -63,7 +77,7 @@ export async function createServerApp(
     .onError(({ error, request, set }: ErrorContext) => {
       const apiError = toApiError(error);
       set.status = apiError.status;
-      applySecurityHeaders(set.headers);
+      applySecurityHeaders(set.headers, headers);
       if (apiError.code === 'INTERNAL') {
         context.logger.log(
           'error',

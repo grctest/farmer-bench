@@ -1,30 +1,18 @@
-# Stage 7 - Settlement diff
+# Stage 7 — Settlement diff
 
-Verdict: **not re-probed**. The source shows where a delta would land, but the two fixed-seed seasons were not run in this batch.
+Question: does that changed decision land in cash, NAV or a different lot, yielding measurable ROI rather than net cost?
 
-## What the stage promises
+## What works
 
-The changed decision lands in cash, NAV or a different lot, yielding measurable
-ROI rather than net cost.
+- A changed irrigation depth changes water volume and pumping cost, and irrigation energy is priced (`water-rights.ts#irrigationEnergyCostCents`), so the delta is in cash.
+- A changed sale multiplier changes payable cents (≤1%) and the ledger memo records the signal (`market-advice.ts#adviceSaleMemo`).
+- A blocked spray avoids product/labour cost; an allowed spray can protect yield.
+- Sensor capital itself is NAV-neutral at purchase (scoring `sensors` bucket = catalog cost while in lifetime), so the A/B is not distorted by instant write-off.
 
-## What the source predicts
+## What is broken or missing
 
-- Cash: every purchase debits cash (`payCash`); a waived advice fee and a blocked
-  spray are the offsets. A market_news subscription is cash-positive after one
-  analyst visit (24,000 vs 50,000).
-- NAV: sensor capital is bucketed (`src/farmbench/engine/scoring.ts#sensorCapitalCents`,
-  385-408) so a sensor purchase is NAV-neutral at purchase; subscriptions and
-  scouting are expensed (no NAV bucket) and only pay back through decisions.
-- Lot choice: a fresh price signal can shift `sell_spot` within 100 bps
-  (`src/farmbench/engine/market-advice.ts:526-536`); a scouting threshold can
-  block a spray, leaving product in inventory.
-- Trial: no engine consumer, so no settlement delta beyond the agent's own seed
-  choice (IR-02).
+- The ROI sign is unmeasured: the information multipliers are small relative to purchase costs (e.g. a 24,000–60,000-cent subscription against a 1% price cap or a 0.25-bucket band change). No artifact computes paid-vs-unpaid cash/NAV delta (F2).
 
-## What is missing
+## Evidence
 
-- The A/B run itself: **not re-probed** (batch rule: no full suite, no game run).
-  A source-only audit cannot produce the cash/NAV/lot diff, so ROI magnitudes
-  remain unmeasured.
-
-Runtime: **not re-probed**.
+- Source-verified: `water-rights.ts`; `market-advice.ts`; `scoring.ts#sensorCapitalCents`.

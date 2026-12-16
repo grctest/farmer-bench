@@ -6,6 +6,39 @@
 
 Partially supported - the engine publishes a daily solar radiation record, meters solar generation from it, settles contracted and exported kWh, and the Water desk's Energy & export card lists capacity, capital, annual revenue and last settled kWh while the Market desk carries the export slice, but there is no Solar card, production strip, contract card, settlement receipt or payback panel, and no surface ever shows the radiation record or the estimate-versus-settled line.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/42-solar-radiation-generation-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 199 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The solar card shows daily radiation with a forecast band, capacity and contract terms | gap holds | gap: there is no Solar card; no daily radiation, forecast band, panel capacity or contract terms are published on the Enterprise desk - SR-04 finds no contract object at all (a constant 8 c/kWh tariff), and SR-11 leaves the metered per-site results unpublished [assertion: Error: expect(locator).toBeVisible() failed] |
+| A cloudy day visibly produces less energy than a sunny day, and a conversion changes… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Export meter') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Export meter') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-42-s-08007-version-changes-real-state-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-42-s-08007-version-changes-real-state-/error-context.md) |
+| Settlement posts an invoice ticket with kWh, rate and payment, and states its period | gap holds | gap: there is no settlement ticket; kWh, rate, gross, fees and net are never itemized with a period - SR-01 has settlement ungated by day (a day-1 call collects the whole year with hindsight), SR-05 sums unrealized weather, and SR-11 leaves the metered kWh unpublished [assertion: Error: expect(locator).toBeVisible() failed] |
+| Payback is labeled an estimate with its assumptions, or unavailable when settled output… | gap holds | gap: there is no payback panel: capital cost is never compared with settled revenue, and no estimate or unavailable state is shown - SR-02 computes payback from two flat constants (always 7.5 years), ignoring radiation, condition, floors and tariffs [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unavailable radiation record shows an honest unavailable state, never zero production | gap holds | gap: no radiation record is displayed at all, so an unavailable day cannot be distinguished from a zero-production day; SR-09 also has settlement silently substitute a clear-sky fallback per missing weather day without disclosure [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or contract id appears on a player surface; Build and Settle… | gap holds | gap: there is no Build or Settle dialog; no capital cost, production estimate or expected payment is shown before commitment and no ticket follows; SR-06 also reports -330,000 c/acre when the booked NAV step is -450,000 [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every number is bounded and unit-labelled (`kW`, `kWh`, `MJ/m²`, currency), acres… | gap holds | gap: no solar numbers exist to bound or label; there is no acreage control and no estimate/settled distinction - SR-10 leaves the economics uncalibrated against the Ames anchor, and SR-06 makes the published NAV delta disagree with the booked one [assertion: Error: expect(locator).toBeVisible() failed] |
+| The settlement dialog is keyboard complete with Escape and focus return, and the ticket… | gap holds | gap: there is no settlement dialog to keyboard through and no ticket live region [assertion: Error: expect(locator).toBeVisible() failed] |
+| The solar card and production strip have no horizontal overflow at 360 px and pass axe… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-42-s-9240a-erious-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-42-s-9240a-erious-critical-violations-/error-context.md) |
+| A test names the behaviour: a cloudy day produces less than a sunny day, and a… | gap holds | gap: no solar production or settlement exists, so a cloudy/sunny comparison and a contract-volume decrease cannot be observed; SR-01 settles the full year on any call and SR-04 has no contract volume to decrease [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A cloudy day visibly produces less energy than a sunny day, and a conversion changes…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Export meter') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Export meter') resolved to 2 elements:.
+- **New truth** - `The solar card and production strip have no horizontal overflow at 360 px and pass axe…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- `getByText('Export meter')` inside the Farm office dialog resolved to 2 elements: `<p ...>Energy sites settle once a year, and the export m…</p>` and `<h4 ...>Export meter</h4>` aka `getByRole('heading', { name: 'Export meter' })`.
+- The axe check blocks on `scrollable-region-focusable: Scrollable region must have keyboard access` at 360 px (`axeClean`, `ux_playwright/support/probes.ts:240`).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - One card: daily solar radiation in `MJ/m²` with a forecast band, panel capacity in kW, and contract terms.

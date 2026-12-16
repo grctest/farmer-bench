@@ -1,32 +1,34 @@
-# Stage 4 - Grade formation: does `harvestGrade` consume test weight and protein?
+# Stage 4 — Grade formation
 
-## What the loop needs
+**Question:** check `harvestGrade`; does it consume test weight and protein
+instead of ignoring them?
 
-The grade the lot carries into settlement should be a function of the measured test weight and protein (plus moisture), so the quality bands are priced through one grade authority.
+## What the source shows
 
-## Source trace
+`src/farmbench/engine/harvest.ts#harvestGrade(moisturePct, testWeightLbPerBu,
+maxMoisturePct=15.5, minTestWeight=54, topGradeFloor=58)`:
 
-`src/farmbench/engine/harvest.ts#harvestGrade(moisturePct, testWeightLbPerBu, maxMoisturePct, minTestWeight, topGradeFloorLbPerBu)` (lines 275-297):
+- `high moisture` above the moisture ceiling,
+- `light test weight` below 54 lb,
+- `US No. 1` at or above 58 lb,
+- otherwise `US No. 2`.
 
-- `moisture > max` -> `high moisture`
-- `testWeight < min` -> `light test weight`
-- `testWeight >= topGradeFloor` -> `US No. 1`
-- otherwise `US No. 2`
+It consumes test weight fully and **takes no protein argument**. Protein is handled separately: `maltingBarleyQuality` produces a `malting`/`feed` grade and a `valueFactor` folded into the lot, and `worstGrade([...])` combines it with `harvestGrade` at harvest completion.
 
-It has **no protein parameter**. Test weight is consumed (three bands); protein is not.
+## Verdict
 
-Protein reaches the lot's grade separately: `src/farmbench/engine/crop-completion-harvest.ts:774-789` calls `maltingBarleyQuality` for barley and folds `maltingGrade` into `worstGrade([...])` at lines 1336-1352. `lat.md/crops.md` ("Yield and harvest") states "Harvest grade and moisture come from `harvest.ts#harvestGrade`", which is only true for the moisture/test-weight part.
-
-## What works
-
-- Test weight really forms the grade: a light lot is downgraded, and a heavy lot reaches US No. 1 (floor capped by the crop's catalog max via `topGradeFloorForCrop`).
-- The realized test weight is persisted on the lot and observable (`readGrainLotQuality`, `observe-views.ts:924`).
-
-## What is broken or missing
-
-- **Protein bypasses the documented grade authority (F-16-01).** It is a barley-only bolt-on; for every other crop, protein is stored and displayed but never graded or priced. A wheat lot with 8% or 16% protein carries the same grade.
-- `harvestGrade` has no protein input at all, so a future crop protein band cannot be expressed in the one helper the docs name.
+**Gap (F3, Low) for the literal claim.** Protein never passes through
+`harvestGrade`; the two-channel design still lets protein price the lot, but the
+prompt's expectation that the grade helper consumes both bands is false.
 
 ## Fix
 
-Either extend `harvestGrade` with an optional per-crop protein band (and feed the malting band through it), or rename the docs to "moisture and test-weight grade" and document the separate malting fold. Add protein-band rows to the crop catalog if wheat protein is meant to price.
+Either extend `harvestGrade` with an optional protein band (keeping the current
+defaults byte-identical for callers that omit it), or rename/document the malting
+channel as the protein authority beside test-weight grading.
+
+## Evidence
+
+Source-verified: `engine/harvest.ts#harvestGrade`,
+`engine/crop-quality.ts#maltingBarleyQuality`,
+`engine/crop-completion-harvest.ts#applyHarvestCompletion`.

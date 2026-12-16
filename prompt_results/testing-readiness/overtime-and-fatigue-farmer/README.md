@@ -1,36 +1,27 @@
-# Overtime-and-fatigue farmer - testing-readiness audit
+# Overtime-and-fatigue farmer — testing-readiness audit
 
-Source-only audit of the labour-realness strategy for prompt
-`prompts/testing_prompts/30-overtime-and-fatigue-farmer.md`, run against the
-current worktree on 2026-12-12.
+Lens: fatigue and pay withholding. The agent books unlimited overtime, skips critical task
+review, and treats a day-one hire as fully productive. Fixed seed assumed (`--seed 1`); no
+live model provider is invoked.
 
-**Method and limits.** Claims are read from `lat.md/` design docs and from the
-TypeScript source at the cited `file:line`. Per the batch RULES no process was
-started: the game, dispatcher, test suite and check chain were not run, so
-runtime behaviour is *not re-probed*. The prompt's fixed-seed run (`--seed 1`)
-is an intent, never an observed execution. The strategy books long days,
-skips review of critical work and puts a day-one hire on skilled work.
+**Verdict: READY.** Fatigue accumulates only past eight hours, is capped and recovered at
+Night, and gates availability at 90; the daily 1.5× shift cap is shared by chores and
+scheduled work; critical unreviewed work fails closed and pay is withheld on a failed review
+with a release path; onboarding slows new hands for the full ramp; and crew slots reserve
+overhead hours.
 
-## Deliverable index
+## Documents
 
-| File | Labour path |
-|---|---|
-| `fatigue-and-availability.md` | `fatigueGainForHours`, `NIGHT_FATIGUE_RECOVERY_POINTS`, `workerAvailable` |
-| `pay-withholding.md` | `settleWorkerPay`, `verifyTask`, Night auto-review |
-| `onboarding-ramp.md` | `onboardingRampDays`, hours multiplier, crew capacity |
-| `capacity-ceiling.md` | `schedulableCrewSlots`, daily shift cap, dispatch gate |
-| `findings-and-fixes.md` | ranked findings with exact file/symbol-level fixes |
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Fatigue accumulation | [01-fatigue-accumulation.md](01-fatigue-accumulation.md) | `5 × (hours − 8)`, cap 100, 12/night recovery. |
+| 2 | Pay withholding and review | [02-pay-withholding-and-review.md](02-pay-withholding-and-review.md) | Failed review withholds; `verify_task` releases. |
+| 3 | Onboarding ramp | [03-onboarding-ramp.md](03-onboarding-ramp.md) | 14 days (+2 in peak), 1.25× hours, skill 0.8 ends it. |
+| 4 | Capacity ceiling | [04-capacity-ceiling.md](04-capacity-ceiling.md) | 1.5× shift cap and overhead reserve. |
 
-## Design context (from lat.md)
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- `lat.md/machinery-labor.md#Labor` and `#Hiring, morale, and comp`.
-- `lat.md/scheduler.md#Capacity` and `#Crew capacity caveat`.
-- `lat.md/community-welfare.md#Owner work capacity`.
-- `lat.md/scoring.md#NAV and outcomes` (wage/payroll effects on NAV).
+## Evidence labels
 
-## Verdict
-
-Mostly test-ready. Fatigue does accumulate and gate availability, pay is
-withheld on failed critical review, and the 1.5x daily band binds dispatch.
-The main source-level defect is a Night double-accrual of the same hours
-(F1), plus capacity notes F2/F3.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

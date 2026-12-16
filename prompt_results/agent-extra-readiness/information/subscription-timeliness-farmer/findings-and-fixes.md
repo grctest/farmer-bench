@@ -1,57 +1,30 @@
 # Findings and fixes
 
-Ranked Critical / High / Medium / Low. Each finding is source-verified with a
-live-caller chain; no runtime probe was run in this pass (batch rules), so
-runtime behavior is **not re-probed**.
+Severity-ranked, all source-verified (no runtime probe was run).
 
-No Critical, High or Medium findings.
+## F1 — MEDIUM: weather-topic advice stages a decision signal only from one source
 
-## SUB-01 - Low - A zero-cost source is labelled `coveredBySubscription`/`subscriptionWaiver` even with no subscription
+- Where: `src/farmbench/tools/registry/info-advice.ts` builds `weatherPending` only when `weather !== null && source.id === 'paid_weather_service'` (lines ~666–680); `staged = pending ?? weatherPending`.
+- Why it matters: every weather topic (`weather`, `heat`, `cold`, `storm`, `frost`) can be bought from any source at that source's fee (e.g. herd_veterinarian 25,000, market_analyst 50,000), but for any source other than `paid_weather_service` nothing is staged, so the read stays `decisionUsable: false` forever and the "only the delayed signal is decision-usable" contract is unfulfillable. The work-order gate consumes delivered storm/heat signals and retained reads, so the agent paid for nothing usable.
+- Fix: stage a pending weather signal for every source that supports a weather topic (drop the `paid_weather_service` restriction, or refuse weather topics for non-weather sources with an enabling tool), and keep the source-specific lag/fidelity.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`
-  sets `coveredBySubscription: advisedVisitCostCents(...) === 0` (370-376) and
-  `subscriptionWaiver: visitCostCents === 0` (737).
-  `src/farmbench/engine/info-subscriptions.ts#advisedVisitCostCents` (176-186)
-  returns 0 for any source whose catalog cost is 0, covered or not. Four sources
-  cost 0 (`PUBLISHED_ADVICE_SOURCES`: neighbour_coffee, extension_bulletin,
-  farm_lender, equipment_dealer; `src/farmbench/engine/info-network.ts:54-135`).
-- **Why:** the agent reads "covered by subscription" for free sources when it
-  owns nothing, so it cannot tell which sources a subscription actually covers
-  from the read response; it must cross-check `get_subscriptions`.
-- **Exact fix:** derive the flag from coverage
-  (`hasActiveSubscription`/`coveredSourceIds.includes(source.id)`), or publish a
-  separate `freeSource` boolean and reserve `coveredBySubscription` for paid
-  coverage.
-- **Positive regression scenario:** with no subscription, a free source reports
-  `coveredBySubscription: false, freeSource: true`; with market_news, the
-  analyst reports true.
-- **Negative regression scenario:** the actual charge stays 0 for free sources
-  and for covered paid sources.
+## F2 — LOW: subscription cost is expensed although it is a 365-day prepayment
 
-## SUB-02 - Low - `subscribe` quotes an expiry one day later than the persisted expiry
+- Where: `src/farmbench/tools/registry/info-economy.ts` subscribe handler calls `payCash(...)` with the default `professional_fees` account (`src/farmbench/tools/registry/info-common.ts#payCash`), while `createActiveSubscription` records a 365-day term.
+- Why it matters: the unexpired service has value that the balance sheet never carries; a mid-year snapshot understates assets and profit is front-loaded.
+- Fix: post to `prepaid_expenses` at purchase and amortise to `professional_fees` nightly (or at least disclose the treatment in `information-programs.md`).
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/info-economy.ts:543-548` returns
-  `expiresAt: addInfoDays(current, offer.durationDays)`;
-  `src/farmbench/engine/info-subscriptions.ts#createActiveSubscription`
-  (103-124) stores `addInfoDays(startedAt, durationDays - 1)` because expiry is
-  inclusive (`activeSubscriptions` -> `infoNotExpired`, 126-140).
-- **Why:** an agent that plans around the returned date believes the feed lasts
-  one day longer than it does; the stored record and every consumer use the
-  earlier date.
-- **Exact fix:** return the stored expiry
-  (`{ yearIndex: subscription.expiresYearIndex, day: subscription.expiresDay }`).
-- **Positive regression scenario:** the response date equals the date after
-  which `activeSubscriptions` drops the record.
-- **Negative regression scenario:** a 365-day term still spans exactly 365
-  calendar days.
+## F3 — LOW: the observation's `noiseMultiplier` is not the per-read fidelity
 
-## Notes (not findings)
+- Where: `src/farmbench/engine/observe.ts` line 4137 calls `subscriptionNoiseMultiplier(records, current)` without `kinds`, so it multiplies every active subscription; an advice read uses `adviceSubscriptionMultiplier` (`info-subscriptions.ts` lines 256–296), which counts only subscriptions covering that source.
+- Why it matters: with all four subscriptions the observation says 0.15 while an uncovered read gets 1.0; an agent may over-value a read.
+- Fix: publish the per-source multipliers under distinct names (as `get_subscriptions` already does) and label the aggregate as `portfolioNoiseMultiplier`.
 
-- `subscriptionNoiseMultiplier` is an aggregate readout; real per-source
-  fidelity reaches advice through `adviceSubscriptionMultiplier` and scouting
-  through `scoutingSubscriptionMultiplier`. Both are live.
-- The legacy `info.subscriptions` string array is written by `subscribe` and
-  only invariant-checked; `subscriptionRecords` is the live authority.
-- The A/B evidence run was not performed: **not re-probed**.
+## F4 — LOW: lag reductions do not stack
+
+- Where: `src/farmbench/engine/info-subscriptions.ts#advisedLagDays` reduces by the maximum, not the sum, of covering subscriptions' `lagReductionDays`.
+- Fix: if stacking is intended, sum and clamp; if not, say so in the catalog description so an agent does not buy a second covering subscription for timeliness.
+
+## Suspected seam verdict
+
+The suspected cosmetic seam is **not confirmed**: subscriptions really change the noise scale, the delivery day and the fee charged, and those reach persisted readings and bounded decisions. The real gap is F1 (weather signals from non-weather sources) and the naming/accounting issues.

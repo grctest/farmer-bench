@@ -6,6 +6,38 @@
 
 Partially supported - the Manure desk is a real hub with facility gauges, freeboard, overflow fines, compost turn cards, a mass strip, MMP compliance and a guided spread wizard, but the winter/weather gate is blind, the variance path is invisible, the overflow has no post-spill cause banner, and the haul ticket, application receipt and season recap are missing.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/59-manure-storage-weather-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 221 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Each facility shows capacity, freeboard, fill fraction and status | UNEXPECTED FAIL | Error: alerts are published · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false (artifact: ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-59-m-50d8b-d-fill-fraction-and-status-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-59-m-50d8b-d-fill-fraction-and-status-/error-context.md) |
+| Spreading shows the weather gate, its reason and the next opening | gap holds | gap: the planner reads winter keys the field projection never publishes, so the winter line usually says there is no restriction - and there is no gate row with a reason and the next open day (manure-plan.ts:453-465); apply_manure also uses raw regional weather while compost uses field-local weather (N6) [assertion: Error: expect(locator).toBeVisible() failed] |
+| An application draws volume once and the gauge reflects it | gap holds | gap: no post-application gauge readout proves a single volume draw - the guided spread ends in a form hand-off, not a receipt, and the gauge before -> after is never previewed (manure-spread-wizard.tsx:119-148); the apply path is stamped storageDrawn and settled once (stage 2), but it refuses stored manure when the herd pool is empty (N2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A hauled lot settles once and cannot be re-credited | gap holds | gap: no hauled lot ticket marks the lot settled - the settled value lives in the haul result and nowhere on screen, so a second sale cannot be refused as a double credit (manure-storage.ts:820-856); the engine does mint a zero-book-value settled lot and refuses a repeat with ALREADY_SETTLED (stage 5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Overflow charges appear with a cause and an amount | gap holds | gap: the watch banner predicts a fine, but no post-spill banner ties an overflow to its facility, amount and date (manure-desk.tsx:1243-1285; manure-storage.ts:558-620); the Night fine is real (pit 12,000 / lagoon 18,000 / stockpile 8,000 cents) and is charged once per full episode (L8) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A winter or setback application requires a state variance, not a caller flag | gap holds | gap: there is no variance status row (none / requested / granted) and no request path, so the state-issued variance cannot be seen - a caller boolean is merely echoed as ignored (manure.ts:470-490); no tool writes the persisted variance at all (N5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw facility or field id appears; both are pickers and the rate is bounded,… | gap holds | gap: facility cards print raw ids, and the planner has no bounded, unit-labelled, defaulted field/facility pickers - the rate defaults to 10 t and is not bounded to the field cap (manure-spread-wizard.tsx:56,97-100) [assertion: Error: no snake_case engine identifiers outside the allowed set] |
+| The weather gate, setback and variance status sit next to the Apply control before… | gap holds | gap: the planner review does not group the weather gate, setback and variance status beside Apply [assertion: Error: expect(locator).toBeVisible() failed] |
+| An application ends in a receipt with volume drawn, N-P-K and the gauge before ->… | gap holds | gap: no application receipt reports volume drawn, N-P-K delivered and the gauge before -> after in the planner (manure-spread-wizard.tsx:119-148; manure.ts:740-800); compost application also credits nitrogen twice (N7) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A hauled lot shows settled and cannot be sold twice; overflow charges carry a cause and… | gap holds | gap: no hauled lot is marked settled and no overflow charge line exists with a cause and amount [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the frozen-ground block and asserts the reason and next opening render | gap holds | gap: the frozen-ground block ("ground frozen - next open day ...") does not render in the planner [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Each facility shows capacity, freeboard, fill fraction and status` fails before its gap marker: Error: alerts are published · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false.
+
+
+
+### Notes
+
+- `manage_manure` status publishes numeric `dailyGenerationKg` and `nightFillKg`, but `alerts` is not an array (`Array.isArray(...)` is `false`), so no facility alert list is in the payload.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Read each facility: capacity, freeboard, fill fraction, MMP cadence and turn-due state on every pit, lagoon and stackpile.

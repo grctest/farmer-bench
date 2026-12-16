@@ -1,25 +1,32 @@
-# Colostrum and neonatal farmer - readiness audit (v6 re-run)
+# Colostrum and neonatal farmer — agent readiness audit (v6)
 
-Persona: a newborn specialist whose edge is the first hours - colostrum inside the window, balanced minerals, copper safety, dystocia watched into calving.
-Prompt: `prompts/scenario-prompts/67-colostrum-neonatal-farmer.md`.
-Fixed setup for any cited run: seed 1 (or the artifact's recorded seed), current ruleset, opening scenario "standard diversified farm", herd detail `standard` unless a claim names `realism_v1` cohort/individual detail, horizon 365 days. Runtime was **not re-probed**; every claim is **source-verified**, **committed-artifact** or **historical**.
+**Persona:** newborn specialist. Edge is the first hours: colostrum in the window, mineral correction, copper safety.
+**Assigned prompt:** `prompts/scenario-prompts/67-colostrum-neonatal-farmer.md`
 
-## Overall verdict: Partially functional
+**Verdict: Partially functional.**
+- Technical support: colostrum status/feeding and its mortality inputs are live; minerals and copper poisoning mutate herd health and withdrawal. But colostrum has no cash or lot trace, and copper attribution above 100 head is capped with no persisted group treatment.
+- Economic result: **not established** (source-only).
 
-- Technical support: **partially functional (source-verified)**. Colostrum status and the two-day window, mineral supplementation with inventory consumption, copper-toxicity outcomes with a 28-day withdrawal, assisted birth with a real fee and skill, and the Night survival accounting are all wired. The remaining defect is that colostrum feeding has no cash or inventory trace - the reserve is minted at birth and consumed for free.
-- Economic result: **not established**. No fixed-seed 365-day run was executed; surviving head, treatment cost, withdrawals and NAV across timely/missed/poisoned/unassisted births are unmeasured.
+## Audit basis
+- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening, 365 days; detail defaults to `individual` (`resolveLivestockDetail`). No runtime probe authorized.
+- Docs: all non-test `lat.md` files (frontend out of scope), `README.md`, `CHANGELOG.md`.
+- Source: `livestockToolEntries`, `foundationToolEntries`, `manageLivestockFollowups`, `manageLivestockHusbandry` → `livestock-nutrition.ts`, `livestock-breeding.ts`, `livestock-husbandry.ts` → Night `advanceHerdForTick`/`advanceHerdGestation` → sale gate/withdrawal → ledger/NAV/invariants.
 
-## Stage documents
+## Stages
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Colostrum | partially functional | [stage-2-colostrum.md](stage-2-colostrum.md) |
+| 3 | Minerals | fully functional | [stage-3-minerals.md](stage-3-minerals.md) |
+| 4 | Copper safety | partially functional | [stage-4-copper-safety.md](stage-4-copper-safety.md) |
+| 5 | Dystocia | fully functional | [stage-5-dystocia.md](stage-5-dystocia.md) |
+| 6 | Survival accounting | partially functional | [stage-6-survival-accounting.md](stage-6-survival-accounting.md) |
+| 7 | Profit | not verifiable (economic) | [stage-7-profit.md](stage-7-profit.md) |
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional |
-| 2 Colostrum | [stage-2-colostrum.md](stage-2-colostrum.md) | Functional (no cash trace) |
-| 3 Minerals | [stage-3-minerals.md](stage-3-minerals.md) | Functional |
-| 4 Copper safety | [stage-4-copper-safety.md](stage-4-copper-safety.md) | Functional |
-| 5 Dystocia | [stage-5-dystocia.md](stage-5-dystocia.md) | Functional |
-| 6 Survival accounting | [stage-6-survival-accounting.md](stage-6-survival-accounting.md) | Functional |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not established |
+## Findings (ranked; detail in [findings-and-fixes.md](findings-and-fixes.md))
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| CN-D | Medium | Colostrum feeding mutates reserve/fed/missed counters but posts no ledger entry and consumes no replacer lot, so the survival intervention has no cash trace | `src/farmbench/engine/livestock-nutrition.ts#giveColostrum` |
+| MN-01 | Medium | Copper attribution above the 100-head cap yields tier-dependent sale-gate outcomes and the documented group withdrawal is not backed by persisted state (no group treatment record with individuals) | `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning`, `#COPPER_DOSING_PER_HEAD_CAP` |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) - Critical 0, High 0, Medium 1, Low 1.
-Method: [verification.md](verification.md).
+Resolved / not reproduced: CN-A (`COLOSTRUM_WINDOW_DAYS = 2`, `resetColostrumForYear`), CN-B (`mineralStatus` state-derived and published by `herdStatus`), CN-C (`assessCopperRisk` and 28-day withdrawal live), CN-E (dystocia risk published on the dam side), CN-F (weaned head feeds sale/NAV). See [verification.md](verification.md).

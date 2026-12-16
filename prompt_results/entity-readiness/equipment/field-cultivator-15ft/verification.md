@@ -1,46 +1,36 @@
-# Verification: Field cultivator (15 ft) (`field_cultivator_15ft`)
+# Verification - The field cultivator (15 ft) (field_cultivator_15ft)
 
 ## What was verified
 
-- Catalog row `field_cultivator_15ft` in
-  `src/farmbench/catalog/data/equipment.json` (1,200,000 / 630,000 / 27,000¢,
-  lead 0, 150 hp, 4.6 m, T1, `till`), the starting-fleet unit (condition 60,
-  600,000¢) and `src/farmbench/catalog/equipment.ts`.
-- Acquisition/duplicate rules and catalog projection:
-  `src/farmbench/tools/registry/machinery.ts`,
-  `src/farmbench/engine/equipment-acquisition.ts`.
-- Compatibility/dispatch: `src/farmbench/engine/machinery.ts`,
-  `src/farmbench/engine/scheduler/machine-capability.ts`,
-  `src/farmbench/tools/registry/scheduler.ts`,
-  `src/farmbench/tools/registry-work-orders.ts`,
-  `src/farmbench/engine/tillage-policy.ts`.
-- Cultivation settlement: `src/farmbench/engine/crop-operations.ts`
-  (`applyFieldOperationCompletion`, `tillPassQuality`, `tillWeedMultiplier`,
-  `compactionAfterPass`) and `src/farmbench/engine/crop-interventions.ts`
-  (`plantingSeedbedFactor`).
-- Calibration/wear/repair/lay-up/resale/NAV: `src/farmbench/engine/calibration.ts`,
-  `src/farmbench/engine/machinery.ts`,
-  `src/farmbench/engine/machinery-system.ts`,
-  `src/farmbench/tools/registry/machinery-repair.ts`,
-  `src/farmbench/tools/registry/machinery-auction.ts`,
-  `src/farmbench/engine/scoring.ts`.
-- Design intent: `lat.md/machinery-labor.md`, `catalog-loaders.md`,
-  `catalog-domains.md`, `crops.md`, `crop-operations.md`, `land-water.md`,
-  `scheduler.md`, `season-workflows.md`, `tool-plumbing.md`, plus
-  `README.md`/`CHANGELOG.md` as directed.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## What was not run
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-- No `bun test`, full check chain, dispatcher probe or live model provider.
-- No fixed-seed 365-day run. Runtime behavior is **not re-probed**.
-- No source, test, catalog, config or `lat.md/` file was modified.
+## Source and corpus inspected
 
-## Environment
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-- One transient filesystem `NotFound` on a write to the target folder was
-  retried successfully; no EIO on any audited path. No path was skipped.
+Pack-specific source inspected:
 
-## Declared replay identity (for a later probe)
+- `src/farmbench/catalog/data/equipment.json (field_cultivator_15ft, starting_fleet)`
+- `src/farmbench/tools/registry/machinery.ts#duplicateEquipmentAcquisition`
+- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
 
-seed `farmer-bench-audit-field-cultivator-15ft`, ruleset `standard`, opening
-scenario `default` (40-acre starting lease), horizon 365 days.
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
+
+Back to the [pack index](README.md).

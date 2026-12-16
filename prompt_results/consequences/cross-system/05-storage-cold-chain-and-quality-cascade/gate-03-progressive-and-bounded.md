@@ -1,31 +1,9 @@
-# Gate 03 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-Nightly shrink/spoilage/quality loss compounds under clamps; no instant arbitrary reset.
+**Verdict: PASS**
 
-## Trace tuple
-
-- **Public tool/action and schema**: repeated Nights without remediation.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: n/a (Night).
-- **Engine mutation**: loss/shrink/spoilage.
-- **Scheduler/Night caller**: `agronomy`, `markets`, `livestock` passes.
-- **Persisted state**: quantity, grade, moisture, quality, shelf life.
-- **Observation/alert**: rising severity.
-- **Recovery action**: dry/cool/clean.
-- **Buyer/disposal gate**: [[src/farmbench/engine/drying.ts#effectiveGradeForLot]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
-- **Exact source symbols**: [[src/farmbench/engine/drying.ts#grainNightShrinkLoss]], [[src/farmbench/engine/drying.ts#wetBinSpoilageBu]], [[src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality]], [[src/farmbench/engine/postharvest.ts#advancePostharvestNight]], [[src/farmbench/engine/forage.ts#advanceForageNight]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-- Grain spoilage/shrink is rate-based per night, multiplied by prep and storage-sensitive factors (`drying.ts:333-379,613,746`), bounded by quantity and clamped percentages.
-- Produce loss uses a holding profile and bounded storage-loss share 0..1.
-- Forage spoilage uses the published storage band; combustion risk rises with wetness.
-- Mycotoxin risk is capped at 100 (`drying.ts:1359-1367`).
-- Milk SCC and tank temperature move under bounded factors; a full dump is a threshold event.
-- The wet clock clears only when the lot is actually dry (`clearWetClockIfDry`), which is a real remediation, not a reset.
-
-No unbounded snowball or arbitrary reset was found in the writers.
-
-**Result: PASS.**
+- Evidence class: source-verified.
+- Nightly shrink/spoilage writers clamp: `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` caps cumulative loss at 0.95 and drops zero-quantity lots (committed-artifact, `lat.md/crops.md`); `src/farmbench/engine/drying.ts#mycotoxinRiskIndex` clamps 0..100; `src/farmbench/engine/forage.ts` storage loss bands are per month by storage class (`lat.md/crops.md`); `src/farmbench/engine/postharvest.ts#pruneProcessedDays` caps the processed-mass map.
+- Wet clock: `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks` accrues hours; `src/farmbench/engine/drying.ts#clearWetClockIfDry` clears only at or below the catalog safe moisture, and only for grain/oilseed profiles with a published limit.
+- Cold chain: `src/farmbench/engine/dairy-operations.ts#nextTankTempC` passive heat leak; `#TANK_TEMP_SAFE_MAX_C` 4 C and `#TANK_TEMP_FULL_DUMP_C` 9 C.
+- No instant arbitrary reset: drying restarts the aging clock because moisture actually fell (`#dryGrainLot`), and heat damage stays stamped.

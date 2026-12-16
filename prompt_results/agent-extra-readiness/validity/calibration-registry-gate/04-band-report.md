@@ -1,32 +1,31 @@
 # Stage 4 - Band report
 
-Trace the band-acceptance path; does it produce an independent release verdict?
+## Independent verdict from the band path
 
-## Trace
+**source-verified.** `buildCalibrationRelease` computes:
 
-- `evaluateCalibrationBands(CALIBRATION_BANDS, buildDefaultCalibrationObservations(root))` in `scripts/calibration-report.ts:1306-1309`.
-- `calibrationAcceptanceGate(acceptanceResults)` (`:1310`) -> `{ok, status, reason, blockers, blockerRegistry, blockerReconciliation}` (`src/farmbench/validity/calibration.ts:1409-1470`).
-- `calibrationEvidence(...)` (`:1311-1314`) -> V8 metrics plus accepted/rejected lists.
+- `acceptanceResults = evaluateCalibrationBands(CALIBRATION_BANDS,
+  buildDefaultCalibrationObservations(root))` (calibration-report.ts:1306-1309);
+- `acceptanceGate = calibrationAcceptanceGate(acceptanceResults)`
+  (calibration-report.ts:1310);
+- `evidence = calibrationEvidence(acceptanceResults,
+  CALIBRATION_DEVIATION_REVIEWS)` (1311-1314).
 
-The acceptance gate is independent of the claim registry: it uses different band definitions, different observations (`buildDefaultCalibrationObservations`) and a different waiver mechanism (deviation reviews).
+`calibrationAcceptanceGate` returns its own `ok/status/reason/blockers`
+(calibration.ts:1416-1485). It is an independent verdict in the sense that it
+does not read the registry report - it is computed from band observations,
+reviews and the acceptance-blocker registry.
 
-## What works
+## Independence caveats
 
-- It produces its own `ok` verdict, separate from the registry gate, and it is ANDed into the aggregate (`scripts/calibration-report.ts:1351-1361`).
-- Missing observations and unit mismatches block; unreviewed deviations block (`src/farmbench/validity/calibration.ts:1435-1449`).
-- Its blocker registry and reconciliation are machine-readable (`:1450-1468`).
+- Both paths read the same source-register/catalog constants (through
+  `collectSourceRegisterClaims` and band `sourceId`s), so they are not
+  independent evidence of the same number, only independent evaluations.
+- The band path's `asOf` defaults to the wall clock while the registry path has
+  no date dimension.
 
-## What is broken or missing for an agent
+## Outputs
 
-1. **No linkage to the registry.** The two paths never exchange band ids, source ids or verdicts; the same constant can be green in one and red in the other with no reconciliation row.
-2. **Observations are not run-derived** (see the calibration-waiver-scope audit, stage 2).
-3. **The V8 publication gate consumes this path only** (`src/farmbench/validity/gates.ts:906-927`), which is the asymmetry at the heart of this audit (stage 5).
-
-## How to fix
-
-- Join band results to claims by `sourceId` and emit a reconciliation (registry-green/band-red and the reverse).
-- Feed run-derived observations.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+`acceptanceGate`, `acceptance` summary and up to 50 `acceptanceDeviations`
+appear in the printed report (calibration-report.ts:1428-1432) and
+`acceptanceGate` is embedded in the V8 evidence file.

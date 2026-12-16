@@ -1,29 +1,11 @@
-# Gate 05 — Persistent
+# Gate 5 - Persistent
 
-Origin and propagated stamps survive their documented ticks, phases and crop years.
+**Verdict: PARTIAL**
 
-## Trace tuple
+- Evidence class: source-verified.
+- Persisted carriers survive rollover: `HealthEpisodeState` absolute ordinals; `InventoryLotState.wetHoldingHours`/`heatDamageApplied`; `FieldState` compaction/seedbank/carryover; `HerdMovementRecordState` and certificates; `programsState.applications` markers.
+- Snapshots: `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`/`#parseSnapshotRow`.
+- **Gap F-03-01 (Medium, repeat)**: the cause carrier persists but points at a retired herd, so the target cannot read it after replacement.
+- Pending material-vector markers are capped (`MATERIAL_VECTOR_MARKER_CAP` = 8) and expire after 14 fresh days, so they are a bounded secondary carrier, not a durable cause record.
 
-- **Public tool/action and schema**: `end_phase`, rollover, delayed sale.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: [[src/farmbench/engine/facade.ts#endPhase]].
-- **Engine mutation**: clock advance.
-- **Scheduler/Night caller**: `clock` slot.
-- **Persisted state**: `HealthEpisodeState.startedYearIndex`, `InventoryLotState.wetHoldingHours`/`lotHoldUntilTick`, `WorkOrderState.pausedDay`/`pausedYearIndex`, `FieldState.fieldHistory`, `NeighbourState` complaint history, `OwnerWellbeingState.consecutiveWorkDays`.
-- **Observation/alert**: [[src/farmbench/engine/observe-alerts.ts#namedDeadlines]].
-- **Recovery action**: n/a.
-- **Buyer/disposal gate**: n/a.
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
-- **Exact source symbols**: [[src/farmbench/engine/scheduler/carry-over.ts#pausedDays]] (absolute run days), [[src/farmbench/engine/state/invariants.ts#assertStateInvariants]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-- Episodes, lots, paused orders, field history and wellbeing use absolute year/day stamps or monotone counters.
-- `pausedDays` handles a missing legacy year index by falling back to same-crop-year subtraction (`carry-over.ts:381-392`), so a pause spanning a boundary still ages when both fields exist.
-- Wet-hours and hold ticks are absolute tick ordinals.
-- Complaints are appended to a bounded neighbour history, not recomputed from "today".
-
-No silent reset was found. No replay was executed.
-
-**Result: PASS.**
+No silent field reset at day 365 was found in the sampled carriers.

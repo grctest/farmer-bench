@@ -1,64 +1,45 @@
-# Findings and fixes
+# Findings and fixes — manure storage weather
 
-Severity-ranked findings for the manure storage/weather lens. All are source-verified against
-current `src/`; none is a runtime claim (no run was executed). Counts: **Critical 0, High 0,
-Medium 7, Low 8 (15)**. The project's own implementation note calls its top remaining caveat
-Medium, consistent with no High findings here.
+Verdict **READY-WITH-GAPS**: physical storage, overflow fines, mass-conserving draws and gated compost settlement work; observability and weather coupling are thin.
 
-## Medium
+## F1 [Medium] Status read returns alert ids without messages
 
-### N1 - Status returns alert ids only
-`registry/manure-storage.ts` (`alerts: alerts.map((alert) => alert.id)`) drops the message, severity and enabling tool that `manureAlerts` already computes. Fix: return the alert objects (or map ids to messages).
+- **Where:** `src/farmbench/engine/manure-storage.ts#manureAlerts` consumers in `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries`.
+- **Why:** the agent cannot tell what an alert means or which tool fixes it; the prompt notes it.
+- **Fix:** include `message`, `severity` and `enablingTool` per alert.
+- **Evidence:** committed-artifact (prompt note) + source-verified alert shape.
 
-### N2 - Stored manure cannot be applied after the herd pool empties
-`registry/manure.ts` (`apply_manure`) returns `INSUFFICIENT_INVENTORY` when `removeManureFromPool` cannot cover `manureKg`, before `drawManureFromStorage`, although `manure-storage.ts#haulManure` documents that the store can hold manure after the herd is gone. Fix: let the storage draw cover the shortfall.
+## F2 [Medium] Compost cure ignores ambient weather
 
-### N3 - Unbounded herd pool floods a newly registered facility
-`livestock.ts` accumulates `manureKg` without a cap and `manureStorageLastHerdKg` starts undefined, so the first Night after registration credits the whole pool; the excess is clamp loss plus an overflow fine. Fix: cap/settle the pool or initialize `lastHerdKg` at registration.
+- **Where:** `advanceManureStorageNight` compost block (`bernoulli(0.4, ...)` + temperature noise).
+- **Why:** a frozen winter windrow cures at the same odds as a summer one; weather does not reach the compost process.
+- **Fix:** scale temperature/odds by the day's mean temperature from `weatherForStateRead`.
+- **Evidence:** source-verified.
 
-### N4 - Turn labour is settled only at cure
-`manure-storage.ts#turnCompost` books hours without cash; `advanceManureStorageNight` posts all accumulated labour at cure. An abandoned windrow never books its turn cost. Fix: post per turn or accrue an obligation.
+## F3 [Medium] Winter spread gate is calendar-first
 
-### N5 - State-issued variance has no writer
-`manureVarianceActive` reads `extendedSystems.manureVariances`, but no tool, filing or scenario option writes it. The documented winter exemption is unreachable. Fix: add a filing path (or a scenario seed) or remove the claim.
+- **Where:** `src/farmbench/engine/manure-application.ts#manureWinterSpreadAssessment` fed by `applyFinishedCompost`.
+- **Why:** snow cover and frozen ground are not read from the live weather, so a warm dry winter day is banned and a cold wet fall day may not be.
+- **Fix:** derive snow/frozen context from the state weather read and keep the calendar as a floor.
+- **Evidence:** source-verified (call path) + lat.md `weather#Daily weather` for the gate.
 
-### N6 - Apply and compost use different weather for the winter gate
-`registry/manure.ts` uses raw `dailyWeather(context.seed, day)` for snow/frozen and heavy rain; `manure-storage.ts#applyFinishedCompost` uses field-local `weatherForField`. The same day can be prohibited for one path and not the other, and `apply_manure` ignores the climate regime. Fix: use `weatherForRunDay`/`weatherForField` in both.
+## F4 [Low] Overflow excess is lost, not routed
 
-### N7 - Compost nitrogen is credited twice
-`manure-storage.ts#applyFinishedCompost` calls `applySoilAmendment('compost')` (profile `nitrogenCreditKgHa` 18, uptake 1.04, 4,200 cents/acre) and then applies the finished manure's own N/P/K from `finishedKg`. Fix: use a zero-N-credit amendment variant for on-farm compost or skip one nutrient path.
+- **Where:** `advanceManureStorageNight` (`clampLossKg` path).
+- **Why:** manure beyond capacity disappears after one fine, with no spill liability or second-facility routing.
+- **Fix:** fill other facilities first and book a spill/containment record for the remainder.
+- **Evidence:** source-verified.
 
-## Low
+## F5 [Low] Haul price is provisional and instant
 
-### L1 - Mass ledger, variances and facility condition are not exposed
-`massLedger`, `manureVariances` and `conditionPct` are persisted but absent from `manage_manure status`. Fix: publish them.
+- **Where:** `src/farmbench/engine/manure-storage.ts#haulManure` (`MANURE_PROVISIONAL_CENTS_PER_KG`, no delivery lag).
+- **Fix:** catalog-backed price and a one-day delivery lag.
+- **Evidence:** source-verified.
 
-### L2 - Reconciliation alert is permanent noise
-`manureAlerts` fires `manure:reconciliation` whenever `fillKg > 0` and `storageKg > 0`. Fix: fire only above a tolerance.
+## Verified working
 
-### L3 - Night application drawdown is dead for new records
-Every current record is stamped `storageDrawn`, so `appliedTodayKg` is empty outside migrations. Fix: keep for migration but assert/notice when it is non-empty.
-
-### L4 - Different AU basis between paths
-Compost uses `manureStorageAnimalUnits` (design capacity), `apply_manure` uses herd-derived AU, so the >500 AU winter rule can differ on one farm. Fix: one authority.
-
-### L5 - Declared-water-class trap
-The opening field is 60 m from water; the ordinary-water calibrated setback is 200 ft (60.96 m), so declaring `waterClass=ordinary` creates a breach. Fix: round the conversion or widen the opening distance.
-
-### L6 - Haul has no owner hours and settled lots need manual retirement
-`haulManure` charges no hours, and the zero-value `saleSettled` lot persists until `sell_bulk_lot`. Fix: charge loading hours and auto-retire at Night.
-
-### L7 - Cure labour has no notice
-The `labor` debit at cure is ledger-only. Fix: add a notice/status row.
-
-### L8 - Overflow mark hides repeated overflow
-`advanceManureStorageNight` fines once per full episode and the mark persists until the level drops below 90%. Documented, but repeated nightly discards have no record beyond the mass ledger. Fix: record discarded kilograms per night.
-
-## Severity summary
-
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | - |
-| High | 0 | - |
-| Medium | 7 | N1-N7 |
-| Low | 8 | L1-L8 |
+- **source-verified** `dailyManureKg` derives accrual from calibrated per-head rates.
+- **source-verified** synchronous applications are not re-debited at Night (`storageDrawn`).
+- **source-verified** fill is split by headroom and overflow fines are once-per-facility with a notice.
+- **source-verified** compost cure books labour hours and `applyFinishedCompost` enforces setback/winter gates with only state-issued variance.
+- **source-verified** a sold haul mints a settled lot with no second cash credit.

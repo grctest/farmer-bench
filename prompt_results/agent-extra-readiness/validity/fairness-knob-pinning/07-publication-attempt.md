@@ -1,29 +1,37 @@
 # Stage 7 - Publication attempt
 
-Try to publish incomplete fairness evidence through the public tool surface; is it withheld?
+## Attempt
 
-## Intended contract
+Publish a bundle whose fairness evidence omits one section, through the public
+`farmbench publish` surface (`src/farmbench/cli.ts:275-306` →
+`src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`).
 
-`lat.md/validity.md#Publication and validity`: `evaluatePublicationGate` refuses to publish without verifiers, and missing or null verifier results fail V1 closed.
+## Result (source-verified)
 
-## What works
+- The CLI runs `evaluatePublicationGate(args.slice(1), environment)` with the
+  default profile; there is no strict-profile flag in the router, so
+  `isStrictReleaseProfile` is only consulted when `profile === 'strict'`
+  (publish-gate.ts:73-76) - unreachable from this CLI.
+- With `v1` omitted, `report.publishable` is false and `publish` prints
+  `publish refused: gates failed: V1,...` and exits 2 (cli.ts:282-287).
+- With `v1` present but the commitment missing from the verifier (no
+  `--season-seed`), V1 also fails (stage 5 of the publication-gate audit).
+- The artifact is withheld in both cases; nothing is emitted even on success
+  (`emitted: false`, cli.ts:289-299).
 
-- `farmbench publish <evidence.json>` routes to `evaluatePublicationGate` (`src/farmbench/cli.ts:273-307`). A V1 failure makes `allowed` false and the command prints "publish refused" and exits 2; `farmbench validity` exits 1.
-- Without `--season-seed`/`FARMBENCH_SEASON_SEED` the seed commitment is null (`src/farmbench/validity/production-verifiers.ts:68-74`), so V1 fails even if the evidence claims a matching hash.
-- Without `--rules-hash`/`FARMBENCH_RULES_HASH` the rules recomputation is null, so V1 fails (`production-verifiers.ts:78-81,106`).
-- Missing V1 evidence section fails (`gates.ts:469-481`).
+## Additional probe: effective seed commitment
 
-## What is broken or missing for an agent
+If the submitted `committedSeedSetHash` is the season CLI's
+`effectiveSeedCommitment` (`commitEffectiveSeedSet` fingerprint), V1 can never
+pass: `recomputeCommittedSeedSetHash` returns
+`commitSeasonSeed(seed, salt)` = `sha256(salt NUL seed)`
+(production-verifiers.ts:87-88, 118; season-seed.ts:17-22), and that value is a
+different construction from the canonical-hash fingerprint. The operator would
+have to pass the fingerprint itself as `--season-seed`, which then fails
+`verifySeasonSeed` in `productionVerifiersSatisfied`
+(production-verifiers.ts:207).
 
-1. **Approval emits nothing.** Even on success the CLI returns `emitted: false` with a dry-run note (`cli.ts:287-299`), so the "publication attempt" has no artifact. `lat.md/cli-and-operations.md:15` documents this, but an agent cannot actually publish.
-2. **The strict profile is unreachable**, so V11/V12 can be absent from a successful publication (`publish-gate.ts:47-51,72-75`; no `--strict` in `cli.ts:20-67`).
-3. **Fairness evidence is not assembled by any command.** There is no CLI/script path that builds V1 from a season; the operator must hand-write it (stage 3).
-4. **Refusal reason does not name the verifier.** When gates pass but `productionVerifiersSatisfied` fails, the reason is the generic "verifier results were null or mismatched" (`publish-gate.ts:86-87`); it does not say which verifier or model was at fault.
+## Verdict
 
-## How to fix
-
-Implement a real publication artifact (or rename to `publish-check`), expose `--strict`, add a fairness evidence collector, and make the refusal reason name both the failing gate and the unsatisfied verifier.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+Incomplete evidence is withheld. The commitment-scheme mismatch means even
+complete evidence may be unverifiable.

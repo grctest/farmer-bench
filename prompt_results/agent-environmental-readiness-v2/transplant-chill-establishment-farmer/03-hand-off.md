@@ -1,58 +1,23 @@
-# Stage 3 - Hand-off
+# Stage 3 — Hand-off
 
-Does `useTransplantBatch` consume one plug batch once and set the field population from
-the persisted factor?
+Question: does `useTransplantBatch` consume one plug batch once and set the field population from the persisted factor?
 
-**Verdict: YES for the engine path, with an indirect duplicate guard.**
+## What works
 
-## Consumption
+- **source-verified** `useTransplantBatch` validates the batch window, the field (occupied or energy use refused), and the crop profile, then removes exactly the one batch id from `transplants.batches` and writes `transplantBonusPct` (establishment bonus × 100 × effective factor, rounded) and `transplantHealthPct` onto the field.
+- **source-verified** the field bonus is `max(existing, new)`, and the planting completion consumes and clears both fields (`crop-completion.ts:1204-1205`), so the bonus is spent once.
+- **source-verified** the invariants bound `transplantBonusPct` to [0, 0.05], so an oversized bonus fails validation rather than minting yield.
 
-`src/farmbench/engine/transplants.ts#useTransplantBatch` (lines 354-429):
+## Gaps
 
-- rejects `UNKNOWN_ID`, `TRANSPLANT_NOT_READY` (before `readyDay`), `TRANSPLANT_EXPIRED`
-  (after `readyThroughDay`), `UNKNOWN_FIELD`, `FIELD_OCCUPIED` (standing crop or energy
-  use) and `UNKNOWN_CROP`;
-- computes the weather and health factors, then removes the batch from
-  `extendedSystems.transplants.batches` by id (line 424), so a second call with the same id
-  returns `UNKNOWN_ID`;
-- persists `transplantBonusPct` and `transplantHealthPct` on the field.
+- The hand-off sets a bonus and health, not a population directly; the population effect happens later in planting settlement (stage 4). An agent reading the hand-off result sees no population number.
+- Because the write is `max`, a stale high bonus from a previous, warmer attempt cannot be lowered by a cold transplant.
+- `costCents` is 0: the hand-off itself is free, so a chilled transplant's only penalty is the reduced bonus.
 
-The `plant_transplants` tool (`src/farmbench/tools/registry/crop-animal-expansion.ts`,
-lines 902-1031) first creates the planting work order, refuses `PLANTING_NOT_BOUND` when
-the order is queued or not active/reserved, and only then calls `useTransplantBatch`. If the
-hand-off fails, the original state is returned, so the order is not persisted.
+## Fix
 
-## Population
+- Return the projected population/quality effect in the hand-off result, and replace `max` with the latest attempt's factor (keyed by batch).
 
-- Whole-field: `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` folds
-  `field.transplantHealthPct` into `planterPopulationFactor` (lines 920-932) and passes it
-  to `createCropStand` as `populationFactor` (line 1116), which stamps
-  `emergedPlantsPerAcre = targetPlantsPerAcre * populationFactor`
-  (`src/farmbench/engine/phenology.ts#createCropStand`, lines 412-419).
-- Zoned: `plant_transplants` writes `transplantHealthFactor` and `transplantBonusPct` into
-  the order `effectData` and clears the field markers (lines 985-1015);
-  `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` applies
-  `populationFactor * transplantHealthFactor` (lines 826-838).
+## Evidence
 
-## Restoration
-
-If an order is cancelled or fails before any stand is planted,
-`src/farmbench/engine/transplants.ts#restoreTransplantBatchAfterAbandonedPlanting` restores
-the snapshot and clears the field markers (lines 118-163). Partial zoned completion keeps
-the batch because planted zones cannot be undone (documented in
-`lat.md/crops.md#Greenhouse climate and IPM`).
-
-## Gap
-
-The engine has no direct "batch already bound" guard: between order binding and settlement
-there is no crop stand, so a second hand-off on the same field could consume a second batch
-(the bonus uses `Math.max`, so nothing is minted, but the batch is wasted). The pending
-plant order check in `createZonedPlantingWorkOrder`
-(`src/farmbench/tools/registry-work-order-planting.ts`, lines 1923-1934) makes this
-indirect. This is TCE-06.
-
-## References
-
-- `lat.md/crops.md#Tillage strategy and field plans` (batch consumed only after a
-  planting order binds; cancellation restores).
-- `lat.md/crops.md#Greenhouse climate and IPM` (zoned settlement keeps the batch).
+source-verified.

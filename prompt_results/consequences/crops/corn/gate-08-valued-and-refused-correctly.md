@@ -1,25 +1,11 @@
-# Gate 8 — Valued and refused correctly (`corn`)
+# Gate 8 — Valued and refused correctly (corn)
 
-Gate verdict: **Pass (settlement chain) / Partial (outlet breadth)**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `sell_grain`, spot/contract/donation/feed, storage moves |
-| Registration / availability | Market tools under `tools/registry/markets.ts` |
-| Handler | `sellSpotLot` consults `spotQuoteForLot` |
-| Engine mutation | Inventory removal and cash/receivable posting |
-| Scheduler/Night caller | Limit-order fills at Night |
-| Persisted state / invariants | Lot grade/moisture/mycotoxin consumed, not caller labels |
-| Observation / alert | Pre-sale risk readout (`drying.ts:1422-1434`) |
-| Recovery action | Dry / isolate / dispose |
-| Buyer / disposal gate | `settledLotPriceCents` (`market-sale-paths.ts:474`) → `buildSettlementTicket` (`elevator.ts:916`) |
-| Ledger / NAV settlement | `postLedgerEntry`; inventory decrement |
-| Source symbol | `market-sale-paths.ts#settledLotPriceCents`; `elevator.ts#settlementTicketForLot` |
-| Evidence class | source-verified |
+- Every outlet consumes one persisted lot truth: `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:476`) resolves grade from lot-carried DON, germination, bruise, moisture and severe-moisture gates before any ticket; a caller grade label cannot clear them.
+- `cropQualityRefusal` (`src/farmbench/engine/crop-quality.ts`) plus `saleRefusalFor` (`src/farmbench/engine/market-sale-paths.ts:157`) produce `CROP_QUALITY_REFUSED`; refused lots pay zero and expose the disposal fallback.
+- `effectiveGradeForLot` (`src/farmbench/engine/drying.ts:1379`) is the sale-side grade for stored lots; `buildSettlementTicket` (`src/farmbench/engine/elevator.ts`) prices the same values.
+- Corn is not in `CONTRACT_DISCOUNTED_CROPS` (`src/farmbench/engine/timing-curves.ts:1042`), so no 0.8 fallback applies; corn gets its catalog/spot truth.
+- `corn_early` inherits corn's handling profile via `grainHandlingCropIdFor` (`src/farmbench/engine/drying.ts:421`) and corn's Ky via `waterStressCropIdFor` (`src/farmbench/engine/yield.ts:230`) by design; its own 195 bu/ac ceiling and 0.55 disease resistance come from `corn_early.json` and `src/farmbench/engine/varieties.ts:43-51`.
 
-## Assessment
-
-Persisted DON, germination, bruise, moisture and refusal truth override the caller grade before the
-ticket is built (`market-sale-paths.ts:477-558`), and the ticket prints every deduction
-(`elevator.ts:916-1015`). I did not individually re-verify every outlet (donation, feed, contract)
-consumes the same ticket; that breadth is marked partial.
+Evidence: source-verified / committed-artifact.

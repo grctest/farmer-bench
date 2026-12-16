@@ -13,9 +13,14 @@ export interface ProviderModelCatalog {
   /**
    * Returns a catalog view. Cached entries are reused until the TTL expires;
    * concurrent callers share one in-flight discovery, and `refresh` bypasses
-   * the cache once without stampeding the provider.
+   * the cache once without stampeding the provider. `cacheKey` separates
+   * entries for the same provider when its endpoint changes.
    */
-  load(provider: string, refresh?: boolean): Promise<ProviderModelsView>;
+  load(
+    provider: string,
+    refresh?: boolean,
+    cacheKey?: string,
+  ): Promise<ProviderModelsView>;
 }
 
 /** Model catalogs change rarely; five minutes keeps discovery off the hot path. */
@@ -32,23 +37,23 @@ export function createProviderModelCatalog(
   >();
   const inflight = new Map<string, Promise<ProviderModelsView>>();
   return {
-    async load(provider, refresh = false) {
-      const cached = cache.get(provider);
+    async load(provider, refresh = false, cacheKey = provider) {
+      const cached = cache.get(cacheKey);
       if (!refresh && cached !== undefined && now() - cached.at < ttlMs) {
         return { ...cached.value, cached: true };
       }
-      const pending = inflight.get(provider);
+      const pending = inflight.get(cacheKey);
       if (pending !== undefined) return pending;
       const request = options
         .load(provider)
         .then((value) => {
-          cache.set(provider, { at: now(), value });
+          cache.set(cacheKey, { at: now(), value });
           return value;
         })
         .finally(() => {
-          inflight.delete(provider);
+          inflight.delete(cacheKey);
         });
-      inflight.set(provider, request);
+      inflight.set(cacheKey, request);
       return request;
     },
   };

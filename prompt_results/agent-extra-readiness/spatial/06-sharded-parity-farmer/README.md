@@ -1,36 +1,32 @@
-# Sharded-parity farmer audit
+# Sharded-parity farmer — agent-readiness audit
 
-Lens: the reference/sharded night-close parity harness actually compares two implementations and publishes a trustworthy result.
+Lens: the reference/sharded night-close parity harness actually compares two implementations and
+publishes a trustworthy result. Persona: an AI agent running the validity/perf harness and the
+parallel bench at a fixed seed (no live model provider, no worker-count knob on the tool surface).
 
-**Verdict: PARTIAL** (1 High, 2 Medium, 3 Low)
+**Verdict: READY-WITH-GAPS.** `runPerformanceProfile` really computes both closes on one input
+and records bit-identical per shard count, and both paths are pure computations that never touch
+run state. But the published `verifyNightCloseParity` helper is callerless and only compares
+6-decimal checksums, the opt-in shard-parity notice has no producer that enables it, and the
+harness input is a single field, so the bit-identical claim is narrow.
 
-Premise corrections:
-- `nightCloseShardedInline` does **not** hard-code one shard. It reads `input.shardCount ?? 1` (`src/farmbench/engine/spatial/parallel/pool.ts:66-75`) and the harness exercises 1, 2, 4 and 8 (`NIGHT_CLOSE_PARITY_SHARD_COUNTS`, `src/farmbench/validity/performance.ts:210`).
-- `src/farmbench/engine/spatial/io.ts#benchNightClose` does not exist in this source. The parity work lives in `validity/performance.ts#runPerformanceProfile`.
+## Stage documents
 
-The real defect is in the comparison's coverage: the sharded grid kernel strides by `layers` from each shard's start offset, so multi-layer parity is only correct when shard boundaries are layer-aligned. The synthetic input uses `layers: 1`, so the harness cannot see the error.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | No tool varies worker count; config flag is the only switch. |
+| 2 | Reference close | [02-reference-close.md](02-reference-close.md) | `nightCloseSync` = `referenceNightClose`, workers 0. |
+| 3 | Sharded close | [03-sharded-close.md](03-sharded-close.md) | Inline shards, sorted-merge recombine. |
+| 4 | Single shard | [04-single-shard.md](04-single-shard.md) | `shardCount ?? 1`; harness sweeps 1/2/4/8. |
+| 5 | Caller trace | [05-caller-trace.md](05-caller-trace.md) | Bench + validity + opt-in notice only. |
+| 6 | Cell fingerprint | [06-cell-fingerprint.md](06-cell-fingerprint.md) | `hashF32` of the scalar value. |
+| 7 | Run-state effect | [07-run-state-effect.md](07-run-state-effect.md) | Neither path mutates run state. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Harness publishes real parity; helper does not. |
 
-Evidence policy: source-only audit. No harness run, app run, full test suite or live model provider, per `_rerun/RULES.md`. Runtime behavior is **not re-probed**.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Documents
+## Evidence labels
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: which close path a run uses, worker knob |
-| [stage-2-reference-close.md](stage-2-reference-close.md) | `nightCloseSync` and `hashF32` |
-| [stage-3-sharded-close.md](stage-3-sharded-close.md) | `nightCloseShardedInline` bit-identity |
-| [stage-4-single-shard.md](stage-4-single-shard.md) | Is the sharded path single-shard? |
-| [stage-5-caller-trace.md](stage-5-caller-trace.md) | Live callers of both paths |
-| [stage-6-cell-fingerprint.md](stage-6-cell-fingerprint.md) | `hashF32` digests across paths |
-| [stage-7-run-state-effect.md](stage-7-run-state-effect.md) | Do the close paths mutate run state? |
-| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Is the published verdict trustworthy? |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
-| [verification.md](verification.md) | Method and coverage limits |
-
-## Core reading
-
-- `lat.md/spatial-realism.md#Parallel determinism and caching`
-- `lat.md/spatial-internals.md#Shards and reference close`
-- `lat.md/validity.md#Nightly harness`, `#Performance profile evidence`
-- `src/farmbench/engine/spatial/parallel/pool.ts`, `shards.ts`, `kernels.ts`
-- `src/farmbench/validity/performance.ts`
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

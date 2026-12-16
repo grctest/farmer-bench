@@ -1,120 +1,91 @@
-# Findings and fixes - flood waterlogging
+# Findings and fixes - flood and waterlogging
 
-Ranked Critical / High / Medium / Low. Every finding is source-verified at file:line.
-No runtime probe was authorized, so no finding is runtime-probed.
+Severity-ranked, source-verified unless labelled otherwise. No runtime probe.
 
-Counts: Critical 0, High 0, Medium 3, Low 5.
+## High
 
-## FLO-01 - Tile drainage is applied at full daily capacity every quarter-day tick
+### H1. Calibrated major-flood duration never reaches the natural flood event
 
-- Severity: Medium
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/agronomy-field-weather.ts:317`-`320`
-  (`tileDrainageForSoilWater` without `hours`), `src/farmbench/engine/tile-drainage.ts:206`-`217`
-  (default `hours = 24`), `agronomy-field-weather.ts:321`-`329` (`updateSoilWithFlux` with
-  `hours: 6`, four phases/day).
-- Why: the tile removes up to one full design day of water on each of four daily phases while
-  excess water exists, i.e. up to 4x the design coefficient per day. Waterlogging duration and
-  trafficability reopening are therefore faster than calibrated, and the drainage benefit is
-  overstated.
-- Exact fix: pass `hours: 6` (or the phase window) at `agronomy-field-weather.ts:317`, matching
-  the soil flux interval.
-- Regression, positive: over one day a design tile removes at most one design day of excess.
-- Regression, negative: the Night `DRAINAGE_NIGHT` notice and drainage/post-drain WFPS readouts
-  keep their shape; no RNG draw changes.
+- Evidence: `src/farmbench/engine/calibrated-weather.ts#majorFloodDurationTicks`
+  (and `#majorFloodTrafficabilityDays`) is consumed only by
+  `src/farmbench/engine/events.ts#armCatalogEvent` (line 369) for armed catalog
+  events. The rolled flood event (`createEventSystem`/`rollEvents`) uses
+  `definition.duration_ticks` (12 ticks = 3 days) from
+  `src/farmbench/catalog/data/events/events.json`.
+- Impact: ordinary floods settle on an uncalibrated 3-day window; the
+  calibrated trafficability band is evidence-only. An agent planning around a
+  flood gets a different duration than the calibration claims.
+- Fix: in the rolled-event construction in `events.ts`, use
+  `definition.id === 'flood' ? majorFloodDurationTicks(PHASES_PER_DAY) : definition.duration_ticks`
+  (the same branch `armCatalogEvent` already has), or move the duration
+  resolution into one helper both paths call.
 
-## FLO-02 - The calibrated major-flood band is not wired to settlement
+### H2. The water-ops replant seam is dead
 
-- Severity: Medium
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/calibrated-weather.ts:333`-`341` (`major_flood`:
-  `lowlandYieldLoss [1,1]`, `zeroTrafficabilityDays [14,21]`), `:473`-`482`,
-  `src/farmbench/engine/events.ts:370`-`373`,
-  `src/farmbench/catalog/data/events/events.json:50`-`57` (`duration_ticks: 12`).
-- Why: `majorFloodDurationTicks` is used only when a flood event is armed through
-  `armCatalogEvent`; natural flood rolls use the catalog's 12 ticks (3 days), and the
-  lowland yield loss band is never read anywhere. The calibrated severity therefore does not
-  govern the flood the agent actually experiences.
-- Exact fix: resolve flood duration through `majorFloodDurationTicks(PHASES_PER_DAY)` for every
-  flood event (roll and arm), and price `lowlandYieldLoss` in `applyFloodAssetExposure` or a
-  stand-loss term.
-- Regression, positive: a natural flood lasts the calibrated 14-21 days (midpoint 17.5) and
-  lowland yield loss is priced.
-- Regression, negative: other event durations and the compound campaign scheduling are
-  unchanged.
+- Evidence: `src/farmbench/engine/water-operations.ts#applyReplantFieldCompletion`
+  is called only by `#replantFieldWorkOrderAlias`, which has no caller and no
+  tool registration (grep-verified). The prompt's High caveat records this.
+- Impact: a documented flood-recovery path does nothing; agents must use
+  `plant_field replant:true`, which is not obvious from the water-ops surface.
+- Fix: register `replantFieldWorkOrderAlias` as a `manage_water_ops` action with
+  its `NO_FAILED_STAND` code, or delete both functions and redirect the docs to
+  the planting tool.
 
-## FLO-03 - A blown-out tile can reopen a field
+## Medium
 
-- Severity: Medium
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/tile-drainage.ts:407`-`412` (fast path returns true before
-  blowout/outlet checks), `:416`-`427` (effective coefficient only used above the threshold).
-- Why: for soil water between the 0.85 wet gate and the 0.95 threshold, `tileReopensField`
-  returns true whenever a tile record exists - even if `tileBlowout` is set or the outlet is
-  blocked. Agronomy ORs it with `isTrafficable` (`src/farmbench/engine/agronomy.ts:1433`), so a
-  broken tile bypasses the traffic gate exactly in the wet band.
-- Exact fix: return `false` before the fast path when `field.tileBlowout === true` or
-  `field.outletBlocked === true`.
-- Regression, positive: broken drainage cannot reopen wet ground; repair becomes necessary.
-- Regression, negative: a healthy tile's behavior and the seeded blowout roll are unchanged.
+### M1. Flood playbook writes unbounded protection flags
 
-## FLO-04 - The flood playbook `pump` action is a notice-only no-op
+- Evidence: `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect`
+  sets `floodSafe: true` on every machine and `floodProtected: true` on every
+  structure with no horizon stamps; the bounded writer is
+  `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood`
+  (tool at `infrastructure.ts` line 938), which stamps
+  `floodProtectedThroughDay`/`floodProtectedYearIndex` for validated ids.
+- Impact: two authorities for one flag; the playbook route protects assets it
+  was never asked to protect and bypasses id validation.
+- Fix: have the playbook call `protectAssetsFromFlood(state, targetIds, deadlineDay)`
+  with the incident's target assets and horizon, and drop the inline maps.
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/emergency-response.ts:51`-`64` (pump priced 3,000c),
-  `:254`-`276` (`applyPlaybookAssetEffect` has no `pump` branch and returns state).
-- Why: the agent pays 3,000c for an action that changes no state; only the containment count
-  (and thus the missed-deadline loss) benefits.
-- Exact fix: add a `pump` branch that lowers `field.drainage.pondDepthMm` (or adds a bounded
-  drainage credit) for the flood's fields, behind the existing once key.
-- Regression, positive: every paid action has a settlement-visible effect.
-- Regression, negative: the once-key ledger and other playbooks are unchanged.
+### M2. Power-outage playbook attests cold-store capability
 
-## FLO-05 - `applyReplantFieldCompletion` has no production caller
+- Evidence: `applyPlaybookAssetEffect` for `power_outage`/`check_cold_chain`
+  sets `coldStore: true` on every structure.
+- Impact: a caller-attested flag can open cold-chain gates (milk/flower cooler
+  checks read structure state) without equipment truth.
+- Fix: derive `coldStore` from the structure kind and installed cooler assets,
+  or replace it with a read-only check that returns which structures actually
+  have cooling.
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/water-operations.ts:813`-`846`.
-- Why: its wrapper `replantFieldWorkOrderAlias` is uncalled and not registered; the equivalent
-  effect is live through `applyPlaybookAssetEffect` (`emergency-response.ts:216`-`250`), so the
-  symbol implies a second replant authority that does not exist.
-- Exact fix: delete both functions, or register the alias as a water-operations action that
-  delegates to the playbook effect.
-- Regression, positive: one replant authority.
-- Regression, negative: `replant_squeeze` playbook hashes are unchanged.
+### M3. Instant drown kill
 
-## FLO-06 - Pond depth is not a trafficability input
+- Evidence: `src/farmbench/engine/crop-kill-gates.ts#evaluateCropKillGates`
+  kills a young stand on one tick at `DROWN_WFPS = 0.75`, `DROWN_POND_MM = 10`
+  or any active flood event; there is no duration accumulator.
+- Fix: require consecutive exposure (e.g. a persisted `pondedTicks` counter) or
+  convert the kill to graded stand loss over days, and calibrate `DROWN_POND_MM`
+  against a published ponding-tolerance table.
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/soil.ts:464`-`474`, `:677`; persisted at
-  `src/farmbench/engine/agronomy-field-weather.ts:391`.
-- Why: the agent sees `pondedMm`, but `isTrafficable` decides from soil water/WFPS only. In
-  most ponded states the soil is also saturated, so this is a gap rather than a bypass, but the
-  reason text does not reflect the visible water.
+## Low
 
-## FLO-07 - `get_drainage_risk` uses regional rain for blowout probability
+### L1. `tileReopensField` ignores pond depth
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `src/farmbench/tools/registry/observability.ts:2467`-`2474` versus
-  `src/farmbench/engine/agronomy-field-weather.ts:177`-`181`.
-- Why: the readout computes `blowoutProbabilityForField` from `weatherForRead` (regional)
-  while settlement rolls from field-local weather, so the forecast probability can differ from
-  the draw actually used.
-- Exact fix: resolve weather with `weatherForField` and the field's profile in the readout.
+- Evidence: `src/farmbench/engine/tile-drainage.ts#tileReopensField` decides from
+  water content, field capacity, temperature and tile gain only.
+- Fix: also require pond depth below a small threshold when pond depth is
+  supplied.
 
-## FLO-08 - No committed evidence that drainage/flood response pays
+### L2. Pond depth is instantaneous, not persisted
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `README.md:3` (all published seeds unprofitable); no paired drainage lens in
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts`.
-- Why: the persona's profit claim is unmeasured, and a proxy lens would not test it.
-- Exact fix: after FLO-01/FLO-02, add a paired drained-versus-undrained, prompt-versus-late
-  response counterfactual and publish its NAV delta.
+- Evidence: `pondDepthMmForField` is computed per tick from runoff,
+  infiltration and drainage gain; only the derived flags persist.
+- Fix: retain a bounded daily max pond depth per field for post-season review.
 
-Positive regression: the drainage/response edge is evidenced on a fixed seed.
+## Checked and working
 
-Negative regression: existing reference attempts and hashes are unchanged.
+- Prolonged rain raises WFPS and ponds; a flood event blocks field work.
+- Tile drainage really removes water, lowers waterlogging stress and reopens
+  fields (`tileReopensField` is consulted in the agronomy tick).
+- Flood playbooks are registered tools, cost real money and prevent far larger
+  nightly losses; actions are once-keyed.
+- `EVENT_MAGNITUDES.flood` exists and `eventMagnitude` maps it into bounded
+  effects.

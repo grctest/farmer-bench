@@ -1,41 +1,25 @@
 # Stage 6 - Profit
 
-Goal: a fixed-seed 365-day year rewards drainage and fast flood response.
+## Assessment
 
-Status: **not demonstrated.**
+- Flood exposure is expensive and real: 22,000c/day unmitigated incident loss,
+  asset flood damage up to the published cap through
+  `src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure`, crop
+  drowning, blocked work, and yield stress. Drainage investment pays through
+  reopening and waterlogging relief - all settled in the ordinary ledger and
+  NAV paths (source-verified stages 1-5).
+- An agent's profitable moves are: install/maintain tile, keep the outlet free,
+  respond to flood incidents within the deadline, and replant only when
+  remaining-season GDD justifies it.
+- No fixed-seed 365-day run was executed. The reference year is unprofitable on
+  all three seeds (`docs/reference/scripted-year-baseline.json`), so it cannot
+  demonstrate a flood-response edge (committed-artifact).
 
-## What works
+## Assessment of the edge
 
-- Drainage and flood response have real costs and real benefits, so the trade-off is at least
-  representable: tile installation/repair are priced, playbook actions post to `repairs`, and
-  unmitigated flood losses post to `losses`
-  (`src/farmbench/engine/emergency-response.ts:440`-`520`).
-- Drainage relief reaches settlement: `drainedWaterloggingFactor` and `tileReopensField` feed
-  the agronomy tick, the pond depth feeds the drown gate, and flood exposure damages assets
-  through `applyFloodAssetExposure`.
-- The hazard is reachable: flood has a 0.08 annual probability in the catalog
-  (`catalog/data/events/events.json:53`) and prolonged wet spells come from the seeded Markov
-  chain.
-
-## What is broken or missing
-
-- No committed artifact measures the return on drainage. The scripted reference year is
-  unprofitable on all published seeds (`README.md:3`), so the persona's claim that drainage
-  plus fast response turns a profit is unsupported by evidence.
-- The calibrated major-flood band does not reach settlement for natural floods, and
-  `lowlandYieldLoss` is never priced (FLO-02), so the modeled flood severity is not the
-  calibrated one.
-- Tile capacity is applied four times per day (FLO-01), which overstates drainage benefit and
-  makes any measured payoff misleading.
-- The playbook's `pump` action costs cash without changing state (FLO-04).
-
-## Fix
-
-Fix FLO-01 to FLO-04 first, then add a paired counterfactual (drained plus prompt incident
-response versus undrained plus delayed response) on a fixed seed and publish the NAV delta in
-the reference artifact, as the other persona lenses do.
-
-Positive regression: a published, reproducible drainage-response delta.
-
-Negative regression: the existing reference attempts and hashes stay unchanged unless the
-lens is added.
+The edge is real and reachable: responding to incidents is cheaper than
+ignoring them, and drainage changes settlement. The decision surface is
+weakened by the dead replant alias and by the fact that the calibrated flood
+duration never reaches the natural event, so the agent's "how long will this
+last" planning reads the catalog's 12-tick duration rather than the calibrated
+band.

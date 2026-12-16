@@ -1,28 +1,30 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
 Question: does `buildObservation` expose lot lineage, custody gaps and audit status before sale?
 
-## Evidence chain
-
-- Chain audit status is projected in `credentials.chain` (`src/farmbench/engine/observe-views.ts:1262-1290`): `complete`, `missing`, `waived`, the outstanding duty ids (bounded to `SALES_SLICE_LIMIT`) and `enablingTool: 'get_chain_audit'`. The `credentials` block only appears when a certification, identity-preserved lot, chain record or apiary exists (`observe-views.ts:1265-1298`).
-- Lot lineage is projected per lot: `observe-views.ts:946` sets `traceable: traceabilityComplete(lot)` and `observe.ts:3022-3024` carries a persisted `residueTest`.
-- Read tools: `get_chain_audit` returns the full `ChainAuditReport` (`src/farmbench/tools/registry/foundation.ts:1137-1139`), and `w3-read-tools.ts:455, 620` expose traceability and the audit report.
-- Quotes/advisory surfaces also publish traceability: `src/farmbench/tools/registry/quotes.ts:641`.
-
 ## What works
 
-The agent can see, before sale, whether the farm-level chain audit is complete and which duties are outstanding, and whether each inventory lot is traceable and has a persisted residue result.
+- **source-verified** `get_chain_audit` returns the full `chainAuditReport`: per-duty rows with
+  `status: complete | missing | waived`, evidence tool, summary counts and `traceable`
+  (`src/farmbench/tools/registry/foundation.ts:1136-1138`).
+- **source-verified** `get_lifecycle_guide` in `src/farmbench/tools/registry/w3-read-tools.ts:621`
+  merges the audit rows per chain/duty so an agent can see which duty is missing and which tool
+  evidences it.
+- **source-verified** Per-lot lineage is surfaced in inventory/sale read paths:
+  `traceable: traceabilityComplete(lot)` appears in the observation views
+  (`src/farmbench/engine/observe-views.ts:1349`), the residue-lab read
+  (`food-safety-residue-lab.ts:135`), quotes (`quotes.ts:641`) and w3 read tools
+  (`w3-read-tools.ts:456`).
 
-## What is broken or missing
+## What is missing for an agent
 
-- **Lineage gaps are not explained.** `traceabilityComplete` is a boolean; the observation does not say which origin field is missing (`seedLotId`, `processedFromLotId`, `harvestReport`, `origin`), so an agent cannot tell what would fix a lot.
-- The chain block is farm-global, not lot-specific: a honey or finished-good lot's traceability is reported as one farm number, with no mapping from outstanding duty to affected lot or herd.
-- `credentials` is dropped entirely when there is no certification/identity/chain/apiary record, so a farm with untraceable lots and no chain records sees no chain hint at all.
+- **source-verified** There is no single observation field that says "this saleable lot's lineage is
+  incomplete because <field> is missing"; `traceabilityComplete` returns a bare boolean from an
+  origin-field OR-chain (`src/farmbench/engine/food-safety.ts:379-402`). The agent must infer which
+  origin field is absent.
+- **source-verified** Chain-audit traceability (global duty completeness) and lot lineage
+  (`traceabilityComplete`) are two different notions with the same word; neither readout explains
+  the other.
 
-## Agent impact
-
-The agent knows a lot is untraceable but not why, and cannot connect a missing duty to the sale it blocks.
-
-## Fix
-
-Return `traceability: { complete: false, missingOriginFields: ['seedLotId'], ... }` per lot and include the chain block whenever any lot is untraceable, with the duty's `evidenceTool`/`toolNames` in the outstanding list.
+Fix: add a per-lot lineage breakdown (`seedLot`, `harvestReport`, `origin`, `processedFromLotId`)
+with the missing fields named, and label chain-audit traceability separately.

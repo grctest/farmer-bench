@@ -1,31 +1,22 @@
 # Stage 1 - Orientation
 
-Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
-horizon 365 days. Runtime not re-probed.
+Verdict: **Fully functional**.
 
-Tools: `get_insurance_status`, `get_upcoming_obligations`, `project_cash_flow`,
-`get_climate`, `get_weather_forecast`, `manage_work_windows`, `get_events`,
-`get_profit_levers`.
+Goal: insurance status, obligations, cash projection, climate/weather, work windows, events and levers are readable with real deadlines and enabling tools.
 
-## Evidence matrix
+## Trace
 
-| Gate | Result | Tool | Registration | Handler / readout | Deadlines and enabling tools | Source symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | Pass | `get_insurance_status` | one entry in `observe.ts` | status projection of policies | shows policy deadlines | `src/farmbench/tools/registry/observe.ts:1188` | source-verified |
-| Exposed | Pass | `get_upcoming_obligations` | one entry in `finance.ts` | `upcomingObligationItems(state, horizon)` | 30-day default horizon, overdue flags | `src/farmbench/tools/registry/finance.ts:1010`; `engine/finance/obligations-night.ts:67-...` | source-verified |
-| Exposed | Pass | `project_cash_flow` | one entry | cash projection | - | `finance.ts:1076` | source-verified |
-| Exposed | Pass | `get_climate` | one entry | climate regime | - | `tools/registry/advanced-systems.ts:2700` | source-verified |
-| Exposed | Pass | `get_weather_forecast` | one entry | dated forecast | - | `observe.ts:496` | source-verified |
-| Exposed | Pass | `manage_work_windows` | one entry | work-window read | names enabling tools on closure | `tools/registry/work-windows.ts:22` | source-verified |
-| Exposed | Pass | `get_events` | one entry | event list with `startTick`/`expiresAtTick` | bounded event windows | `tools/registry/events.ts:49`; `state/invariants.ts:1564-1580` | source-verified |
-| Exposed | Pass | `get_profit_levers` | one entry | opportunity list, relevance-sorted, phantom tools dropped | - | `tools/registry/profit-levers.ts:21`; `profit-opportunities.ts:1031-1066` | source-verified |
-| Reachable | Pass | payable wall | obligations report aggregates payroll, scheduled payables, recorded obligations, term loans, crop premiums, non-crop renewals, RMA dates, landlord rents | no mutation | `LEASES_RENT_DAYS = [1, 215]` | `obligations-night.ts:64,67-290` | source-verified |
-| Effective | Pass | dated information | the wall lists only items inside the horizon and marks overdue ones, each with an enabling tool where one exists | - | - | `obligations-night.ts:75-88` | source-verified |
-| Observable | Pass | events | event windows are invariant-checked (`expiresAtTick > startTick`) | - | - | `invariants.ts:1564-1580` | source-verified |
+| Element | Evidence | Class |
+|---|---|---|
+| Insurance status | `get_insurance_status` in `observeToolEntries` (`src/farmbench/tools/registry/observe.ts`), decoded non-crop policies and 7-day claim hold | source-verified |
+| Payable wall | `get_upcoming_obligations` -> `upcomingObligationItems` (`src/farmbench/engine/finance/obligations-night.ts`); the same items feed `Observation.cashFlow` each round | source-verified |
+| Cash projection | `project_cash_flow` over `buildCashFlowReport` (`src/farmbench/engine/financial-report.ts`) | source-verified |
+| Climate/weather | `get_climate` (`advanced-systems.ts`), `get_weather_forecast` with p10/p50/p90 | source-verified |
+| Work windows | `manage_work_windows` (`src/farmbench/tools/registry/work-windows.ts:22`) with smoke/lightning/trafficability codes and restart delay | source-verified |
+| Events | `get_events` with start/end window (`marketEventReadout`), stage ladder | source-verified |
+| Levers | `get_profit_levers` (`profit-levers.ts`) | source-verified |
+| Enabling tools | `noticeEnablingTool` normalizes every hint | source-verified |
 
-## Notes
+Read-only stage: no mutation, so settlement gates are n/a.
 
-- The payable wall is the defensive agent's main board: it reconciles premium,
-  rent, payroll, loan and program obligations against real Night postings
-  (stage 6).
-- No read tool was executed.
+No findings at this stage.

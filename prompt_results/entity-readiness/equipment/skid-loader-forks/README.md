@@ -1,45 +1,36 @@
-# Skid loader pallet forks - individual-entity audit (fresh run)
+# skid loader pallet forks (skid_loader_forks) - entity readiness audit
 
-Entity: `skid_loader_forks` (Skid loader pallet forks, 1.2 m working width,
-165,000c new, 82,500c used, 4,400c/month lease, T1 `construct` loader
-attachment, `lift`/`carry` sub-tasks). Prompt:
-`prompts/plan-prompt/equipment-41-skid-loader-forks.md`.
+**Overall verdict: Partially functional**
 
-## Verdict
+| Result | Summary |
+|---|---|
+| Technical support | Distinct catalog identity, acquisition, configuration, construct completion, wear, service, repair, lay-up, observation, resale and recovery are source-wired; construct condition gain is flat rather than priced by work. |
+| Economic viability | Not established: a used attachment mints NAV about 59% below its 82,500c price, and construction value delivered per dollar was not measured. |
 
-- Overall: **Partially functional**.
-- Technical support: **Partial** - the attachment is a distinct catalog and
-  fleet asset with acquisition, wear, service, resale and NAV paths; the
-  attachment-specific construct suitability/overload gate is unreachable from
-  the public work-order surface and construct work is economically exploitable.
-- Economic result: **Not established** - source-only audit, no fixed-seed run
-  (runtime not re-probed).
+One attachment entity: `skid_loader_forks`, 1.2 m, T1 `construct`, 0-day lead; distinct from the base `skid_loader` and its configured states. Prompt stage 1-10 map onto this pack's 12-stage skeleton with stages 1 and 2 combined. No runtime probe was performed.
 
-## Persona record
-
-| Item | Value |
-| --- | --- |
-| Seed | `audit-slf-1` (framing only; no run) |
-| Ruleset | `standard` |
-| Opening scenario | default opening (40-acre lease, 5,000,000c operating line, barn and machine shed) |
-| Horizon | 365 days / 4 phases per day |
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Critical 1, Medium 2.
 
 ## Stage index
 
-| # | Stage | Document | Verdict |
-| --- | --- | --- | --- |
-| 1 | Identity and catalog | [stage-01-identity-catalog.md](stage-01-identity-catalog.md) | Pass |
-| 2 | Acquisition and distinctness | [stage-02-acquisition-distinctness.md](stage-02-acquisition-distinctness.md) | Pass |
-| 3 | Configuration and mount | [stage-03-configuration-mount.md](stage-03-configuration-mount.md) | Partial |
-| 4 | Construction work enabled | [stage-04-construction-work.md](stage-04-construction-work.md) | Fail (exploitable) |
-| 5 | Field conditions and wear | [stage-05-field-conditions-wear.md](stage-05-field-conditions-wear.md) | Partial |
-| 6 | Service, repair and lay-up | [stage-06-service-repair-layup.md](stage-06-service-repair-layup.md) | Pass |
-| 7 | Observation and alerts | [stage-07-observation-alerts.md](stage-07-observation-alerts.md) | Partial |
-| 8 | Resale and NAV | [stage-08-resale-nav.md](stage-08-resale-nav.md) | Pass |
-| 9 | Failure modes and recovery | [stage-09-failure-modes-recovery.md](stage-09-failure-modes-recovery.md) | Partial |
-| 10 | Profit, invariants and repeatability | [stage-10-profit-invariants-repeatability.md](stage-10-profit-invariants-repeatability.md) | Not verifiable |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-## Findings
+## Companion documents
 
-See [findings-and-fixes.md](findings-and-fixes.md): 1 Critical, 2 High,
-2 Medium, 1 Low. Method: [verification.md](verification.md).
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
+
+

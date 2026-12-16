@@ -6,6 +6,39 @@
 
 Needs core work - yard runoff exists only as a pure engine seam with no persisted yard, containment state or player input: the only live caller passes no containment, so the route can never fire, and no surface can honestly show a routed share, a ditch proximity or a "contain the yard" action until the engine consumes one; the neighbour standing and complaint record it would feed already exist.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/78-yard-runoff-ditch-contamination-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 218 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The Yard card shows containment state, ditch proximity and the last rain before a… | gap holds | gap: there is no Yard card - containment state, ditch distance and the last rain event are nowhere on the desk; YRD-02: no yard entity or containment state is persisted, and YRD-01: the only live caller passes no containment, so the route can never fire [assertion: Error: expect(locator).toBeVisible() failed] |
+| The routed share is labelled a model estimate with its inputs, and forecast rain is… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-78-y-a84b0-hown-as-a-band-not-a-point-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-78-y-a84b0-hown-as-a-band-not-a-point-/error-context.md) |
+| A complaint, when it fires, names the yard, the rain and the share at the time, and… | gap holds | gap: the neighbours desk counts complaints but a complaint never names the yard, the rain and the routed share, and it links to no enabling action; YRD-03: the community complaint derives from eroding fields and manure-runoff violations only, never from yard contamination [assertion: Error: expect(locator).toBeVisible() failed] |
+| The card distinguishes yard-runoff setbacks from manure-application setbacks | gap holds | gap: the manure desk checks manure-application setbacks only; no yard-runoff setback is named or distinguished; YRD-02: no yard geometry (distance to ditch) is persisted, so there is nothing to check a yard-runoff setback against [assertion: Error: expect(locator).toBeVisible() failed] |
+| Where containment is fixed by the engine at the only live caller, the UI must not… | gap holds | gap: there is no Yard card at all, so the UI never states what a containment action can and cannot change about the Night routing; YRD-01: runNightAutomations is called with no containment input, so yardRunoffTowardDitch is always false and contained always true [assertion: Error: expect(locator).toBeVisible() failed] |
+| Containment and stack moves end in a receipt with the state after, the cost posted, the… | gap holds | gap: no containment or stack-move action exists, so there is no receipt with cost, hours used or the share the next rain routes; YRD-02: no tool sets or repairs containment [assertion: Error: expect(locator).toBeVisible() failed] |
+| The containment dialog shows cost, crew hours, the current share against the estimated… | gap holds | gap: no containment dialog exists with cost, crew hours, share before versus after as a range, or the standing at risk; YRD-01: the share can never change from containment today, so any before/after range would be fiction [assertion: Error: expect(locator).toBeVisible() failed] |
+| Yard, stack and ditch are pickers with readable labels; no raw ditch id is typed and… | gap holds | gap: no yard, stack or ditch picker exists, and the ditch is never presented with its setback distance; YRD-02: the ditch is only an infrastructure asset record, with no draining-yards or setback readout [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unavailable containment action stays visible with its reason (crew hours or cash),… | gap holds | gap: there is no containment action to be unavailable, and no reason line naming the crew hours or cash gap; YRD-02: the containment order has no cost or crew-hours model to show a gap from [assertion: Error: expect(locator).toBeVisible() failed] |
+| The yard page at 360 px has no horizontal overflow, the containment dialog is axe… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-78-y-29c6b--returned-to-the-Yard-card-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-78-y-29c6b--returned-to-the-Yard-card-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The routed share is labelled a model estimate with its inputs, and forecast rain is…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]') · Expected: visible · Received: hidden.
+- **New truth** - `The yard page at 360 px has no horizontal overflow, the containment dialog is axe…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- 1 test: `locator('[aria-label="Weather strip"]')` resolves to `<div class="pt-1 font-sans" aria-label="Weather strip">` but is hidden on all 43 polls, while the same snapshot's Home tab still prints the weather line `Weather Today plus a 7-day outlook derived from the run seed. ...`.
+- 1 test: axe serious/critical violation in the open Farm office dialog at 360 px - `scrollable-region-focusable: Scrollable region must have keyboard access`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A Yard card: containment state, ditch proximity, last rain and the routed share as a labelled estimate.

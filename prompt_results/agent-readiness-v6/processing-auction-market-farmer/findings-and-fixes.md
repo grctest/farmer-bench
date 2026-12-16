@@ -1,33 +1,28 @@
 # Findings and fixes
 
-All findings are **source-verified** against current `src/farmbench`. Runtime behaviour **not re-probed**. Severity per the prompt rubric.
+## PA-2 — Medium — Future pickup-day capacity is neither reserved nor shared
+- **Owner:** `src/farmbench/tools/registry/markets.ts` `send_to_processing` capacity check; `src/farmbench/engine/livestock-processing.ts#processorDeliverySlots` (807).
+- **Evidence (source-verified):** the handler validates `pickupDay ≥ today` and checks capacity against the current slot ledger; nothing reserves the requested future day, and the older `processor_delivery` verb books through the same ledger without a shared future-day reservation.
+- **Impact:** an agent (or two agent calls) can promise more head than the processor can take on that day; the receivable is still booked, so the queue silently overbooks.
+- **Fix:** reserve the requested day at booking (slot ledger keyed by absolute day) and have every processor outlet consult it; release on cancellation.
+- **Positive regression:** two bookings of the daily capacity on the same future day → the second is refused with `NO_DELIVERY_SLOT`.
+- **Negative regression:** bookings on distinct days both succeed.
 
-## F1 - Medium - Pickup-day capacity is checked against today's usage and never reserved
+## PA-3 — Medium/Low — `pickupDay` has no upper bound
+- **Owner:** `markets.ts` pickupDay validation; `livestock-processing.ts#processorPickupFromSale` (489-512).
+- **Evidence (source-verified):** validation is `isSafeInteger && >= clock.day`; the scheduled item's year rolls by `Math.floor((requested-1)/365)`, so a huge day maps to a far future year. The dated claim that the Night invariant then rejects the item was **not re-derived** in this audit.
+- **Fix:** bound `pickupDay` to the current crop year (or a published horizon) and reject beyond it with a specific code.
+- **Positive regression:** `pickupDay = today + 400` is refused.
+- **Negative regression:** `today + 14` books normally.
 
-- Evidence: `src/farmbench/tools/registry/markets.ts#marketsToolEntries` (`send_to_processing`) passes `dailyCapacityHead: dailyCapacityHead - usedToday` from `processorCapacityForState` (today's key) to `processorDeliverySlots` for an arbitrary `requestedPickupDay`, and never calls `withProcessorSlotBooking`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` books the slot ledger only when `slot.slotDay === state.clock.day`.
-- Impact: overbooking of a future pickup day; a full today blocks future pickups; the two handlers do not share future-day capacity.
-- Fix: call `withProcessorSlotBooking` for `slot.slotDay` in both handlers and pass that day's remaining capacity into `processorDeliverySlots`.
-- Positive regression: two 400-head bookings for the same future day with 500 capacity -> the second gets `NO_DELIVERY_SLOT`.
-- Negative regression: a full today does not block tomorrow.
+## PA-4 (prior Low F3) — Low — Deadstock rejection names the wrong remedy
+- **Owner:** `src/farmbench/engine/livestock-sale-gate.ts:134`.
+- **Evidence (source-verified):** `DEADSTOCK_NOT_SALEABLE` maps to `manage_livestock action:depopulate`; the working remedy is `husbandry_task task=dispose`.
+- **Fix:** map to the disposal task (predation variant when registered).
+- **Positive regression:** disposal clears the block.
+- **Negative regression:** no deadstock → no code.
 
-## F2 - Medium - Unbounded `pickupDay` can persist an invalid scheduled item
-
-- Evidence: `send_to_processing` validates integer and `>= clock.day` only; the item computes `dueDay: dueDay > 365 ? dueDay - 365 : dueDay` with one year of rollover (`markets.ts`). A `pickupDay` above 730 leaves `dueDay > 365`, which the scheduled-item invariant rejects at night close.
-- Impact: an out-of-contract but schema-admitted argument reaches `assertStateInvariants` and crashes the night as a harness error.
-- Fix: normalize with `((ordinal - 1) % 365) + 1` and `floor((ordinal - 1) / 365)` (as `buy_livestock` does) and bound `pickupDay` to the attempt horizon.
-- Positive regression: `pickupDay = 731` on day 10 creates day 1 of year 3.
-- Negative regression: `pickupDay` before today returns `VALIDATION_ERROR` and no state change.
-
-## F3 - Low - Deadstock rejection names an unusable remedy
-
-- Evidence: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` maps `DEADSTOCK_NOT_SALEABLE` to `manage_livestock action:depopulate`; `src/farmbench/engine/livestock-reportable.ts#depopulationPlan` requires an active reportable-disease standstill, and `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` retires only active individuals.
-- Fix: return `husbandry_task action:dispose`.
-- Positive regression: the named tool clears the gate.
-- Negative regression: depopulate without a standstill still fails.
-
-## Prior-finding status
-
-| Prior id | Claim | Current status |
-| --- | --- | --- |
-| PA-01 | `send_to_processing` ignores `herdId` | **Not reproducible**: `markets.ts#marketsToolEntries` reads `herdId` with `UNKNOWN_HERD`, species mismatch and head checks. |
-| PA-02/03 | Low | No new evidence of those; the capacity/settlement suspicions remain refuted (both handlers call `processorCapacityForState`; `settleDueProcessing` is called at `market-system.ts` line 553). |
+## Resolved / not reproduced (re-verified)
+- Both processor handlers call `processorCapacityForState`/`processorDeliverySlots`.
+- `settleDueProcessing` is called at `market-system.ts:550`.
+- PA-01: `markets.ts` reads `herdId` with `UNKNOWN_HERD`, species-mismatch and head checks.

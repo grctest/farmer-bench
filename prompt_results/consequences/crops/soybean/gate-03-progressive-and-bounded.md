@@ -1,23 +1,11 @@
-# Gate 3 — Progressive and bounded (`soybean`)
+# Gate 3 — Progressive and bounded (soybean)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Harvest delay, fast combine, storage holding |
-| Registration / availability | Harvest gate `registry-work-order-harvest.ts:266-301`; no dated window for soybean (`:326-370`) |
-| Handler | `applyHarvestCompletion` (`crop-completion-harvest.ts:357`) |
-| Engine mutation | `daysDelayed` (`crop-completion.ts:555-563`); wet loss (`crop-completion-harvest.ts:576-587`); calibrated soybean shatter (`:588-601`) |
-| Scheduler/Night caller | Stored-quality Night pass; `grainNightShrinkLoss` (`drying.ts:388`) |
-| Persisted state / invariants | Lot moisture/grade/wet hours |
-| Observation / alert | Wet-bin/cracked-seed alerts (partial) |
-| Recovery action | Dry/aerate; slow combine setting |
-| Buyer / disposal gate | `effectiveGradeForLot` (`drying.ts:970`) |
-| Ledger / NAV settlement | Inventory via NAV |
-| Source symbol | `crop-completion-harvest.ts#soybeanShatterBushelsPerAcre`; `timing-curves.ts#shatterLossFactor` |
-| Evidence class | source-verified |
+- Daily quality is a geometric product of stress channels (`src/farmbench/engine/phenology.ts#dailyQualityProduct`).
+- Water stress: `WATER_STRESS_KY.soybean = {overall:0.85, R1_R2:0.5, R3_R5:1.1}` (`src/farmbench/engine/yield.ts:201`), applied via `etDeficitYieldFactor` with `waterStressStageFor` mapping flowering→R1_R2 and grain_fill→R3_R5 (`yield.ts:263-266`).
+- Harvest moisture/delay losses bounded (`src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct`); soybean EMC and the 0.5 bu/ac shatter rule are calibrated constants (`src/farmbench/engine/calibrated-weather.ts#soybeanEmcMoisturePct`, `#soybeanShatterBushelsPerAcre`).
+- Combine losses are capped (`combineLossFromSettings`, 25% rotor cap, 0.5 cracked cap, `src/farmbench/engine/harvest.ts`).
+- Storage decay clamped at 0.95 cumulative (`advanceStoredCropQuality`, `src/farmbench/engine/crop-quality.ts`).
 
-## Assessment
-
-Losses progress with delay and are clamped. Soybean has a dedicated calibrated shatter curve based
-on harvest moisture, plus the generic wet/delay loss term that does read `daysDelayed`.
+Evidence: source-verified.

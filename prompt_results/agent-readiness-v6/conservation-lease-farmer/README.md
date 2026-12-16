@@ -1,28 +1,33 @@
-# Conservation-lease farmer - agent-readiness audit
+# Conservation-lease farmer — agent readiness audit (v6)
 
-Persona: a land-income landlord whose edge is annual non-crop revenue - enrolling hunting leases and conservation easements, collecting yearly payments, honouring safety/stewardship notices and accepting clawbacks when obligations break.
+**Persona:** land-income landlord. Edge is annual non-crop revenue: hunting leases and conservation easements, duties honoured, clawbacks accepted.
+**Assigned prompt:** `prompts/scenario-prompts/78-conservation-lease-farmer.md`
 
-- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, 40-acre starting lease, opening layer herd `H-001`).
-- Seed: none fixed - no runtime probe was run. All claims are **source-verified** unless marked otherwise; runtime behaviour is **not re-probed**.
+**Verdict: Partially functional.**
+- Technical support: the four land-enterprise tools are registered and the payment/duty/clawback lifecycle runs at Night. A same-year enroll/terminate/re-enroll cycle mints cash (only 20% clawback), and partial-acre conservation enrollments leave the enrolled acres croppable.
+- Economic result: **not established** (source-only).
 
-## Verdict
+## Audit basis
+- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening, 365 days. No runtime probe.
+- Docs: all non-test `lat.md` files (frontend out of scope), `README.md`, `CHANGELOG.md`.
+- Source: `landEnterpriseToolEntries` → `land-enterprises.ts` → Night `advanceLandEnterpriseNight` (events system) → observation/alerts → ledger/NAV → `assertLandEnterpriseState`.
 
-- Overall: **Partially functional**.
-- Technical support: enrollment, duty acknowledgement, Night breach detection, termination and expiry are all wired through public tools and the Night event pass; however one **money mint** (enroll -> terminate -> re-enroll) and one **double-use** gap (enrolled acres still croppable) undermine the loop.
-- Economic viability: **not established** - source-only audit; no fixed-seed 365-day run. The published bands (6,500 cents/acre easement, 2,500 cents/acre hunting lease) are small against opening capital, so viability is a runtime question that this audit may not answer.
+## Stages
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Enrollment | partially functional | [stage-2-enrollment.md](stage-2-enrollment.md) |
+| 3 | Cropping stop | partially functional | [stage-3-cropping-stop.md](stage-3-cropping-stop.md) |
+| 4 | Notices and duties | fully functional | [stage-4-notices-duties.md](stage-4-notices-duties.md) |
+| 5 | Termination and expiry | partially functional | [stage-5-termination-expiry.md](stage-5-termination-expiry.md) |
+| 6 | Opportunity cost | fully functional | [stage-6-opportunity-cost.md](stage-6-opportunity-cost.md) |
+| 7 | Profit and repeatability | not verifiable (economic) | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) |
 
-## Document index
+## Findings (ranked; detail in [findings-and-fixes.md](findings-and-fixes.md))
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| CL-1 | Critical | A field can enroll, terminate and re-enroll in the same year to mint cash each cycle: termination removes the record and only claws back 20%, while the duplicate guard only sees active entries | `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise`, `#terminateLandEnterprise`, `#EARLY_EXIT_CLAWBACK_SHARE` |
+| CL-2 | High | Partial-acre conservation enrollment stays croppable: `enterpriseUse` is stamped only when every acre is committed, and harvest is not gated | `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` (lines ~250-260), `src/farmbench/engine/agronomy.ts#cropFullyCommittedForField` |
+| CL-3 | Low | `landEnterpriseNavBucket` is published only as `breakdown.landEnterpriseReceivable` and excluded from the NAV total, while `lat.md/scoring.md` describes it at par | `src/farmbench/engine/scoring.ts#assembleNav`, `#NAV_BUCKET_BASES` |
 
-| Document | Stages | Focus |
-| --- | --- | --- |
-| `stages-1-3-orientation-enrollment-cropping.md` | 1-3 | status readout, enrollment guards, cropping stop |
-| `stages-4-5-duties-termination.md` | 4-5 | duty acknowledgement, Night breach, termination/expiry |
-| `stages-6-7-opportunity-profit.md` | 6-7 | opportunity cost, profit/repeatability |
-| `findings-and-fixes.md` | all | ranked findings, fixes, regression scenarios |
-| `verification.md` | all | method and limits |
-
-## Re-audit guard
-
-- F2 (High, prior) - **partially resolved in source, still open in effect**: `enterpriseUse` is stamped only when `croppingAcresForLandEnterprise(...) <= 0` (`src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise`, lines ~232-246), not unconditionally. Partial-acre restriction relies on `croppingFractionForField` (GDD scaling) and `croppingAcresZoneIds` (zone skipping); the explicit acre gates `rejectOversizedCroppingOrder`/`zonesWithinCroppingAcres` in `src/farmbench/engine/zone-fanout.ts` have **no live callers**. Whole-field planting on a partially enrolled field is admitted by `createPlantingWorkOrder` (it only refuses when `field.enterpriseUse` is set). Re-reported as CL-2.
-- F1 (High, prior) - confirmed at its current owner but **severity re-derived to Low**: `landEnterpriseNavBucket(...).valueCents` is exposed as `breakdown.landEnterpriseReceivable` and excluded from `assembleNav.total` (`src/farmbench/engine/scoring.ts:856,979,1029`; producer note `NAV_BUCKET_PRODUCERS.landEnterpriseReceivable` = "memo line, excluded from the total"). Because enrollment posts the full prorated payment to cash immediately (`postLedgerEntry` once-key `land-payment:<id>`), adding the same amount to NAV would double-count it. The remaining defect is documentation drift: `lat.md/scoring.md` says the payment is "folded into NAV at par".
-- F3/F4 (Medium, prior: id reuse, cash-capped clawback) - **not reproduced as defects at current source**: enrollment ids come from a persisted high-water counter (`nextLandEnrollmentSequence`, `programsState.funds['land_enrollment_seq']`), and the clawback books the full amount (cash pays what it can, the remainder posts to `accounts_payable`, which `outstandingObligationsCents` includes in NAV). See `findings-and-fixes.md`.
+No prior finding was confirmed resolved; all remain at their current owners. See [verification.md](verification.md).

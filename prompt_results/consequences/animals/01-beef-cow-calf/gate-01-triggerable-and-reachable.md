@@ -1,27 +1,33 @@
 # Gate 1 - Triggerable and reachable
 
-**Verdict: Pass.** Every omission, overload, contamination, weather-exposure and disease case named for beef cow-calf is reachable from a public tool or the Night path, with one propagation caveat recorded in Gate 4.
+Prompt `01-beef-cow-calf` | Evidence: **source-verified**; no runtime probe authorized.
 
-## Trace tuple
+Trace tuple:
 
-| Element | Evidence |
-|---|---|
-| Public tool/action and schema | `buy_livestock` (`src/farmbench/tools/livestock/livestock.ts:106` -> `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`); `manage_livestock` (`livestock.ts:92` -> `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`) with `feed`, `water`, `treat`, `sell`, `breed`, `pregnancy_check`, `assist_birth`, `call_vet`, `colostrum`, `inspect`, `movement`, `report_disease`, `standstill_status`, `depopulate`, `minerals`, `shelter`, `microclimate`, `parturition`, `remove_manure`, `clean_incident`, `remediate_pen` (`registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS`, dispatch `registry-livestock.ts:399-425`); `quarantine_herd` (`livestock.ts:155`); `move_herd`, `rotate_pasture`, `check_rotation`, `graze_paddock`, `heat_paddock_water`, `assign_pasture`, `fence_check`, `establish_paddock` (`src/farmbench/tools/registry/housing.ts:1108-1323`); `manage_water` (`livestock.ts:184`); `schedule_health_programme`, `run_herd_diagnostic`, `get_herd_health_status` (`src/farmbench/engine/herd-health-programme.ts` consumers); `send_to_processing` (`src/farmbench/tools/registry/markets.ts`); `cull_livestock` (`src/farmbench/tools/registry/animal-care.ts`); `manage_predation` (`src/farmbench/tools/registry/predation.ts`); `manage_herd_work` (`src/farmbench/tools/registry/herd-work.ts`) |
-| Registration/availability predicate | Species is accepted by the animal catalog (`beef_cow_calf` present in `src/farmbench/catalog/data/animals/animals.json`); `HERD_CAPACITY_CAPS.beef_cow_calf = 40` and `HERD_MIN_CAPACITY_CAPS.beef_cow_calf = 6` (`registry-livestock-sales.ts:1675,1692`); housing cap `40` (`src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS`); action handlers gate by species where applicable (e.g. `milk_screen` is dairy-only, `registry-livestock.ts:3062`) |
-| Handler | `buyLivestock` -> `buyLivestockFromSales`; `manageLivestock` -> `LIVESTOCK_ACTION_HANDLERS` (`registry-livestock.ts:3591`) then `manageLivestockFollowups`, `manageLivestockHusbandry`, `manageLivestockDepth`; grazing tools in `registry/housing.ts` |
-| Engine mutation | Purchase writes herd, reserves, movement and ledger (`registry-livestock-sales.ts:2169-2300`); daily tick mutates reserves, health, condition, disease, mortality and value (`src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`); `updateLivestock` consumes reserves and applies condition drift (`src/farmbench/engine/livestock.ts#updateLivestock`) |
-| Scheduler/Night caller | `createLivestockSystem` runs every phase and gates expensive branches on `night` (`src/farmbench/engine/livestock.ts#createLivestockSystem:374-764`); disposal compounding runs on the finance Night close (`src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight`) |
-| Persisted state | `HerdState` fields: `head`, `valueCents`, `feedReserveKg`, `feedReserveValueCents`, `waterReserveL`, `healthPct`, `conditionScore`, `conditionScoreHistory`, `disease`, `treatments`, `vaccinations`, `breeding`, `colostrum`, `movements`, `care`, `predation`, `tickMortalityDebt` (`src/farmbench/engine/state/herd-state.ts#HerdState`) |
-| Observation/alert | `get_herd_status`/`buildObservation` publish reserves, welfare, withdrawal, bedding, breeding, capacity, standstill (`src/farmbench/engine/observe.ts#HerdObservation`); `reserveAlerts` (`src/farmbench/engine/livestock-reserves.ts#reserveAlerts`) feeds observation alerts (`src/farmbench/engine/observe-alerts.ts:2794`); `HERD_ATTRITION`, `WATER_AVAILABILITY_LOW`, `CARE_OVERDUE`, `HERD_INFECTION`, `DYSTOCIA`, `HERD_PREVALENCE`, `MATERIAL_VECTOR_EXPOSURE` notices |
-| Recovery action | `husbandry_task feed/water/bedding/clean/vet`, `manage_livestock feed/water/treat/colostrum/assist_birth/pregnancy_check/call_vet/remove_manure/clean_incident/remediate_pen`, `rotate_pasture`/`graze_paddock`, `schedule_health_programme`/`run_herd_diagnostic`, `manage_herd_work`, `manage_predation` |
-| Buyer/disposal gate | `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`) for live and product sales; `processorDeliveryAcceptance` (`src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`) for processor loads; `dispose` care task plus disposal compounding |
-| Ledger/NAV settlement | Purchase ledger (`registry-livestock-sales.ts:2169`); live sale settles revenue and book value (`registry-livestock.ts:2956-2983`); product sale settles inventory/livestock book value (`registry-livestock-sales.ts:1499-1532`); mortality write-off (`src/farmbench/engine/livestock.ts:651-661`); `computeNav` (`src/farmbench/engine/scoring.ts#computeNav`) |
-| Exact source symbol | `advanceHerdForTick`, `settleMortality`, `livestockSaleGate`, `buyLivestock`, `manageLivestock` |
-| Evidence class | source-verified |
+- **Tool/schema**: `buy_livestock` (beef 6-40 head), `manage_livestock` (feed, water, sell, breed,
+  inspect, pen_cleaning, drench, treatment actions from `#MANAGE_LIVESTOCK_ACTIONS`),
+  `perform_species_chore`, `schedule_health_programme`/`run_herd_diagnostic`, `manage_predation`,
+  `manage_herd_work`, `manage_dairy` not applicable.
+- **Registration/availability**: animal mutation tools are herd-gated by
+  `src/farmbench/tools/registry.ts#availableToolsForState` (`LIVESTOCK_ONLY_TOOLS`); a beef herd
+  does not exist at opening, so it must be bought.
+- **Handler**: `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`,
+  `.../registry-livestock-husbandry.ts#manageLivestockHusbandry`,
+  `.../registry-livestock-followups.ts#manageLivestockFollowups`.
+- **Engine mutation**: `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`,
+  `src/farmbench/engine/livestock-reserves.ts#allocateProportionalShares`,
+  `src/farmbench/engine/livestock-husbandry.ts#dystociaAtCalving`.
+- **Night caller**: `advanceHerdForTick` on the Night phase; `advanceDisposalCompounding` from
+  `src/farmbench/engine/finance/lifecycle-night.ts`; `advancePaddocksNight` in grazing.
+- **Persisted state**: `HerdState` (head, healthPct, conditionScore, reserves, care stamps,
+  treatments, disease, breeding, colostrum, movements) - `src/farmbench/engine/state/herd-state.ts#HerdState`.
+- **Observation/alert**: `careStatus`, `reserveAlerts`, `herdHealthAlerts`, `dueHealthTasks`,
+  `buildObservation`.
+- **Recovery**: feed/water haul, bedding, vet call, assisted calving, colostrum, targeted drench,
+  treatment with withdrawal, render/compost/bury.
+- **Buyer/disposal gate**: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`;
+  `processorDeliveryAcceptance`.
+- **Ledger/NAV**: `postLedgerEntry`; `removeHeadAndValue`; `computeNav`/`scoreFarmRun`.
 
-## Reachability notes
-
-- A beef herd must be bought: the opening state has only layer `H-001` (`src/farmbench/engine/scenario.ts#LIVESTOCK`, source-verified). The new herd id is generated by `createId('herd', nextSequenceNumber(...))` (`registry-livestock-sales.ts:2235`) and must be read from returned state, not invented.
-- Purchase does **not** automatically quarantine the herd: `quarantineHerd` is a separate tool (`registry-livestock-sales.ts:1726`). A purchase movement does trigger the six-day arrival standstill in the sale gate (`src/farmbench/engine/livestock-husbandry.ts#ARRIVAL_STANDSTILL_DAYS`, `#arrivalStandstill`).
-- The `shelter` action writes `shelterKind`, which `thermalReserveForHerd` and `mitigateThermalLoad` read (`src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd`), so weather exposure is a real, triggerable consequence.
-- Contamination is reachable through a hazardous active feed lot: `feedHazard` + `feedHazardHealthFactor` are read in the tick (`livestock-tick.ts:1414-1467`).
+Result: **PASS** - every omission class in the prompt's failure matrix has a public entry point
+(buy, manage, chore, health programme, predation, herd work) and a Night path.

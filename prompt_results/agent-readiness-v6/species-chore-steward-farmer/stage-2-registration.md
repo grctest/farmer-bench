@@ -1,20 +1,24 @@
-# Stage 2 - Registration
+# Stage 2 — Registration
 
-Does `register_species_detail herdId` enroll for free, gate by species, return `PRECONDITION_FAILED` on repeat, and can `perform_species_chore` enable the seam implicitly?
+Verdict: **fully functional**
+Evidence: source-verified.
 
-Evidence class: **source-verified**. Runtime **not re-probed**.
+## Question
+Does `register_species_detail` with `herdId`/`herd_id` enrol for free, gate by species, reject a repeat with `PRECONDITION_FAILED`, and can `perform_species_chore` enable the seam implicitly?
 
 ## Trace
 
-| Gate | Tool/action | Engine | Persisted | Observation | Ledger | Exact symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | `register_species_detail herdId/herd_id` | `speciesHusbandryToolEntries` order 94.6, livestock domain, phase `M/A/E` | - | - | - | `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries` | source-verified |
-| Free | - | no ledger entry | - | - | no cash | same | source-verified |
-| Species gate | - | `detailKindFor(speciesId)` null -> `WRONG_SPECIES` | - | code | - | `src/farmbench/engine/species-husbandry.ts#registerSpeciesDetail` | source-verified |
-| Unknown herd | - | `UNKNOWN_HERD` | - | code | - | same | source-verified |
-| Repeat | - | `speciesDetail !== undefined` -> `PRECONDITION_FAILED` | - | code | - | same | source-verified |
-| Implicit enable | `perform_species_chore` | `const detail = herd.speciesDetail ?? { kind }` and the final herd always writes `speciesDetail` | `herd.speciesDetail` | - | chore cost | `#performSpeciesChore` | source-verified |
+| Element | Value |
+|---|---|
+| Public tools | `register_species_detail`, `perform_species_chore` (`speciesHusbandryToolEntries`) |
+| Engine | `src/farmbench/engine/species-husbandry.ts#registerSpeciesDetail` |
+| Species gate | layer/broiler → poultry; sheep/doe/goat → small ruminant; guardian_dog/dog → working dog |
+| Cost | free enrolment |
+| Repeat | second registration rejected |
+| Implicit enable | `performSpeciesChore` resolves `herd.speciesDetail ?? { kind }`, so a chore works on a herd without an explicit registration and stamps the detail |
+| Persisted state | `SpeciesDetailState`
+| Invariant | care-state validator
+| Evidence class | source-verified |
 
-## Assessment
-
-Registration matches the documented contract exactly: free, species-gated, idempotent-by-rejection, and implicitly created by the first chore. No finding at this stage.
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled n/a; Repeatable pass.

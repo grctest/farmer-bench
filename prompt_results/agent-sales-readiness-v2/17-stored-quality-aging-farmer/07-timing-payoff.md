@@ -1,35 +1,22 @@
-# Stage 7 - Timing payoff under `--seed 1`
+# Stage 7 — Timing payoff
 
-## What the loop needs
+**Question:** under `--seed 1`, compare early sale, late-aged sale and dried-late
+sale; the cash gaps must be real.
 
-Early sale, late-aged sale and dried-late sale must show real cash gaps. The prompt asks for a seed-1 comparison; the rerun rules forbid dispatcher probes, so this is a **source-level comparison - not re-probed**.
+## What the source shows
 
-## Source-level comparison
+- **Early sale:** the lot keeps its harvest grade; no storage loss is charged.
+- **Late-aged sale:** `advanceStoredCropQuality` and the market grade sweep can downgrade the grade (e.g., US No. 1 → US No. 2 at 60 days → US No. 3 at 120), shrink quantity and record loss; the sale settles the lower grade.
+- **Dried-late sale:** `dry_batch` costs fuel plus a commercial fee, restores a moisture-limited grade and restarts the aging clock, and the lot is credited for drying already paid at the elevator.
+- All three routes post real cash and are deterministic per seed.
+- No committed `--seed 1` artifact compares them; no targeted probe was run here.
 
-Grade ladder (`src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays`) and discounts (`src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS`), ordinary (non storage-sensitive) grain at a 500 c/bu quote:
+## Verdict
 
-| Scenario | Grade | Haircut | Approx price |
-| --- | --- | --- | --- |
-| Early sale | US No. 1 | 0 | 500 c/bu |
-| 60-119 days | US No. 2 | 0.02 | 490 c/bu |
-| 120-179 days | US No. 3 | 0.05 | 475 c/bu |
-| 240+ days | sample | 0.15 | 425 c/bu |
+**Priced by construction, unverified by artifact.** The gaps are real in the source; F1 can make the late-aged route look worse than intended (double aging) and F2 bounds what drying can recover.
 
-Plus the nightly physical shrink and loss ledger (`grainNightShrinkLoss`, `postMarketRealizedLoss`) that reduces quantity and NAV every Night. A storage-sensitive crop reaches the same steps at 40/80/160 days.
+## Evidence
 
-- **Early vs late-aged:** about 75 c/bu of grade haircut by day 240, plus shrink.
-- **Dried late:** drying resets the clock but, for an already-aged grade, `grainGradeAfterDrying` returns it unchanged (Stage 4), so the late-dried sale pays the same aged price minus drying fee and fuel. Drying is only a payoff if done before the grade falls (or on a `high moisture` lot).
-
-The gaps are real in the source; the exact seed-1 cents were not measured.
-
-## What works
-
-Aging has a real, monotone price cost and drying has a real cost, so timing is a real decision.
-
-## What is broken or missing
-
-The "dry late to recover" option in the prompt's hypothesis does not exist for aged grain (F-17-01); late drying is strictly worse than not drying.
-
-## Fix
-
-See F-17-01; then re-run the seed-1 comparison in a normal session where dispatcher probes are allowed.
+Source-verified: `engine/crop-quality.ts#advanceStoredCropQuality`,
+`engine/market-system.ts#ageStoredGrainGradesNight`,
+`engine/drying.ts#dryGrainLot`.

@@ -1,37 +1,32 @@
 # Stage 7 - Profit
 
-**Verdict: Uptime mechanics are source-supported; persona economics are not verifiable without an authorized run.**
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-Every uptime decision has a ledger consequence: automation capital and annual maintenance are debited to equipment/cash, generator fuel is debited to utilities/cash per carried outage night, repairs are debited when performed, and asset residuals stay on NAV (with a forced-liquidation haircut). Protected yield and avoided shrink are second-order and cannot be quantified from source alone.
+## Gates
 
-## Trace
-
-| Gate | Tool/action | Handler / engine | Evidence |
-| --- | --- | --- | --- |
-| Effective | capital cost | `buyAutomationAsset` equipment debit / cash credit (`automation-assets.ts:194-210`) | source-verified |
-| Effective | annual maintenance | `chargeAutomationAnnualMaintenance` called by `runNightAutomations` (`automation.ts:510`) | source-verified |
-| Effective | outage fuel cost | `advancePowerNight` utilities debit / cash credit (`power-system.ts:397-416`) | source-verified |
-| Effective | refuel cost | `refuel_generator` fuel expense / cash (`infrastructure.ts:786-800`) | source-verified |
-| Effective | protected operations | `powerAvailable` gates automation, herd work, security and diversified enterprises (`automation.ts:525-770`, `herd-work.ts:597`, `farm-security.ts:207`, `diversified-enterprises.ts:1095`) | source-verified |
-| Effective | avoided shrink | `failedStorageSpoilageFactor` (`market-system.ts:642`) | source-verified |
-| Settled | NAV includes automation residual, sensors and liabilities | `automationCapitalCents`, `sensorCapitalCents`, `assembleNav` (`scoring.ts:372-407`, `:848-1030`) | source-verified |
-| Durable | invariants across tick/year | `assertStateInvariants`, `assertInfrastructureState` | source-verified (existence) |
-| Reconcile | repeated outages vs no-backup control | structurally possible (outage bounded 30 nights, refuel path, fuel exhaustion alert); not measured | not re-probed |
-| Runtime | P&L for seed 42 | not executed | not re-probed |
+| Gate | Result |
+|---|---|
+| Effective | Partial (`M-39-1`) |
+| Observable/recoverable | Pass |
+| Settled/durable | Pass (source) |
+| Repeatable/economical | **Not established** - repeated outages and no-backup control not executed |
 
 ## Evidence matrix
 
-| Claim | Symbol | Class |
-| --- | --- | --- |
-| Backup keeps automation running while grid is down | `powerAvailable` (`power-system.ts:236-247`), gates in `automation.ts` | source-verified |
-| Fuel is the recurring outage cost | `generatorNightFuelLitres` + `fuelDeliveryCostCents` (`power-system.ts:349-361`, `:397-416`) | source-verified |
-| Assets have residual value and a haircut | `automationCapitalCents` (`scoring.ts:372`), `FORCED_LIQUIDATION_HAIRCUTS.automation = 0.6` (`:1085-1110`) | source-verified |
-| Power availability can haircut automation NAV | `powerContinuityCents` (`scoring.ts:717-723`), opt-in bucket | source-verified |
-| Profit for this persona is unestablished | no run | not re-probed |
+| Claim | Source symbol | Class |
+|---|---|---|
+| Both NAV bases returned | `src/farmbench/engine/scoring.ts#scoreFarmRun` | SV |
+| Power-continuity NAV bucket is opt-in and neutral by default | `src/farmbench/engine/run-config.ts#powerAvailabilityBucketEnabled`; `src/farmbench/engine/scoring.ts#ENVIRONMENTAL_QUALITY_PRODUCERS` | SV |
+| Reference year is unprofitable on all published seeds | `docs/reference/scripted-year-baseline.json` (via `lat.md/validity-evidence.md#Baselines`) | CA |
 
-## Gaps
+## Trace
 
-- Economic result: **not verifiable**. A no-backup control versus repeated-outage arm was not run. The readout drift (P-39-03) also makes fuel planning less trustworthy than the underlying burn model.
-- Neither seed 1 profitability nor generic reference profitability would establish this persona's viability.
+- Terminal reads: `get_nav_breakdown`, `get_power_status`.
+- Night: power, automation, scheduler, finance.
+- Persisted state: full `FarmState`.
+- NAV: holding/forced.
+- Bankruptcy: `#bankruptcyReason`.
 
-Setup: seed 42 recorded, `realism_v1`, default opening scenario, 365-day horizon. Runtime not re-probed.
+## Assessment
+
+Automation capital and effects are real, and outage fuel burn is real. Whether resilience pays for itself is unproven, especially since backup power is available without the intended transfer-switch purchase. No run was executed.

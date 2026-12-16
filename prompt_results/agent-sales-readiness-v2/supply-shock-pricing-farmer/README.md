@@ -1,29 +1,32 @@
-# Supply-shock-pricing farmer readiness
+# Supply-shock pricing — agent-readiness audit
 
-Lens: input-side supply shocks re-quote fuel and fertilizer while output-commodity shocks may be absent.
+Lens: input-side supply shocks re-quote fuel and fertilizer while
+output-commodity shocks may be absent. Persona: an AI agent running one
+fixed-seed 365-day season through the public tool surface (no live model
+provider).
 
-Fixed evidence setup (recorded, never executed): seed `42` (the prompt suggests `--seed 1`; `42` is kept for batch consistency), ruleset `realism_v1`, canonical standard opening, horizon 365 days. Runtime is **not re-probed**.
+**Verdict: READY-WITH-GAPS.** Input shocks are seeded from the catalog, applied
+to live input quotes and to rationing on the order path, and the supplier
+price-shock draw fires. The gap is structural: the catalog is input-only, so no
+shock ever re-quotes a crop sale; `supplyShockReadContext` says so explicitly
+(`salePriceEffect: 'none'`).
 
-## Overall verdict
+## Stage documents
 
-**Partially functional** (technical support).
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Input quote read reports active shocks and multipliers. |
+| 2 | Shock rolling | [02-shock-rolling.md](02-shock-rolling.md) | Annual lottery runs once per year from the live system. |
+| 3 | Shock record | [03-shock-record.md](03-shock-record.md) | Commodity-specific record with magnitude and duration. |
+| 4 | Price multiplier | [04-price-multiplier.md](04-price-multiplier.md) | Applied to inputs only; outputs never consult it. |
+| 5 | Rationing | [05-rationing.md](05-rationing.md) | Rationing caps order fill and stock-out. |
+| 6 | Input-market wiring | [06-input-market-wiring.md](06-input-market-wiring.md) | Supplier shock probability and size fire on the quote path. |
+| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | Caller prices are ignored on input orders and sales. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Shocked cost lands in cash; no output-shock artifact. |
 
-- **Technical support: Partially functional.** Seeded input shocks roll on a live system, persist as records with duration and magnitude, re-quote fuel and fertilizer in the input market and machinery diesel pricing, ration deliveries with real refunds, and are observable. But there are no output-commodity shocks, so the "sale value" half of the lens does not exist; record severity prices nothing; the persisted stock is never depleted; and the annual roll ignores the run start day.
-- **Economic result: Not verifiable from source alone.** No run was executed, so realized shock costs are unproven.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Files
+## Evidence labels
 
-- [stage-1-orientation.md](./stage-1-orientation.md)
-- [stage-2-shock-rolling.md](./stage-2-shock-rolling.md)
-- [stage-3-shock-record.md](./stage-3-shock-record.md)
-- [stage-4-price-multiplier.md](./stage-4-price-multiplier.md)
-- [stage-5-rationing.md](./stage-5-rationing.md)
-- [stage-6-input-market-wiring.md](./stage-6-input-market-wiring.md)
-- [stage-7-caller-price-rejection.md](./stage-7-caller-price-rejection.md)
-- [stage-8-settlement-and-evidence.md](./stage-8-settlement-and-evidence.md)
-- [findings-and-fixes.md](./findings-and-fixes.md)
-- [verification.md](./verification.md)
-
-## Finding summary
-
-Critical 0 / High 0 / Medium 3 (SS-1, SS-2, SS-3) / Low 4 (SS-4, SS-5, NEW-01, SS-6).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

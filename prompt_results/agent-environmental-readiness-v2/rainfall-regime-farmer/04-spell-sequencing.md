@@ -1,48 +1,34 @@
 # Stage 4 - Spell sequencing
 
-Coherent wet and dry runs without day-to-day whiplash; does the Markov
-structure hold in play?
+## What works (source-verified)
 
-## What works
+- Wet/dry persistence is the Markov chain in
+  `src/farmbench/engine/calibrated-weather.ts#WET_DRY_MARKOV` (MAM 0.26/0.48,
+  JJA 0.21/0.42, SON 0.18/0.39, DJF 0.15/0.35 for P(wet|wet)/P(wet|dry)),
+  applied per season through `wetProbability(season, previousDayWet, regime)`.
+- Streaks are materialised: `dailyWetStatesForSeed` carries
+  `wetStreakDays`/`dryStreakDays` per day, and `dailyWeather` republishes them
+  on `DailyWeather` (lines 498-504), so downstream systems can see spell length.
+- Multi-year whiplash is suppressed deterministically:
+  `coherentRegimeSequence` replaces a dry-wet-dry or wet-dry-wet triple with
+  `normal`, and `isWhiplashSequence` is the predicate. Climate regime selection
+  (`climateRegimeSequence`, `weatherYearFor`) feeds it.
 
-- The wet/dry chain is a two-state Markov process keyed by meteorological
-  season, with seeded uniforms from an isolated `weather` stream and a bounded
-  cache (`src/farmbench/engine/weather.ts:242-322`). `source-verified`.
-- Streak lengths and tomorrow's wet probability are tracked per day and
-  published in `DailyWeather` (`weather.ts:287-299`, `453-459`). The
-  observation's `forecastBand` labels today `wet`, `dry` (three or more dry
-  days) or `transition` (`observe-views.ts:1890-1900`). `source-verified`.
-- The climate regime multiplies the wet transition probability through
-  `WET_REGIME_PROBABILITY_MULTIPLIER` (dry 0.65, normal 1, wet 1.35)
-  (`calibrated-weather.ts:151-174`) and the regime sequence is whiplash
-  suppressed by `coherentRegimeSequence` (`calibrated-weather.ts:111-128`,
-  consumed at `weather.ts:1051-1074`). `source-verified`.
+## Caveats
 
-## Gaps
+- The Markov pairs are *provisional*: the table's own comment says the
+  P(wet|wet)/P(wet|dry) reading is flagged for source confirmation and would
+  invert under the dry-transition convention (source-verified comment,
+  lines 133-139). The stationary fraction helper
+  (`wetDayStationaryProbability`) inherits that ambiguity.
+- The regime multiplier is a flat wet-day probability scale, so a "wet" year is
+  more wet days rather than more intense storms; intensity stays Gamma-scaled to
+  the monthly normal. That is a modelling choice, not a bug, but it means
+  `get_climate`'s regime label over-promises "wet" intensity.
+- Spell fields are not exposed in the forecast rows (stage 2), so in play the
+  agent cannot see the sequence ahead, only the realized past.
 
-- **The Markov chain implies far more wet days than the anchor.** Stationary
-  wet fraction is `wetAfterDry / (wetAfterDry + 1 - wetAfterWet)`
-  (`calibrated-weather.ts:181-190`): MAM 0.393, JJA 0.532, SON 0.322, DJF 0.292,
-  a day-weighted mean of about 0.386, i.e. roughly 141 wet days per year
-  against `AMES_ANCHOR.wetDaysPerYear` = 101.8
-  (`calibrated-weather.ts:18-31`, `139-149`). The Gamma amount scale hides the
-  mismatch by making each wet day lighter, so annual total is preserved while
-  spell structure is not. `source-verified` arithmetic; runtime not re-probed.
-- The code itself flags that the wet/dry transition convention is
-  unconfirmed: the pairs may be `P(wet|wet) / P(wet|dry)` or inverted
-  (`calibrated-weather.ts:132-137`). If inverted, the stationary fraction
-  changes again (for MAM, 0.26/(0.26+0.52) = 0.333), so the wet-day count is
-  unresolved under either reading.
-- **Each year repeats the same chain for a seed.** `dailyWeather` keys the
-  draws by `(seed, day)` with no year index (`weather.ts:251-264`,
-  `388-390`), and `weatherYearFor` only uses the year index to resolve the
-  regime (`weather.ts:1680-1699`). Years in the same regime therefore have
-  identical wet/dry sequences and identical Gamma draws; a regime change only
-  moves the threshold and the amount multiplier. `source-verified`.
+## Verdict
 
-## Agent consequence
-
-Spells exist and are coherent, but their frequency is not the calibrated
-Ames frequency, and a multi-year run repeats the same spell pattern. An agent
-that learns "this seed's dry spell" in year one gets exactly the same pattern
-in year two.
+**Functional and coherent** across years; the Markov interpretation is an open
+provisional question rather than a wiring failure.

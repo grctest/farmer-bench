@@ -1,24 +1,9 @@
-# Gate 10 — Repeatable and economical (`corn`)
+# Gate 10 — Repeatable and economical (corn)
 
-Gate verdict: **Partial (not re-probed)**
+Verdict: **Partial / Not fully verified.**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Second season plant/harvest/store/sell |
-| Registration / availability | Same tools each year; stand clears on harvest (`crop-completion-harvest.ts:222-239`) |
-| Handler | Same handlers |
-| Engine mutation | History bounded to four seasons (`field-history.ts:23-35`); seedbank/compaction persistent |
-| Scheduler/Night caller | Same systems each year |
-| Persisted state / invariants | Invariants asserted per tick |
-| Observation / alert | Same |
-| Recovery action | Same |
-| Buyer / disposal gate | Same |
-| Ledger / NAV settlement | Same |
-| Source symbol | `run-config.ts`; `tick.ts#runTick` |
-| Evidence class | source-verified structure; runtime not re-probed |
+- Technical support: no harness fault was found by reading, but this audit did not run a second season, so the "no harness faults" claim is only source-supported, not runtime-probed. Guard paths reviewed (invalid order, missing input delivery `NEEDS_INPUT_DELIVERY`, duplicate completion) fail as rejections rather than throws per the dispatcher classification `src/farmbench/tools/tool-codes.ts#classifyToolError`.
+- Economic result: corn's catalog economics (220 bu/ac at 460¢/bu) support a positive-margin enterprise; continuous-corn penalty and rotation credit both move the margin. No full budget was computed and none is asserted.
+- Support cost (owner hours, machinery wear, fuel) is tracked separately from enterprise revenue in the ledger, so a technical pass is not reported as economic success.
 
-## Assessment
-
-Nothing in the source structure prevents a second corn season: harvest clears the stand and the
-field can be replanted. Whether a full 365-day run reaches a terminal state without harness faults is
-a runtime property and was **not re-probed** under the fixed-seed brief.
+Evidence: source-derived; runtime not re-probed.

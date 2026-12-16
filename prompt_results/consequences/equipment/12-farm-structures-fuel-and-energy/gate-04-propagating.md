@@ -1,27 +1,16 @@
 # Gate 4 - Propagating
 
-Real callers reach stored contents, livestock, covered machines, automation,
-water, energy, neighbours and shared capacity.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | failed barn, failed bin, outage with automation, fuel leak |
+| Engine | `barnCapacityLossHead` (`FAILED_BARN_CAPACITY_LOSS_HEAD`); `failedStorageSpoilageFactor`; `power-system.ts#powerAvailable` -> automation pause list `automation-assets.ts#pausedAutomationAssetsForState`; `fuel-pricing.ts#fuelLotOutletGate`. |
+| Spread path | shelter loss -> livestock; failed bin -> stored grain; outage -> milking/cooling/irrigation automation; fuel contamination -> machines and workers |
+| Persistence | failure flags, outage days, contamination |
+| Observation | alerts |
+| Recovery | repair, refuel, generator |
+| Buyer/disposal gate | stored product grade |
+| Ledger/NAV | repair and lost product |
+| Exact source symbol | `infrastructure-assets.ts#barnCapacityLossHead`; `power-system.ts#powerAvailable` |
+| Evidence class | source-verified |
 
-## Verified propagation (source-verified)
-
-- **Structure -> contents:** failed bin/silo raises lot spoilage (`market-system.ts`
-  and storage paths consume `failedStorageSpoilageFactor`), downgrading grain.
-- **Structure -> livestock:** failed barn removes head capacity; failed housing
-  refuses moves.
-- **Shed -> machines:** `layUpCoverActive` and `SHED_SQ_FT_PER_IMPLEMENT` gate
-  covered lay-up; a lost shed exposes machines to cold/storm loss.
-- **Power -> automation/irrigation/cooling/milking:** `powerAvailable` gates
-  dependent systems; `POWER_LOAD_SHEDDING_MODE` sheds loads; a dairy tank cooler
-  warms without power.
-- **Water system -> crops/livestock:** `waterSystemStatus` and freeze state.
-- **Fence -> livestock:** failed enclosure feeds predation risk.
-- **Energy sites -> NAV/export:** metered export settles through
-  `settlePowerExport` with a grid-up requirement.
-- **Neighbours:** spills/runoff and storage explosion liability.
-
-## Verdict
-
-Propagation is real across structures, contents, livestock, machines, power and
-water. Protected cultivation's benefit does not propagate its structure damage
-(F1).
+**Verdict: PASS.**

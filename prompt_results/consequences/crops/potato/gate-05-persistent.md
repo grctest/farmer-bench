@@ -1,19 +1,13 @@
 # Gate 5 — Persistent (potato)
 
-Verdict: **Not verified (year boundary not re-probed).**
+Verdict: **Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Year rollover. |
-| Handler | `assertStateInvariants`. |
-| Engine mutation | Rotation pressure, cure/cellar state, sample lots, plow obligation persist. |
-| Scheduler/Night caller | `runTick`. |
-| Persisted state | `fieldHistory`, lots, receivables. |
-| Observation/alert | n/a. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | Receivables. |
-| Source symbol | `assertStateInvariants`. |
-| Evidence class | source structure only. |
+Survives:
+- The `cropStand` survives Day-365 rollover (clock-only rollover; no `cropStand` clearing) and blocks replanting unless failed (`src/farmbench/tools/registry-work-order-planting.ts:793`).
+- The next-season plow obligation persists as `potato_plow_due` in field history and gates a paused follower plant (`src/farmbench/engine/field-history.ts:785`; `src/farmbench/engine/scheduler/carry-over.ts#plowObligationResumeDecision`).
+- Rotation pressure, cure/cellar state, sample lots and receivables persist.
 
-No silent reset found in the code read; the 365/730-day replay was not executed.
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`field-history.ts:689`) has no `potato` entry; an unharvested potato year writes no unharvested marker (the plow marker applies to a harvested season).
+
+Evidence: source-verified.

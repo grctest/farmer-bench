@@ -1,22 +1,27 @@
 # Stage 2 - Contracting
 
-Signing a specialty programme contract and filing its required documents, kept separate from the forward-contract family. Evidence **source-verified**; runtime not re-probed.
+Verdict: **Fully functional** for signing/filing; one exported deadline helper is dead (F25-01).
 
-## Evidence matrix
+Goal: `sign_specialty_contract` creates the programme contract and delivery schedule; `file_specialty_document` files only published document ids; the separate forward family stays separate; duplicates, slot/day validation, missing-document recovery and contract visibility work.
 
-| Gate | Detail | Source symbol | Evidence | Verdict |
-| --- | --- | --- | --- | --- |
-| Exposed | `sign_specialty_contract` (order 31.5) and `file_specialty_document` (31.6) registered once; `sign_marketing_contract` is a separate markets entry | `src/farmbench/tools/registry/markets-specialty.ts:372,560`; `src/farmbench/tools/registry/markets.ts:425` | source-verified | Pass |
-| Reachable | Unknown programme returns `UNKNOWN_PROGRAMME` with `get_specialty_terms` as enabling tool; a caller programme id that contradicts a persisted state identity is echoed in `ignoredArgs` | `markets-specialty.ts:393-412,545-551` | source-verified | Pass |
-| Delivery slot/day | Slot must match `^[A-Za-z0-9_-]{1,32}$` and, when the programme publishes slots, be one of them; delivery day must be 1..365 (default from terms), with year rollover when the day has passed | `markets-specialty.ts:414-467` | source-verified | Pass |
-| Duplicate signing | Re-signing the same programme returns the existing signed contract with `alreadySigned: true` and no second record; the contract collection is capped (`RECORD_CAP_EXCEEDED`) | `markets-specialty.ts:468-490` | source-verified | Pass |
-| Contract record | Persists id `SPEC-<year>-<day>-<programme>-<n>`, premium, tolerance, unit, documents, settled lot ids, optional committed quantity and recurring flag; schedules `SPEC-DELIVERY-<id>` | `markets-specialty.ts:492-536` | source-verified | Pass |
-| Documents | `file_specialty_document` requires a signed contract, accepts only ids in the programme's published document list (else `VALIDATION_ERROR` listing accepted ids), and is idempotent for duplicates | `markets-specialty.ts:565-618` | source-verified | Pass |
-| Missing-document recovery | Settlement against a contract with missing documents returns `MISSING_DOCUMENT` with the missing list and `file_specialty_document` as enabling tool | `markets-specialty.ts:1022-1038` | source-verified | Pass |
-| Visibility | `get_specialty_terms` and observation-shaped contract reads expose the signed contract; delivery appears in `namedDeadlines` | `markets-specialty.ts:765`; `src/farmbench/engine/observe-alerts.ts:577-593` | source-verified | Pass |
-| Rejections | Non-destructive codes (`UNKNOWN_PROGRAMME`, `VALIDATION_ERROR`, `RECORD_CAP_EXCEEDED`) with unchanged state | `markets-specialty.ts:397-490` | source-verified | Pass |
+## Trace
 
-## Notes
+| Element | Evidence | Class |
+|---|---|---|
+| Sign tool | `sign_specialty_contract` (`src/farmbench/tools/registry/markets-specialty.ts:372`), `M/A/E` | source-verified |
+| File tool | `file_specialty_document` (`:560`), `M/A/E`, published ids only | source-verified |
+| Forward family | `sign_marketing_contract` (`src/farmbench/engine/marketing-contracts.ts#signForwardContract`) is a separate tool and does not satisfy specialty identity gates | source-verified |
+| Identity gates | `specialtyIdentityGates` (`src/farmbench/engine/specialty-contracts.ts:1190`) | source-verified |
+| Document evidence | `cleanoutEvidenceStatus` (`:265`), `cleanoutComplete` (`:280`) - an unevidenced 0/0 log is `no_evidence` | source-verified |
+| Audit | `stewardshipAudit` (`:396`) with saved-trait fine | source-verified |
+| Deadlines | `namedDeadlines` surfaces `specialty:delivery:<id>` with `settle_specialty_contract` (F25-01 deadline gap resolved); the exported `specialtyContractDeadlines` (`markets-specialty.ts:102`) still has no caller | source-verified |
 
-- The specialty family is distinct from forwards: identity gates are programme-based, while forwards use `sign_marketing_contract`/`settleDueForwardContracts` (source-verified).
-- Duplicate signing is idempotent by programme, not by caller-supplied id (source-verified).
+## Gate Results
+
+- Exposed/reachable/executed: pass - both tools registered once with closed document ids.
+- Effective: pass - identity gates are state-derived.
+- Observable: pass on named deadlines; one redundant helper remains uncalled.
+- Settled/durable: pass - contract persisted and validated.
+- Repeatable: pass - duplicate signing refused.
+
+Finding: F25-01 (Medium, narrowed to the dead helper).

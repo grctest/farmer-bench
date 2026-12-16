@@ -1,38 +1,18 @@
-# Stage 8 - Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-Does a fixed-seed 365-day year show the value actually landing in cash,
-receivables, NAV or buyer standing, or is the mechanic cosmetic?
+Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or
+buyer standing, or is the mechanic cosmetic?
 
-Runtime status: **not re-probed** (see `07-probe.md`, `verification.md`).
+## What works
 
-## What the source shows
+- **source-verified** A sold auction posts cash and removes herd head/book value in the same call (`registry-livestock-depth.ts:433-500`), so cash and NAV (herd down, cash up) move in-season.
+- **source-verified** The settlement breakdown (commission, shrink, yardage, spread) is published so the fees are auditable.
+- **committed-artifact** `lat.md/livestock.md#Dairy and processing` and `lat.md/livestock-systems.md#Movement, processing, and reportables` document the ring bid spread, commission and yardage.
 
-- Cash: a successful auction posts `cash` debit for `netCents` and
-  `livestock_sales` credit plus book-value entries
-  (`src/farmbench/tools/livestock/registry-livestock-depth.ts:461-480`), then
-  re-derives `finance.cashCents`.
-- Herd/NAV: `removeHeadAndValue` removes head and value
-  (`registry-livestock-depth.ts:438-448`); the herd is dropped at zero head.
-- Receivables: none - the auction is cash at the ring.
-- Buyer standing: a sale movement carries `counterpartyId`
-  (`registry-livestock-depth.ts:445`), but no reputation/standing write occurs.
+## What is missing for an evidence claim
 
-## What is broken or missing
+- **source-verified** No runtime probe was run in this session; the reserve-met/failed comparison is inferred from code.
+- **source-verified** Buyer standing is untouched (synthetic bidder ids), so the "standing" leg of the value flow is absent.
+- **source-verified** The reserve-failed path moves nothing, so the unsold-loss mechanic is not implemented.
 
-- **No buyer-standing effect** even though the sale is to a named buyer; the
-  `recordBuyerSale` seam used by other outlets is absent.
-- **No settlement receipt id.** The response has the settlement breakdown
-  (`:482-510`) but no ledger entry id, so a later reconciliation must search
-  the ledger by memo.
-- **A reserve failure has no evidence trail at all** (no notice, no ledger, no
-  movement), so a season's unsold auctions are invisible in the record.
-- **The transport multiplier discounts proceeds without a posted freight
-  cost**, so the welfare-to-cash mapping is not a complete P&L.
-
-## How to fix
-
-1. Record the auction sale in the buyer reputation authority and return the
-   standing delta.
-2. Return ledger entry ids for the sale posting.
-3. Record unsold attempts as movements/notices with their loss.
-4. Model freight as a cost or document the multiplier as a net-price term.
+Verdict: the sold path is real; the unsold path is a no-op.

@@ -6,6 +6,39 @@
 
 Partially supported - the Crop desk already carries stress and risk chips, stand and replant, rotation history, harvest readiness with labelled moisture, bins, alert-based loss explanations, a variety table and a labelled sale estimate, but the planting-window card, stage ribbon, tassel-stress card, harvest-window card and bin heat/aeration controls that carry the prompt's causal story are missing, and several published readings are unread.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/01-corn.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 241 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| A late planting shows frost risk and the date factor before commit | gap holds | gap: C-02/C-05 - the plant form has no date control at all: no frost band and no date factor before commit; the calibrated window prices late tiers at 0.5%/day (131-140) and 1.5%/day (141+) but early planting is unpriced, and the tiers are only counted on the Needs-you board [assertion: Error: expect(locator).toBeVisible() failed] |
+| Water and N stress at tassel are visible before yield is lost | gap holds | gap: there is no R1/tassel card, no Ky diagnostic and no 30 °C heat note; water and N are generic field chips, not flowering-stage stress. The engine already carries Ky 1.3 overall and 1.5 at VT_R1 (verification #9) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A wet lot shows moisture, heat and spoilage before the sale, not only after | gap holds | gap: C-01 - the bin strip shows no mycotoxin risk index and no spoilage to date, has no heat trend, and offers no Dry or Aerate controls; a missing moisture renders nothing instead of "not measured", and unharvested carryover is never priced [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every outlet consumes the same grade, moisture and mycotoxin truth | gap holds | gap: the grain sale gate has no mycotoxin row and no per-outlet view; contract, PHI, traceability, moisture, sample grade and buyer test are built engine-side but not shown together, even though settledLotPriceCents is the one pricing authority (verification #12) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A recovery is charged once and leaves residual damage on the record | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('AMENDMENTS') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('AMENDMENTS') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-004/consequences-crops-01-corn-4856e-idual-damage-on-the-record-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-004/consequences-crops-01-corn-4856e-idual-damage-on-the-record-/error-context.md) |
+| Weed seedbank, compaction and the continuous-corn penalty survive the year boundary | gap holds | gap: C-01/C-04 - rotation history is current-run only; the weed seedbank is a hidden raw value, unharvested corn never carries over into the fitness of the next crop, and the continuous-corn penalty (5/10/15% at 2/3/4+ seasons) can be dodged by not harvesting [assertion: Error: expect(locator).toBeVisible() failed] |
+| Hybrid, field, header, lot and outlet are pickers; no seed SKU, lot id or outlet id is… | gap holds | gap: no hybrid picker exists - variety is a free-text input, and machine options print raw ids like (planter_8row); seed lots on the desk are labelled by SKU (seed-corn) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Plant date is bounded to the window with the optimum marked and the date factor shown… | gap holds | gap: C-02 - the plant form has no date field, so there is no bounded date, no Apr 25-May 20 optimum marker and no date factor; the window only appears in the season wizard and the harvest window (Sep 20-Nov 10) is a warning rather than a gate [assertion: Error: expect(locator).toBeVisible() failed] |
+| Drying target moisture is bounded and defaults to the safe-storage line; the drying… | gap holds | gap: there is no drying control and no drying receipt - bins have no Dry action, target-moisture default or shrink line; the delay penalty after maturity (0.3%/day plus the shatter curve, verification #5) is also unshown [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sale preview shows bushels, price, moisture discount, dockage and cash after;… | gap holds | gap: the Crops desk has no sale preview with bushels, price, moisture discount, dockage and cash after, and no settled stamp exists anywhere; the estimate ladder is shown without the settlement that replaces it [assertion: Error: expect(locator).toBeVisible() failed] |
+| The field page and bin table at 360 px have no horizontal overflow; axe is… | gap holds | gap: there is no corn sale dialog on the Crops desk to open; only the generic plant form exists [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A recovery is charged once and leaves residual damage on the record` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('AMENDMENTS') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('AMENDMENTS') resolved to 2 elements:.
+
+
+
+### Notes
+
+- The recovery test failed before its gap marker: the `AMENDMENTS` region is absent from the farm office dialog.
+- `A recovery is charged once and leaves residual damage on the record`: the `AMENDMENTS` text locator hits a strict mode violation with 2 matches - a paragraph `Nutrients, amendments, seed, and spray labels rep…` and the heading `Amendments` (`getByRole('heading', { name: 'Amendments' })`).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline: field id, stand GDD and stage, plant date against the Apr 25-May 20 optimum, soil moisture, compaction, weed seedbank, N sufficiency, seed and fertiliser stock, queued work and opening NAV in one place.

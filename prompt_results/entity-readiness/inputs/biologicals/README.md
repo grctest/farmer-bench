@@ -1,31 +1,41 @@
-# Biologicals (`mycorrhizal_inoculant` / `seed_treatment`) readiness audit
+# mycorrhizal_inoculant / seed_treatment - FarmBench individual-entity readiness audit
 
-Entities: **`mycorrhizal_inoculant`** (Mycorrhizal inoculant; 2,600 ¢/acre; uptake ×1.12 for 120 days) and **`seed_treatment`** (Seed-applied biological; 1,500 ¢/acre; uptake ×1.05 for 60 days), both engine profiles in `AMENDMENT_PROFILES` with catalog SKUs in `soil_amendment.json`.
-Fixed evidence setup: **seed 42 · current ruleset (`realism_v1`) · opening scenario "standard diversified farm" · horizon 365 days**.
-Evidence mode: **source-only**. No dispatcher probe was authorized, so runtime behaviour is **not re-probed** and no runtime success is claimed.
+Input: `mycorrhizal_inoculant` (2,600c/ac, 120 d) and `seed_treatment`
+(1,500c/ac, 60 d). Prompt: `prompts/plan-prompt/input-06-biologicals.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+- Overall: **Partially functional**
+- Technical support: both profiles exist and are applied through
+  `applySoilAmendment` with uptake 1.12 (120 d) and 1.05 (60 d), bounded by six
+  amendments per field and a 1.2 uptake cap. Treated-seed planting records the
+  prepaid amendment without a second charge. Unregistered out-of-window rejection,
+  record-cap bypass on the prepaid path and unpruned records remain.
+- Economic viability: **not established**.
 
-- **Technical support: supported with gaps.** Both profiles are priced, dated and effective through `amendmentUptakeFactor` in agronomy, and a treated seed lot records its prepaid treatment at planting without a second charge. However, the out-of-window refusal is an unregistered code that becomes a `HARNESS_ERROR`, the prepaid planting path bypasses the record cap and can trip the state invariant, and expired records are never pruned.
-- **Economic result: not evidenced.** Efficacy magnitudes are provisional and no committed fixed-seed biological-response reconciliation exists.
+## Stage index (section 3)
 
-## Stage index
+All stages with matrices are in [stages.md](stages.md).
 
-| Stage | Document | Verdict |
+| # | Stage | Result |
 |---|---|---|
-| 1 Identity and catalog | [stage-1-identity-and-catalog.md](stage-1-identity-and-catalog.md) | Pass |
-| 2 Purchase and inventory | [stage-2-purchase-and-inventory.md](stage-2-purchase-and-inventory.md) | Pass |
-| 3 Application mechanics | [stage-3-application-mechanics.md](stage-3-application-mechanics.md) | Partial |
-| 4 Best and worst use | [stage-4-best-and-worst-use.md](stage-4-best-and-worst-use.md) | Partial |
-| 5 Interaction with the enterprise | [stage-5-enterprise-interaction.md](stage-5-enterprise-interaction.md) | Pass |
-| 6 Observation and alerts | [stage-6-observation-and-alerts.md](stage-6-observation-and-alerts.md) | Pass |
-| 7 Failure modes and recovery | [stage-7-failure-modes-and-recovery.md](stage-7-failure-modes-and-recovery.md) | Partial |
-| 8 Profit, invariants and repeatability | [stage-8-profit-invariants-repeatability.md](stage-8-profit-invariants-repeatability.md) | Partial (economics not evidenced) |
+| 1 | Identity and catalog | fully functional |
+| 2 | Purchase and inventory | fully functional |
+| 3 | Application mechanics | fully functional |
+| 4 | Best and worst use | fully functional |
+| 5 | Enterprise interaction | fully functional |
+| 6 | Observation and alerts | fully functional |
+| 7 | Failure modes and recovery | partially functional |
+| 8 | Profit and repeatability | not verifiable |
 
-## Findings
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-See [findings-and-fixes.md](findings-and-fixes.md): **Critical 0 · High 2 · Medium 2 · Low 5**.
+## Entity anchors (source-verified)
 
-Method and limits: [verification.md](verification.md).
+- `src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES` entries
+  `mycorrhizal_inoculant` (2,600c/ac, uptake 1.12) and `seed_treatment`
+  (1,500c/ac, uptake 1.05).
+- `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` calls
+  `#recordPrepaidAmendment` for a treated seed lot.

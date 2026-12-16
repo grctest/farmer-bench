@@ -1,71 +1,76 @@
-# Findings and fixes - flower cutter
+# Findings and fixes - The flower cutter (flower_cutter)
 
-Fresh source audit. Ids are this run's. Severity per the prompt rubric. The
-prompt's opening premise "no flower_cutter entry exists" is stale: the catalog
-entry exists (stage 1), and the remaining defects are below.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## FC-H1 - High - `cut_flowers` is an advertised work-order operation with no crop-scope gate and no settlement
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| FC-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| FC-CUT-SETTLEMENT | High | Historical, not re-verified | `cut_flowers` is an advertised work-order operation with no crop-scope gate and no settlement |
+| FC-CREW-SPECIALTY | Medium | Historical, not re-verified | The settled flower operation requires the generic machine-operator specialty |
+| FC-COOLER-ADVISORY | Medium | Historical, not re-verified | Cooler capacity is advisory for cut acceptance |
 
-- Evidence: `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS`
-  includes `cut_flowers` (line 93) and
-  `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` maps it to
-  `flower_cutter` (line 267), and
-  `src/farmbench/engine/scheduler/capacity.ts#HAND_HARVEST_LABOUR` prices cut
-  flowers. But `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
-  has no `cut_flowers` branch (it returns the state) and
-  `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
-  treats only mow/rake/terminate/harvest as crop-scoped, so a `cut_flowers`
-  order on any crop completes with no lot, grade, labour or crop-scope refusal.
-- Impact: an agent that follows the published operation list books a cut that
-  silently does nothing (or wastes machine hours), and the flower-cutting
-  specialty is attached to that dead operation.
-- Fix: route `cut_flowers` through the flower harvest settlement in
-  `crop-completion.ts` (same cooler, labour and lot path) or remove it from
-  `WORK_ORDER_OPERATIONS`/`SPECIALTY_FOR_OPERATION` and map flower cutting to
-  `harvest`; add it to `cropScopedOperation`.
-- Regression (positive): a `cut_flowers` order on a bloom-window `cut_flowers`
-  stand books a bunch lot and a cut-labour posting.
-- Regression (negative): the same order on corn is refused with
-  `CROP_SCOPE_MISMATCH` and no lot is created.
+## FC-USED-NAV - Used purchase mints NAV far below its price
 
-## FC-M1 - Medium - Cooler capacity is advisory; a cut can exceed bunch capacity
+**Severity:** Medium  
+**Status:** Open
 
-- Evidence: `src/farmbench/engine/crop-completion.ts` uses
-  `flowerCoolingGate` (existence/serviceability) at line 1442, while
-  `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` is
-  consumed only by `src/farmbench/engine/observe-alerts.ts` (line 2469).
-- Impact: harvest accepts bunches beyond the cooler's remaining capacity; the
-  capacity warning never blocks.
-- Fix: call `flowerCoolerCapacityGate(state, bunches)` before booking the lot in
-  `crop-completion.ts` and queue with `COOLER_FULL` and the selling/expanding
-  enabling tool.
-- Regression (positive): a cut within remaining capacity books normally.
-- Regression (negative): a cut above remaining capacity queues with
-  `COOLER_FULL`, stand intact, no lot.
+**Claim.** A used unit costs 450000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 850000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 184875c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-## FC-M2 - Medium - The settled flower operation requires the generic machine-operator specialty
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-- Evidence: the real cut settles on `harvest` (`applyCropWorkOrderCompletion`),
-  and `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION.harvest = 'machine_operator'`;
-  `flower_cutter` is mapped only to the unsettled `cut_flowers` operation
-  (`src/farmbench/engine/workforce.ts#WORKER_SPECIALTIES`).
-- Impact: a crew without the flower-cutting specialty can perform the cut, and
-  a flower-cutting specialist gets no qualification credit for it.
-- Fix: resolve specialty per operation *and crop* (harvest of a flower crop ->
-  `flower_cutter`), or route the settled cut through `cut_flowers`.
-- Regression (positive): a flower harvest with a `flower_cutter` specialist is
-  accepted and posts labour.
-- Regression (negative): a flower harvest with no flower-qualified hand is
-  refused with `train_worker`/`hire_worker` guidance.
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-## FC-L1 - Low - A mower-kind cutter is stamped with combine calibration at purchase
+**Regression scenarios.**
 
-- Evidence: `src/farmbench/tools/registry/machinery.ts#deliveredCalibrationDays`
-  maps capability `harvest` to kind `combine` regardless of `machine.kind`;
-  `flower_cutter` has `kind: mower` and `capabilities: [harvest, cut_flowers]`.
-- Impact: `calibrationDays.combine` is stamped on a mower, so the combine
-  calibration interval/consequence applies instead of the mower one.
-- Fix: derive the calibration kind from the catalog `kind` (mower -> mower)
-  before the capability fallback.
-- Regression (positive): a flower cutter is stamped `calibrationDays.mower`.
-- Regression (negative): a combine is still stamped `calibrationDays.combine`.
+- Positive: Buying a used unit at 450000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
+
+## FC-CUT-SETTLEMENT - `cut_flowers` is an advertised work-order operation with no crop-scope gate and no settlement
+
+**Severity:** High  
+**Status:** Historical, not re-verified
+
+**Claim.** The operation is advertised on the catalog row but does not settle a cut through the crop completion path the way harvest does, so an agent can book it without a graded stem lot.
+
+**Evidence.** Prompt note records FC-H1 as High; operations are `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` and completion is `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS`
+
+**Regression scenarios.**
+
+- Positive: A `cut_flowers` order settles the same persisted cut counter, bunch lot and grade as the whole-field flower harvest path.
+- Negative: A cut on an out-of-scope crop is refused at activation with the scope code.
+
+## FC-CREW-SPECIALTY - The settled flower operation requires the generic machine-operator specialty
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** The operation's specialty mapping resolves to the generic machine operator rather than a flower-cutting crew role, so the crew binding is weaker than the prompt claims.
+
+**Evidence.** Prompt note records FC-M2; mapping is `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION`
+
+**Regression scenarios.**
+
+- Positive: A hand without the cutting qualification cannot bind a flower cut, while a qualified cutter can.
+- Negative: A non-flower harvest still accepts a machine operator.
+
+## FC-COOLER-ADVISORY - Cooler capacity is advisory for cut acceptance
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** The cooler-full check does not hard-block a cut, so bunches can be cut with nowhere to hold them and lose vase life.
+
+**Evidence.** Prompt note records FC-M1; capacity is `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` reached through `holdFlowers`. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry/storage.ts#holdFlowers`
+
+**Regression scenarios.**
+
+- Positive: A full cooler blocks the cut with the cooler-enabling tool, and the bunches are not minted.
+- Negative: A cooler with room accepts the cut unchanged.
+
+Back to the [pack index](README.md).

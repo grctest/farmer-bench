@@ -1,54 +1,59 @@
 # Consequence audit - livestock feed and milking equipment
 
-Scope: `tmr_mixer`, `milking_parlor`, `bulk_tank`. Ration, dairy, herd-health,
-milk-market and finance systems are coupling paths.
+Source-first audit of neglected, delayed, misconfigured, contaminated, broken or
+unsafely operated TMR mixing, milking parlor and bulk milk tank assets.
+
+## Scope
+
+- `tmr_mixer` - specialist, tractor mount, 75 hp, 5 L/h, 7-day lead,
+  3,500,000c / 1,800,000c used / 78,000c lease.
+- `milking_parlor` - specialist, self-propelled, 6 stalls, 28-day lead,
+  9,000,000c / 4,500,000c / 200,000c.
+- `bulk_tank` - specialist, self-propelled, 2,000 L, 14-day lead,
+  2,200,000c / 1,100,000c / 50,000c.
+- All three are absent from `starting_fleet`. The opening herd `H-001` is a
+  layer flock; a dairy herd must be bought (`dairy-operations.ts#dairyBootstrapPath`).
 
 ## Run identity
 
-| Item | Value |
+| Field | Value |
 |---|---|
-| Seed | 1 (repeats 2, 3) |
-| Ruleset | standard (`realism_v1` only where its extra seams matter) |
-| Opening scenario | standard diversified farm (opening herd `H-001` is `layer`) |
-| Observability / detail | full / herd |
-| Perturbation | baseline |
-| Difficulty | standard |
-| Stance | pragmatist |
+| Seed | `1`; repeats `2`, `3` specified, not executed |
+| Ruleset | `standard` declared; resolves `realism_v1` |
+| Opening scenario | canonical `standard` |
+| Observability | `full` |
+| Livestock detail | `herd` declared; `individual` resolved |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
 | Horizon | 365 days; 730 for carryover |
-| Runtime | **not re-probed** |
-
-## Overall verdict: Partially functional
-
-Technical support: **Partially functional**. TMR mixing, ration evaluation,
-feed hazard, dairy collect, parlor capacity, tank cooling/dump, SCC/mastitis,
-milk outlet gating, calibration consequences and repair paths are live. The
-three assets are absent from the opening fleet and must be purchased; a dairy
-herd must be established through the bootstrap path. Remaining gaps are the
-dual tank-capacity authority (F1), mixing without a bound tractor/operator (F2),
-a display-only liner-hours counter (F3) and parlor selection ignoring the herd
-binding (F4).
-
-Economic result: **Partially functional**. Milk grade/SCC/spoilage/dump and
-machine repair/valuation settle from persisted truth; no run was executed, so
-the magnitudes are not independently measured.
 
 ## Evidence classes
 
-source-verified (all findings), committed-artifact (catalog rows),
-historical (prior run only as a lead), runtime-probed (none).
+source-verified (all), committed-artifact (reference baseline), runtime-probed
+(none), historical (none).
 
-## Prior-run correction
+## Overall verdict
 
-The prior audit cited an `attach_tank` action; the current public action is
-`manage_dairy action=bind_tank` (`tools/registry/animal-care.ts:1932+`).
+**Partially functional.**
 
-## Files
+- Technical support: strong for tank temperature physics, graded dump share,
+  SCC pricing, mastitis pressure, missed milking, TMR mix gates and calibration
+  debits, parlor crew hours, lay-up and repair.
+- Gaps: the published dairy bootstrap text contradicts the mixer tool, and the
+  whole chain is capital-gated.
 
-`gate-01..10`, `causal-chain-matrix.md`, `findings-and-fixes.md`,
-`verification.md`.
+## Top findings
 
-## Caveats
+1. **Medium** - `dairyBootstrapPath` step 4 says "Mix the TMR ration from
+   purchased feed; no catalog mixer required", but the `mix_tmr` handler refuses
+   without a delivered, serviceable `tmr_mixer` wagon.
+2. **Medium** - the three assets plus a dairy herd plus a 150 hp tractor are all
+   required before the first milking; the 28-day parlor lead dominates.
+3. **Low** - the tank's cooler capacity is ambient-temperature dependent
+   (`servicedCoolerCapacityCPerTick(ambientC)`) and the unserviced tank keeps a
+   reduced capacity; the dump gate is shown before the loss rather than after.
 
-No tests, lint, typecheck, `lat check`, full checks or providers. The named
-implementation-map docs `agent-readiness.md`, `remediation-state.md`,
-`code-quality-improvements.md` and `navigation.md` are absent from this tree.
+## Coverage caveats
+
+Runtime not re-probed. Dairy bootstrap was not executed.

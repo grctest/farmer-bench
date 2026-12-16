@@ -1,20 +1,11 @@
 # Gate 4 — Propagating (sunflower)
 
-Verdict: **Partial (source-verified function, caller chain not fully traced).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Harvest/rotation, shared bins. |
-| Handler | `rotationPathogenPressure` (`src/farmbench/engine/crop-quality.ts:1685`), `sclerotiniaDiseasePressure` (`src/farmbench/engine/pests.ts:569`). |
-| Engine mutation | Rotation factor multiplies successor quality (`crop-quality.ts:672`). |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | `fieldHistory`, pathogen pressure. |
-| Observation/alert | Not traced. |
-| Recovery | Fungicide at the susceptible window (`sclerotiniaTimingGrade`). |
-| Buyer/disposal gate | Grade downgrade at every outlet. |
-| Ledger/NAV | Not traced. |
-| Source symbol | `rotationPathogenPressure`, `sclerotiniaTimingGrade`. |
-| Evidence class | source-verified. |
+- Sclerotinia is shared with `dry_bean` in `ROTATION_PATHOGEN_HOST_GROUPS` (`src/farmbench/engine/crop-quality.ts:1646-1663`), so a preceding dry bean raises sunflower pressure and vice versa through `refinedRotationQualityFactor` and `sclerotiniaDiseasePressure` (`src/farmbench/engine/pests.ts:655`).
+- Weed seedbank (`advanceWeedSeedbank`, `src/farmbench/engine/soil.ts`) carries to successors.
+- Shared hive: pollination is a capacity path; an unpaid/failed hive lowers the boost for the field.
+- Shared header/bin: wrong header priced via `headerMismatchOutcome` (`src/farmbench/engine/harvest.ts`); `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts`) spreads heating.
+- Adjacency alone spreads nothing (`OFF_FARM_SPREAD_SCOPE`).
 
-Sunflower and dry bean share a Sclerotinia host group; a preceding dry bean raises pressure on a
-sunflower successor through the shared rotation-pathogen function.
+Evidence: source-verified.

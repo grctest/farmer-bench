@@ -1,57 +1,54 @@
-# Consequence audit — swine
+# Consequence audit - swine (`swine`; aliases `swine_finish`, `pig`, `hog`)
 
-Scope: the catalog `swine` herd (aliases `swine_finish`, `pig`, `hog`; confinement;
-feeds `cattle-grain`/`soy-meal`/`fodder-roots`/`mineral-mix`; products
-`pork`/`piglet`/`manure`; purchase age 180 d; 0–100 head, 0–8 sows), its sow/piglet cohort,
-manure outputs and strictly coupled pens, water, workers, processors and neighbours.
+Source-first refresh of the swine consequence chain: pen density / water / ration failure ->
+disease and mortality debt -> manure and compliance exposure -> condemned or downgraded pigs ->
+processing refusal and persistent herd state.
+
+## Scope
+
+- Enterprise: catalog species `swine` (aliases are label variants only) - confinement housing,
+  feeds `cattle-grain`/`soy-meal`/`fodder-roots`/`mineral-mix`, products `pork`, `piglet`,
+  `manure`, purchase age 180 days, cap 100 head (0-8 sows).
+- Coupled systems: pens, water, manure facilities (`facility_swine_finisher_small`,
+  `_commercial`, `facility_swine_nursery_standard`), MMP compliance, processors.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | `1` (repeat seeds `2`, `3`) |
-| Ruleset | `standard` |
-| Opening scenario | standard diversified farm opening |
-| Observability / livestock detail | `full` / `herd` |
+| Seed | `1`; repeats `2`/`3` specified, not executed |
+| Ruleset | `standard` (prompt default). Source note: `resolveRunConfig` resolves `realism_v1` |
+| Opening scenario | canonical; only `H-001` layer seeded, so swine are bought |
+| Observability / detail | `full` / `herd` |
 | Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days (`730` for persistent herd/carcass state) |
-| Runtime | **not re-probed** (source-only audit; no dispatcher probe authorized) |
+| Horizon | 365 (finishing cycle); 730 for persistent herd/carcass state |
+
+No runtime probe was authorized.
 
 ## Evidence classes
 
-source-verified · committed-artifact (`lat.md/`) · runtime-probed (none) · historical
-(prior run in this folder, re-checked).
+**source-verified**, **committed-artifact**, **runtime-probed: none**, **historical**.
+Advisory growth projections are not settlement authorities.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** Technical support: **partial**. Economic support: **partial**.
 
-- **Technical support: partially functional.** Swine is a first-class herd in the live
-  tick: density, water/feed sufficiency, ration completeness, heat, cold-wet piglets,
-  creep zone, disease with neighbour pressure, mortality debt, manure handling charge,
-  the dedicated pork carcass grade and the shared sale gate are all implemented and
-  source-verified. Gaps: swine has no species-detail mapping, so the advertised universal
-  `mortality_pickup` chore is rejected; the pork grade ignores withdrawal, clinical
-  sickness and welfare that the processor gate enforces; the processor acceptance result
-  still echoes a caller-supplied grade; and pen-cleaning due tracking is feedlot-only.
-- **Economic result: partially functional.** Carcass grade discounts are state-derived and
-  priced at the auction/processor outlets, and the processor welfare floor refuses
-  low-welfare loads. But the grade helper and the acceptance gate disagree on
-  withdrawal/sickness, and manure compliance depends on the agent building a facility and
-  filing an MMP, so the economic closure is not complete.
+Strengths (source-verified): a dedicated pork carcass grade from persisted weight, condition,
+health and quarantine (`src/farmbench/engine/livestock-processing.ts#swineCarcassGrade`,
+`#swineCarcassGradeForHerd`); the shared per-head manure handling wage is posted for swine
+(`src/farmbench/engine/livestock-tick.ts`); pen manure economics and MMP deadline sweep are live
+(`src/farmbench/engine/grazing.ts#manureHandlingEconomics`,
+`src/farmbench/engine/compliance.ts#sweepMmpDeadlines`); sow gestation and piglet creep/cold-wet
+assessments are wired (`advanceHerdGestation`, `assessCreepZone`, `assessColdWetNewborn`).
 
-## Files
-
-`gate-01…gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+Gaps: disposal compounding is one-shot per death movement
+(`src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`); pen-cleaning overdue
+is feedlot-only (`src/farmbench/engine/care.ts#penCleaningDueDays`); no swine-specific animal fire
+consequence beyond the shared incident seam. No runtime finishing cycle was executed, so gate 10
+is not verified.
 
 ## Coverage caveats
 
-- Aliases are label variants of catalog id `swine`; no new species ids were invented.
-  `swine_finish` is the calibrated alias normalized to `swine`
-  (`calibrated-livestock.ts`:108,123).
-- Sow gestation/farrowing and manure-zone spread are source-derived, not runtime-probed.
-- Per-head claims above the sentinel/detail caps are bounded, not exercised.
-- Prompt-named `lat.md/agent-readiness.md`, `remediation-state.md`,
-  `code-quality-improvements.md` and `navigation.md` do not exist; the map files read were
-  `livestock.md`, `livestock-systems.md`, `nutrient-herd-detail.md`, `environmental-systems.md`,
-  `tool-catalog.md`, `tool-plumbing.md`, `tools.md` and `glossary.md`.
+- No runtime evidence; seeded mortality, grades and fines are not claimed.
+- Prior swine audit findings are historical leads only.

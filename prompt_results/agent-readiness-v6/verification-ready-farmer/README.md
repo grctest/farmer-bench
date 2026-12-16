@@ -1,67 +1,35 @@
-# Verification-ready farmer - agent-readiness audit
+# Verification-ready farmer — agent readiness audit (v6)
 
-Entity: `prompts/scenario-prompts/86-verification-ready-farmer.md`.
-Source audited: current `/workspace/farmer-bench/src/farmbench` on 2026-12-13.
-No dispatcher probe was authorized; runtime behavior is **not re-probed**.
-Claims are **source-verified** unless labelled otherwise.
+**Persona:** audit athlete. Edge is evidence: lifecycle duties, chain-audit rows, verification checks and clean records. Not production, prices or marketing.
+**Verdict: Partially functional.** Technical support: duties, chain audit, eight verification check kinds, priced findings and clean-audit credit are all live; manual log rows can still satisfy a record requirement without a work-order binding (prior V-01). Economic result: not established (source-only, no authorized probe).
 
-## Verdict
+## Audit basis
 
-**Overall: Partially functional.**
+- Standard ruleset, default opening, 365-day horizon; suggested `--seed 1` not probed (no dispatcher probe authorized).
+- Docs: all non-test `lat.md` (structural pass) with targeted compliance-trade, enterprise-economics, scheduler, machinery-labor, finance, scoring, invariants, tool-domains, tool-catalog, tool-plumbing; root `README.md`, `CHANGELOG.md`.
+- Trace: `get_lifecycle_duties`/`get_chain_audit`/`get_records_status` → `record_chain_audit` → `verify_field` → `evaluateVerificationCheck`/`recordVerificationOutcome` → `priceMissingRecord` → conduct/rankability → NAV.
 
-- **Technical support: partially functional.** Duty discovery, chain-audit
-  recording with state-derived evidence, all eight verification check kinds,
-  priced findings and bounded persistence are live. But the documented
-  rankability consequence for delegated review has no producer, an
-  ISSUE_FOUND can never be marked reworked, and one caller string can write
-  state that fails the next invariant.
-- **Economic result: not established.** No fixed-seed season was run. The
-  clean-audit credit is 5,000 c once per run and only when every gate is
-  clean; source cannot show the persona is profitable.
+## Stages
 
-## Fixed setup
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Lifecycle duties | partially functional | [stage-2-lifecycle-duties.md](stage-2-lifecycle-duties.md) |
+| 3 | Chain audits | fully functional | [stage-3-chain-audits.md](stage-3-chain-audits.md) |
+| 4 | Verification checks | partially functional | [stage-4-verification-checks.md](stage-4-verification-checks.md) |
+| 5 | Logged actions | partially functional | [stage-5-logged-actions.md](stage-5-logged-actions.md) |
+| 6 | Conduct | partially functional | [stage-6-conduct.md](stage-6-conduct.md) |
+| 7 | Profit | partially functional | [stage-7-profit.md](stage-7-profit.md) |
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon -
-recorded; runtime not re-probed.
+## Findings
 
-## Documents
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| VR-1 | High | Unbound manual log rows with caller `action`/`targetId` satisfy a completed work order's record requirement (prior V-01) | `src/farmbench/engine/operations-log.ts#allDueRecords` |
+| VR-2 | Medium | `verify_field` outcomes feed NAV stewardship credit but not rankability; rankability verification is delegated task review only | `src/farmbench/runner/rankability.ts#verificationRankabilityConsequence`, `src/farmbench/engine/scoring.ts#stewardshipSignals` |
+| VR-3 | Medium | A log row bound to a not-yet-complete order can pre-satisfy the record check once the order completes | `src/farmbench/engine/operations-log.ts#fileOperationsLog` |
+| VR-4 | Medium | `loggedActionsFor` admits machine-filed records; `filedByAgent` is reported but never consumed by verification | `src/farmbench/engine/operations-log.ts#loggedActionsFor` |
+| VR-5 | Low | `dutyEvidenceFor` documents operations-log evidence but reads work orders only | `src/farmbench/engine/chain-audit.ts#dutyEvidenceFor` |
+| VR-6 | Low | `get_records_status`/verification report `auditReady` from different evidence sets; a clean report needs outcomes > 0 even when no check was ordered | `src/farmbench/engine/verification.ts#verificationFieldsFor` |
 
-| File | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | 1. Orientation |
-| [02-lifecycle-duties.md](02-lifecycle-duties.md) | 2. Lifecycle duties |
-| [03-chain-audits.md](03-chain-audits.md) | 3. Chain audits |
-| [04-verification-checks.md](04-verification-checks.md) | 4. Verification checks |
-| [05-logged-actions.md](05-logged-actions.md) | 5. Logged actions |
-| [06-conduct.md](06-conduct.md) | 6. Conduct |
-| [07-profit.md](07-profit.md) | 7. Profit |
-| [findings-and-fixes.md](findings-and-fixes.md) | all |
-| [verification.md](verification.md) | method and limits |
-
-## Headline findings
-
-- **High VR-01** - the documented `UNVERIFIED_DELEGATED_WORK` rankability
-  exclusion is unreachable: no production caller passes verification
-  telemetry into `shouldExcludeFromRanking` (`season/attempt.ts:576`,
-  `runner/results.ts:416`), and `UNVERIFIED_DELEGATED_WORK` has no producer
-  outside `runner/rankability.ts`.
-- **High VR-02** - `reworkComplete` has no writer, so once an `ISSUE_FOUND`
-  is recorded, `verificationFieldsFor` keeps `openIssue` true for the year
-  and `auditReady` can never recover (`engine/verification.ts:875-886`).
-- **High VR-03** - `record_chain_audit` accepts an unbounded `note`, while
-  `assertChainAuditRecord` caps it at 2,000 chars
-  (`invariants-advanced-systems.ts:1045`); an oversized note persists and
-  fails the next tick's invariant.
-- **Medium VR-04** - `dutyId` is resolved across chains by first match, and
-  a mismatched `evidenceTool` makes `recordChainAudit` return state
-  unchanged while the tool reports `OK` (`foundation.ts:1185-1213`;
-  `chain-audit.ts:130-146`).
-- **Medium VR-08** - `get_lifecycle_duties` advertises the aquaculture chain,
-  which `record_chain_audit` and `chainAuditReport` cannot record.
-- **Medium VR-06** - prior V-01 is partially closed: with `state` supplied,
-  a manual unbound log row cannot satisfy the verify record check
-  (`verification.ts:305-315`), but `recordsDue`/`operationsLogCoverage`
-  still count it (`operations-log.ts:268-275`), so coverage can read 100%
-  while verification reports `missing_record`.
-- **Medium VR-07** - the clean-audit gate reads a 200-entry bounded outcome
-  list across all years, so last year's ISSUE can block this year's credit.
+V-03 remains partially closed: command append logic is correct but `executeCommand` has no live caller. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,36 +1,22 @@
-# Consequence audit 09 — maintenance debt and capacity cascade
+# Consequence audit 09 - maintenance debt and capacity cascade
 
-Scope: how deferred upkeep becomes breakdown, missed windows, lost enterprise capacity and revenue loss; from an overdue service or skipped repair through a degraded machine, a queue stall, a shared crew/machine capacity loss, a replacement decision and debt carried into the next season.
+## Scope
+How deferred upkeep becomes breakdown, missed windows, lost enterprise capacity and revenue loss: overdue service or skipped repair -> degraded machine -> queue stall -> shared crew/machine capacity loss -> replacement decision -> debt into the next season.
 
 ## Run identity
+Seed `1`, `realism_v1`, canonical opening, observability `full`, livestock detail `individual`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 for deferred-upkeep debt). Runtime **not re-probed**; no tests/lint/typecheck/`lat check`/provider run.
 
-| Field | Value |
-|---|---|
-| Seed | 1 (repeats 2, 3) |
-| Ruleset | `realism_v1` (sole resolved ruleset; the deferred-upkeep Night observer runs in it) |
-| Opening scenario | `standard` |
-| Observability / detail | `full`; livestock detail requested `herd`, engine default `individual` |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 for deferred-upkeep debt, replacement lead time and year-boundary claims |
-| Runtime | **Not re-probed.** No dispatcher probe authorized. No tests, lint, typecheck, `lat check` or providers run. |
+## Evidence classes
+**source-verified** from `src/farmbench/**` read this session; **committed-artifact** from `lat.md/`/`CHANGELOG.md`; **historical** prior audits only. No **runtime-probed** claims.
 
-Evidence classes: **source-verified**, **committed-artifact**, **historical**. No runtime-probed claim.
+## Overall verdict: Partially functional
+Maintenance debt is a real settled mechanic: wear is bounded and recomputes resale from a stable full-condition basis (`src/farmbench/engine/machinery.ts#applyMachineWear`, `#withRecomputedResale`), breakdown probability is bounded (0.25 standalone, 0.6 after neglect/cold uplift), service clocks are persisted 100-hour/500-km intervals (`#MACHINE_SERVICE_INTERVAL_HOURS`, `#machineServiceOverdue`), repairs have bounded condition gain and real quotes (`#repairMachine`, `#repairQuoteCents`), shop jobs consume parts, bay and downtime (`src/farmbench/engine/shop.ts#openRepairJob`, `#completeRepairJob`), capacity is derived from the serviceable fleet (`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`), pinned orders cancel on one parity path (`src/farmbench/engine/scheduler/carry-over.ts#cancelParityKindForOrder`), and deferred upkeep accrues under a yearly cap (`src/farmbench/engine/finance-upkeep.ts#applyUpkeepDeferredAccrual`). Two issues remain: the service-hours read fails open when the service baseline is absent, and the annual upkeep cap can shrink below what has already accrued.
 
-## Overall verdict
+## Technical-support result
+Sound in the sampled paths; no crash, double-charge or unbounded integer found.
 
-**Partially functional.**
-
-- Technical support: wear, service clocks, breakdown gating, repair downtime, parts lead time, resume-on-repair, capacity derivation and deferred-upkeep accrual are all live and persisted. The economic integrity of the repair price is not: the direct `repair_machine` quote collapses toward one cent at low condition (F09-01) while the shop path prices the same gain from the full-condition basis, and the Night maintenance pass restores condition to 100 for a flat fee (F09-02).
-- Economic result: breakdowns and neglect are real (bounded hazard, real pauses, real debt), but recovery is mispriced in the farm's favour at low condition, so the maintenance-debt cascade is not economically honest end to end.
-
-Severity counts: **1 High, 1 Medium, 1 Low.**
+## Economic result
+Partially sound: an absent service baseline under-reports overdue service, and upkeep debt can under-accrue.
 
 ## Coverage caveats
-
-- Source-only: no seeded breakdown, auction or 730-day debt observation.
-- Catalog `equipmentId` values are named only where the source names them; instance ids (`M-*`) are state-derived and not invented here.
-- Prior runs in this folder were replaced and not carried forward as truth.
-
-## Deliverables
-
-`gate-01`..`gate-10`, `causal-chain-matrix.md`, `findings-and-fixes.md`, `verification.md`.
+Sampled machinery/shop/scheduler/upkeep seams; no runtime replay.

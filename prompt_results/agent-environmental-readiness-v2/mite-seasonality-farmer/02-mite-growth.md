@@ -1,38 +1,22 @@
-# Stage 2 - Mite growth: seasonal or flat?
+# Stage 2 - Mite growth
 
-Verdict: **WORKS** - seasonality exists, applied by the caller.
+## What works (source-verified)
 
-## Evidence
+- Growth is seasonal, not flat: the colony tick passes
+  `daily_mite_growth * varroaSeasonFactor(day, tMaxC) * MITE_SEASONAL_GAIN / 4`
+  as `miteGrowth` (bees.ts line 1306-1318).
+- `varroaSeasonFactor(day, tMaxC)` is a Gaussian around `VARROA_BROOD_PEAK_DAY`
+  with `VARROA_BROOD_SPREAD_DAYS`, floored at `VARROA_WINTER_GROWTH_FLOOR`, times
+  a thermal factor `0.5 + 0.5*clamp((tMaxC-5)/20)` - so warm brood months grow
+  mites and cold months nearly stall.
+- Mite health damage is gated at `MITE_HEALTH_DEBIT_THRESHOLD` (0.5), shared with
+  the advisory so outcome and guidance agree.
 
-- `updateColony` (`bees.ts` 428-457) applies `update.miteGrowth * healthFeedback`
-  and caps at 1. It has no season of its own.
-- The apiary tick supplies
-  `miteGrowth = daily_mite_growth * varroaSeasonFactor(day, wx.tMaxC) *
-  MITE_SEASONAL_GAIN / 4` (`bees.ts` 1319-1323), with
-  `MITE_SEASONAL_GAIN = 26` (73).
-- `varroaSeasonFactor` (`apiary-quality.ts` 93-104) is a Gaussian bell around
-  `VARROA_BROOD_PEAK_DAY = 190` with `VARROA_BROOD_SPREAD_DAYS = 70`, floored at
-  `VARROA_WINTER_GROWTH_FLOOR = 0.08`, multiplied by a thermal term
-  `0.5 + 0.5 * clamp((tMaxC - 5) / 20)` when a temperature is supplied.
-- Catalog `daily_mite_growth` is 0.001 (`apiary.json` 17) with `estimate`/`low`
-  provenance (32).
+## Gaps for an agent
 
-So pressure rises around warm brood months and stalls in winter - not a flat
-constant. With the gain, a peak-season colony grows `0.001 * 1 * 26 / 4 =
-0.0065` mite load per tick (2.6%/day), reaching the 50% damage gate from 0.1 in
-only a few weeks, so treatment timing matters.
+- The season factor is engine-internal and not in the readout (Low).
+- The `MITE_SEASONAL_GAIN` multiplier and peak day are not catalog-backed - they are code constants - so an operator cannot tune them (Low).
 
-## What is broken for an agent
+## Verdict
 
-`VARROA_BROOD_PEAK_DAY` is consumed as a raw run day with no calendar
-conversion and no documented basis (`apiary-quality.ts` 53-55, 95). In the
-March-start run calendar run day 190 is September 6; if the constant was
-authored as a Jan-based day of year it would mean July 9. The function has no
-way to tell. The alert path also omits temperature, so it reports the full
-thermal factor on cold days (F39-02).
-
-## Fix
-
-- Convert the constant through the shared calendar (`runDayFromJanDayOfYear`)
-  or rename/document it as a run day, and pass `tMaxC` in the alert path
-  (F39-02).
+**Functional**: mite pressure really tracks warm brood months.

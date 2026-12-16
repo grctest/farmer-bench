@@ -1,29 +1,25 @@
 # Stage 7 - Profit and repeatability
 
-Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
-horizon 365 days. Runtime not re-probed.
+Verdict: **Technically supported**; **economic result not established**.
 
-## Evidence matrix
+Goal: two offering/settlement cycles or an equivalent second season path through day 365, with denied coverage, exhausted caps, duplicate annual settlement, retirement and invariant durability tested.
 
-| Gate | Result | Check | Detail | Source symbol | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| Second offering cycle | Pass (mechanically) | agritourism | events are per-day; the daily head/owner caps reset each day and the 40-record cap bounds a season; a second day/offering works | `diversified-enterprises.ts:531-567` | source-verified |
-| Second settlement cycle | Pass (mechanically) | energy/biogas | once-per-year keys allow a new settlement next year; a same-year repeat is refused | `diversified-enterprises.ts:855-878,1214-1233` | source-verified |
-| Denied coverage | Pass | agritourism without non-crop cover is refused with the enabling tool; a lapsed policy does not respond | `diversified-enterprises.ts:523-530`; `non-crop-insurance.ts#policyActive` | source-verified |
-| Exhausted caps | Pass | phase/season caps truncate and the dominance guard blocks further capped work | `ancillary-income.ts:36-51,187-197` | source-verified |
-| Duplicate annual settlement | Pass | `ALREADY_SETTLED` on repeat; ledger once keys are authoritative | `diversified-enterprises.ts:870-878,1228-1233` | source-verified |
-| Retirement | Partial | F18-01 residual pooled-payable shortfall; repeat retirement safe | `diversified-enterprises.ts:1369-1510` | source-verified |
-| Invariant durability | Pass | `assertDiversifiedState` bounds event/site/digester records; Night-close invariants cover extended systems | `state/invariants-extra.ts#assertDiversifiedState`; `facade.ts:333-340` | source-verified |
-| Terminal NAV | Not verified | no fixed-seed 365-day run | - | runtime not re-probed |
-| Economic viability | Not established | capital, annual revenue bands, caps and costs under one seed are unproven; DI-01 can overstate custom-work profit | - | not executed |
+## Trace
 
-## Assessment
+| Element | Evidence | Class |
+|---|---|---|
+| Denied coverage | agritourism policy gate refuses above 20 heads without an active non-crop policy | source-verified |
+| Exhausted caps | `phaseAncillaryCapCents` + `seasonAncillaryRemainingCents` | source-verified |
+| Duplicate annual settlement | energy `site-year` once key, biogas `biogas-settlement:`, power export `power-export-settlement:<year>:<creditSequence>` | source-verified |
+| Retirement | stage 6 discharge once | source-verified |
+| Invariant durability | Night close `assertStateInvariants`; snapshots survive the year boundary | source-verified |
+| Second cycle | seasonal offerings repeat; contracts settle next year | source-verified structurally |
+| Economics | provisional revenue bands; no fixed-seed run | not established |
 
-Technically **Partially functional**: the diversified income tree is complete
-and once-keyed, with a High cost-authority gap in ancillary work (DI-01), a
-Medium owner-hour gap (DI-02) and a Medium residual in energy retirement
-(F18-01).
+## Gate results
 
-Economically **not established**: the per-enterprise bands are provisional,
-and no season was run to show that agritourism, energy, biogas and custom work
-together beat their capital and liability costs within one year.
+- Exposed/reachable/executed/effective/observable/settled: pass on the source trace.
+- Repeatable: pass structurally.
+- Economical: **not established**. Neither the reference year nor one seed can establish persona profitability, and the committed reference artifact records all three published seeds as unprofitable.
+
+No findings at this stage.

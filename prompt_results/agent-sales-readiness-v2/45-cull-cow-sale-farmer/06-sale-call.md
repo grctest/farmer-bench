@@ -1,38 +1,18 @@
-# Stage 6 - Sale call
+# Stage 6 — Sale call
 
-Call `sellLivestock` through the dispatcher; confirm the engine-derived quote is
-authoritative and a caller-supplied price is rejected.
+Question: call `sellLivestock` through the dispatcher; confirm the engine-derived quote is authoritative
+and a caller-supplied price is rejected.
 
 ## What works
 
-- `sellLivestock` is the handler for `manage_livestock action=sell`
-  (`src/farmbench/tools/livestock/registry-livestock.ts:3591-3598`), reached
-  through the registered `manage_livestock` tool
-  (`src/farmbench/tools/livestock/livestock.ts:92`) and documented as `sell`
-  (`:99-105`).
-- There is no counterparty requirement: `counterpartyId` is optional and only
-  recorded on the movement (`registry-livestock.ts:2940-2955`).
-- Caller prices are ignored and echoed: `priceCentsPerHead` and
-  `priceCentsPerKg` (`:2728-2745`, `:2995-3000`), as are caller
-  `commissionBps`/`shrinkPct` (`:2820-2836`).
-- The settled price is engine-derived (`:2768-2810`), and the response marks
-  `priceSource: 'cull-value-default'`.
+- **source-verified** The live-head sale is exposed through the livestock tools (`manage_livestock action:sell` and the sale handler in `registry-livestock.ts#sellLivestock`), registered in the livestock tool grid.
+- **source-verified** `priceCentsPerHead`, `priceCentsPerKg`, `commissionBps` and `shrinkPct` from the caller are collected and echoed as `ignoredArgs`, never used for settlement (`registry-livestock.ts:2727-2750`, `:2815-2825`).
+- **source-verified** The settled price is the engine cull curve × procedure × welfare multiplier (`:2765-2790`), and `priceSource: 'cull-value-default'` is reported.
+- **source-verified** A caller `cullClass`/`monthsLate` can only worsen the state-derived class, and rejected values are reported (`:2745-2780`).
 
-## What is broken or missing
+## What is missing for an agent
 
-- **`counterpartyId` is accepted but does not affect standing.** The buyer
-  standing authority is the fixed `'livestock_buyer'`
-  (`registry-livestock.ts:2815-2820`, `:2948-2955`), so naming a counterparty
-  is cosmetic for price and reputation.
-- **`cullClass`/`monthsLate` caller values can only worsen the quote**
-  (`:2758-2775`); that is safe, but the rejection is reported only as
-  `rejectedCullArgs`, not as a reason.
-- **A zero price is allowed through validation** (`priceCentsPerHead >= 0`,
-  `:2795-2800`), so an unknown species could sell for zero with no minimum
-  guard (the later `netRevenueCents < 0` check does not catch zero).
+- **source-verified** There is no counterparty in this path: the sale is against the `livestock_buyer` standing key only, so there is no buyer choice or negotiation.
+- **source-verified** The result exposes the price and fee band, but not a per-line settlement breakdown (unlike the processor path's `appliedFees`).
 
-## How to fix
-
-1. Resolve standing from the named counterparty (or drop the argument).
-2. Return per-argument rejection reasons.
-3. Refuse a non-positive settlement price unless explicitly accepted.
+Fix: return the settlement breakdown (gross, commission, transport, net) in the result.

@@ -1,21 +1,16 @@
 # Gate 5 - Persistent
 
-Health, SCC, contamination, spoilage, temperature history, wear, hours and
-service debt survive documented ticks/phases/years.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | none; rollover |
+| Persisted state | machine condition/hours/vacuum/liner/tank, herd health/SCC, milk lot grade, withdrawal stamps |
+| Year-boundary | no reset writer found; withdrawal ticks are absolute; tank temperature history persists |
+| Clamps | record caps per seam |
+| Observation | withdrawal countdown |
+| Recovery | treat, service, repair |
+| Buyer/disposal gate | sale gate persists |
+| Ledger/NAV | carried asset/milk value |
+| Exact source symbol | `livestock-health.ts#withdrawalTicksRemaining` |
+| Evidence class | source-verified |
 
-## Evidence (source-verified)
-
-- Herd `scc`, `mastitis`, `tankTempC`, `unitProduct` buckets, `lactationDay`,
-  treatments/withdrawals persist on the herd record.
-- Milk lots persist grade, moisture/quality and source-herd lineage in
-  inventory until sold or disposed.
-- Machine `condition`, `engineHours`, `lastServiceEngineHours`,
-  `calibrationDays`, `linerHours`, `outOfService`, `readyTick` persist.
-- `fedTMRUntilDay/Year` persists across the year boundary.
-- Year rollover does not clear SCC, condition, calibration stamps or
-  withdrawals in source; lay-up is year-scoped.
-- No 730-day replay was executed (not re-probed).
-
-## Verdict
-
-Persistent in source. Runtime carryover: not re-probed.
+**Verdict: PASS.**

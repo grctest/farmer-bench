@@ -1,21 +1,11 @@
 # Gate 2 — Immediate and stateful (sorghum)
 
-Verdict: **Passed (source-verified) for stand/stress; partial for lot state.**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Plant / Night tick. |
-| Handler | `advanceFieldCrop` call in the Night agronomy pass. |
-| Engine mutation | Water-quality channel written into stand quality history; telemetry `etDeficitFactor` and `waterStressKyStage` at `src/farmbench/engine/agronomy.ts:1976`. |
-| Scheduler/Night caller | `agronomy.ts:1939`. |
-| Persisted state | `cropStand.qualityHistory`, `cumulativeQuality`, `stage`, `deathCause`. |
-| Observation/alert | Telemetry exposes `waterStressKyStage` and `etDeficitFactor`. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | n/a. |
-| Source symbol | `etWaterQualityFactor` (`agronomy.ts:166`), `etDeficitYieldFactor` (`yield.ts:308`). |
-| Evidence class | source-verified. |
+- `applyPlantCompletion` (`src/farmbench/engine/crop-completion.ts:758`) persists the stand and debits seed.
+- Drought/stress mutate the stand's cumulative quality product each day (`dailyQualityProduct`, `src/farmbench/engine/phenology.ts`) through the ET-deficit path, not a UI badge.
+- Frost/heat kills mutate stand status through `evaluateCropKillGates` (`src/farmbench/engine/crop-kill-gates.ts`).
+- Skipping scouting leaves `advancePestPressure` (`src/farmbench/engine/agronomy.ts:940`) writing `infectionPressure`.
+- Harvest mints the lot with moisture/grade/test weight in `harvestToInventory` (`src/farmbench/engine/harvest.ts`) on the 56 lb/bu sorghum profile.
 
-The first persisted effect of drought is the stand's water-quality history and cumulative quality,
-which later feed yield. `waterStressStageFor` returns `'overall'` for every sorghum stage
-(`yield.ts:278`), so the stage telemetry is always `overall`.
+Evidence: source-verified.

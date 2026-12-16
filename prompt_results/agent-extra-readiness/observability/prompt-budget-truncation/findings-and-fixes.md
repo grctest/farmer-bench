@@ -1,107 +1,75 @@
-# Findings and fixes - prompt-budget-truncation farmer
+# Findings and fixes - prompt budget truncation
 
-Evidence class for every finding: **source-verified** (file/symbol plus live
-caller chain). No scripted run or dispatcher probe was executed in this batch.
+**Verdict: READY-WITH-GAPS.** Alerts, deadlines and enabling tools are protected
+through the floor cut; notices are cut first with no protection or record.
+Evidence: source-verified; runtime-probed: none (a busy late-season scripted run
+was too heavy for this audit).
 
----
+## High
 
-## PB-01 - Medium - Notice trimming keeps the last 25 by id, undoing actionable-first selection
+### F1 - Notice trim is unprotected, first, and unrecorded
 
-- Location: `src/farmbench/providers/prompt.ts:695-701` (notices trim step);
-  `src/farmbench/engine/observe-views.ts:4540-4576` (notice cap).
-- Live caller chain: `runProviderDay` -> `buildDayPrompt`
-  (`src/farmbench/providers/session.ts:616-639`).
-- Why: the observation cap deliberately keeps actionable notices (those with
-  an `enablingTool`) first, then passive ones, and finally sorts the kept slice
-  by id (`observe-views.ts:4546-4576`). The prompt trim then takes the **last 25
-  by id** (`slice(-25)`), which is an arbitrary id-order subset: it can discard
-  actionable notices and keep passive ones. Dropped notice ids are not recorded
-  in the window.
-- Exact fix: trim by decision value - keep notices with `enablingTool` first,
-  then deadline-bearing ones, then newest - and publish the dropped notice ids
-  in the window alongside `alertsDropped`.
-- Regressions: positive - a busy day keeps every actionable notice within the
-  25-item trim; negative - a day with <= 25 notices is unchanged.
+- Evidence: `src/farmbench/providers/prompt.ts#buildDayPrompt` step 1 is
+  `notices.slice(-25)` on an id-sorted list (prompt.ts:701-708); `PromptWindow` records dropped
+  alert ids/tools but no notice fields (prompt.ts:68-80, 920-945); the observation list is the
+  actionable-first 100-cap id-sorted slice (`src/farmbench/engine/observe-views.ts`,
+  observe-views.ts:5179-5213), and notices carry no severity
+  (observe-views.ts:5163-5176).
+- Impact: the only notice carrying an enabling tool can vanish from the model prompt, silently.
+- Fix: rank notices (severity/deadline/enabling tool) and trim last, or record
+  `droppedNoticeIds`/`droppedNoticeEnablingTools` and include them in the floor block.
 
-## PB-02 - Medium - Final floor truncation is not reported in `window.trimmedSections`
+## Medium
 
-- Location: `src/farmbench/providers/prompt.ts` - floor attempt
-  (`:874-897`), `truncated` flag (`:932`), `trimmedSections` window field
-  (`:66,935`).
-- Live caller chain: `runProviderDay` (`session.ts:616-639`).
-- Why: when the ordered trim steps cannot reach the budget, `truncatePromptToFloor`
-  cuts the prompt at the character level and appends the marker plus critical
-  payload. The window reports `truncated: true` but `trimmedSections` lists only
-  the named steps applied before the cut, so it does not report exactly what was
-  cut as the contract requires.
-- Exact fix: push a `floor-truncation` entry (with retained/dropped alert and
-  deadline ids) when the cut runs.
-- Regressions: positive - the window distinguishes a step-based reduction from a
-  hard cut; negative - prompts that fit unchanged produce no entry.
+### F2 - Deadline floor covers alerts but not the deadline list or notices
 
-## PB-03 - Medium - `transcript.json` is consumed by report/timeline but never produced
+- Evidence: alert floor `MAX_PROMPT_DEADLINE_ALERT_FLOOR = 8`
+  (prompt.ts:225-230, 709-746); the floor block keeps only
+  `deadlines.slice(0, 8)` with no dropped ids (prompt.ts:464-471).
+- Fix: add dropped deadline ids and include deadline-bearing notices.
 
-- Location: readers `src/farmbench/cli/commands/report.ts:25` and
-  `src/farmbench/cli/commands/timeline.ts:47-60`; no writer in `src/`.
-- Why: the prompt's stage-8 evidence artifact (per-run `transcript.json`) does
-  not exist in the runner. The timeline falls back to the store transcript
-  (`timeline.ts:36,66-86`), which is the real source. A repo-wide search finds
-  only the two readers.
-- Exact fix: either have the runner/persistence write `transcript.json` beside
-  the run (from the same entries the store keeps), or update the tooling and
-  documentation to treat the store transcript as the only artifact.
-- Regressions: positive - `timeline`/`report` read a real file or a documented
-  store source; negative - the store fallback keeps working.
+### F3 - Floor JSON is sliced as a string
 
-## PB-04 - Low - Critical tool-result preview is char-sliced and can cut retained deadlines
+- Evidence: `CRITICAL: ...`.slice(0, `MAX_CRITICAL_RESULT_PREVIEW_CHARS`)
+  (prompt.ts:263-269).
+- Impact: with many criticals the JSON is cut mid-record, losing the last entries (possibly the deadline).
+- Fix: cap each sub-list before serialization.
 
-- Location: `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData`
-  (`:253-288`; critical text slice `:269-287`);
-  `src/farmbench/runner/limits.ts:25,28`
-  (`MAX_TOOL_RESULT_PREVIEW_CHARS = 2_000`,
-  `MAX_CRITICAL_RESULT_PREVIEW_CHARS = 1_200`).
-- Live caller chain: `invokeToolInternal` -> `boundToolResultData`
-  (`src/farmbench/runner/dispatcher.ts:979`).
-- Why: the critical preview JSON (8 alerts + 8 deadlines + dropped ids + herd
-  care + cash flow) can exceed 1,200 chars; it is then sliced by characters,
-  which can cut mid-JSON and drop the tail (typically the deadlines).
-- Exact fix: assemble the critical payload to a structural budget (drop fields
-  or records until it fits) instead of slicing the serialized string.
-- Regressions: positive - the preview always parses and keeps the first deadline
-  and critical alert; negative - small payloads are unchanged.
+### F4 - `droppedCriticalEnablingTools` covers only alerts
 
-## PB-05 - Low - The deadline preservation caps at 8 and the forced-window deadline is appended unsorted
+- Evidence: derived from `droppedAlertSlice` (prompt.ts:908-916).
+- Fix: extend to notices and deadlines or rename.
 
-- Location: `src/farmbench/engine/observe.ts:3591-3611`
-  (`publishedDeadlines = [...deadlines, ...forcedDeadline]`);
-  `src/farmbench/engine/observe-views.ts:4496-4498` (sorted nearest-first);
-  `src/farmbench/providers/prompt.ts:461-468` (`slice(0, 8)` in the floor),
-  `:702-740` (8 alert extras).
-- Why: `forcedWindowDeadline` is due today (`daysUntil` 0,
-  `src/farmbench/engine/scoring.ts:1859-1899`) but is appended after the sorted
-  list. With 8+ ordinary deadlines it falls outside the floor's `slice(0, 8)`,
-  so the most urgent due date can be the one cut. The alert deadline floor has
-  the same 8-item cap.
-- Exact fix: sort `publishedDeadlines` after concatenation (or prepend the
-  forced deadline), and raise or rank the floor by urgency.
-- Regressions: positive - the forced deadline is always in the floor payload;
-  negative - a day with one deadline is unchanged.
+### F5 - Window discovery can silently shrink to 12k
 
-## PB-06 - Info - Enabling-tool survival is stronger than it looks
+- Evidence: explicit > contextTokens x 4 > 12,000 fallback, degraded flag
+  (`src/farmbench/providers/session.ts#discoverObservationChars`;
+  `lat.md/providers.md#Session loop`).
+- Fix: record context source and reserved output tokens in the window.
 
-- Location: `src/farmbench/providers/prompt.ts:326-373` (`visibleToolNames`),
-  `:639-643` (called with `observationForPrompt` inside `render`).
-- Why: the text tool line is computed from the untrimmed ranked observation, so
-  trimming alerts or notices cannot remove their enabling tools from it. The
-  "enabling tool dropped" suspicion is disproven for the text line.
-- Fix: none.
+## Low
 
-## PB-07 - Info - A degraded 12k window is not silent
+### F6 - Trim order is not justified by decision value
 
-- Location: `src/farmbench/providers/session.ts:276-350` (discovery),
-  `:117-143,576` (`contextSource`, `contextDegraded`, `contextError`),
-  `:671-674` (transcript entry fields).
-- Why: the 12k fallback sets `degraded: true` with a source and error, and both
-  the day result and the transcript record it. The prompt window record itself
-  does not carry the source, but the evidence does.
-- Fix: none (optionally add `contextSource` to `PromptWindow` for report parity).
+- Evidence: weather/reputation dropped before yesterday
+  (prompt.ts:851-871).
+- Fix: document or data-drive the order.
+
+### F7 - No busy-day committed probe
+
+- Evidence: no test captures a transcript and asserts deadline/tool survival
+  (stage 8).
+- Fix: add the tight-budget unit test.
+
+## Verified working (not findings)
+
+- Trimming runs only while over budget, in a fixed recorded order
+  (prompt.ts:874-881).
+- The alert step keeps a deadline floor and records dropped deadline ids
+  (prompt.ts:709-746).
+- The char-level floor cut preserves critical alerts, their enabling tools and
+  the nearest deadlines (prompt.ts:378-479).
+- `overflow`, `estimatedChars` and `trimmedSections` are published
+  (prompt.ts:920-945).
+- The usable window has a 4,000-char floor
+  (`src/farmbench/providers/session.ts#MIN_USABLE_PROMPT_CHARS`).

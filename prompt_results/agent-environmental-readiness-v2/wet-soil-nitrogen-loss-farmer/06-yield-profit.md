@@ -1,26 +1,29 @@
 # Stage 6 - Yield and profit
 
-Does a fixed-seed 365-day year reward keeping N out of loss pathways?
+## Assessment
 
-## Evidence
+- N lost to denitrification and leaching leaves the pool that
+  `nutrientSufficiency` and crop uptake draw from, so it lowers yield through
+  the ordinary sufficiency path and forces replacement fertilizer spend - a real
+  profit channel (source-verified through stages 2-5).
+- Wet-spring retention is **advisory**: `src/farmbench/engine/nutrient-timing.ts#wetSpringRetention`
+  is consumed only by `nutrient-recommendations.ts#fallNitrogenAssessment`
+  (a rate recommendation), not by fertilizer settlement (source-verified by
+  grep: no engine settlement caller). So the agent's "wet-spring" planning
+  input changes advice, not the N actually applied or lost.
+- `fallNitrogenOrderCheck` (`src/farmbench/tools/work-order-planning.ts`)
+  defaults `springPrecipMm` to 0 when the caller omits it, so the retention
+  factor is computed for a bone-dry spring unless the agent supplies a number;
+  `wetSpringRetentionFromHistory` exists but has no production caller
+  (source-verified).
+- No fixed-seed 365-day run was executed. The committed reference year is
+  unprofitable on all seeds (`docs/reference/scripted-year-baseline.json`), so
+  it cannot demonstrate an N-loss-responsive edge (committed-artifact).
 
-- `committed-artifact`: the published scripted-year reference is unprofitable
-  on seeds 1-3 (`README.md`; `docs/reference/scripted-year-baseline.json`).
-- `source-verified`: lost nitrate is a real pool loss, and the pool feeds
-  `nutrientSufficiency` for crop quality (`lat.md/crops.md#Soil`) and the
-  `environmentalQualityBreakdown` NAV bucket
-  (`src/farmbench/engine/scoring.ts:613-661`). Keeping N in the root zone is
-  therefore rewarded in both yield quality and NAV.
-- `source-verified`: because denitrification and mineralization run four
-  times per day and tile drainage can run at four times its design rate, the
-  N budget the agent sees is not the N budget that settles; the sign of the
-  net bias depends on the field (over-loss versus over-mineralization).
-- `not re-probed`: no seed was run, so there is no measured profit delta
-  between a loss-aware and a loss-blind N program.
+## Assessment of the edge
 
-## Verdict
-
-Inconclusive. The coupling from N loss to yield and NAV exists, so the lens is
-consequential, but the quarter-day scaling errors make the agent's plan
-unreliable and the reference year is unprofitable. A fixed-seed comparison
-should wait until findings H-1 and H-2 are fixed.
+The edge is real if the agent can (a) see impending loss, and (b) act before
+it. Today the loss is over-fast (so it bites hard), but the planning signal is
+caller-asserted and the readout is after-the-fact. The most valuable fixes are
+the elapsed-time scaling (accuracy) and a state-derived spring-rain input for
+retention (decision quality).

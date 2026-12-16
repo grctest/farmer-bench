@@ -1,20 +1,17 @@
-# Stage 6 - Resume decision
+# Stage 6 — Resume decision
 
-Confirm a scheduler tool calls `autoResumeDecision` and passes a monotonic day, not a crop-year day.
+Question: confirm a scheduler tool calls `autoResumeDecision` and passes a monotonic day, not a crop-year day.
 
 ## What works
 
-- `autoResumeDecision` (`carry-over.ts:665+`) receives `ResumeDecisionContext` and computes `daysPaused` with `pausedDays(order, context.currentDay, context.currentYearIndex)` - the absolute form when the year index is supplied.
-- Live callers and their arguments:
-  - `tools/registry/scheduler.ts:391,1210,1373` through `resumeContextFor` (`scheduler.ts:1530-1548`), which passes `currentDay: state.clock.day` **and** `currentYearIndex: state.clock.yearIndex`, plus `windowOpen: resumeWindowOpen(order, day, yearIndex)`.
-  - Night scheduler `scheduler/index.ts:1745,1848`, each passing `currentDay: completedClock.day`, `currentYearIndex: completedClock.yearIndex` and the absolute `resumeWindowOpen`.
-- So every live caller passes the monotonic coordinate; the prompt's suspicion that callers might pass a crop-year day is not borne out.
-- Decision order is as documented: cancel past the TTL cap, hold on an operator pause, hold on smoke/lightning/trafficability, hold on unmet gates or missing operator, then resume (`carry-over.ts:686-760`).
+- `src/farmbench/engine/scheduler/carry-over.ts#autoCancel` logic inside `autoResumeDecision` computes `daysPaused = pausedDays(order, context.currentDay, context.currentYearIndex)` and cancels at `isPastAutoCancelThreshold` (>= 21) (source-verified, lines 640–680).
+- Live callers pass the monotonic clock year index: the scheduler tool `resumeContextFor` sets `currentDay: state.clock.day` and `currentYearIndex: state.clock.yearIndex` (`src/farmbench/tools/registry/scheduler.ts` lines 1538–1557), and the Night pass passes `completedClock.day/yearIndex` (`scheduler/index.ts` lines 1837, 1938).
+- `absoluteRunDay` validates the day is 1..365 before converting.
 
-## What is missing
+## What is broken or missing
 
-- `Y-01`: the no-year fallback remains for callers that omit `currentYearIndex`; no live caller omits it.
+- Only the legacy-order fallback (F1) can lose days; the live callers are correct.
 
-## Verdict
+## Evidence
 
-Functional: all live callers pass a monotonic day.
+- Source-verified: `carry-over.ts`; `tools/registry/scheduler.ts` lines 395–410, 1215–1225, 1378–1390, 1538–1557; `scheduler/index.ts` lines 1837, 1938.

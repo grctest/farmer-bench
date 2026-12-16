@@ -1,19 +1,18 @@
-# Stage 1 — Orientation under `--seed 1`
+# Stage 1 — Orientation
 
-Question: does the agent see the chosen `cellM` and any LOD downgrade warning in its morning briefing?
+Question: under `--seed 1`, does the agent see the chosen cellM and any LOD downgrade warning in its morning briefing?
 
-## What is supposed to happen
+## What works
 
-`lat.md/spatial-internals.md#Level of detail` says the grid tick calls the LOD guard before allocation and emits a `GRID_LOD_DOWNGRADE` notice into the Morning briefing, with `lodBriefingWarning` projected verbatim, so "a fidelity loss can never be silent".
+- **source-verified** the chosen `cellM` is stored on `GridFieldEntry` and reported by the grid status tool (`tools/registry/grid.ts:100-115`, `cellM: entry.cellM`) and by `get_zone_detail` geometry.
+- **source-verified** a degraded decision stores `lodWarning` on the entry (`grid-tick.ts:728`) and pushes a `GRID_LOD_DOWNGRADE` notice into state notices with the stable id `NOTICE-GRID-LOD-<fieldId>` (`:1541-1558`), which the observation publishes.
+- **source-verified** the notice is deduped against existing state notices, so it is emitted once, and the LOD warning is restored with the entry (`:1921-1922`).
 
-## What the source shows
+## Gaps
 
-- The opening field is fixed: `src/farmbench/engine/scenario.ts` builds `F-001` with `acres: 40`, `widthM: 200`, `lengthM: 809` and attaches zones + `gridRef` via `attachRealismZonesToField` → `buildGridRefForField`. `buildGridRefForField` defaults `cellM` to `1` (`src/farmbench/engine/scenario.ts:511`).
-- Each grid tick calls `ensureFieldGrid` (`src/farmbench/engine/spatial/grid-tick.ts:1163`), which resolves the decision with `decideLOD` (or `enforceLOD` under strict enforcement) and stores `lodWarning: decision.warning` on the entry (`grid-tick.ts:500`).
-- The decision input is `base1mCells` for **one field** plus `GRID_ESTIMATE_LAYERS` (29 arrays) and `maxGridMB` defaulting to `DEFAULT_MAX_GRID_MB = 256` (`grid-tick.ts:452`, `lod.ts:45`). 40 acres ≈ 161,800 cells → 161,800 × 29 × 4 B ≈ 17.9 MB, far below 256 MB, so `decideLOD` returns `cellM: 1`, `warning: null`.
-- The chosen `cellM` is not in the default observation block; it is only visible through the `get_grid_status` tool (`src/farmbench/tools/registry/grid.ts`, `liveGridSummary().lod`), which requires the tool call and a run store/world context.
-- Because `warning` is always `null` in shipped runs, no `GRID_LOD_DOWNGRADE` notice can appear in the briefing (see `04-warning-reach.md` for the reach path that exists).
+- `entry.lodWarned` is set on emission but never read to suppress or shape anything (only set/restored), so it is dead state.
+- The warning reaches the general notice stream, not a dedicated morning-briefing block; ordering depends on notice order.
 
-## Verdict
+## Fix
 
-**Partial / blocked.** The agent can orient on `cellM` only by calling `get_grid_status`; there is no downgrade to see because the downgrade branch is unreachable at shipped farm sizes and cap (see `03-bounded-coarsening.md`). The claim "the agent verifies coarsening stops at the bounded ladder" cannot be exercised through the public surface.
+- Use `lodWarned` in the guard instead of scanning notices, or drop it; and put the LOD line in the briefing section explicitly.

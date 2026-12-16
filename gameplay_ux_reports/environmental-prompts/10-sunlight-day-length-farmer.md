@@ -6,6 +6,37 @@
 
 Partially supported. GDD progress and solar-driven weather exist, but day length, solar radiation, base temperature, photoperiod and vernalization are published yet invisible, and there is no stage ladder or planting projection.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/10-sunlight-day-length-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 254 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The field card shows day length, solar radiation with an estimate label and band,… | gap holds | gap: dayLengthHours, solarMj, baseTempC and the per-stage GDD threshold are published (or reachable) but no card shows them - only a GDD percent hint and chip exist; get_climate, the tool the prompt names, exposes no day length, solar, GDD or base temperature (L-4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A locked stage names its gate (photoperiod or vernalization) with hours accrued and the… | gap holds | gap: there is no stage ladder with locked stages - photoperiod and vernalization appear only in the glossary, and the vernalization readout is dropped; the observation publishes winter-wheat vernalization and photoperiod numbers for every crop, including day-neutral ones (L-3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Changing the planting date updates the projected stage dates before the player confirms | gap holds | gap: the planting preview has no projected stage dates at all, so changing the date cannot update them; the stand does stamp a predictedFloweringDay from a fixed daily GDD, which is advisory and not weather-updated (stage 2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unavailable radiation forecast or stage projection shows an honest unavailable… | gap holds | gap: solar radiation is never rendered, so a missing radiation day has no unavailable state, and no stage projection exists to be unavailable; solar GDD scaling is passed only for long-day stands, so the published day-neutral sensitivity is unreachable (L-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The season recap reports settled outcomes and does not claim a counterfactual the… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-10-s-cfdb6-ual-the-engine-did-not-run-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-10-s-cfdb6-ual-the-engine-did-not-run-/error-context.md) |
+| No raw tool name, JSON or field id appears on the light card or plant dialog; fields… | gap holds | gap: the field is identified by the raw engine id F-001, and there is no light card that names fields and crops [assertion: Error: the tool name "get_nutrient_status" must not appear] |
+| Day length is hours and minutes, radiation MJ/m² with a band, GDD degree-days - each… | gap holds | gap: day length, radiation in MJ/m² and GDD degree-days are not shown with units and estimate styling anywhere in the Guided Farm; GDD reads as a unitless percentage while the prompt asks for degree-days [assertion: Error: expect(locator).toBeVisible() failed] |
+| The planting preview updates before Confirm and the receipt keeps the accepted… | gap holds | gap: the plant dialog shows no estimates or gate expectations, so the receipt cannot keep them; the only stamped projection is the advisory fixed-rate flowering day (stage 2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A locked stage states its gate and requirement in text, and an unavailable projection… | gap holds | gap: no stage projection is rendered at all, so a missing one is never stated as unavailable; photoperiodFactor is capped or uncapped depending on the call site, so the published factor can disagree with the applied one (L-5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: moving the planting date moves the projected anthesis off a… | gap holds | gap: there is no anthesis projection and no photoperiod gate badge to update in the plant dialog; the only sensitive crop cannot reach harvest in-year (L-1) and solar pacing never reaches a harvestable crop (L-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The season recap reports settled outcomes and does not claim a counterfactual the…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The `Season recap` opens only once the session is `completed`; the final day settle takes ~18 s (measured through the API on a 1-day session), which is right at the 20 s expect timeout - the recap assertions time out, so give this wait a longer timeout instead of building a recap.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - One field card showing the pacemakers together: day length in hours, daily solar radiation, accumulated GDD against the next stage threshold, and the crop's base temperature and upper cutoff.

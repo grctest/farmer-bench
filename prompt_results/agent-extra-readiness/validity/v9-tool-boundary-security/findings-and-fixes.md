@@ -1,41 +1,53 @@
 # Findings and fixes - V9 tool-boundary security
 
-Verdict: **Conditional pass** (lens: V9 evidence is genuinely produced by tool-boundary and seed-disclosure checks that can fail a release). Source-only audit; runtime not re-probed.
-
 ## High
 
-### H-1 Seed disclosure and prompt parity never reach a release decision
+### H1. Secret-exposure scan is vacuous on the release path
 
-- Evidence: `evaluateDisclosureGate` (`src/farmbench/validity/disclosure.ts:177-203`) is the only caller of `assertSeedDisclosure`/`promptParityGate`, and it is called only for V12 (`src/farmbench/validity/gates.ts:622`). V12 is conditional (`gates.ts:438`, `:541-556`) and absent from `MANDATORY_GATE_IDS` (`gates.ts:287-298`). No release command produces disclosure evidence: `scripts/release.ts` has no disclosure step, `scripts/validity-gates.ts` does not collect it, and `buildSeedDisclosure` (`disclosure.ts:135`) has no production caller. Season output only carries side-band commitment metadata (`src/farmbench/season/cli.ts:192`, `:339`).
-- Impact: a leaked seed or prompt-parity mismatch cannot block a release by default.
-- Fix: add a release step that builds V12 evidence from the committed seed, public artifacts and adapter transcripts; require V12 in the strict profile.
+- Where: `src/farmbench/validity/capabilities.ts#secretExposureScan`
+  (capabilities.ts:131-143) receives `input.secrets ?? []`; the release
+  commands supply no `--secret`/`--public-payload`
+  (`scripts/release.ts:140-157`; `publish-gate.ts#verifierInputFromArgs` only
+  forwards them if the publish args contain them, and they do not).
+- Why it matters: `exposedSecrets` is always empty in release, so V9 can never
+  fail on a leaked credential; the documented "real credential values" evidence
+  is absent.
+- Fix: have the release pass the live operator secrets (from settings, never
+  logged) plus the public artifacts being published as `--secret`/
+  `--public-payload`, or make `capabilityEnforcementReport` require a non-empty
+  secrets list for a release-grade report and fail otherwise.
+
+### H2. V12 seed-disclosure/parity checks never run in any release path
+
+- Where: `src/farmbench/validity/disclosure.ts#promptParityGate` is called only
+  by `evaluateDisclosureGate`, which is called only by V12
+  (`gates.ts:645-685`), which is emitted only when `evidence.disclosure` exists
+  (gates.ts:576-587); no release step produces it.
+- Why it matters: a leaked seed or a broken commitment cannot block a release.
+- Fix: add a disclosure collection step (commitment from the operator seed via
+  `buildSeedDisclosure`, parity from two adapter transcripts on one seed) and
+  make V12 mandatory in the strict profile / release evidence.
 
 ## Medium
 
-### M-1 The V9 secret-exposure scan is vacuous in the release path
+### M1. V9 does not compare submitted and recomputed reports field by field
 
-- Evidence: `capabilityEnforcementReport` scans only caller-supplied `secrets`/`publicPayloads` (`src/farmbench/validity/capabilities.ts:322-325`); the release's `validity:gates --collect` step supplies neither (`scripts/release.ts:141-158`), and `productionInputFromArgs` carries no secrets (`scripts/validity-gates.ts:494-515`). The default empty list is honoured.
-- Impact: `exposedSecrets` is always `[]` during release, so a real credential in a published artifact cannot fail V9.
-- Fix: source secret values from the environment and scan the actual public artifacts in the release step.
+- Where: `src/farmbench/validity/gates.ts#evaluateSecurity`
+  (gates.ts:1012-1023) requires both to be `clean` but not equal.
+- Fix: require `security.declaredToolsOnly === recomputed.declaredToolsOnly`
+  and equal forbidden/exposed sets, as V1/V6/V7 do.
 
-## Low
+### M2. V9's forbidden-capability probes are heuristic
 
-### L-1 `declaredToolsOnly` is accepted but ignored
+- Where: `probeNoSystemTools`/`probeNoSecretSchemas`/`probeNoOracleTools`
+  (capabilities.ts:41-97) are name/description regex and schema substring
+  checks.
+- Fix: additionally enumerate the registered handler modules and assert each
+  belongs to a declared domain (a allowlist rather than a denylist regex).
 
-- Evidence: the input type declares `declaredToolsOnly?: boolean` (`src/farmbench/validity/capabilities.ts:311`) but the implementation assigns `measured?.declaredToolsOnly ?? false` (`capabilities.ts:327-328`).
-- Fix: remove the field from the input type or document that it is ignored; measurement stays the only path.
+### M3. Advisory V9 fields can be mistaken for gates
 
-### L-2 The secret scan is substring-only over `JSON.stringify`
-
-- Evidence: `secretExposureScan` (`src/farmbench/validity/capabilities.ts:131-146`) tests `serialized.includes(secret)`; split values and `toJSON`-hidden data are invisible.
-- Fix: walk parsed values (including nested keys) and match normalized tokens.
-
-## Info
-
-### I-1 The stub-boolean seam does not reproduce
-
-A stub `declaredToolsOnly: true` cannot pass: `capabilityEnforcementReport` ignores it (`capabilities.ts:327-337`) and `evaluateSecurity` requires an independent clean recomputation (`src/farmbench/validity/gates.ts:930-953`).
-
-### I-2 Boundary measurement is live on the release path
-
-`measureToolBoundary` (`capabilities.ts:283-300`) is called with the live registry lists in both evidence collection (`src/farmbench/validity/evidence.ts:452-455`) and the production verifier (`src/farmbench/validity/production-verifiers.ts:82-92`).
+- Where: `architectureGateEvidence`, `errataGateEvidence`, `authorityLiveness`
+  (capabilities.ts:354-371) ride on the V9 record.
+- Fix: keep them in a separate `advisory` object and document that `pass` never
+  reads it (the docs already say so, the shape still invites confusion).

@@ -1,44 +1,36 @@
-# Verification - lane infrastructure asset
+# Verification - lane (lane infrastructure asset)
 
-## Fixed evidence setup
-- Seed: 42, current ruleset, "standard diversified farm", 365 days
-- Runtime: **not re-probed** - no dispatcher probe, no `bun test`, no full
-  check chain, no live model provider.
+## What was verified
 
-## Read first
-All non-test `lat.md/*.md` (especially `land-water.md`, `scoring.md`,
-`finance-night.md`, `environmental-systems.md`, `machinery-labor.md`,
-`tool-catalog.md`, `state-model.md`, `invariants.md`, `simulation.md`) plus
-`README.md` and `CHANGELOG.md`.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## Verified from source
-- `lane` in `INFRASTRUCTURE_ASSET_KINDS`
-  (`engine/infrastructure-assets.ts:161-175`); due day 150, registration
-  100,000 c (`engine/infrastructure-service.ts:47-94`).
-- Registration tool charges once, ignores caller due/condition/repair
-  (`tools/registry/infrastructure.ts:135-235`).
-- Inspection risk and seeded draw (`infrastructure-assets.ts:902-946`); Night
-  failure, -15 condition and notices (`:3217-3400`).
-- Field blocking (`:1249-1261`; `engine/scheduler/index.ts:959-985`); drainage
-  floor 0.75 (`infrastructure-service.ts:161-229` ->
-  `engine/tile-drainage.ts:185-203`).
-- Repair via cash/construct (`tools/registry/infrastructure.ts:291-380`;
-  `infrastructure-assets.ts:996-1151`).
-- Storm cap 40 / flood cap 15 (`infrastructure-assets.ts:122-128`,
-  `:1308-1465`, `:1752-1960`).
-- NAV (`engine/scoring-nav-helpers.ts:35-48`, `engine/scoring.ts:818-834`).
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-## Could not verify
-- Dispatcher success of each action (no runtime probe).
-- Realized economic value of avoided field blockage.
+## Source and corpus inspected
 
-## Commands
-`grep -rn "<symbol>" src/farmbench --include=*.ts`; direct reads of
-`engine/infrastructure-assets.ts`, `engine/infrastructure-service.ts`,
-`engine/tile-drainage.ts`, `engine/scheduler/index.ts`, `engine/housing.ts`,
-`engine/scoring.ts`, `engine/scoring-nav-helpers.ts`,
-`tools/registry/infrastructure.ts`, `engine/state/invariants-extra.ts`.
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-## Evidence classes
-source-verified: all stage claims and findings. committed-artifact: none.
-runtime-probed: none. historical: none relied on.
+Pack-specific source inspected:
+
+- `src/farmbench/engine/infrastructure-assets.ts`
+- `src/farmbench/engine/infrastructure-service.ts`
+- `src/farmbench/engine/observe-views.ts#projectAssetWatch`
+
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
+
+Back to the [pack index](README.md).

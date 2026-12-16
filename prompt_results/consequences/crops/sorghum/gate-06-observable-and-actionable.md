@@ -1,20 +1,10 @@
 # Gate 6 — Observable and actionable (sorghum)
 
-Verdict: **Partial (not fully verified).**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Status/observation tools. |
-| Handler | `buildObservation` (`src/farmbench/engine/observe.ts`); sorghum-specific readouts at `src/farmbench/tools/registry/observability.ts:869`, `:1673`, `:2072`. |
-| Engine mutation | Read-only. |
-| Scheduler/Night caller | Observation build (not traced). |
-| Persisted state | n/a. |
-| Observation/alert | Drought/heat telemetry exists; specific alert text and `enablingTool` not verified. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | n/a. |
-| Source symbol | `waterStressKyDiagnostics` (`agronomy.ts:189`). |
-| Evidence class | source-verified for the observability hooks; alert wording not verified. |
+- `get_field_status`/`buildObservation` show stage/GDD, limiters, quality split; `waterStressKyDiagnostics` (`src/farmbench/engine/agronomy.ts`) publishes the Ky readout so drought response is observable.
+- Planting-window deadlines name `plant_field` and `get_replant_advice` (`src/farmbench/tools/work-order-planning.ts:306`).
+- Frost, heat, pest and storage alerts flow through `observe-alerts.ts`, `pestObservationAlerts` and storage notices; enabling-tool hints resolve (`noticeEnablingTool`, `src/farmbench/engine/enabling-tool-integrity.ts`).
+- Advisory forecasts are labelled non-settlement (`ObservationBasis`).
 
-`waterStressKyDiagnostics` returns `{ ky, kyStageFallback }`; for sorghum the stage is always
-`overall`, so `kyStageFallback` is `false` even at boot.
+Gap: no next-season unharvested alert (marker absent). Evidence: source-verified.

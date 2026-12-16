@@ -1,45 +1,23 @@
-# realism_v1 deep-detail farmer - fresh audit
+# realism_v1 deep-detail farmer - testing-readiness record
 
-Source-only audit of the opt-in-style `realism_v1` stack under sustained agent use:
-sub-field zones, 1 m grid truth, individual livestock detail, zone commits and grid
-snapshots. Evidence class: `source-verified`. Runtime was **not re-probed** (no
-test suite, dispatcher probe or model provider).
+Prompt: `prompts/testing_prompts/06-realism-v1-deep-detail-farmer.md` (file 6 of 15).
 
-Grounding documents: `lat.md/architecture.md`, `lat.md/spatial-realism.md`,
-`lat.md/spatial-internals.md`, `lat.md/scheduler.md`, `lat.md/livestock.md`,
-`lat.md/nutrient-herd-detail.md`, `lat.md/state-model.md`, `lat.md/persistence.md`,
-`lat.md/simulation.md`, `lat.md/tools.md`.
+## Scenario
 
-## Verdict
-
-**Largely functional, with reachability gaps.** The tick order and its divergence
-guard, zone-commit composition, coverage invariants, grid checksum/restore chain and
-sentinel livestock caps are implemented and internally consistent. The main gaps are
-that the per-head table is never pruned and can grow into the 5,000-row invariant, the
-`livestockDetail` run option is silently ignored, and the prompt's ruleset/cell-size/
-detail switches no longer exist on the CLI because there is only one mode.
-
-## Severity counts
-
-| Severity | Count |
-| --- | --- |
-| High | 0 |
-| Medium | 2 |
-| Low | 3 |
-| Info | 2 |
+- Fixed seed: `1`; one full season under the only ruleset, `realism_v1`.
+- Defaults: `SPATIAL_DEFAULTS = { cellM: 1, zonesEnabled: true, gridEnabled: true }` (`src/farmbench/engine/run-config.ts:82-86`), livestock detail `individual` (`resolveLivestockDetail`, run-config.ts:128-140).
+- Focus: zoned fields, individual-detail herd, zone coverage, grid snapshots.
+- Evidence labels: **source-verified** (read this session), **committed-artifact** (checked-in JSON), **historical** (`CHANGELOG.md`). No **runtime probe**: FarmBench needs Bun; this environment has only Node.
 
 ## Documents
 
-| File | Area |
-| --- | --- |
-| [stage-configuration-comparability.md](stage-configuration-comparability.md) | `parseRulesetId`-era surface, `SPATIAL_DEFAULTS`, `resolveLivestockDetail`, comparability |
-| [stage-zones-grid-commits.md](stage-zones-grid-commits.md) | Zones, grid truth, coverage masks, zone commits |
-| [stage-livestock-detail.md](stage-livestock-detail.md) | Individual/cohort detail, SEIR, EPDs, caps, invariants |
-| [stage-tick-order-persistence.md](stage-tick-order-persistence.md) | Canonical order, divergence guard, grid snapshots and replay |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regressions |
-| [verification.md](verification.md) | Verified / not verified, queries, setup |
+| Document | Covers |
+|---|---|
+| [config-and-systems.md](config-and-systems.md) | single ruleset, spatial/livestock config, canonical system set, divergence guard |
+| [zones-grid-and-commits.md](zones-grid-and-commits.md) | zones, grid tick, coverage masks, zone commit proportionality |
+| [livestock-detail-and-persistence.md](livestock-detail-and-persistence.md) | individual caps, SEIR/EPD, grid snapshots, observation paging |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
 
-## Fixed evidence setup
+## Headline
 
-Seed 1, single shipped ruleset, `cellM: 1`, `livestock.detail: individual`,
-365-day attempt. No live run; every claim traced to source.
+The realism path is fully wired for the default layers (soil N/P/K, moisture, compaction, zone strips, quality close), correctly gated, and hash-stable when seams are absent. Several deeper kernels are deliberately opt-in and not exercised by default (reserved raster kernels, polygon coverage, LOD resample helper, sharded parity helper), and the live 1 m Night tick is documented as far above its nominal performance budget. Those are reachability/performance findings, not correctness breaks.

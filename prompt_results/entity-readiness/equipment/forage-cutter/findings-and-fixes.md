@@ -1,70 +1,59 @@
-# Findings and fixes: Forage cutter/mower (`forage_cutter`)
+# Findings and fixes - The forage cutter/mower (forage_cutter)
 
-Ranked by severity. Re-derived from current source. Severity counts:
-**Critical 0, High 0, Medium 3, Low 2**.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## Medium
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| FG-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| FG-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| FG-FORAGE-STORAGE | Medium | Historical, not re-verified | Full storage blocks bale intake, not the mow/rake order |
 
-### FORAGE-01: full storage blocks baling, not mowing
+## FG-USED-NAV - Used purchase mints NAV far below its price
 
-- Evidence: `baleForage` checks `storageCapacityAvailable` and refuses with
-  `nextStorage`/`enablingTool` (`src/farmbench/engine/forage.ts:992-1020`), while
-  `beginForageCut`/`forageCutBlockReason` (`:415-474`, `:476-568`) and the rake
-  branch (`:1253-1265`) never consult storage. A full store still allows the
-  year's cut, and the windrow can later be unbaleable.
-- Fix: surface storage headroom (or a blocking warning with the next storage)
-  in `forageCutBlockReason` and the mow/rake handler.
-- Positive regression: mowing is refused or warned with `nextStorage` when all
-  stores are full, before the stand is consumed.
-- Negative regression: a store with room still accepts mow → bale, and a
-  salvage bale path is unaffected.
+**Severity:** Medium  
+**Status:** Open
 
-### COLD-EXPOSURE-CAP: six-night annual cap absent
+**Claim.** A used unit costs 630000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 1200000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 261000c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-- Evidence: 8%/night cap `src/farmbench/engine/machinery.ts:1688-1705`;
-  unbounded nights damped only by `coldExposureCount`
-  (`machinery-system.ts:2667-2686`).
-- Fix: persist and enforce six charged nights per year, reset at rollover.
-- Positive regression: night 7 charges zero; night 6 still charges.
-- Negative regression: a laid-up cutter charges nothing; one charge per day.
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-### USED-BASIS: used cutter NAV is under half its price
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-- Evidence: used 630,000¢ (`equipment.json:723`) vs
-  `696,000 × 0.5 × 0.75 = 261,000¢` (`machinery.ts:618-633`;
-  `transaction-friction.ts:127-142`).
-- Fix: reconcile the used listing price with the appraisal/NAV basis and
-  disclose the write-down before the debit.
-- Positive regression: used NAV is within a stated margin of the price paid.
-- Negative regression: an immediate used resale still cannot recover the price.
+**Regression scenarios.**
 
-## Low
+- Positive: Buying a used unit at 630000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-### COLD-WEAR-VALUE: brief says cold wearFactor 2; source says 4
+## FG-COLD-CAP - No annual cap on cold-exposure condition loss
 
-- Evidence: `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:206`), used at
-  `machinery-system.ts:453-456`.
-- Fix: settle the intended constant and update one authority.
+**Severity:** Medium  
+**Status:** Open
 
-### LAYUP-DEAD-BRANCH: explicit lay-up branch unreachable
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-- Evidence: `const automatic = true` at `machinery-system.ts:2477`.
-- Fix: make it an option or delete the dead branch.
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-## Stage verdict summary
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-| Stage | Verdict |
-|---|---|
-| 1 Identity/scope | Functional |
-| 2 Acquisition | Functional (USED-BASIS) |
-| 3 Crop scope | Functional |
-| 4 Field conditions | Functional |
-| 5 Calibration | Functional |
-| 6 Capacity/buffers | Partial (FORAGE-01) |
-| 7 Wear/service | Functional (COLD-WEAR-VALUE) |
-| 8 Repair | Functional |
-| 9 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
-| 10 Crop interaction | Functional |
-| 11 Resale/NAV | Functional (USED-BASIS) |
-| 12 Failure/recovery | Functional |
-| 13 Profit/repeatability | Not verifiable |
+**Regression scenarios.**
+
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
+
+## FG-FORAGE-STORAGE - Full storage blocks bale intake, not the mow/rake order
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** An agent can cut and rake forage into a full store because the capacity gate applies at bale intake, so mowing hours and fuel can be spent on forage that cannot be stored.
+
+**Evidence.** Prompt note records FORAGE-01 as Medium; capacity is `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` and mowing settles in `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion`
+
+**Regression scenarios.**
+
+- Positive: A full store refuses the mow/rake order up front with the storage-enabling tool, and no fuel is spent.
+- Negative: A store with room still accepts the cut and the bale.
+
+Back to the [pack index](README.md).

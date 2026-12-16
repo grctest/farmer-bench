@@ -6,6 +6,30 @@
 
 Partially supported - the Crop guide already carries pumpkin's cool-holding band, harvest window and outlets, and the Storage desk explains 10 °C chilling on a produce lot, but nothing on the field page shows fruit set, frost outlook or the Oct 1-20 hand-pick deadline, there is no buyer contract gate or fallback factor, and the engine's pumpkin chilling, frost and bruise shares never reach a ticket.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/09-pumpkin.e2e.ts` · 12 expected · 0 unexpected · 0 flaky · 216 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The hand-pick card shows the Oct 1-20 window, the crew and the frost deadline | gap holds | gap: Gate 6 (Partially functional) - there is no hand-pick work card: no crew, no frost deadline and no pumpkin-specific harvest-deadline alert for the Oct 1-20 hand-pick, even though hand labour (3 crew, 8 h/ac, 12,000c/ac) really binds capacity and cash [assertion: Error: expect(locator).toBeVisible() failed] |
+| Holding temperature and the 10 °C chilling floor are visible at all times | gap holds | gap: Gate 6 (Partially functional) - the floor is catalog text only: no stored lot publishes its holding temperature or a live chilling knock, there is no cooler board, and no holding-temperature alert names a re-cool tool. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Bruised, immature, chilled and over-held lots earn less at every outlet | gap holds | gap: P1 - no lot-level grade or discount readout exists for bruised, immature, chilled or over-held pumpkins at any outlet; a failed specialty settlement applies a per-bushel discount to a per-pound lot and zeroes it [assertion: Error: expect(locator).toBeVisible() failed] |
+| A refused lot shows the fallback price and cannot be relabelled into a premium | gap holds | gap: P2 - there is no pumpkin sale gate, so a refusal cannot show a fallback price or a relabel guard, and the 0.8 harvest fallback contradicts the contract-strict gate and persists after contracting [assertion: Error: expect(locator).toBeVisible() failed] |
+| Any holding-life value the engine does not produce is shown as unavailable, not invented | gap holds | gap: no holding-life readout exists at all, so there is no per-value unavailable state on a holding store page; the catalog 7-14 day holding life is a note without a live clock [assertion: Error: expect(locator).toBeVisible() failed] |
+| Crew size is a bounded stepper with a default, a cost preview and the frost deadline… | gap holds | gap: no hand-pick crew control exists, let alone a bounded stepper with a cost preview and the frost deadline beside it [assertion: Error: expect(locator).toBeVisible() failed] |
+| The holding temperature control is bounded at the 10 °C floor and carries the safe band… | gap holds | gap: there is no holding temperature control; the 10-13 °C safe band is catalog copy, not a labelled, bounded input [assertion: Error: expect(locator).toBeVisible() failed] |
+| A buyer that cannot take the lot is disabled with its gate reason in text, and a… | gap holds | gap: P3 - the outlet list is informational text only: there is no buyer picker with a disabled outlet, its reason, or a fallback, and a signed specialty contract does not satisfy the harvest buyer-contract check [assertion: Error: expect(locator).toBeVisible() failed] |
+| The hold and sale dialogs are 360 px overflow-free and axe serious/critical clean | gap holds | gap: P1/P2 - there is no hold dialog and no pumpkin sale dialog to open on the Crops desk. [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline: pumpkin field id, stand stage and GDD, soil temperature, pollination contract, queued hand-pick work, holding lots and opening NAV.

@@ -1,33 +1,36 @@
 # Stage 6 - Boolean-only probe
 
-Try mismatched NAV/profit/lot figures paired with a consistent `profitable` boolean; does the check pass or fail?
+## Probe
 
-## Static probe
+Pair mismatched NAV/profit/lot figures with a consistent `profitable`
+boolean and ask whether the check passes.
 
-The suspected seam is that the checker compares only the recorded `profitable` boolean. It does not:
+## Result: the probe is **blocked** (source-verified)
 
-- `check-reference-year.ts:200-219` iterates `openingNavCents`, `terminalNavCents`, `profitCents` and `harvestedCropLots` and pushes a problem on any inequality with the recomputed attempt.
-- `:184-189` separately compares `profitable`.
-- The floor consistency block (`:159-173`) checks the *recomputed* attempt's `profitable` against `profitCents`.
+`check-reference-year.ts:211-229` builds `numericFields` from the recomputed
+attempt and records a difference (and a problem) for each of
+`openingNavCents`, `terminalNavCents`, `profitCents`, `harvestedCropLots`
+whenever `recorded[field] !== expectedValue`. `finalHash` and `outcome` are
+similarly strict (187-210). A tampered artifact with a consistent `profitable`
+flag therefore fails with four drift problems, not one.
 
-Therefore: an artifact edited so that `profitable` stays consistent with the (unchanged) boolean but `profitCents`/NAV/lots are altered **fails** on the numeric comparison. The suspected boolean-only seam is **not present**.
+The brief's suspected seam - "the check may compare only a recorded
+`profitable` boolean" - is **not reproduced** in this checkout. The boolean is
+checked in addition to, not instead of, the numbers.
 
-A weaker variant does pass: editing a field that is recorded but not compared - `mechanicScenarios[].terminalNavCents`/`profitCents`, or metadata such as `driver`/`days` - leaves the check green (stage 5).
+## What the boolean check does add
 
-## What works
+For each recomputed attempt (not the recorded row):
 
-The core attempt record is compared field by field, and `--explain` prints the exact committed-versus-recomputed diff (`check-reference-year.ts:360-375`), which makes a mismatch reviewable.
+- `profitable: true` with `profitCents < 1` is a problem (161-167).
+- `profitable: false` with `profitCents >= 1` is a problem (168-175).
 
-## What is broken or missing for an agent
+So the 1-cent floor polices the honesty of the flag in both directions. Then
+`recorded.profitable` must equal the recomputed flag (195-202).
 
-1. The `--explain` diff only includes fields passed through `recordDifference`; the unchecked scenario/metadata fields never appear, so the diff looks complete when it is not.
-2. `harvestedCropLots` is 0 in every committed attempt, so its comparison is `0 === 0`: it cannot currently distinguish a harvest regression from a no-op harvest. It is honest but vacuous.
+## Residual gap
 
-## How to fix
-
-- Extend `recordDifference` to every recorded field (metadata and scenario NAV/profit) so `--explain` covers the whole artifact.
-- Fix or rename the harvested-lot field so it is nonzero when the scripted year harvests.
-
-## Evidence class
-
-Source-verified static probe. Runtime not re-probed.
+The floor is applied to the *fresh* attempt, which is by construction
+self-consistent (`score.profitable`). It cannot catch a recorded row that
+misstates profit while both its profit and flag are internally consistent,
+because that case is already covered by the numeric comparison. No gap found.

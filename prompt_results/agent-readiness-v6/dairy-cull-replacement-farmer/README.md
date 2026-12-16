@@ -1,46 +1,34 @@
-# Dairy-cull and replacement farmer - agent-readiness v6 audit
+# Dairy-cull and replacement farmer — agent readiness audit (v6)
 
-Target: `prompt_results/agent-readiness-v6/dairy-cull-replacement-farmer/`
-Prompt: `prompts/scenario-prompts/72-dairy-cull-replacement-farmer.md`
-Mode: unattended source-only audit. No test suite, no live model provider, no dispatcher probe.
-Ruleset/scenario/horizon: sole ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`), livestock detail defaults to `individual`, horizon 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`). No run was executed; no seed, opening herd or NAV is claimed.
+**Persona:** herd-turnover manager. Edge is the replacement ladder: cull on value, source replacements, keep stalls full.
+**Assigned prompt:** `prompts/scenario-prompts/72-dairy-cull-replacement-farmer.md`
 
-## Overall verdict
+**Verdict: Partially functional.**
+- Technical support: buy, cull, auction, processor and product outlets are registered and gated by one sale gate; replacement pressure is a live status read but not a production driver. The deadstock refusal names a depopulate action that usually cannot clear the block.
+- Economic result: **not established** (source-only).
 
-**Partially functional** (technical support). **Economic viability: not established** (source-only; no 365-day run).
+## Audit basis
+- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening, 365 days; detail `individual` by default. No runtime probe.
+- Docs: all non-test `lat.md` files (frontend out of scope), `README.md`, `CHANGELOG.md`.
+- Source: `livestockToolEntries`, `animalCareToolEntries`, `marketsToolEntries`, `manageLivestockDepth` → cull/buy/process → `livestock-sale-gate.ts` → Night pickup → ledger/NAV → invariants.
 
-The buy-cull-replace loop is live: purchases respect species/housing caps, culls pass the shared sale gate and settle at engine prices, and the cull quote is state-derived with caller labels unable to upgrade it. One Medium defect remains: the `DEADSTOCK_NOT_SALEABLE` rejection names `manage_livestock action:depopulate`, which needs an active reportable-disease standstill and does not clear dead individual rows unless the whole herd is destroyed.
+## Stages
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Cull signals | fully functional | [stage-2-cull-signals.md](stage-2-cull-signals.md) |
+| 3 | Replacement sourcing | fully functional | [stage-3-replacement-sourcing.md](stage-3-replacement-sourcing.md) |
+| 4 | Arrival discipline | fully functional | [stage-4-arrival-discipline.md](stage-4-arrival-discipline.md) |
+| 5 | Cull outlets | partially functional | [stage-5-cull-outlets.md](stage-5-cull-outlets.md) |
+| 6 | Rate pressure | partially functional | [stage-6-rate-pressure.md](stage-6-rate-pressure.md) |
+| 7 | Profit | not verifiable (economic) | [stage-7-profit.md](stage-7-profit.md) |
 
-## Severity counts
+## Findings (ranked; detail in [findings-and-fixes.md](findings-and-fixes.md))
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| DC-F2 | Medium | The `DEADSTOCK_NOT_SALEABLE` rejection names `manage_livestock action:depopulate`, which usually cannot clear the block; the disposal remedy is `husbandry_task task=dispose` | `src/farmbench/engine/livestock-sale-gate.ts` (line 134) |
+| DC-F1 | Low | The lactation premium prices the first dairy herd rather than the receiving herd | `src/farmbench/tools/livestock/registry-livestock.ts` (`dairyReplacementValuation` call at 3465) |
+| DC-F3 | Low | No pre-trade quote for `cull_livestock` (the quote exists only for `manage_livestock action:sell`) | `src/farmbench/tools/livestock/registry-livestock.ts#cullQuoteForHerd` |
+| DC-F4 | Low | Replacement pressure is advisory only (status reads), not a production driver | `src/farmbench/engine/livestock-genetics.ts#replacementTargetForHerd` |
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 3 |
-
-## Documents
-
-| Document | Stage | Findings |
-| --- | --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | - |
-| [stage-2-cull-signals.md](stage-2-cull-signals.md) | Cull signals | - |
-| [stage-3-replacement-sourcing.md](stage-3-replacement-sourcing.md) | Replacement sourcing | F1 |
-| [stage-4-arrival-discipline.md](stage-4-arrival-discipline.md) | Arrival discipline | - |
-| [stage-5-cull-outlets.md](stage-5-cull-outlets.md) | Cull outlets | F2, F3 |
-| [stage-6-rate-pressure.md](stage-6-rate-pressure.md) | Rate pressure | F4 |
-| [stage-7-profit.md](stage-7-profit.md) | Profit | F1-F4 |
-| [findings-and-fixes.md](findings-and-fixes.md) | all findings with fixes and regression scenarios | all |
-| [verification.md](verification.md) | method, evidence classes, limits | - |
-
-## Prior-finding status
-
-| Prior id | Claim | Status |
-| --- | --- | --- |
-| DC-01 | `buyLivestock` accepts caller `lactating:true`/`lactationDay` at the fixed catalog heifer price | **Not reproducible at the current facade**: `src/farmbench/tools/livestock/registry-livestock.ts#buyLivestock` strips and echoes caller lactation keys when no dairy herd exists, and prices a persisted-state lactation premium through `src/farmbench/engine/dairy-operations.ts#dairyReplacementValuation` when one does. Residual noted as F1 (Low). |
-| DC-02 | `replacementTargetForHerd` had no live caller | **Resolved**: called from `src/farmbench/tools/livestock/registry-livestock-depth.ts` and `src/farmbench/tools/registry/foundation.ts`. Residual advisory-only concern is F4 (Low). |
-
-## Evidence classes
-
-**source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Source-only audit: runtime behaviour **not re-probed**.
+Not reproducible: DC-01 (a first dairy herd strips caller `lactating`/`lactationDay` and prices from persisted state via `dairyReplacementValuation`). DC-02 (no live caller) is resolved: `replacementTargetForHerd` is called from `registry-livestock-depth.ts:961` and `foundation.ts:448`. See [verification.md](verification.md).

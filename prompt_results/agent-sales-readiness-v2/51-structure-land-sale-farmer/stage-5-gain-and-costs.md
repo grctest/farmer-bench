@@ -1,19 +1,19 @@
 # Stage 5 - Gain and costs
 
-Question: trace `parcelCapitalGainCents` and `parcelClosingCostsCents`; do they change net cash?
+- Status: **works**, with a Medium loss-basis gap.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/parcel-transfers.ts#parcelCapitalGainCents` (91), `#parcelClosingCostsCents` (83), `#parcelSaleNetCashCents` (146), `#parcelCostBasisCents` (110), `src/farmbench/tools/registry/leases.ts` ledger block (1170-1246).
 
 ## What works
 
-- `parcelClosingCostsCents(price)` = 2% of the sale price (`PARCEL_CLOSING_COST_PCT`, `src/farmbench/engine/parcel-transfers.ts:20,85-91`).
-- `parcelCapitalGainCents(salePrice, costBasis)` = `max(0, salePrice - costBasis)` (`parcel-transfers.ts:93-104`).
-- `sell_land` uses both: `closingCostsCents` is a `professional_fees` debit, `netCashCents = parcelSaleNetCashCents(salePrice)` is the cash basis, and `capitalGainCents` is credited to `other_income` (`src/farmbench/tools/registry/leases.ts:1155-1175,1220-1260`). The mortgage payoff is debited from `term_loan` and subtracted from cash proceeds.
-- Observation uses the same helpers (`src/farmbench/engine/observe-views.ts:1417-1435`), so the pre-sale quote and the settlement agree.
+- `parcelCapitalGainCents` = `max(0, salePrice - costBasis)` and `parcelClosingCostsCents` = 2% of price; both have live callers in `sell_land` (`leases.ts:1170-1175`) and closing costs also in the auction bid path (`land-auctions.ts:576`).
+- Net cash is `salePrice - closingCosts`, and the ledger balances: cash (net - payoff) + professional_fees (closing) + term_loan (payoff) on the debit side equals land credit (`min(basis, price)`) + capital gain on the credit side.
+- Caller input cannot set either figure.
 
-## What is broken or missing
+## What is broken
 
-- **A below-basis sale leaves unabsorbed basis on the books with no loss posting.** `bookBasisCents = min(costBasisCents, salePriceCents)` and `capitalGainCents` floors at zero (`leases.ts:1166-1170`; `parcel-transfers.ts:94-104`). If basis > sale price, the land account is credited only by the sale price, and the difference is neither credited nor booked as a loss. See FB-51-03.
-- Closing costs are posted separately from cash rather than netted, which is correct double-entry but means `netCashCents` in the response is not exactly the cash delta when a mortgage is paid off (`cashProceedsCents` is the delta). The payload exposes both names.
+`parcelCapitalGainCents` floors the gain at zero, and `sell_land` credits `land` only `min(costBasis, salePrice)`. When the sale price is below basis, the unrecovered basis stays on the `land` account (a phantom asset) and no disposal loss is posted. The balance sheet and the income statement therefore omit a real economic loss.
 
 ## Fix
 
-See FB-51-03.
+Allow a negative gain and post the shortfall to `losses` (debit) while crediting `land` by the full cost basis, e.g. `land credit = costBasis`, `other_income credit = max(0, gain)`, `losses debit = max(0, -gain)`.

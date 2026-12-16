@@ -1,40 +1,30 @@
 # Stage 5 - Fertility and yield debit
 
-Do lost topsoil and nutrients reduce pools and settled yield?
+## What works (source-verified)
 
-## What works
+- `src/farmbench/engine/soil.ts#applyErosionSoilDebit` removes organic matter
+  (1.5x the loss fraction, capped at the pool), mineral N, P and K (surface
+  enrichment 2, capped at each pool) and returns `soilLostKgHa` plus the
+  structured losses. It is called from the agronomy Night pass on the settled
+  soil, so the debit reaches the persisted `SoilState` that growth reads.
+- Downstream, lower N/P/K lowers `nutrientSufficiency` and organic matter
+  lowers water holding and mineralisation, so yield is affected through the
+  normal sufficiency path (`lat.md/crops.md#Soil`).
+- The erosion loss is also persisted on the field (`erosionLossKgHa`) and feeds
+  the next season's managed-field detection and the complaint signal.
 
-- Erosion debits N (nitrate), P, K and organic matter from the soil pools
-  (`src/farmbench/engine/soil.ts:1472-1529`), and the change is written to the
-  field soil in the agronomy tick (`agronomy.ts:1504-1533`).
-  `source-verified`.
-- The stored `erosionLossKgHa` feeds `soilMemoryYieldFactor` inside the
-  physical-quality product (`agronomy.ts:1785-1794`;
-  `lat.md/crops.md#Yield and harvest`). `source-verified`.
-- The soil N/P/K pools also feed `environmentalQualityBreakdown`, so erosion
-  reaches NAV through the soil-quality bucket
-  (`src/farmbench/engine/scoring.ts:613-661`). `source-verified`.
-- Harvest nutrient export is capped by the available pool
-  (`lat.md/crops.md#Yield and harvest`). `source-verified`.
+## Gaps for an agent
 
-## Gaps
+- The debit is Night-only and its loss fraction is capped at 0.002 per night;
+  over 365 nights that is a large potential cumulative removal, but the actual
+  magnitude is small because `nightlySoilLossKgHa` is the annual rate / 365.
+  There is no per-field ledger line or notice for the erosion debit, so the
+  agent cannot see what was lost when (Medium): the only trace is the silent
+  soil change plus the persisted rate.
+- No nutrient-management consequence is attached: a field losing P to runoff
+  is not flagged for a soil test or a reduced rate recommendation.
 
-- The erosion yield penalty and the physical pool debit are two separate
-  consequences of the same number (`erosionLossKgHa`), and the observation
-  publishes only the raw number - no decomposed "yield-memory penalty" versus
-  "pool debit" explanation. The agent cannot tell which one is costing it.
-  `source-verified`.
-- The nightly debit uses `lossFraction = min(0.002, nightly/100_000)`
-  (`agronomy.ts:1503`), so nutrient loss saturates at 0.2% per night of the
-  pool with 2x surface enrichment regardless of how large the erosion is. A
-  catastrophic erosion year is capped to the same 0.2%/night as a moderate
-  one. `source-verified`.
-- `applyErosionSoilDebit` returns the lost nutrients and OM share, but the
-  caller discards them (`agronomy.ts:1506-1511` takes `.soil` only), so no
-  notice or observation records what was lost. `source-verified`.
+## Verdict
 
-## Agent consequence
-
-The debit is real and reaches both yield and NAV, but it is opaque and
-saturating. Conservation is rewarded, yet the agent cannot measure the reward
-short of comparing whole-field soil dumps.
+**Functional**: topsoil and nutrient loss mutate real pools and therefore
+yield. It is under-observed, not cosmetic.

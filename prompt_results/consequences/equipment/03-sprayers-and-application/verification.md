@@ -1,53 +1,37 @@
-# Verification
+# Verification - sprayers and application
 
-## Method
+## Source-derived checks (performed)
 
-Source-only. No app, dispatcher probe, test, lint, typecheck, `lat check`, full
-check chain or live provider was run (batch RULES). Runtime behavior is **not
-re-probed**.
+- `equipment.json`: `sprayer_self_propelled` (36.6 m, 14 ac/h, 12 L/h, 400 L,
+  35-day lead, cargo `spray`+`transport_machine`) and `sprayer_pull_60ft`
+  (18.3 m, 7 ac/h, 75 hp, 7-day lead) exist; only the pull-type is opening.
+- `sprayer-hygiene.ts`: product mode table, changeover refusal, contamination
+  cap 0.2, cleanout 4,000c, rinsate 1,500c/25,000c, storage half-life 180,
+  pollinator 30-day validity, per-machine contamination isolation,
+  deterministic rinsate ids, residue refusal threshold 0.1.
+- `application-constraints.ts`: label table, stage ladder, drift minimum wind,
+  REI ticks, resistance trips, tank-mix conflict.
+- `crop-operations.ts#applySprayWorkOrder` + `registry-work-orders.ts#createSprayWorkOrder`
+  enforce changeover and settle the pass.
+- `machinery-system.ts#applyCalibrationConsequences` posts sprayer
+  over-application waste once per order/day.
 
-## Source-derived checks
+## Positive/negative scenarios (source-derived)
 
-| # | Check | Result | Evidence |
-|---|---|---|---|
-| V1 | Both sprayer ids exist in the catalog | Pass | `equipment.json` |
-| V2 | Pull sprayer is in the opening fleet; self-propelled is not | Pass | `equipment.json#starting_fleet` |
-| V3 | Pull sprayer requires a ≥75 hp tractor | Pass | `machineCapabilityVerdict` |
-| V4 | T3 self-propelled acquisition needs qualification and lead time | Pass | `machineTierAllowedFor`; catalog `lead_time_days: 35` |
-| V5 | Label/rate/buffer/REI/PHI gates refuse at booking | Pass | `sprayLegalContextWithBuffer`, `checkApplicationLabel` |
-| V6 | Drift complaints reach neighbour standing | Pass | `applySprayDriftComplaints`, `recordDriftComplaint` |
-| V7 | Unclean changeover refuses for registered machines | Pass | `changeoverReason` |
-| V8 | Unregistered machine skips residue and changeover | **Fail** | `recordSprayResidue` no-op |
-| V9 | Residue refusal is consumed by an outlet | **Fail** | `sprayResidueRefusal` no caller |
-| V10 | Boom-spill seam has a writer and a tool | **Fail** | no caller of `recordBoomSpill` |
-| V11 | Machine spill seam has a writer | **Fail** | no caller of `recordMachineSpill` |
-| V12 | Calibration error reaches efficacy/fuel | Pass | `regimeFuelUplift`, `applyCalibrationConsequences` |
-| V13 | Never-calibrated sprayer gets the over-apply notice | **Fail** | guard `continue` |
-| V14 | Cleanout clears only the named machine's residue | Pass | `cleanSprayer` |
-| V15 | Rinsate disposal is idempotent per machine/day | Pass | `rinsateRecordIdFor` |
-| V16 | Pollution notice gates only within 30 days | Pass | `pollinatorNoticeActive` |
-| V17 | Repair is once-keyed | Pass | `repairLedgerOnceKey` |
-| V18 | Fire path is wired | Pass | `rollMachineFireIgnition`, `settleMachineFireLoss`, `settleMachineFireCleanup` |
-| V19 | Service is bounded and does not bypass downtime | **Fail** | `runScheduledMaintenance` |
-| V20 | Self-propelled sprayer gets water-freeze risk with winter fuel | **Fail** | `applyMachineColdExposure` |
+- N: unclean changeover without override -> `UNCLEANED_CHANGEOVER`.
+- N: residue above 0.1 -> `RESIDUE_REFUSAL` at every outlet.
+- P: cleanout clears only the named machine.
+- N: illegal rinsate on a detected draw -> fine posts.
+- P: legal rinsate -> residue cleared for that machine.
 
-## Replay / year-boundary assertions (source-derived, not executed)
+## Replay / year-boundary assertions
 
-- Rinsate ids include year and day; a replay the same day returns
-  `ALREADY_CONTAINED`.
-- REI uses `untilTick` plus `untilYearIndex`; plant-back uses year+day.
-- Calibration ordinals are absolute day ordinals.
-- Lay-up drains residue and stamps `sprayerLayUp` for the year; a prior-year
-  lay-up does not gate the next year.
-- Contamination and storage records persist until cleaned or capped.
+- Residue, contamination and resistance persist across day 365; the same-mode
+  streak resets (by design).
+- F-03-01: stored product expiry does not roll into the next year.
 
-## Authorized probe evidence
+## Explicit non-re-probed statement
 
-None.
-
-## Explicit non-re-probed statements
-
-- Seeds 1/2/3 and 365/730-day outcomes.
-- Seeded contamination, rinsate detection, drift and breakdown draws.
-- Buyer behavior for residue-stamped lots.
-- Agent observability of alerts.
+Runtime was not re-probed; no probe was authorized. No tests, lint, typecheck,
+`lat check`, full checks or providers were run. All verdicts are
+source-verified; dispatcher-path success is not claimed.

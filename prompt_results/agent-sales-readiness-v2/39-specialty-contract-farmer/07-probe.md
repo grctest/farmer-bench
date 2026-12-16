@@ -1,55 +1,24 @@
-# Stage 7 - Probe
+# Stage 7 — Probe
 
-Sell with missing documents and forged marks under `--seed 1`; confirm rejection
-names the enabling tool.
+Question: sell with missing documents and forged marks under `--seed 1`; confirm rejection names the
+enabling tool.
 
-Runtime status: **not re-probed.** The batch rules for this audit forbid running
-the app, dispatcher probes or the test suite, so this stage records the expected
-behavior traced from source and the exact probe a subsequent run should execute.
+## What works
 
-## Source-traced expectations
+- **source-verified** A contracted settlement with a missing document returns `MISSING_DOCUMENT` with
+  `missing: [...]` and `enablingTool: 'file_specialty_document'` (`markets-specialty.ts:1000-1015`).
+- **source-verified** A caller price mark is echoed in `ignoredArgs`; caller `passedSpec`,
+  `ipPremiumCentsPerBu`, `cleanoutHoursLogged`, `offTypePct`, `isolationDistanceM`, `grade`,
+  `variety` and `varietyApproved` are all echoed as ignored (`:1364-1377`), and the settled price is
+  the engine's `settledPricing.priceCentsPerUnit` (`:1270-1322`).
+- **source-verified** A failed gate returns `IDENTITY_GATES_FAILED` with `enablingTool: 'sample_lot'`
+  (`:1217-1231`).
 
-### A. Missing documents
+## What is broken
 
-Call `settle_specialty_contract` with a signed contract id and a lot whose
-documents are incomplete:
+- **source-verified** `IDENTITY_GATES_FAILED` names only `sample_lot`, even when the failed gate is
+  isolation (fix: `record_isolation`), cleanout (fix: `manage_sprayer clean` + bin prep) or refuge/SKU
+  (fix: `order_input`). The rejection names an enabling tool, but often the wrong one.
+- **source-verified** The probe's "forged marks" half is well covered: no forged mark reached settlement in the code trace.
 
-- `markets-specialty.ts:1022-1038` filters `terms.documents` against
-  `contract.documents`; a non-empty `missing` returns
-  `MISSING_DOCUMENT` with `missing` and
-  `enablingTool: file_specialty_document`.
-- Expected: `code = MISSING_DOCUMENT`, `enablingTool = file_specialty_document`,
-  no inventory or cash change (the return is before `consumeInventoryQuantity`).
-
-Caveat: if the same lot is settled **without** `contractId` but with a persisted
-`specialtyIdentity`, the document check is skipped
-(`markets-specialty.ts:1157-1161`), so the same lot can settle. That is finding
-H1 in `findings-and-fixes.md`, not an expected pass.
-
-### B. Forged caller identity marks
-
-Call `settle_specialty_contract` with `passedSpec: true`,
-`ipPremiumCentsPerBu: 999`, `cleanoutHoursLogged: 999`,
-`offTypePct: 0`, `isolationDistanceM: 999`, `grade: 'malting'`,
-`variety: 'forged'` and `priceCentsPerUnit: 99999`:
-
-- `markets-specialty.ts:1369-1383` and `:1261`, `:1328-1330` echo each as
-  `ignoredArgs`; `markets-specialty.ts:1275-1308` prices from
-  `settledLotPriceCents` and `markets-specialty.ts:1384-1389` from the derived
-  identity. Expected: `code = OK` (if the lot is otherwise conforming) with
-  `ignoredArgs` containing the forged keys, and the paid price equal to the
-  engine price - not 99,999.
-
-### C. Forged programme label
-
-Call `settle_specialty_contract` with only `contractKind: 'ip_corn'` on a lot
-with no contract and no persisted identity:
-
-- `markets-specialty.ts:1059-1078` returns `SPECIALTY_PROGRAMME_REQUIRED` with
-  `enablingTool: sign_specialty_contract` and `settlementCents: 0`.
-
-## Probe not executed
-
-No `--seed 1` dispatcher session was run in this audit; the three expectations
-above are source-derived. A follow-up probe should assert the three codes and
-the absent state mutation (inventory quantity and cash unchanged on A and C).
+Fix: include per-gate enabling tools in the refusal payload.

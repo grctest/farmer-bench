@@ -1,50 +1,33 @@
-# Stage 7 - Throughput check: do more orders actually dispatch after a purchase?
+# Stage 7 - Throughput check
 
-## Design intent
-
-The purchase should not merely enlarge a displayed number: more work orders
-should dispatch and settle in the same fixed-seed window.
-
-## What the code does
-
-- Dispatch binds at most `availableSlots = min(effective machines - used,
-  booking crew slots - used operators)` per pass, and claims one machine and one
-  operator per progressing order (`src/farmbench/engine/scheduler/index.ts:790-810`,
-  `:1225-1340`).
-- `phaseCapacity.fieldHours` and the crew-hour budget bound the pass
-  (`scheduler/index.ts:737-760`; `capacity.ts:476-533`).
-- Completed orders settle effects and ledger costs (`scheduler/index.ts:1520-1550`,
-  `:2452-2490`).
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-Mechanically, one more crew slot or one more serviceable machine raises the
-binding bound, so more orders can bind in a pass, and each bound order is
-advanced and settled rather than marked. This is source-verified.
+- Dispatch consults live resources: remaining slots come from
+  `availableSlotsFor(effectiveResources, usedMachines, usedOperators,
+  bookingCrewSlots)` in `src/farmbench/engine/scheduler/index.ts`
+  (index.ts:1270-1277), and an order is bound only when a capable machine and a
+  qualified operator are both free (index.ts:1278-1313).
+- Truck operations are gated by `boundTruckSlots(...) >= truckSlots`
+  (index.ts:1263-1268), so truck capacity is consumed, not displayed.
+- A zero productive-hours reserve cannot queue an otherwise free machine/
+  operator as `phase_capacity`
+  (`src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`).
 
 ## What is broken or missing
 
-- No fixed-seed before/after dispatch-count comparison was run (not re-probed).
-  The throughput gain is bounded by other constraints (fields trafficable,
-  operators qualified, trucks for haul orders, daylight hours, crew hours), so a
-  purchase can raise the slot count without raising completions. A single number
-  in the capacity readout is therefore not evidence of throughput - exactly the
-  distinction the prompt insists on.
-- Onboarding reduces new hires' effective hours for 14 days
-  (`labor.ts:322`, `capacity.ts:371-390`), so a hire's throughput contribution
-  ramps; slots rise immediately, hours lag.
-- A machine that is grounded (condition < 40) or undelivered contributes zero, so
-  "bought" is not "added".
+- More slots do not necessarily mean more *completed* work: an order can bind
+  and then stall on fuel, trafficability, or capability (index.ts:1252-1319),
+  so "dispatched" and "settled" differ. The agent has no per-slot funnel
+  (dispatched → active → completed) to see where expansion is wasted.
+- Booking crew slots are derived from `resources.crew` at the start of the
+  pass; a worker becoming unavailable mid-pass is caught at assignment
+  (`operatorQualifiedForOperation`) rather than by the slot count.
 
-## How to fix
+## Fix
 
-For evidence, run the same seed and phase window twice - baseline vs after
-`hire_worker`/`buy_machine` - and compare `progressed.length` and completed
-order ids from `runScheduler` telemetry (or the observation's work-order
-progress), not the capacity number. Add the scenario to the scripted library.
-For the product, surface "slots vs effective hours" separately in
-`get_action_capacity`.
-
-## Runtime status
-
-Not re-probed.
+- Publish a per-phase funnel (`slotsAvailable`, `slotsBound`, `ordersCompleted`,
+  `ordersSkippedByGate{reason}`) in the capacity readout so throughput effects
+  of a purchase are attributable.

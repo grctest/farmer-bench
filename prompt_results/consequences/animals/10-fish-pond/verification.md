@@ -1,47 +1,41 @@
 # Verification - fish pond
 
-Runtime: **not re-probed**. No dispatcher probe, test, lint, typecheck, `lat check`
-or provider was run. All checks are source-derived or committed-artifact.
-
 ## Run identity
 
-Seed `1` (repeats `2`, `3` specified), ruleset `standard`, observability `full`,
-livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance
-`pragmatist`, horizon 365 days (730 for carry-over). No seeded draws were executed.
+Seed `1`; ruleset `standard` per prompt (source note: `resolveRunConfig` resolves `realism_v1`,
+where drought/weather seams matter more); observability `full`; detail `herd`; perturbation
+`baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 (730 carry-over). No runtime
+probe authorized.
+
+## Design library read in this session
+
+`lat.md/lat.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/tool-catalog.md`,
+`lat.md/tools.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`,
+`lat.md/nutrient-herd-detail.md`, `lat.md/enterprise-economics.md`,
+`lat.md/environmental-systems.md`, root `README.md`, `CHANGELOG.md` (committed-artifact).
 
 ## Source-derived checks
 
-| # | Check | Result | Evidence |
-|---|---|---|---|
-| 1 | `fish` is not an animal id | rejected by `ANIMAL_IDS`/`ClosedAnimalIdSchema` | `catalog/schemas.ts`; `animal-enterprises.ts` has no fish species |
-| 2 | Overstock refused | `fingerlings > floor(acres*500)` -> `FINGERLING_CAP_EXCEEDED` | `stockFishPond` :1225-1232 |
-| 3 | Out-of-season refused | `pondActionInSeason` | :433-443 |
-| 4 | Harvest needs an active matching order | `WORK_ORDER_REQUIRED`/`WORK_ORDER_NOT_ACTIVE` | :1306-1324 |
-| 5 | Mortality is integer and bounded | `deaths = fingerlings - survivingCount`, survival floor 40 | :904-918 |
-| 6 | Oxygen alert threshold | `< 60` raises `POND_OXYGEN_ALERT` | :127, :1037-1042 |
-| 7 | Disease alert threshold | `>= 50` raises `POND_DISEASE_ALERT` | :129, :1043-1048 |
-| 8 | Aeration is bounded and once per day | `+30`, `ALREADY_AERATED` | :557-593 |
-| 9 | Treatment is bounded and once per day | `-50` disease, `+5` health, `ALREADY_TREATED` | :619-656 |
-| 10 | Repair priced per point | 400c x restored points | :716, :125 |
-| 11 | Grade thresholds | A >= 85, B >= 70, else C | :142-145, :366-372 |
-| 12 | Lien guard runs before sale | `fishLienSaleGuard` at the tool | `crop-animal-expansion.ts` :659-699 |
-| 13 | Structure wear per stocked Night | `min(10, 2 + healthWear + shortageWear)` | :987-1005 |
-| 14 | Status water is a constant | `waterLPerAcreToday = POND_WATER_L_PER_ACRE_DAY` | :409-410 |
+- `src/farmbench/engine/animal-enterprises.ts#FishPondState`, `#AquacultureState`,
+  `#buildFishPond`, `#stockFishPond`, `#careForFishPond`, `#aerateFishPond`, `#treatFishPond`,
+  `#repairFishPond`, `#advanceAquacultureNight`, `#pondOxygenPct`, `#pondDiseasePressure`,
+  `#fishGrade`, `#fishPondStatus`, `#harvestFishPond`, `#fishLotConsumptionBlock`, `#sellFish`,
+  `POND_CAPITAL_CENTS_PER_ACRE`, `MAX_FISH_PONDS`, `MAX_FINGERLINGS_PER_ACRE`,
+  `FISH_DAILY_MORTALITY_RATE`, `POND_OXYGEN_ALERT_PCT`, `POND_DISEASE_ALERT_PCT`,
+  `POND_MORTALITY_DISPOSAL_CENTS_PER_FISH`, `FISH_GRADE_MULTIPLIER`.
+- `src/farmbench/tools/registry/crop-animal-expansion.ts` fish pond tool entries (`sell_fish`
+  lien guard).
+- `src/farmbench/engine/lender.ts#fishLienSaleGuard`.
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`.
+- `src/farmbench/catalog/schemas.ts#ANIMAL_IDS`, `#ClosedAnimalIdSchema` (fish is not an animal id).
 
-## Replay and year-boundary assertions
+## Replay / year-boundary assertions
 
-- Mortality disposal posts once per Night over integer deaths; a re-run recomputes
-  from persisted pond state rather than a delta log, so it cannot double-charge a
-  settled death set (no death-id ledger exists - a residual replay risk, noted).
-- Care/aerate/treat are once per pond-day by persisted stamps.
-- Year rollover preserves `installedYearIndex`, structure condition, `residueLb`,
-  lot grade and pond ids; no reset branch exists in `advanceAquacultureNight`.
-- A pond stocked in an earlier year can finish early next season; a fresh cycle
-  must pass the season gate (weakened by F6).
+- Pond condition, residue, stocking year, growth days, water stamps and debt persist across
+  day 365; a carry-over pond may finish grow-out before the new season start.
+- Harvest clears grow-out seams but retains residue and structure condition; a new cycle cannot
+  inherit the old harvest's grade.
 
-## Explicit non-reprobed statements
+## Explicit non-re-probed statement
 
-- 365/730-day pond survival, growth and grade outcomes are source-derived only.
-- The provisional fish price (`FISH_PROVISIONAL_PRICE`, 500c/lb) is not a verified
-  economic result.
-- No drought/weather seed was drawn; `pondDroughtSeverity` was read, not executed.
+No tests, lint, typecheck, `lat check`, full checks, provider run or dispatcher probe were run.

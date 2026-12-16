@@ -1,38 +1,37 @@
 # Findings and fixes - metered-export-outage-lien farmer
 
-Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days. Runtime not re-probed; all findings are source-verified against current `src/farmbench`.
+Resolved items in the prompt (shared lien gate on both names, shared Night carry, one-time metered settlement, M104-01/M104-03) are not re-reported.
 
-Counts: Critical 0, High 0, Medium 0, Low 3.
+## MEX-01 - `generatorUsable` accepts a generator without the auto-transfer asset (Low)
 
-## MEX-01 (Low) - Transfer switch is optional for generator carry
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/power-system.ts#generatorUsable` (137-158): after checking `power.autoTransfer`, fuel and kW, it returns `true` when `automationAssets.assets` has no `generator_auto_transfer` entry.
+- **Why:** the automation asset is the physical transfer switch; without it the standby is a notice-only switch, yet backup power is granted.
+- **Fix:** require a serviceable `generator_auto_transfer` asset (or a persisted `transferSwitchInstalled` flag) before returning true; keep the no-asset case for legacy states only behind an explicit legacy flag.
+- **Positive regression:** a generator with no transfer asset does not power critical load during an outage and the status names `buy_automation`.
+- **Negative regression:** with the asset installed and fuelled, the same outage keeps load alive.
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/engine/power-system.ts#generatorUsable` (lines 147-155), `#installGenerator` (lines 477-521), `src/farmbench/engine/automation-assets.ts` (`generator_auto_transfer` install).
-- Why: `installGenerator` always sets `autoTransfer: true`, and `generatorUsable` returns `true` when the automation asset list exists but holds no `generator_auto_transfer` asset (it only checks condition when one exists). A generator registered through `buy_infrastructure` therefore carries outage load without a live transfer-switch asset, while a farm that owns a worn transfer switch is blocked. The stage-3 requirement is that auto-transfer be a real asset, not a flag.
-- Fix: derive `autoTransfer` in `installGenerator` from a serviced `generator_auto_transfer` asset (and from the infrastructure path only if it registers an equivalent switch), and make `generatorUsable` return `false` with an enabling tool when backup is claimed without one.
-- Positive regression: registering a generator with no transfer-switch asset leaves `powerAvailable` false during an outage and pauses automation with an enabling tool.
-- Negative regression: with a serviced transfer switch, the 3-day outage keeps cold chain and irrigation rules running while fuel posts.
+## MEX-02 - The export meter accrues while the grid is down (Medium)
 
-## MEX-02 (Low) - Export meter accrues while the grid is down
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/power-system.ts#powerExportQuoteCents` has no grid check, and `#settlePowerExport` (630-665) refuses with `GRID_DOWN` but reports `exportMeterKwh: quote.exportableKwh`, leaving `exportedKwh`/the meter balance untouched. Settlement after restoration then credits all accumulated kWh, including outage-day generation that could not have been exported.
+- **Why:** this is a meter-truth defect: during an outage the generated energy should serve the farm or be curtailed, not banked as exportable.
+- **Fix:** zero the exportable quantity on outage days (accumulate only when `gridUp`), or explicitly cap the settlement quote by grid-up intervals.
+- **Positive regression:** a 3-day outage produces zero added export kWh; after restoration only post-restoration surplus settles.
+- **Negative regression:** with a live grid the quote and once-key settlement are unchanged.
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/engine/power-system.ts#creditPowerExportMeter` (lines 524-565) versus `#settlePowerExport` grid check (lines 656-671); caller `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (lines 1006-1011).
-- Why: `settleEnergyContracts` credits the grid-export share to `exportMeterKwh` even when `power.gridUp` is false. Settlement is correctly refused during the outage, but the meter accumulates exportable kWh for a period in which no grid export was physically possible, and pays it after restoration. The prompt's stage-2 intent is that an outage pauses export.
-- Fix: in `creditPowerExportMeter`, hold or skip credits while `power.gridUp === false` (or discount the export share by outage days at settlement), keeping the meter balance unchanged rather than silently accruing.
-- Positive regression: settling energy contracts during a 3-day outage leaves the export meter unchanged; after restoration, only post-outage export settles.
-- Negative regression: normal settlement with a live grid still credits and settles the export share once.
+## MEX-03 - The `power_export` lien branch may be unreachable (Low, unconfirmed)
 
-## MEX-03 (Low) - `power_export` lien branch is unreachable
+- **Evidence class:** historical lead, not confirmed this session.
+- **Where:** `src/farmbench/tools/registry/diversification.ts#powerExportLienBlock` maps collateral id `power_export` through `lienSaleGuard`, but no source path found in this pass pledges that id; energy-site ids are pledgeable.
+- **Fix:** confirm the pledge writer (`recordCollateralPledge`) accepts `power_export`; if not, remove the dead id or add a pledge path for the meter.
+- **Positive regression:** pledging the export meter blocks settlement.
+- **Negative regression:** an unpledged meter settles.
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/tools/registry/diversification.ts#powerExportLienBlock` (lines 82-95) versus `src/farmbench/engine/lender.ts#resolveCollateralValueCents` (lines 710-745).
-- Why: the guard checks collateral id `power_export` plus each energy-site id, but `pledge_collateral` can only accept ids that resolve to a machine, structure or receipted lot. No structure, machine or lot has id `power_export`, so that branch can never be pledged; only converted energy-site structures can. The guard is not wrong, but its advertised meter collateral is dead.
-- Fix: register the export meter as a pledgeable structure (or asset id) with a resale/NAV basis, or drop `power_export` from the guard and document that only site ids are pledgeable.
-- Positive regression: pledging an energy site blocks both export tool names with `SALE_REQUIRES_LIEN_RELEASE`.
-- Negative regression: an unpledged meter settles once.
+## MEX-04 - Export/outage margin unproven (High, economic)
 
-## Prior M104 items
-
-- M104-01 (caller `cause` persisted verbatim): current `reportGridOutage` normalizes `cause` against known storm/`power_outage`/`unspecified` ids and stores `unclassified` otherwise; not re-reported.
-- M104-02: re-derived as MEX-01 above.
-- M104-03 (notice ids keyed by array length): current pledge/release notices use `nextCreditSequence(funds['credit_request_seq'])`; not re-reported.
+- **Evidence class:** committed-artifact (absence).
+- **Where:** no export/outage attempt; mixed reference unprofitable on seeds 1-3.
+- **Fix:** add a lens that prices outage losses and export credits on one seed.
+- **Positive regression:** lens reports a negative or positive delta explicitly.
+- **Negative regression:** no-outage arm unchanged.

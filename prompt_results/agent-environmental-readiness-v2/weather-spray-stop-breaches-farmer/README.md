@@ -1,46 +1,29 @@
-# Weather-spray-stop-breaches farmer - agentic readiness audit (fresh run)
+# Weather spray-stop breaches — agent-readiness audit
 
-Lens: whether rain and wind spray stops are live and consequential - obeying stop rules mid-job and
-understanding breach pricing and drift physics - or advisory only. Source-first audit of
-`src/farmbench`; `lat.md/compliance-trade.md`, `lat.md/weather.md`, `lat.md/tool-domains.md` and
-`lat.md/tool-catalog.md` read as design intent. Runtime behavior was **not re-probed** (no
-dispatcher/season run in this batch).
+Lens: rain and wind spray stops; obeying stop-spray rules mid-job and understanding breach
+pricing and drift physics. Persona: an AI agent running one fixed-seed 365-day season through
+the public tool surface (no live model provider).
 
-## Overall verdict
-
-**WORKABLE WITH SERIOUS CAVEATS.** Stop rules are compared against real field weather, a breach
-records a violation and routes a seeded drift complaint, and a rebook debit posts to the ledger;
-drift deposition is genuine geometry from wind direction, distance and buffer. The consequential
-weaknesses are that the stop weather is regime-blind (it bypasses the climate-aware resolver the
-field actually experiences), that there is no post-spray rainfast washoff, that a mid-job stop
-only exists when the agent opts into `ticketPolicy: strict`, and that omitting a stop rule
-avoids breach pricing entirely.
-
-- Technical result: stop comparison, breach pricing, drift geometry and rainfast gates are wired.
-- Economic result: breaching is priced; obeying is only automatic under the strict ticket policy.
+**Verdict: READY-WITH-GAPS.** Stop rules are compared against real field weather and breaches are
+priced and routed into complaints, but automatic mid-job pausing is opt-in per order, the
+penalty is flat, and post-spray rain does not wash off efficacy.
 
 ## Stage documents
 
-| Stage | Document | Short result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Ticket/weather/drift terms readable; stop status via preview tool |
-| 2 Stop rules | [stage-2-stop-rules.md](stage-2-stop-rules.md) | Real comparison; regime-blind weather |
-| 3 Breach pricing | [stage-3-breach-pricing.md](stage-3-breach-pricing.md) | Real violation, complaint and ledger debit |
-| 4 Drift term | [stage-4-drift-term.md](stage-4-drift-term.md) | Real geometric deposition; seeded complaint odds |
-| 5 Job wiring | [stage-5-job-wiring.md](stage-5-job-wiring.md) | Pause only under strict policy; else post-hoc fine |
-| 6 Rainfast | [stage-6-rainfast.md](stage-6-rainfast.md) | Pre-spray gate real; no post-spray washoff |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Breach priced; strict stop is voluntary |
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Label readout and stop rules are visible. |
+| 2 | Stop rules | [02-stop-rules.md](02-stop-rules.md) | `sprayStopBreach` compares seeded wind/rain to cutoffs. |
+| 3 | Breach pricing | [03-breach-pricing.md](03-breach-pricing.md) | Violation + drift complaint + rebook hours. |
+| 4 | Drift term | [04-drift-term.md](04-drift-term.md) | Ticket precision scales complaint probability. |
+| 5 | Job wiring | [05-job-wiring.md](05-job-wiring.md) | Priced at completion; strict pause is opt-in. |
+| 6 | Rainfast | [06-rainfast.md](06-rainfast.md) | Gates at booking/re-entry, not post-spray washoff. |
+| 7 | Profit | [07-profit.md](07-profit.md) | No paired stop-vs-continue lens. |
 
-See [findings-and-fixes.md](findings-and-fixes.md) (severity counts: Critical 0, High 0,
-Medium 4, Low 2) and [verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Primary evidence
+## Evidence labels
 
-- `src/farmbench/engine/spray-ticket-terms.ts` - `weatherForSprayStop`, `sprayStopBreach`,
-  `priceSprayStopBreach`, `applySprayTicketDriftTerm`, `scoreSprayTicketInstruction`.
-- `src/farmbench/engine/crop-operations.ts` - completion-time stop pricing and rebook debit.
-- `src/farmbench/engine/scheduler/index.ts` - strict-policy pause on breach.
-- `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`.
-- `src/farmbench/engine/weather.ts#driftDepositionFactor`.
-- `src/farmbench/engine/application-constraints.ts#rainfastMet`, `#checkApplicationLabel`.
-- `src/farmbench/tools/registry/observability.ts` - spray stop status preview.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

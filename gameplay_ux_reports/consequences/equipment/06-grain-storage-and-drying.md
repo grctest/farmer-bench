@@ -6,6 +6,39 @@
 
 Partially supported - the Storage desk is a real keeper's board with structure health, lot passports, wet-holding and heating flags, prep freshness and an alert list, but drying is a single generic action, the dryer is an asset readout with no batch planner, and aeration, bin entry and inspection exist only as uncurated tool-form options.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/06-grain-storage-and-drying.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 198 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The lot card shows the wet-holding clock and heating risk from the first wet bushel | gap holds | gap: wet-holding hours and heating gates render only once a lot is already flagged; nothing shows the clock from the first wet bushel (report; V4 proves advanceWetHoldingClocks runs every phase and gate 6 publishes WET_HOLDING_LIMIT and SILO_HEATING) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Drying shows bushels in and out, fuel, fee and heat-damage risk before the batch runs | gap holds | gap: the dryer section shows only the asset (throughput, L/bu rate, condition, fuel) and says the batch queue is not persisted; no batch preview shows bushels in -> out, shrink, fee or heat-damage risk (report; V13/V14 prove the batch is capacity-limited, once-keyed and clears the wet clock, and P6-05 notes the plan reports litres while settlement uses gallons) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Mixing past the spread limit is previewed and its spoilage share is recorded on both… | gap holds | gap: mixing is explained after the fact by guidance; no transfer preview compares the receiving lot moisture against a spread limit and no spoilage share is written to both lots (report; V7 proves binMixingSpreadPct is priced and docked, with BIN_MOISTURE_SPREAD_LIMIT_PCT = 2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Bin inspection due days are visible independently for `grain_bin` and `silo`, and a… | gap holds | gap: StorageStructureView carries no due day, so no inspection calendar can show grain_bin and silo independently, and no failed-bin spoilage step is itemised - only a status chip (report; V2 proves the assets are due on day 160/210 and V6 that a failed bin raises spoilage and refuses new stores) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Bin entry refusal names the reason and the authorised path | gap holds | gap: there is no bin-safety or entry card - enter_bin is an uncurated engine action - so a refusal never names crust, oxygen or the authorised procedure (report; V17 proves performBinEntry enforces entry safety from state, but P6-01 leaves a dust-refused bin with no cleanup action) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Spoilage, fees, fuel and sales reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-06--991aa-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-06--991aa-concile-once-in-the-ledger-/error-context.md) |
+| No raw structure id, tool name or JSON appears on the storage desk; a lot or bin is… | gap holds | gap: structures are named in words, but their raw ids also print inline (row, detail and meter labels) outside any disclosure [assertion: Error: expect(locator).toBeVisible() failed] |
+| Air temperature is bounded to the 60 °C ceiling, target moisture is unit-labelled and… | gap holds | gap: there is no air-temperature or target-moisture input at all - DryerAssetView.airTemperatureC is projected but never rendered - so the 60 °C ceiling and the unpublished-value rule are not applied (report; V18 confirms the ceiling is a guard-only path, P6-06) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The drying desk shows bushels in → out, fuel, fee and cash before → after before… | gap holds | gap: no batch can be planned, so there is no bushels-in -> out, fuel, fee, round cost or cash-before -> after block and no in-dialog receipt with "Do another" (report; the fee and fuel legs are once-keyed engine-side, but P6-05 mixes litres in the plan with gallons at settlement) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The drying dialog is 360 px overflow-free and axe serious/critical clean, and the… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-06--0d027-is-readable-without-colour-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-06--0d027-is-readable-without-colour-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Spoilage, fees, fuel and sales reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+- **New truth** - `The drying dialog is 360 px overflow-free and axe serious/critical clean, and the…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Axe on the drying dialog reports `label-content-name-mismatch`.
+- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Bin and silo cards: capacity used, condition, due day, failed flag, contents and an air/aeration indicator.

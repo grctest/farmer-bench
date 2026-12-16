@@ -6,6 +6,39 @@
 
 Partially supported. The engine already prices open-air exposure with the uncovered (x1.5) and vermin (x1.4) multipliers and wet-bin spoilage at Night, and the dashboard has haul, store, dry and settle flows with capacity and dockage; but staged grain has no board, no cover state, no staged-at clock, and its Night loss posts silently.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/72-open-air-staged-grain-exposure-farmer.e2e.ts` · 14 expected · 1 unexpected · 0 flaky · 265 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The staging board shows cover state, moisture and hours for every staged lot before the… | gap holds | gap: there is no staging board - the bin strip shows crop and moisture only, with no cover state or hours staged per lot; OAS-01: cover and vermin are hard-wired multipliers, not persisted stage state, and OAS-05: the staged branch always prices a full day regardless of hours staged [assertion: Error: expect(locator).toBeVisible() failed] |
+| Exposure is labelled an estimate that names its multipliers, and the Night post… | gap holds | gap: no exposure estimate with named multipliers exists, and the Night post has no itemised bushel loss or grade change for staged lots - the wet-holding spoilage notice is a bare number; OAS-02: a rain night and a dry night are identical, and OAS-04: the readout's spoilage estimate disagrees with the Night writer (about 11x too high for staged lots) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A damp lot's wet-bin clock is visible on intake and in the bin, with the drying action… | gap holds | gap: there is no wet-bin clock on intake or in the bin, and no drying action tied to clearing it; OAS-03: the staged branch returns before the wet-bin branch, so a freshly harvested 18-20% lot in the yard is priced at about 0.21%/day instead of about 2.4%/day of wet-bin exposure [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Night shrink is posted once per lot and the lot is regraded, not merely described | gap holds | gap: a lot carries a holding-window badge and wet hours, but no settled Night shrink line and no post-shrink regrade is shown; the Night writer itself does mutate quantity, value and grade and posts one realized loss (stage 4), but no player surface shows it and OAS-04 says the readout does not reproduce it [assertion: Error: expect(locator).toBeVisible() failed] |
+| Where cover state is not tracked by the engine, the board says so and offers hauling as… | gap holds | gap: no staging board exists, so cover state is neither tracked nor honestly declared, and no hauling action is offered as protection; OAS-01: the engine persists no cover or vermin state and offers no covering or baiting path for staged lots [assertion: Error: expect(locator).toBeVisible() failed] |
+| A sale of a downgraded lot shows the grade, dockage and price in one receipt | gap holds | gap: the guided sale is an estimate ticket with no settled receipt, and no downgraded-lot grade is carried into it [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or lot id appears on the staging board; lots and bins are… | gap holds | gap: there is no staging board or picker; bin chips print raw lot and structure ids in mono; OAS-04: staged lots are omitted from the storage view entirely, so they cannot even be listed [assertion: Error: expect(locator).toBeVisible() failed] |
+| Bushels are bounded by the lot and the bin with the clamp reason at the input, and… | gap holds | gap: no bushels input is offered while there are no saleable lots, so it has no bounds, no clamp reason and no unit chip; OAS-06: whole-bushel rounding zeroes the staged loss below about 239 bu, so a bounded small-lot haul has nothing observable to protect [assertion: Error: expect(locator).toBeVisible() failed] |
+| The haul preview shows bin fill after, haul hours and the wet clock before Confirm, and… | gap holds | gap: no haul preview exists with bin fill after, haul hours or the wet clock, and no receipt repeats them; OAS-05: without a staged-hours clock the preview cannot price the exposure a delay adds [assertion: Error: expect(locator).toBeVisible() failed] |
+| Tonight's exposure is labelled an estimate with its multipliers; the Night post is… | gap holds | gap: there is no tonight's-exposure line, no multiplier names and no separate settled Night post; cover is not modelled at all; OAS-01: the multipliers are fixed constants, and OAS-02: no weather enters the staged loss [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the board has no horizontal overflow, row actions are 44 px, and axe is clean… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-72-o-5e286--with-the-haul-dialog-open-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-72-o-5e286--with-the-haul-dialog-open-/error-context.md) |
+| A test names the behaviour: an uncovered staged lot posts an itemised Night loss once,… | gap holds | gap: no staging or intake flow exists to post a Night loss, regrade the lot or start a wet-bin clock; the Night writer does apply 0.001 x uncovered 1.5 x vermin 1.4 and regrades the lot (stage 4), but OAS-03 leaves the wet-bin clock out of the staged branch [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `At 360 px the board has no horizontal overflow, row actions are 44 px, and axe is clean…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Axe violation with the haul dialog open at 360 px: `scrollable-region-focusable: Scrollable region must have keyboard access` (from `axeClean` at ../support/probes.ts:240).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A staging board listing every lot on the yard with bushels, moisture, hours in the open, cover state, vermin flag and tonight's exposure estimate.

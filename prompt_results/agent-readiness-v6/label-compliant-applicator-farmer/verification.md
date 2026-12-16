@@ -1,11 +1,25 @@
-# Verification - method and limits
+# Verification
 
-- Read every non-test Markdown file directly under `lat.md/` (58 files) plus root `README.md` and `CHANGELOG.md`; did not read `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` or `deferred/`.
-- Traced `spray_field`, `scout_field`, `get_crop_protection_label`, `get_drift_risk`, `get_field_status` and `get_observation` through registry entries and handlers.
-- Followed `CROP_PROTECTION_LABELS`/`protectionProductLabel`/`CROP_STAGE_LADDER`/`stageAllowed`/`checkApplicationLabel`/`applicationViolationReasons`/`DRIFT_MIN_WIND_MPH`/`bufferMet`/`reiUntilTickFromHours`/`reiEntryBlocked`/`reiOverrideConsequence`/`reiEntryOutcome`, `REI_OVERRIDE_MODES` (`foundation-seams.ts`), `work-order-label-checks.ts#applySprayLabelChecks`/`checkZoneSprayBlocks`/`checkStandardSprayBlocks`/`BLOCKING_LABEL_REASONS`/`STRICT_BLOCKING_LABEL_REASONS`/`isBlockingLabelReason`/`strictLabelPolicy`, `createSprayWorkOrder`, `sprayLegalContextWithBuffer`, `activateOperationWorkOrder`, `applySprayWorkOrder`, `sprayCoverageEfficacy`, `applySprayDriftComplaints`, `resistanceFactorAfterSpray`, `driftComplaintRisk`, `recordNeighbourComplaint`, `driftDepositionFactor`, `recordViolation`, `postLedgerEntry`, `scoreFarmRun` and `assertStateInvariants`.
-- Compared the product manifest's `crop_protection` ids with the label-table keys: exact match, no missing or extra.
-- Re-derived LA-1/LA-2 from the schema key table, the legal-context builder and the strict policy default; re-checked prior L-01/L-02 at current source.
-- No `bun test`, no full check chain, no `lat check`, no app run, no dispatcher probe, no live provider. Runtime behaviour is **not re-probed**.
-- No fixed seed was set because no run was executed; ruleset `realism_v1`, canonical `standard` opening and 365-day horizon are recorded for a future probe.
-- No EIO or mount error was encountered.
-- Evidence classes: source-verified only; prior audit ids are historical leads re-checked in source.
+## Basis
+
+- **Seed / ruleset / opening / horizon:** standard ruleset, default opening, 365-day horizon; no fixed-seed dispatcher probe was authorized.
+- **Docs:** all non-test `lat.md` (structural pass), targeted compliance-trade, precision-agronomy, crops, community-welfare, environmental-systems, scheduler, machinery-labor, finance, scoring, tool-catalog and tool-plumbing sections; root `README.md`, `CHANGELOG.md`. `plans/`/`deferred/` not read.
+- **Source:** `engine/application-constraints.ts` label/checker/REI/resistance sections; `tools/work-order-label-checks.ts` (full); `tools/work-order-planning.ts#sprayLegalContextWithBuffer`; `tools/registry-work-orders.ts#createSprayWorkOrder`; `tools/registry-work-order-activation.ts` activation gate; `tools/registry/field-work.ts` spray/scout entries; `tools/registry/w3-read-tools.ts` label tool; crop harvest PHI seams; drift/resistance callers.
+- **Catalog:** crop-protection product ids checked against label keys.
+- **Not run:** `bun test`, full check chain, live provider, dispatcher probe, `lat check`.
+
+## Evidence classes
+
+| Claim | Class |
+|---|---|
+| Tool schemas, phases, aliases | source-verified |
+| Label table contents and unit mapping | source-verified |
+| Blocking sets and policy default | source-verified |
+| Creation vs activation legal inputs | source-verified |
+| Consequence callers | source-verified |
+| Prior L-01/L-02 status | historical, re-checked |
+| Yield/profit outcomes | not verifiable without an authorized run |
+
+## Limits
+
+Source-only: gates and defects can be established, runtime success cannot. No seed establishes persona profitability.

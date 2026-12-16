@@ -6,6 +6,39 @@
 
 Partially supported - incidents expose playbook remainders, deadlines and per-action costs, and the Disaster desk shows the compound factor and a campaign id; but there is no campaign timeline, no decomposition of the compound total, no lead-time playbook drawer, no replant-squeeze dialog and no per-stage damage ledger.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/20-compound-disaster-campaign-farmer.e2e.ts` · 12 expected · 2 unexpected · 0 flaky · 87 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The campaign timeline shows all scheduled stages, dates and magnitude bands | UNEXPECTED FAIL | Error: the campaign catalog is published · expect(received).toContain(expected) // indexOf · Expected substring: "availableCampaigns" · Received string: "{\"turnId\":\"b2b0ac56-3e46-4230-a1de-71d6babeb81a\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_disaster_campaign\",\"details\":{\"active\":false… (artifact: ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-20-c-ab731--dates-and-magnitude-bands-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-20-c-ab731--dates-and-magnitude-bands-/error-context.md) |
+| The damage view separates the sum of stages from compound amplification | gap holds | gap: one compoundFactor number is applied to loss per day and shown only as `×N` in a hint - nothing splits the stage sum from the amplification or names which hazards overlap; F-04 shows the readers take the first active event's stamp instead of the maximum, so the applied factor can be lower than the actual overlap [assertion: Error: expect(locator).toBeVisible() failed] |
+| Each playbook shows cost, crew, lead time and a protection estimate before commit | gap holds | gap: incident rows list remaining options with a label and cost only - no "what it protects", crew, lead time or protection range - and there is no playbook drawer [assertion: Error: expect(locator).toBeVisible() failed] |
+| The replant squeeze previews seed, labour, window and expected stand | gap holds | gap: the stand card shows the engine replant trigger and target, but there is no squeeze dialog with a window countdown, seed-rate stepper or keep-versus-replant lines; the engine squeeze is real (100 kg seed, 0.85 yield factor, 3-day deadline) but F-07 shows the replant can target the wrong field and consume any seed lot [assertion: Error: expect(locator).toBeVisible() failed] |
+| Unscheduled stages and unpublished values show honest unavailable states | gap holds | gap: no campaign surface exists to own a "not scheduled" row or an honest unavailable value [assertion: Error: expect(locator).toBeVisible() failed] |
+| A playbook, claim, replant or accept ends in an in-dialog receipt with the stage,… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-20-c-a966c-t-and-compound-ledger-line-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-20-c-a966c-t-and-compound-ledger-line-/error-context.md) |
+| The squeeze dialog preselects the field, uses a crop picker and a bounded unit-labelled… | gap holds | gap: there is no squeeze dialog, no crop picker, no bounded seed-rate stepper defaulted to the normal rate and no window countdown [assertion: Error: expect(locator).toBeVisible() failed] |
+| A too-late playbook is a disabled option with its lead-time reason and the remaining… | gap holds | gap: no playbook options exist, and remainingActionOptions carry no lead time - a too-late action cannot be explained as disabled ('needs 2 days' lead time; hail lands tomorrow') [assertion: Error: expect(locator).toBeVisible() failed] |
+| Unscheduled stages read "not scheduled", and damage estimates are marked until settled… | gap holds | gap: no stage rows exist, and damage is only an event total with no estimate/settled flag or timestamp (F-03: the authored raw severity is stored but not priced) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The timeline table at 360 px has no horizontal overflow, the squeeze dialog is axe… | gap holds | gap: there is no campaign timeline table, no squeeze dialog and no hazard stack with a text summary [assertion: Error: no serious or critical axe violations] |
+| A test names the behaviour: the compound view separates the sum of stages from the… | gap holds | gap: no compound view exists; the Disaster desk never shows a stage sum beside an amplification factor [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The campaign timeline shows all scheduled stages, dates and magnitude bands` fails before its gap marker: Error: the campaign catalog is published · expect(received).toContain(expected) // indexOf · Expected substring: "availableCampaigns" · Received string: "{\"turnId\":\"b2b0ac56-3e46-4230-a1de-71d6babeb81a\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_disaster_campaign\",\"details\":{\"active\":false….
+- **New truth** - `A playbook, claim, replant or accept ends in an in-dialog receipt with the stage,…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+
+
+
+### Notes
+- `get_disaster_campaign` returns only `{"ok":true,"name":"get_disaster_campaign","details":{"active":false}}` - the `availableCampaigns` catalog is absent, so no scheduled stage, date or magnitude band reaches the timeline test.
+- 1 test (`A playbook, claim, replant or accept ends in an in-dialog receipt...`) times out clicking `getByRole('dialog').getByRole('button', { name: 'Review' })`: the button is disabled while the `Apply lime` dialog has the required `Tons per acre` field empty and the implement still on `Choose...` (page snapshot).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the campaign: scheduled stages on a timeline with dates, hazard names and magnitude bands, not a surprise each morning.

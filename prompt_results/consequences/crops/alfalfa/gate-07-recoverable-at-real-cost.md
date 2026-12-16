@@ -1,14 +1,11 @@
-# Gate 7 — Recoverable at real cost
+# Gate 7 — Recoverable at real cost (alfalfa)
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Recovery | Reach | Bounded / once-only | Evidence |
-|---|---|---|---|
-| Re-seed | Plant again (cost real seed) | One stand per field at a time | `registry-work-order-planting.ts` |
-| Re-cut / bale | `manage_forage` continue curing | One cut per crop-year guard | `forage.ts#forageFieldCutThisYear` |
-| Re-condition bales | Aeration via storage actions | Charged | `storage.ts` |
-| Divert / terminate-and-rotate | `terminate_intercrop` / `COVER_TERMINATION_CROP_IDS` | Once | `registry-work-orders.ts:197` |
-| Clamp/root storage | `store_root_crop` / `protect_clamp` | Once | `storage.ts:150` |
+- Re-seed: paid, only on a failed stand (`replantTriggered`/`replantEconomics`, `src/farmbench/engine/timing-curves.ts`; guard `src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Re-cut / re-condition: public work-order and storage actions; each cut lot is graded independently, and a rain-damaged bale cannot be fully restored.
+- Divert/terminate: `terminate_intercrop` covers alfalfa (`COVER_TERMINATION_CROP_IDS`, `src/farmbench/tools/registry-work-orders.ts`), banking the cover N credit and residue once.
+- Refused lots: shared disposal fallback.
+- Stand value is capped by age and establishment cost (`perennialStandValueCents`, `src/farmbench/engine/crop-valuation.ts:70`), so recovery cannot compound NAV.
 
-Recovery costs are real; no path restores lost forage quality for free.
-**Verdict: pass (source-verified; not re-probed).**
+Evidence: source-verified.

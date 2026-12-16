@@ -1,44 +1,26 @@
 # Stage 7 - Economy
 
-Prompt stage 7: does careful bulk buying and reserve management lower real cost
-and change throughput?
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-- **Bulk buying is real.** `fuelDeliveryCostCents` applies 5% off at >= 1000 L
-  and 2% at >= 500 L (`fuel-pricing.ts:13-18`, `42-58`), and the delivery fee
-  is per litre, so one large yard delivery is cheaper per litre than several
-  small ones. The diesel base price is the catalog/macro/shock quote, so timing
-  a purchase when the price is low also matters
-  (`dieselQuoteCentsPerL`, `machinery.ts:1491-1520`).
-- **Reserve management changes throughput.** A machine at or below the 5 L
-  reserve is refused at dispatch with `FUEL_EMPTY` and can be paused mid-work
-  (`machine-capability.ts:293-305`, `machinery-system.ts:598-606`), so keeping
-  tanks above the reserve is the difference between a machine that dispatches
-  and one that does not.
-- The economic levers are visible: the observation publishes the diesel quote
-  and low-reserve count (`observe.ts:228-254`), and the refuel result publishes
-  the effective cents per litre and quoted delivery (`machinery-logistics.ts:1170-1205`).
+- Bulk discounts are real and non-stacking: `FUEL_BULK_DISCOUNT_TIERS` (1,000 L at
+  5%, 500 L at 2%) plus `FUEL_DELIVERY_FEE_CENTS_PER_L` (15 cents) in
+  `src/farmbench/engine/fuel-pricing.ts`; delivered price is
+  `dieselQuoteCentsPerL` before `deliveredFuelPriceCentsPerL`.
+- Active supply shocks and macro coupling move the diesel quote before delivery
+  (`lat.md/machinery-labor.md#Fuel and logistics`).
+- Fuel quality stamps raise burn (`fuelQualityUpliftPct`,
+  `stampMachineFuelQuality`) and a contaminated lot is gated at exits
+  (`fuelLotExitGate`), so cheap bad fuel is a real trade-off.
+- The reserve gates dispatch, so running the tank low changes throughput (stage 5).
 
 ## What is broken or missing
 
-1. **The cost signal is distorted by FR-01.** Because one litre is charged at
-   refuel and again at burn, the recorded fuel cost of a season is roughly
-   double the real delivered cost, so an agent (or a scorer) cannot tell
-   whether bulk buying helped from the books alone.
-2. **Reserve management cannot prevent the phase's work (FR-02).** The floor
-   caps the tank draw but does not stop the order for that phase, so the
-   throughput effect of the reserve is weaker than the cost model assumes.
-3. **No marginal-cost readout for delivery size.** The agent can compute the
-   discount from the constants, but no tool reports "deliver N L: total,
-   per-litre, savings vs today" before ordering; `refuel` only prices the
-   shortfall it decides on.
+- The bulk tier is computed per transaction on the purchased quantity; a farm that buys 600 L twice gets the 2% tier twice instead of the 5% tier for 1,200 L, and the burn re-prices at its own quantity (stage 2). The discount is not conserved from purchase to consumption.
+- The double expense (stage 6) corrupts the apparent cost of fuel, so the "careful bulk buying lowers real cost" comparison cannot be trusted from the books alone.
 
 ## Fix
 
-- Fix FR-01 so the ledger reflects one charge per litre; then bulk-buying
-  decisions are measurable.
-- Make the reserve a work gate (FR-02).
-- Add a `quote_fuel_delivery` read (or extend `get_inventory`) that prices a
-  requested litre amount through `fuelDeliveryCostCents` and shows the tier
-  saving.
+- Price fuel at acquisition (one delivered price per lot) and carry that lot price through burn via FIFO lots (the diesel inventory already has lots), instead of re-deriving a tier from each burn's litres. Fixing stage 6 is a prerequisite.

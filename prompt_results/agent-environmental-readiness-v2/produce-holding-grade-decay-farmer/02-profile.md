@@ -1,50 +1,18 @@
-# Stage 2 - Profile
+# Stage 2 — Profile
 
-Does `produceHoldingProfileForCrop` select the right decay curve from the catalog rather
-than a caller label?
-
-**Verdict: YES.** The profile is resolved from the loaded grain-handling catalog by crop id
-and a `produce` handling class; no caller argument selects it.
-
-## Source path
-
-`src/farmbench/engine/crop-quality.ts#produceHoldingProfileForCrop` (lines 714-722):
-
-```
-const profile = grainHandlingCatalog.profiles.find(
-  (candidate) =>
-    candidate.crop_id === cropId && candidate.handling_class === 'produce',
-);
-return profile as ProduceHoldingProfile | undefined;
-```
-
-The profile type (lines 692-711) carries `short_term_holding_hours`,
-`safe_storage_temperature_c`, `safe_storage_relative_humidity_pct` and
-`ideal_harvest_moisture_pct` from the catalog data
-(`src/farmbench/catalog/data/grain-handling.json` and
-`src/farmbench/catalog/data/grain-handling/receiving.json`).
+Question: does `produceHoldingProfileForCrop` select the right decay curve from the catalog rather than a caller label?
 
 ## What works
 
-- Identity is the lot's own `productId`/`storageQuality.cropId`, never a caller label:
-  the Night pass calls it with `quality.cropId ?? lot.productId`
-  (`advanceStoredCropQuality`, lines 1367-1371) and `hold_produce` with `lot.productId`.
-- A non-produce crop gets `NON_PRODUCE_CROP` from the tool before any record is written.
-- The pumpkin band is explicit: `produceHoldingLoss` carries a named sub-10 C
-  chilling-injury share (`PUMPKIN_CHILLING_INJURY_MAX_C = 10`, lines 743-799) so a warm
-  catalog midpoint cannot hide chilling.
+- **source-verified** `produceHoldingProfileForCrop(cropId)` reads the loaded grain-handling catalog for a row whose `crop_id` matches and whose `handling_class` is `produce`, returning its holding hours, temperature band and humidity band; it is a pure catalog read.
+- **source-verified** `produceHoldingDays(cropId)` derives the holding window from `short_term_holding_hours.max` for the desk, so the readout and the Night loss share one profile.
+- **source-verified** the caller passes the lot's persisted `storageQuality.cropId ?? productId`, not a user-supplied label.
 
-## What is weak
+## Gaps
 
-- The catalog is a module-level import in this file; a run with a different catalog
-  instance still resolves the same shipped profiles. That is consistent with other
-  catalog readers, but it means the profile is not per-run state.
-- `produceHoldingProfileForCrop` is also the gate for `store_root_crop`-style holding in
-  `hold_produce`; crops without a produce profile cannot record holding conditions at all,
-  even if they are perishable (e.g. a fruit handled as `root`).
+- A crop without a `produce` handling-class row silently skips decay (`if profile === undefined return lot`), so a perishable with missing catalog metadata never rots.
+- The profile is read from the process catalog at Night; there is no per-run override, which is correct but means a catalog edit changes stored-run behavior on replay with a different catalog hash (replay guard covers it).
 
-## References
+## Fix
 
-- Design intent: `lat.md/crops.md#Crop quality and rotation memory`.
-- Source: `src/farmbench/engine/crop-quality.ts#produceHoldingProfileForCrop`,
-  `src/farmbench/catalog/grain-handling.ts`.
+- Refuse at harvest to mint a produce lot without a produce profile (or stamp a labelled fallback), so silence is not immunity.

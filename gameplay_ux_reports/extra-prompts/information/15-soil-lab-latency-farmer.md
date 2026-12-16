@@ -6,6 +6,37 @@
 
 Partially supported - the engine already models the whole wait honestly (composite cost, seeded 1-3 business-day turnaround, an availability date, sampling invalidation and a Night-settled nitrate credit), but the dashboard shows almost none of it: there is no pending card, no report drawer and no credit line, and the sample form asks for conditions the engine explicitly ignores.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/15-soil-lab-latency-farmer.e2e.ts` · 10 expected · 2 unexpected · 0 flaky · 177 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| A pending sample shows no value until its available day | gap holds | gap: no pending soil sample card exists, so no "in the lab, available day N" state withholds a value [assertion: Error: expect(locator).toBeVisible() failed] |
+| The report shows the sampling conditions, confidence and age | gap holds | gap: no soil report drawer exists with sampling conditions, a confidence band and an age [assertion: Error: expect(locator).toBeVisible() failed] |
+| The nitrate credit appears only after the report is available and cites it | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-031/extra-prompts-information--e883e--is-available-and-cites-it-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-031/extra-prompts-information--e883e--is-available-and-cites-it-/error-context.md) |
+| Different sampling conditions visibly change the reported reading | gap holds | gap: the sample form asks for sampling conditions the engine explicitly ignores and echoes, there is no composite cost preview, and no two reports exist to compare - L2 shows scout_field_visit cannot vary conditions, and L1 shows the waterlogging warning is unreachable [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw sample id, tool name or JSON appears on the lab card, pending card or report… | gap holds | gap: there is no Soil lab card, and the information record list prints raw record ids in monospace [assertion: Error: expect(locator).toBeVisible() failed] |
+| The pending card shows a day count and no numeric value before the available day; it… | gap holds | gap: no pending sample card exists, so neither the "day 3 of 4 business days" count nor the "day unknown" fallback is rendered [assertion: Error: expect(locator).toBeVisible() failed] |
+| The nitrate credit line carries its unit, its source report day and a link, and the… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-031/extra-prompts-information--7fe63-efore-and-after-the-credit-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-031/extra-prompts-information--7fe63-efore-and-after-the-credit-/error-context.md) |
+| The report drawer works at 360 px with no horizontal overflow and closes on Escape with… | gap holds | gap: the soil report drawer does not exist, so it cannot be measured at 360 px or closed with Escape back to the inbox card [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the latency rule: the credit is absent before the available day and… | gap holds | gap: with no pending sample and no nitrate credit, the before/after availability rule cannot be observed [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The nitrate credit appears only after the report is available and cites it` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') resolved to 2 elements:.
+- **New truth** - `The nitrate credit line carries its unit, its source report day and a link, and the…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') resolved to 2 elements:.
+
+
+
+### Notes
+
+- Both unexpected failures (2 tests) share one cause: `office.getByText('Quick actions')` is ambiguous - it resolves to 2 elements: the card title `Quick actions` and the paragraph `No specialist consultations on the books. Book one from the quick actions below.`
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A deliberate sampling action that shows its composite cost and records where and how the sample was taken.

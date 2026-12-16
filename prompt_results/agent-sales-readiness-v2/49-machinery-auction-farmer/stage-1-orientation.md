@@ -1,19 +1,19 @@
 # Stage 1 - Orientation
 
-Question: does `buildObservation` surface auction lots, reserve guidance and hammer estimates before listing?
+- Status: **works**, with an estimate-parity defect.
+- Probe convention: `--seed 1`; read only. No dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (machineListings at line 1481), `src/farmbench/tools/registry/quotes.ts#get_auction_quote`, `src/farmbench/engine/machinery.ts#auctionHammerWithReserve`.
 
 ## What works
 
-- Open machinery listings are published under `auctions.machines` with `listingId`, `machineId`, `status`, `reserveCents`, `bookCents`, `grossEstimateCents` and the reserve-met flag, derived from `auctionHammerWithReserve` (`src/farmbench/engine/observe-views.ts:1057-1090`).
-- Only `open` listings are surfaced (`filter(status === 'open')`), sorted by id and bounded by `SALES_SLICE_LIMIT`.
-- Separate from auctions, `assetSales.machines` gives the direct-sale quote and book value with `enablingTool: sell_machine`, and `get_machinery_status` gives condition/hours, so an agent can compare outlets before listing.
-- The listing tool itself returns the `dealerQuote` and echoes ignored args, and the listing record persists `reservePriceCents` with `reserveBasis: 'gross'` (`src/farmbench/tools/registry/machinery-auction.ts:87-140`).
+- The observation sales slice publishes open machine auction listings with `reserveCents`, `bookCents`, `grossEstimateCents`, `reserveMet` and `enablingTool: 'settle_machine_auction'` (`observe-views.ts:1481-1517`), so an agent sees a listing, its reserve and a hammer estimate before acting.
+- `get_auction_quote` (`quotes.ts:530-586`) is a read-only pre-listing quote from state-derived book/condition/hours plus `auctionSettlement` net fees, and it echoes caller `bookCents`/`condition` in `ignoredArgs`.
 
-## What is broken or missing
+## What is broken
 
-- **The published hammer estimate is not computed the way settlement computes it.** Observation passes `bookCents = machineBookValueCents(machine)` and `seed = energyWeatherSeedForState(state)` (`observe-views.ts:1062-1075`), while settlement passes `bookCents = fullConditionValueCents(machine)` and `seed = context.seed` (`machinery-auction.ts:196-215`). The estimate can therefore differ from the hammer the agent will actually realize. See FB-49-01.
-- There is no reserve guidance beyond the raw estimate; the agent must pick a reserve itself (the tool documents that the reserve is compared to gross, not net).
+- The observation estimate is not a preview of settlement. It uses `machineBookValueCents` (`observe-views.ts:1497`) while settlement uses `fullConditionValueCents` (`machinery-auction.ts:213`); it omits the persisted acquisition date (so `machineAgeYearsAt` falls back to the hours proxy); and it seeds from `energyWeatherSeedForState(state)` (`observe-views.ts:1490`) while settlement uses the run seed `context.seed`. A displayed `grossEstimateCents`/`reserveMet` can therefore disagree with the hammer that settles.
+- Only `status === 'open'` listings are shown (`observe-views.ts:1482`), while the auction-slot cap counts every listing (`machinery-auction.ts:79`); a `not_sold` listing is invisible but still occupies a slot.
 
 ## Fix
 
-See FB-49-01: publish the estimate through one shared helper using the run seed and the full-condition basis, or state explicitly that the estimate is indicative.
+Extract one engine quote `auctionQuoteForMachine(machine, listing, seed, clock)` in `machinery.ts` and call it from both `observe-views.ts` and `settle_machine_auction`; include `not_sold`/`relisted` in the slice with their relist state.

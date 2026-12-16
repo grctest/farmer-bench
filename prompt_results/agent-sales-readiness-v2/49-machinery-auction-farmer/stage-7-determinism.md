@@ -1,18 +1,24 @@
 # Stage 7 - Determinism
 
-Question: rerun with the same seed; is seeded noise reproducible and does the same hammer settle twice?
+- Status: **works**, with one parity caveat.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/core/rng.ts#uniform`, `#rngPhaseCoordinate`, `#RNG_STREAMS` (`machinery.auction`), `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` (1976-1984).
 
 ## What works
 
-- The noise draw is a pure function of `(seed, 'machinery.auction', day, rngPhaseCoordinate(yearIndex,'auction','machine',machineId), 0)` through the shared `uniform` helper (`src/farmbench/engine/machinery.ts:2078-2098`). Same seed, year, day and machine id -> same draw, same `noisePct`, same hammer. No `Math.random`, no clock read inside the helper.
-- Idempotence at the tool level: a second `settle_machine_auction` on the same listing returns `AUCTION_CLOSED` (`sold`) or `NEEDS_RELIST` (`not_sold`), so the same hammer cannot settle twice (`src/farmbench/tools/registry/machinery-auction.ts:145-158`).
-- Relisting keeps the same listing id; settlement on a later day draws a different noise by design (day is part of the coordinate), so a relist is a new market day rather than a replay.
+The hammer noise is a stateless draw:
 
-## What is broken or missing
+```
+uniform(seed, 'machinery.auction', day, rngPhaseCoordinate(yearIndex,'auction','machine',machineId), 0)
+```
 
-- The **observation estimate** uses a different seed (`energyWeatherSeedForState(state)` instead of the run `context.seed`), so it is deterministic but not reproducible at settlement. This is the same defect as FB-49-01 seen from the determinism angle.
-- No other determinism defect: the settlement path is seed-stable.
+No mutable RNG state is consumed, so re-running settlement for the same seed, day, year and machine yields the identical hammer; settling twice is prevented by the listing status (`sold`), and a replay of the same call cannot double-post cash. Draws are stream-isolated from weather, markets and every other domain.
+
+## What is broken
+
+- The day in the coordinate is the **settlement** day, so the "market-day noise" is chosen when the agent settles, not when it lists; an agent can settle on a different day to redraw the noise. There is no persisted auction day (`listedYearIndex`/`listedDay` are written at `machinery-auction.ts:110-111` but never read).
+- The observation estimate uses `energyWeatherSeedForState(state)` instead of the run seed, so the deterministic estimate is deterministic but not equal to the deterministic settlement.
 
 ## Fix
 
-See FB-49-01: pass the run seed into the observation estimate (or a documented shared seed resolver) so the two draws match.
+Key the noise on the listing id and the persisted listed day (not the settlement day), and pass the run seed to the observation estimate.

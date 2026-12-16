@@ -1,17 +1,17 @@
-# Stage 7 - Long-season accumulation
+# Stage 7 — Long-season accumulation
 
-Does a fixed-seed year of accumulated conversions avoid fractional or unsafe values?
+Question: does a fixed-seed year of accumulated conversions avoid fractional or unsafe values?
 
-## Source-level reasoning (runtime not re-probed)
+## What works
 
-- The design keeps most accumulation safe: ledger totals use `assertSafeInteger` on every update (`ledger.ts:198-199`), NAV uses `assertSafeInteger`, money splits use `bigint` intermediates with half-even rounding (`lat.md/core-primitives.md#Money and rounding`), and canonical hashing rejects non-finite numbers and unsafe integers before a run can be archived.
-- Inventory quantity is the accumulation risk. `consumeInventoryQuantity` and `consumeFertilizerInventory` subtract unrounded amounts, so a long sequence of fractional applications either (a) trips the hub at the next validated boundary, failing the work order / tool call, or (b) if it occurs inside a tick system, fails the whole attempt at Night close. Neither silently accumulates - the hub prevents that - but both are user-visible failures of legal operations (`S-01`, `S-02`).
-- Unsafe (beyond 2^53) values are guarded at ledger and NAV folds; other counters are not all guarded (`S-04`), so an unsafe value outside the sweep could persist.
+- Ledger cash and posting amounts are safe integers by construction (bigint rounding, explicit guards), and the hub rejects unsafe money on every commit.
+- Unit conversions use half-even rounding to safe integers.
 
-## What is missing
+## What is broken or missing
 
-- No 365-day run was executed (overnight rules). The decisive probe would apply fertilizer at fractional rates and grade lb lots over a season with `--seed 1`, then read `assertStateInvariants` at each tick: expected observation is a rejected call on the first fractional remainder, not a drifting lot.
+- Mass lots drift fractionally: a kg lot consumed by the care/consultation/nutrition paths gets a two-decimal remainder, and a fractional spot sale leaves `lot.quantity - take`. Over a season these remainders accumulate in inventory rows. Whether any of these states ever commits depends on the hub contradiction (F1) - if the writers are reachable, the run fails at commit; if the hub is too strict only in theory, then all fractional writers are unreachable dead paths. Either outcome is a defect.
+- No probe could settle it here because no Bun runtime is installed.
 
-## Verdict
+## Evidence
 
-Source-level: accumulation cannot silently break the scanned invariant, but the writers produce values the invariant must reject.
+- Source-verified: `storage-logistics.ts` lines 880–912; `care.ts` line 676; `consultation.ts` line 1010; `invariants.ts` lines 1468–1474.

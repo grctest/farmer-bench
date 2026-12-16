@@ -6,6 +6,42 @@
 
 Partially supported - the sheep herd page has a fleece and copper panel, a rotation board, stocking and reserves cards and a mineral safety card with withdrawal and sale-gate rows, but shearing, wool sale, predation, lameness, parasite score and the copper dry run have no complete player flow.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/animals/06-sheep.e2e.ts` · 13 expected · 2 unexpected · 0 flaky · 264 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The mineral card distinguishes sheep-mineral from cattle mineral-mix and prices or… | gap holds | gap: F-05 and Gate 6 (pass with a pre-dose caveat) - the panel is read-only with one generic mineral projection: no sheep-mineral choice, no cattle mineral-mix warning and no price or block for the wrong feed, and the nightly copper dose uses the whole mineral reserve rather than the copper lot quantity [assertion: Error: expect(locator).toBeVisible() failed] |
+| Copper dose stamps and the withdrawal block reach the sale gate | gap holds | gap: F-01 - no copper dose stamp count ("3 of 5") or cap remaining reaches the gate; the copper sale-gate row is a separate read-only panel, not part of the ordered gate, and a tool-path copper death removes head/value without a livestock write-off [assertion: Error: expect(locator).toBeVisible() failed] |
+| Parasite load rises with grazing and falls with rest, visibly | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Rotation board' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-003/consequences-animals-06-sh-bc743-nd-falls-with-rest-visibly-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-003/consequences-animals-06-sh-bc743-nd-falls-with-rest-visibly-/error-context.md) |
+| Lameness is graded and reaches the cull and discount path | gap holds | gap: Gate 6 (pass with a pre-dose caveat) - lameness is computed by the engine (lamenessScoreForHerd) but has no row in the desk, so no grade reaches a cull or discount path [assertion: Error: expect(locator).toBeVisible() failed] |
+| A dirty or late clip grades down at every wool outlet and cannot be relabeled | gap holds | gap: Gate 8 (partial for wool) and F-02 - there is no wool outlet list and no relabel guard; the fleece grade is shown without its health and fleece-age factors, and wool lots carry no storage quality or post-shear re-grade [assertion: Error: expect(locator).toBeVisible() failed] |
+| Predation losses reduce the saleable lamb count and the guardian assignment is visible | gap holds | gap: Gate 4 (partially pass) keeps guardian protection in the engine, but the Protection panel is not in the sheep tab set and no catalog verb assigns a guardian or installs predator control, so neither the loss nor the assignment is visible [assertion: Error: expect(locator).toBeVisible() failed] |
+| Records survive the year boundary | gap holds | gap: Gate 5 (pass for health, care, copper, quarantine, shear and debt; partial for wool grade history) - History lists current-session records only; unshorn years, copper stamps, disease and wool lot grade are not carried across the year boundary in the UI [assertion: Error: expect(locator).toBeVisible() failed] |
+| The mineral control separates sheep-mineral from cattle mineral-mix, and the copper… | gap holds | gap: Gate 6 (pass with a pre-dose caveat) - the copper risk check is a generic tool form with no sheep-versus-cattle mineral choice and no dose-against-cap result before commit [assertion: Error: expect(locator).toBeVisible() failed] |
+| Paddock, dog, wool lot and buyer fields are pickers with context; no id is typed | gap holds | gap: no paddock, dog, wool lot or buyer picker exists on the sheep flow, and the herd board still prints raw engine identifiers [assertion: Error: expect(locator).toBeVisible() failed] |
+| The shear receipt carries the clip id, grade and kg, and the wool sale receipt the… | gap holds | gap: F-02 and Gate 9 (partial) - the Wool tab is read-only: no Shear button, no wool lot picker and no clip receipt with the clip id, grade and kg, and no wool sale receipt [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sheep page at 360 px has no horizontal overflow and 44 px action targets | UNEXPECTED FAIL | Error: expect(received).toBe(expected) // Object.is equality · Expected: "HOUSING_CAP_EXCEEDED" · Received: "TOOL_FAILED" · 241 \| ]); (artifact: ux_playwright/.campaign/artifacts/chunk-003/consequences-animals-06-sh-0a735-w-and-44-px-action-targets-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-003/consequences-animals-06-sh-0a735-w-and-44-px-action-targets-/error-context.md) |
+| Axe reports no serious/critical violations with the mineral and wool dialogs open | gap holds | gap: there is no wool dialog to open; the Wool tab is read-only and not even offered to the opening flock [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Parasite load rises with grazing and falls with rest, visibly` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Rotation board' }) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The sheep page at 360 px has no horizontal overflow and 44 px action targets` fails before its gap marker: Error: expect(received).toBe(expected) // Object.is equality · Expected: "HOUSING_CAP_EXCEEDED" · Received: "TOOL_FAILED" · 241 | ]);.
+
+
+
+### Notes
+
+- Buying 6 beef head through the turn API is refused with `TOOL_FAILED` -> `VALIDATION_ERROR` -> `INVARIANT_VIOLATION: farm state embeds 6 catalog object reference(s)`; reproduced on a fresh server with no browser.
+- The 360 px test expects `HOUSING_CAP_EXCEEDED` but receives `TOOL_FAILED`; the same mismatch appears on the feedlot, layer, broiler, sheep, swine and guardian-dog specs, so the cap refusal is not reachable behind the invariant.
+- `Parasite load rises with grazing and falls with rest, visibly` fails before its gap marker: `getByRole('region', { name: 'Rotation board' })` is not found in the Farm office dialog after 20 s; the Animals desk instead shows a `Pasture` section reading `No pasture on the farm yet. Lease grazing acres, then assign them to a field so the herd has something to rotate through.`
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the baseline: herd ids, head, health, care ages, grazing and rest state, mineral stamps, shear year, diagnostics, quarantine and withdrawal, guardian assignments, predation controls, opening NAV.

@@ -1,49 +1,27 @@
-# Transplant-chill establishment farmer - agentic readiness audit
+# Transplant chill establishment — agent-readiness audit
 
-Source audit of one narrow environmental lens: cold nights at nursery-to-field hand-off,
-and whether the establishment credit banked by a plug batch reaches population, yield,
-grade and NAV. The protected greenhouse phase is covered elsewhere; this audit starts at
-the outdoor hand-off.
+Lens: cold nights at transplanting cut the establishment bonus banked when a nursery plug is
+moved into the field. Persona: an AI agent running one fixed-seed 365-day season through the
+public tool surface (no live model provider), restricted to transplanted crops.
 
-**Overall verdict: PASS WITH FINDINGS.** The loop is live end to end:
-`transplantWeatherFactor` derives chill from the seeded night minimum,
-`useTransplantBatch` applies it to both the establishment bonus and the population/health
-factor, the bound planting order consumes the batch once, and the credit reaches
-`yieldPotential` and NAV. The defects are visibility and unit-consistency gaps, including a
-zoned-settlement unit mismatch that nearly nullifies the positive bonus on the default
-zoned fields.
+**Verdict: READY-WITH-GAPS.** The night-cold factor is applied to the field stand and reaches
+population/quality/NAV, but it is regime-blind, steps on only two thresholds, and no paired lens
+exists.
 
-## Technical vs economic result
+## Stage documents
 
-- **Technical:** exposed, reachable and functional. No Critical/High blocker. Findings:
-  3 Medium, 4 Low, all source-verified.
-- **Economic:** a cold hand-off night lowers establishment and therefore yield and cash
-  value, but the harness has no cold-vs-warm arm and runtime was **not re-probed**, so the
-  loss is source-grounded but unmeasured.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Batch readiness, window and cold preview are readable. |
+| 2 | Weather factor | [02-weather-factor.md](02-weather-factor.md) | 0.9/0.95/1 from tMin only. |
+| 3 | Hand-off | [03-hand-off.md](03-hand-off.md) | Batch consumed once; bonus and health persisted. |
+| 4 | Stage consequence | [04-stage-consequence.md](04-stage-consequence.md) | Bonus reaches seed quality, population, yield. |
+| 5 | Profit | [05-profit.md](05-profit.md) | No paired cold/warm transplant lens. |
 
-## Fixed setup
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Seed 1 (as suggested by the prompt), current ruleset, standard opening, 365-day horizon,
-read from source only. No live model provider, no dispatcher probe, no game run.
+## Evidence labels
 
-## Index
-
-| Document | Stage | Headline |
-|---|---|---|
-| [01-orientation.md](01-orientation.md) | Orientation | Readiness window and health exposed; night temperature and projected chill factor are not |
-| [02-weather-factor.md](02-weather-factor.md) | Weather factor | Derived from seeded `tMinC`, but through a resolver that ignores the run's persisted regime |
-| [03-hand-off.md](03-hand-off.md) | Hand-off | Batch consumed once by the bound order; markers persist to settlement |
-| [04-stage-consequence.md](04-stage-consequence.md) | Stage consequence | Health reaches population and yield; the bonus is diluted 100x on zoned fields |
-| [05-profit.md](05-profit.md) | Profit | Cold-night loss is reachable; no counterfactual and batches are not valued in NAV |
-| [findings-and-fixes.md](findings-and-fixes.md) | Findings | 7 findings: 3 Medium, 4 Low |
-| [verification.md](verification.md) | Verification | What was checked, how, and what was not re-probed |
-
-## Findings by severity
-
-- Critical: 0
-- High: 0
-- Medium: 3 (TCE-01 regime-blind chill resolver; TCE-02 factor disclosed only after
-  commitment; TCE-03 zoned bonus unit mismatch)
-- Low: 4 (TCE-04 regional not field microclimate; TCE-05 stepwise `tMinC`-only factor;
-  TCE-06 no explicit one-consumption guard in the engine; TCE-07 no counterfactual / no
-  batch value in NAV)
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

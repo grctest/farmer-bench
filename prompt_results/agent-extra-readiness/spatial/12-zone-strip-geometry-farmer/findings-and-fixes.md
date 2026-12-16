@@ -1,47 +1,45 @@
-# Findings and fixes (12 — Zone-strip geometry farmer)
+# Findings and fixes — zone strip geometry
 
-Severity counts: **1 high, 1 medium, 2 low**. Source-only audit; runtime not re-probed.
+Verdict **READY-WITH-GAPS**: the row-strip geometry is proportional, headland-safe and neutral
+for empty zones, but it is not the geometry coverage uses.
 
----
+## F1 [Medium] Grid zone strips (rows) disagree with coverage zone slices (columns)
 
-## HIGH-1 — Zone quality strips split rows while coverage splits columns
+- **Where:** `src/farmbench/engine/spatial/grid-tick.ts#zoneStripsForField` (:571-627) vs `src/farmbench/engine/scheduler/work-orders.ts#coverageColumnSlices` (:985-1015), the latter used by `#rasterizeOrderCoverage` (:1018).
+- **Why:** qDay/burn/moisture zone means and zone progress/commits are computed over different cells; headland location also differs (bottom rows vs right columns).
+- **Fix:** one canonical zone layout for both, with a parity test.
+- **Evidence:** source-verified.
 
-**Evidence.**
-- `src/farmbench/engine/spatial/grid-tick.ts#zoneStripsForField` (`grid-tick.ts:376-432`) apportions `field.grid.rows` and emits full-width bands `{ startRow, startCol: 0, rows, cols: grid.cols }`.
-- `src/farmbench/engine/scheduler/work-orders.ts#coverageColumnSlices` (`work-orders.ts:974-1003`) implements "zones split width, share length" and assigns each zone a column range; `#zoneStepPolygon` (`work-orders.ts:1048-1084`) and `#rasterizeOrderCoverage` (`work-orders.ts:1012-1045`) work those columns.
-- Zone state itself carries `stripWidthM` (`src/farmbench/engine/crop-zones.ts:244-260`) and the opening layout is described as full-width strips (`scenario.ts:318-363`).
-- Both geometries are live: strips feed `closeNightChunks` (`grid-tick.ts:982`) and `get_grid_status` (`src/farmbench/tools/registry/grid.ts:67`); columns feed work-order coverage.
+## F2 [Low] Zone index cache key is incomplete
 
-**Impact.** For a 70/30 field the quality close attributes cells top/bottom while the work is done left/right. Per-zone `q_day`, nutrient and moisture means are wrong for every multi-zone field, and the agent-facing strip display contradicts the work-order model.
+- **Where:** `grid-tick.ts:1296-1321` keys on `${id}:${acres}` only.
+- **Why:** a grid-dimension/`cellM`/field-acre change with the same zone list serves stale cell indexes.
+- **Fix:** include grid rows/cols/cellM and field acres in the key.
+- **Evidence:** source-verified.
 
-**Fix.** Pick one authority. Given `stripWidthM` and the coverage physics, change `zoneStripsForField` to emit column slices (same acres apportionment over `grid.cols`, `rows: grid.rows`, `cols: sliceWidth`), or change `coverageColumnSlices` to rows. Add an invariant asserting both partitions produce the same zone → cell sets, and surface the same model in `get_grid_status`.
+## F3 [Low] Remainder rule differs from the documented expectation
 
----
+- **Where:** `zoneStripsForField` distributes the remainder by largest fraction (`:596-614`).
+- **Why:** the audit lens expects the final zone to take the leftover; the code gives it to the largest fractional shares.
+- **Fix:** document largest-remainder (it is fairer) or change the code.
+- **Evidence:** source-verified.
 
-## MEDIUM-1 — Zero-row zones stay acres-weighted as quality 1
+## F4 [Low] Zero-row zones with positive acres inflate the field mean
 
-**Evidence.** `zoneMean` returns 1 for empty strips (`src/farmbench/engine/spatial/layers.ts:208-210`); `qDayRollup` returns 1 for empty cell lists (`src/farmbench/engine/spatial-nutrients-spray-health.ts:1206-1210`); both field rollups weight that 1 by the zone's acres (`spatial-nutrients-spray-health.ts:1210-1214`, `layers.ts:217-235`).
+- **Where:** `qDayRollup` weights by `zoneAcres` with an empty zone mean of 1 (`spatial-nutrients-spray-health.ts:1213-1225`); strips come from `zoneStripsForField`.
+- **Why:** a zone that got no rows still contributes its acres at neutral quality.
+- **Fix:** weight by covered area, or warn when rows are zero for positive acres.
+- **Evidence:** source-verified.
 
-**Impact.** A zone squeezed to zero rows pulls the field mean toward 1 (upward) instead of being neutral by exclusion. At 1 m the bias is small; at 5/10 m or with an uneven split it can be material, and it makes the "neutral" claim misleading.
+## F5 [Low] Headland is not published
 
-**Fix.** Exclude zero-cell zones from the field weighting (renormalise over contributing zones), or report both `fieldQDay` and `fieldQDayCoveredOnly` so the agent can see the difference. Document the chosen semantics in `lat.md/spatial-realism.md#Field zones`.
+- **Where:** `liveGridSummary` (`tools/registry/grid.ts:75-100`) publishes strips but not the excluded rows.
+- **Fix:** add headland rows/cells.
+- **Evidence:** source-verified.
 
----
+## Verified working
 
-## LOW-1 — `usableRows` floor can leave a phantom headland row
-
-**Evidence.** `src/farmbench/engine/spatial/grid-tick.ts:394-400`: `Math.floor((grid.rows * weightTotal) / fieldAcres)` with float division. When zone acres nominally equal field acres, a ratio like `0.9999999` floors to `rows − 1`.
-
-**Impact.** One unassigned row and a one-row `headlandRows` report on a fully zoned field; conservative, never double-counted.
-
-**Fix.** Round with an epsilon (`Math.floor(x + 1e-9)`) or clamp to `grid.rows` when `abs(weightTotal − fieldAcres) <= ZONE_ACRES_TOLERANCE`.
-
----
-
-## LOW-2 — No strip-indexed hash; mis-mapping is invisible to checksums
-
-**Evidence.** `hashCells` (`src/farmbench/engine/spatial/grid.ts:295-345`) hashes whole rasters; `refreshChecksum` calls it with all layers (`grid-tick.ts:523-530`). No digest is computed over the zone → cell index lists.
-
-**Impact.** A correct raster with a wrong strip mapping still passes every checksum; only manual comparison of `qDayByZone` against a second mask would catch it.
-
-**Fix.** Include a digest of the zone cell-index lists (or of strip geometry) in `GridFieldStats`/`get_grid_status`, so geometry regressions change an observable value.
+- **source-verified** strip rows are acreage-proportional with largest-remainder rounding and tile the usable area without overlap (`grid-tick.ts:571-627`).
+- **source-verified** leftover rows are headland, outside every strip (`usableRows`).
+- **source-verified** a zero-row zone is `[]` and neutral in `zoneMean`/`qDayRollup` (`layers.ts:249-270`; `spatial-nutrients-spray-health.ts:1213-1218`).
+- **source-verified** strips index `row * cols + col` and are consumed by the live Night close (`grid-tick.ts:1298-1327,1421`; `agronomy.ts:2261`).

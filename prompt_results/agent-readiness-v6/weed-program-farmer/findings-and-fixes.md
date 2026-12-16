@@ -1,33 +1,27 @@
 # Findings and fixes - weed program
 
-## WEED-01 - Low - Two competing identities for a weed-pass charge; the new one is uncalled
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/application-constraints.ts#weedChargeMemo` / `#WEED_CHARGE_MEMO_MARKER` / `#ledgerRecordsWeedCharge` (`application-constraints.ts:1598-1611`) versus the live `src/farmbench/engine/agronomy.ts#weedChargeOrderTag` / `#ledgerRecordsWeedOrder` (`agronomy.ts:737-749`).
-- **Why:** the exported memo-marker helpers have no caller (`grep` finds only their definitions); dedupe reads the structured `orderIds` tag. Two identities for the same charge invite a future caller to check the wrong one, which is exactly the class of bug M-41-1 described.
-- **Fix:** delete the unused helper trio, or make `ledgerRecordsWeedOrder` delegate to `ledgerRecordsWeedCharge` with one tag format and have `withWeedOrderTags` write it.
-- **Positive regression:** after one weed pass, a second Night charges nothing and both helpers agree the order is recorded.
-- **Negative regression:** a posting whose memo merely mentions the order id but carries no tag does not suppress the charge.
+## F41-02 - Low - Advisory seedbank projection uses fixed assumptions that disagree with live math
 
-## WEED-02 - Low - Advisory seedbank projection disagrees with live completion math
+- **Evidence (SV):** `src/farmbench/engine/soil.ts#projectWeedSeedbank` (lines 1284-1330) calls `advanceWeedSeedbank` with caller-supplied or default `escapesPerSeason` (1) and `controlsPerSeason` (0), while the live tick (`src/farmbench/engine/agronomy.ts:1481`) derives escapes from stand presence and recent weed control and passes `controlled:false`, and actual control is settled separately on spray/mechanical completion (`crop-operations.ts:1171-1190,1780-1797`). The projection therefore ignores the largest term of the real system.
+- **Impact:** the multi-season forecast can show a seedbank rising while a well-controlled field is falling. It is advisory-only and writes no state.
+- **Fix:** feed the projection from persisted field history (completed weed passes, escapes) or label it explicitly as a hypothetical baseline and exclude it from decision alerts.
+- **Positive regression:** a field with four completed control passes projects a lower seedbank than the same field with none.
+- **Negative regression:** the projection never mutates `field.weedSeedbank`.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/soil.ts#projectWeedSeedbank` (`soil.ts:1273-1322`) using `#advanceWeedSeedbank`'s control branch (`:1249-1264`) versus `src/farmbench/engine/crop-operations.ts:1189-1205` and `src/farmbench/engine/application-constraints.ts#mechanicalSeedbankAfter` (`:1079-1091`).
-- **Why:** the projection assumes one escape (+0.06) and one control (-0.18) per season, while an actual pass reduces the seedbank multiplicatively (`×(1 - 0.5·efficacy)`) or applies the mechanical formula. At 0.5 the projection says 0.38 but a full pass leaves 0.25; at 0.1 it says 0.00 but a pass leaves 0.05. The alert is labelled advisory (`settlementInput: false`), but the number still drives planning.
-- **Fix:** implement the projection with the completion functions, or relabel it as a fixed-assumption scenario rather than a forecast of actual passes.
-- **Positive regression:** one clean herbicide pass in the projection reproduces the completion seedbank (0.5 → 0.25).
-- **Negative regression:** a season with no passes grows the seedbank (no control branch).
+## F41-03 - Medium - Resistance gate is booking-time only
 
-## WEED-03 - Low - Implementation-map documents named by the prompt are absent
+- **Evidence (SV):** `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`/mode checks run at spray-order creation; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` revalidates capacity and machine capability, not resistance. See also prompt 40 `IPM-01`.
+- **Impact:** a queued same-mode order can activate after resistance has risen past the gate, so the rotation discipline is bypassable.
+- **Fix:** re-evaluate resistance (and the weed-stage threshold) at activation and on resume.
+- **Positive regression:** a queued second same-mode pass is refused at activation with the resistance code.
+- **Negative regression:** a rotated mode activates.
 
-- **Evidence class:** source-verified (directory listing of `lat.md/`).
-- **Where:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` do not exist.
-- **Fix:** restore the maps or point the prompts at the current documents.
-- **Positive regression:** every `lat.md/...` path in the prompt resolves.
-- **Negative regression:** removing a referenced map fails the prompt-lint check.
+## F41-04 - Low - `advanceWeedSeedbank` mixes per-day and per-call terms
 
-## Notes
-
-- M-41-1 does not reproduce at current source: dedupe uses structured `orderIds` tags (`agronomy.ts:741-749`, `:786-788`), not memo substrings. No memo-based weed-order check remains.
-- No Critical, High or Medium finding: the live dynamics, charges and gates are wired; the remaining issues are helper/model drift.
-- All runtime behaviour is not re-probed.
+- **Evidence (SV):** growth and cover are multiplied by `days` but `control` is a flat 0.18 per call (`src/farmbench/engine/soil.ts:1267-1276`). A caller that batches several days into one call gets one control credit; four daily calls get four.
+- **Impact:** only the projection calls it with multi-event loops today; a future batching caller would under-control.
+- **Fix:** multiply control by `days` (or document it as per-event and name the parameter `controlEvents`).
+- **Positive regression:** one call with `days: 4, controlled: true` equals four daily controlled calls.
+- **Negative regression:** `days: 0` changes nothing.

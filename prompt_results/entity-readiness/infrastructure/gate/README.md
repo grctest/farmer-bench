@@ -1,43 +1,35 @@
-# Gate (infrastructure asset) — agentic readiness audit
+# gate (gate infrastructure asset) - entity readiness audit
 
-**Prompt:** `prompts/plan-prompt/infra-06-gate.md`
-**Entity:** one `gate` infrastructure asset (due every 140 days).
-**Evidence setup:** seed `42`, ruleset `realism_v1` (the only ruleset), opening scenario `standard` diversified farm, horizon 365 days (`yearIndex 0`, days 1–365).
-**Evidence classes:** source-verified = read from current `src/`; committed-artifact = a checked-in test/reference file (never re-executed); runtime-probed = none.
-**Runtime:** **not re-probed.** No dispatcher probe was authorized in this unattended batch, so no path success/failure, no 365-day run and no profitability figure is claimed.
+**Overall verdict: Partially functional**
 
-## Overall verdict
+| Result | Summary |
+|---|---|
+| Technical support | Registration, 140-day inspection, seeded night failure, field blocking, construct/repair restoration, storm damage, theft exposure, observation, NAV write-down and recovery are source-wired; the observation projection is thinner than the status tool and no entity-level economics were measured. |
+| Economic viability | Not established: registration, inspection and repair cost was never reconciled against the access and theft loss a gate prevents. |
 
-**Partially functional.**
+One infrastructure asset: `gate`, a controllable entry point, due every 140 days. Access and security are in scope only where a gate action depends on them. Prompt stages 1-11 map onto the 11-stage infrastructure skeleton. No runtime probe was performed.
 
-- **Technical support: Partially functional.** One `gate` asset kind is registered, priced, inspectable, failable, repairable, storm/flood-damaged, observable, invariant-checked and NAV-priced, and its failure really raises realized theft loss (the only live service consequence). Material defects: the overdue-day clock ignores the inspection day and adds a full year after any prior-year inspection (H-01); storm damage is stamped by catalog event id, so each event family charges a gate only once per run (H-02); registration does not enforce the 100-asset bound or a real field id (M-01); the general field service derate it writes is never read (M-02); a completed `construct` order does not itself restore the asset (M-03).
-- **Economic result: Not verifiable.** No fixed-seed entity-level economics evidence exists. Source arithmetic: registration costs 100,000c (NAV-neutral: cash down, structures bucket up), repair 15,000c, and the only quantified benefit is the theft-exposure uplift (`gate` +0.2 on a 0.7 failure floor, i.e. ×1.06) plus pasture access. An annual theft expected loss of ~125c at the low severity band cannot repay a 15,000c repair; profitability is not established.
-
-## Findings summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 2 |
-| Medium | 3 |
-| Low | 4 |
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Low 1.
 
 ## Stage index
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 Identity/registration/discovery | [stage-01-identity-registration-discovery.md](stage-01-identity-registration-discovery.md) | Functional; capacity/field guard weak (M-01) |
-| 2 Inspection & condition decay | [stage-02-inspection-condition-decay.md](stage-02-inspection-condition-decay.md) | Partially functional (H-01, L-01) |
-| 3 Night failure & notices | [stage-03-night-failure-notices.md](stage-03-night-failure-notices.md) | Functional (risk inherits H-01) |
-| 4 Field blocking & work gating | [stage-04-field-blocking-work-gating.md](stage-04-field-blocking-work-gating.md) | Partially functional (M-02) |
-| 5 Build/repair/condition restoration | [stage-05-build-repair-condition.md](stage-05-build-repair-condition.md) | Partially functional (M-03) |
-| 6 Enterprise interaction | [stage-06-enterprise-interaction.md](stage-06-enterprise-interaction.md) | Partially functional (M-02; theft is live) |
-| 7 Storm/flood/weather damage | [stage-07-storm-flood-weather.md](stage-07-storm-flood-weather.md) | Partially functional (H-02; L-02) |
-| 8 Observation & alerts | [stage-08-observation-alerts.md](stage-08-observation-alerts.md) | Functional |
-| 9 NAV/write-down/scoring | [stage-09-nav-write-down-scoring.md](stage-09-nav-write-down-scoring.md) | Functional |
-| 10 Failure modes & recovery | [stage-10-failure-modes-recovery.md](stage-10-failure-modes-recovery.md) | Partially functional (M-01, H-01) |
-| 11 Profit, invariants & repeatability | [stage-11-profit-invariants-repeatability.md](stage-11-profit-invariants-repeatability.md) | Not verifiable (economics) |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, registration and discovery](01-identity-registration.md) | Fully functional |
+| 2 | [Inspection and condition decay](02-inspection-condition.md) | Fully functional |
+| 3 | [Night failure and notices](03-night-failure-notices.md) | Fully functional |
+| 4 | [Field blocking and work gating](04-field-blocking.md) | Fully functional |
+| 5 | [Build, repair and condition restoration](05-build-repair.md) | Fully functional |
+| 6 | [Interaction with the enterprise it serves](06-enterprise-interaction.md) | Fully functional |
+| 7 | [Storm, flood and weather damage](07-storm-flood-weather.md) | Fully functional |
+| 8 | [Observation and alerts](08-observation-alerts.md) | Fully functional |
+| 9 | [NAV, write-down and scoring](09-nav-scoring.md) | Fully functional |
+| 10 | [Failure modes and recovery](10-failure-recovery.md) | Fully functional |
+| 11 | [Profit, invariants and repeatability](11-profit-repeatability.md) | Not verifiable |
 
-Method, queries and evidence-class summary: [verification.md](verification.md).
+## Companion documents
+
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
+
+

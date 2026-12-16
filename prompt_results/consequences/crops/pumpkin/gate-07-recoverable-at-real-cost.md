@@ -1,19 +1,11 @@
 # Gate 7 — Recoverable at real cost (pumpkin)
 
-Verdict: **Partial (not fully verified).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Replant / re-hand-pick / sort / re-cool / diversion. |
-| Handler | `replantEconomics`; produce grading. |
-| Engine mutation | Cash debit, lot re-grade. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | Cash, lot. |
-| Observation/alert | Not traced. |
-| Recovery | Bounded by helper design. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | Cash. |
-| Source symbol | `replantEconomics`, `postharvestProduceGrade`. |
-| Evidence class | helpers only. |
+- Replant: paid and only on a failed stand (`replantTriggered`/`replantEconomics`, `src/farmbench/engine/timing-curves.ts`; guard `src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Re-hand-pick / sort / re-cool: public storage and harvest actions; each rewrites persisted lot quality but cannot erase prior chilling/frost history.
+- Feed/compost diversion: refused or expired lots use the shared disposal fallback (zero sale value, priced removal).
+- Bloom spray mitigation: label checks (`applySprayLabelChecks`, `src/farmbench/tools/work-order-label-checks.ts`) and hive-aware timing.
+- No action restores full value for free; `postharvestProduceGrade` caps grade by persisted loss.
 
-No free full-value restoration path was identified in the code read.
+Evidence: source-verified.

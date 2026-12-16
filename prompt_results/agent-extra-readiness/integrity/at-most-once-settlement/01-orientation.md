@@ -1,21 +1,17 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Identify which verified ecosystem records are eligible for a one-time credit payment.
+Question: which verified ecosystem records are eligible for a one-time credit payment?
 
-## What the docs say
+## What works
 
-`lat.md/marketing-channels.md#Ecosystem markets` describes the lifecycle: `ecosystemPracticeEligible` gates enrollment, `verifyEcosystemCredits` issues credits after practice and evidence checks, and `ecosystemCreditPaymentCents` prices the payment. Rates are 0.35 carbon, 12 water-quality, 1 biodiversity and 8 nitrogen credits per acre-year, reduced by measurement uncertainty. The contract term can shorten to one year (`ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS`) so settlement is reachable in a season. The doc states that "settlement stamps typed year/day fields alongside the note once-guard".
+- `src/farmbench/engine/ecosystem-markets.ts#ecosystemCreditsSettled` defines eligibility as "not yet settled": no typed `settledYearIndex`/`settledDay` and no legacy `note: 'credits settled'` (source-verified, lines 359–373).
+- `src/farmbench/engine/financial-lifecycle.ts` settles only records that are `expired` by contract date and `status === 'verified'`; the explicit tool `settle_ecosystem_credits` (`src/farmbench/tools/registry/advanced-systems.ts` order 125) requires `status === 'verified'` and not settled (lines 2206–2265).
+- Credits are issued by `verifyEcosystemCredits` and the settlement quote is persisted (`settlementQuoteCents`).
 
-## What the code shows
+## What is broken or missing
 
-- A record is eligible for payment when `status === 'verified'`, `creditsIssued > 0`, its term has ended (`ecosystemRecordExpired`, `ecosystem-markets.ts:628-636` for the auto paths; the explicit tool does not require expiry), and the completion marker is absent.
-- `ecosystemCreditPaymentCents(program, creditsIssued)` is the pricing authority; live callers are the explicit tool (`advanced-systems.ts:2165`), the Night lifecycle pass (`financial-lifecycle.ts:257`), verification quote stamping (`ecosystem-markets.ts:399,489`), clawback (`:798,815`) and the NAV view (`:779`).
-- `get_enterprise_status` and the observation expose ecosystem records and `settle_ecosystem_credits` as the enabling tool (`observe-alerts.ts:962`, `observe-views.ts:1368`, `profit-opportunities.ts:359`), so the action is discoverable.
+- The two paths have different eligibility windows (tool: any verified record; Night: only once the contract has expired), which is intentional but means a record can be paid by the tool before the Night would have paid it.
 
-## What is missing
+## Evidence
 
-- The docs do not state that the explicit tool may settle a record **before** expiry while the auto paths settle only at expiry; both are legal, but an agent reading only the docs could believe settlement waits for the term to end.
-
-## Verdict
-
-Functional.
+- Source-verified: `ecosystem-markets.ts` lines 359–373; `financial-lifecycle.ts` lines 245–300; `advanced-systems.ts` lines 2206–2265.

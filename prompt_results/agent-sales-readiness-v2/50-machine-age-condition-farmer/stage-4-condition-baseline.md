@@ -1,18 +1,20 @@
 # Stage 4 - Condition baseline
 
-Question: `fullConditionValueCents` and `USED_MACHINE_CONDITION` - does the used baseline stay stable as hours accrue?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/machinery.ts#fullConditionValueCents` (479), `#assetFullConditionValueCents` (470), `#USED_MACHINE_CONDITION` (632), `src/farmbench/engine/scenario.ts#buildStartingState` fleet construction (587-640), `src/farmbench/tools/registry/machinery.ts` used-machine purchase (1177-1201).
 
 ## What works
 
-- `fullConditionValueCents(machine)` returns the stamped basis (`fullConditionValueCents`/`fullResaleValueCents`) unchanged, so it does not move with condition. It only derives a basis when nothing is stamped (`src/farmbench/engine/machinery.ts:525-539`).
-- `withRecomputedResale` re-stamps the same basis on every write and recomputes only `resaleValueCents` (`machinery.ts:594-608`), so condition writes cannot compound the basis.
-- `USED_MACHINE_CONDITION = 58` (`machinery.ts:692`) is the arrival condition for used-market purchases and is consumed by `buy_machine` (`src/farmbench/tools/registry/machinery.ts:1186-1210`); it is a purchase baseline, not a valuation input, so hours accrual does not change it.
-- Repair quotes scale from `fullConditionValueCents`, not from resale, so a worn machine's repair cost is not discounted by its wear (`lat.md/machinery-labor.md`).
+- `fullConditionValueCents` is a stamped, hours-independent basis: the machine's `fullConditionValueCents` field when present, else `resaleValueCents * 100 / condition`.
+- The opening fleet stamps the catalog anchor divided back out of its condition-adjusted resale, then persists `resaleValueCents` through `withRecomputedResale`; a startup invariant (`scenario.ts:625-640`) rejects any drift of the basis or a resale above the catalog anchor.
+- `USED_MACHINE_CONDITION = 58` is the single used-equipment condition baseline for used purchases and scripted replay (`machinery.ts:947`, `1177`, `1190`, `1201`), so used kit is not priced as new.
+- Hours accrue on `engineHours` without touching the full-condition basis, so the two dimensions stay separable.
 
-## What is broken or missing
+## What is broken
 
-- The basis is stable, but the opening fleet's `resaleValueCents` is not on the same basis: it is the catalog anchor with no hours/age/haircut until the first condition write (`src/farmbench/engine/scenario.ts:601-640`). The basis is stable; the stored resale is not initially honest. See FB-50-01.
+- The startup invariant checks only an upper bound (`resaleValueCents > anchor`); a zero or negative resale would pass. Low.
 
 ## Fix
 
-See FB-50-01.
+Also assert `machine.resaleValueCents > 0` (or equals the same-day `realisticResaleValueCents`) in the opening-fleet invariant.

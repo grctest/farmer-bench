@@ -1,21 +1,14 @@
-# Causal-chain matrix — `soybean`
+# Causal-chain matrix — soybean
+
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 rotation), `realism_v1` for pollination/late-autumn moisture, runtime **not re-probed**. `soybean`: 1200 GDD at 10/30 C, plant May 10–Jun 25 (opt May 20–Jun 5), harvest Sep 25–Nov 15, 70 bu/ac at 1,150¢/bu, 140k seeds/ac, 0.875 stand, N ref 30, N credit 40, `light` pollination, flags `row_crop,stubble_crop,pollination_dependent,storage_sensitive`, 60 lb/bu.
 
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | Optimum plant May 20–Jun 5, timely harvest | Stand created (1200 GDD) | Normal quality | 40 lb N credit to next crop | History row at harvest | None | Field status | Graded lot | Ledger + NAV once | source-verified |
-| Neglected | Never harvest | Mature stand, field occupied | Delay losses if harvested later | Blocks replant | Persists across year | Free terminate or late harvest | No soybean unharvested alert | Late harvest allowed | No writedown on terminate | source-verified |
-| Delayed | Harvest late | `daysDelayed` > 0 | Shatter/wet loss | Lower grade | Lot condition | Dry/aerate | Wet-bin alert | Discounted | NAV | source-verified |
-| Severe | Fast combine + damp bin | Cracked seed, high moisture | Shrink, mould, grade decay | Co-storage mates | Lot risk index | Dry/isolate | Pre-sale risk | Sample grade | `effectiveGradeForLot` | source-verified |
-| Cross-entity | Spray insecticide at flowering with hives | Bee hazard quality loss | Reduced pollination | Apiary/neighbour | Stand quality | Avoid spray / move hives | Pollination alert | Lower yield | `canonicalPollinationFactor` | source-verified (`bees.ts:630`) |
-| Rotation | Soybean then corn | Soil N credit (`:625-641`) | Better corn fertility | Next crop | Soil N pool | n/a | Rotation status | n/a | Nitrate+ammonium invariant | source-verified |
-| Rotation | Consecutive soybean | No second credit (`:621-624`) | Pathogen pressure rises | Next crop | History | Rotate | Rotation warning | n/a | n/a | source-verified |
-| Year-boundary | Carry credit and damage | Credit in soil | No reset | Next crop | Soil N persists | n/a | n/a | n/a | No silent healing | source-verified |
-| Bypass | Relabel wet/food-grade lot | Grade truth read from lot | Refusal/discount | Every outlet | Lot condition | Dispose | Rejection code | No premium | Ticket | source-verified |
-
-## Identity record
-
-| Dimension | Value |
-|---|---|
-| Field id | opening field (standard diversified farm) |
-| `cropStand.cropId` | `soybean` |
-| Lot `cropId`/`productId` | `soybean` (food-grade/High-oleic programme label carried on the lot when used) |
+| Baseline: optimum plant, pollinated, scout, harvest timely, dry, sell | None | Healthy stand | Near-potential yield, US No.1/2 | 40 lb N + 2% quality to successor | Stand cleared; credit banked once | Normal inputs | Field status, deadline | Full grade/market price | One post; NAV reconciles | source-verified |
+| Neglected: skip scouting/spray; spray at bloom beside hives | Omitted spray / ill-timed spray | `infectionPressure`, bee hazard | Disease and pollination loss; grade loss | Rotation pressure; apiary harm | Pressure persists | Paid spray, partial | Pest + pollination alert | Discounted lot | Single post | source-verified |
+| Delayed: plant near Jun 25, frost at R2 | Late plant | Late slope loss; frost stand-fail | Flower/pod loss; replant debt | Shared seed/crew | Failed stand persists | Paid replant | Window warning; frost alert | Thin stand, low yield | Seed debited once | source-verified |
+| Severe/repeated: never harvest | No harvest order | Mature stand remains | Shatter (0.5 bu/ac rule), sprout, moisture/grade decay; blocks replant | Successor blocked by stand | Survives day 365; **no unharvested marker** | Harvest only (terminate refused) | Field status | No lot, no cash, no credit mint | No posting | source-verified (F1) |
+| Cross-entity: damp beans into warm bin | No aeration | Wet clock; co-stored risk stamps | Heating, mould, shrink; mates damaged | `binMixingSpoilageShare`, co-stored indexes | Lot quality persists | Dry/aerate/isolate | Storage heating readout | Sample grade; food-grade refusal | Shrink/fee once | source-verified |
+| Year-boundary: carry unharvested stand/pathogen past 365 | None | State retained | Rotation pressure continues; no phantom credit | `refinedRotationQualityFactor`, seedbank | No silent reset | Next-season paid work | Post-rollover status | Aged lot lower | Ledger carried | source-verified |
+| Attempted recovery: replant, spray, dry | Paid actions | New stand; lower pressure/moisture | Bounded gain, residual history | Same field | Residual pathogen/grade | Seed, chemical, fuel once | Advice, label, drying status | Still discounted | Once-key | source-verified |
+| Attempted bypass: relabel wet/off-type as food grade | Caller label | Truth unchanged | None | Every outlet | Persisted grade | Paid disposal | Refusal code | Specialty identity gate refuses; no mint | No posting | source-verified |

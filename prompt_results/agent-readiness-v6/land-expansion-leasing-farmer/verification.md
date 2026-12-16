@@ -1,37 +1,17 @@
-# Verification - land-and-capital expansion farmer
+# Verification - land expansion / leasing farmer
 
-Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days.
+## Checked this session (source-verified)
 
-## Probed?
+- `src/farmbench/engine/lease-engine.ts:999-1072` `renegotiateLeaseRent` - caller-requested rent accepted within 0.9x-1.1x fair.
+- `src/farmbench/tools/registry/community.ts:1687` `negotiate_lease`; `src/farmbench/tools/registry/land-auctions.ts:675` `request_rent_renegotiation`; `src/farmbench/tools/registry.ts:509` `request_rent_renegotiation` alias.
+- `src/farmbench/engine/lease-engine.ts#RENT_RENEGOTIATION_EXPIRY_DAYS` 14 and `#rentRenegotiationDeadline`.
 
-No. No dispatcher probe was authorized; runtime behavior is **not re-probed**. No full test suite, check chain or live model provider was run. Claims are **source-verified**.
+## Not done
 
-## Verified (source-verified)
+- No `bun test`, no full check, no live provider, no dispatcher probe (not authorized).
+- No 365-day expansion run.
+- Capital, land-auction, water, machinery and settlement stages were traced from lat.md owners and named symbols rather than full handler reads.
 
-- Discovery tools project persisted credit, obligations, NAV, auctions, water, infrastructure and power.
-- Credit underwriting, caller rating rejection, caps, disbursement, interest and debt sync (`src/farmbench/engine/credit.ts#creditDecision`, `#creditRateBps`; `src/farmbench/engine/finance.ts`; `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`).
-- Collateral pledge/payoff/release and the lien sale guard (`src/farmbench/engine/lender.ts#recordCollateralPledge`, `#recordLienPayoff`, `#recordLienRelease`, `#lienSaleGuard`; `src/farmbench/tools/registry/finance-credit.ts`).
-- Land purchase/sale quotes, closing costs, capital gain and duplicate-ownership guards (`src/farmbench/engine/parcel-transfers.ts#parcelClosingCostsCents`, `#parcelCapitalGainCents`, `#parcelSaleQuoteCents`; `src/farmbench/tools/registry/leases.ts`; `src/farmbench/tools/registry/land-auctions.ts`).
-- Lease creation, flex/share/grazing pricing, notices, renewals and Night rent (`src/farmbench/engine/lease-engine.ts`; `src/farmbench/engine/parcel-transfers.ts#flexLeaseRentWithTriggerCents`, `#cropShareFiftyFiftyCents`, `#grazingLeaseCents`; `src/farmbench/engine/leases.ts#leaseNoticeRequiredDay`, `#missedNoticeRecurrenceDay`, `#leaseRenews`; `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`).
-- Water rights, drainage, infrastructure Night failures and field blocks (`src/farmbench/engine/water-rights.ts`, `src/farmbench/engine/tile-drainage.ts`, `src/farmbench/engine/infrastructure-assets.ts`).
-- Machinery, contractor, automation and power paths (`src/farmbench/engine/equipment-acquisition.ts`, `src/farmbench/engine/contractor-capacity.ts#bookContractor`, `src/farmbench/engine/automation-assets.ts`, `src/farmbench/engine/power-system.ts`).
-- Fixed finance Night order and NAV single authority (`src/farmbench/engine/finance-system.ts#createFinanceSystem`; `src/farmbench/engine/scoring.ts#computeDetailedNav`, `#scoreFarmRun`).
+## Committed-artifact evidence
 
-## Not verified
-
-- Any runtime auction, lease, rent, tax, interest, burst, repair or NAV result.
-- Whether a fixed-seed 365-day expansion reaches terminal state without harness faults.
-- Economic viability/payback of land, water or machinery within one season.
-
-## Queries used
-
-- `grep "request_rent_renegotiation|negotiate_lease"` across tools/engine.
-- `grep "name: '"` in `leases.ts` and `land-auctions.ts`.
-- `grep "creditDecision|rating"` in `finance-credit.ts`.
-- `grep "renegotiateLeaseRent|decideRentRenegotiationForState"` in `lease-engine.ts`.
-- `grep "ALREADY_HELD"` in land acquisition handlers.
-- Direct reads of the cited files.
-
-## Environment limitations
-
-None. No Input/output error was encountered.
+- `docs/reference/scripted-year-baseline.json` - mixed driver, unprofitable on all three seeds.

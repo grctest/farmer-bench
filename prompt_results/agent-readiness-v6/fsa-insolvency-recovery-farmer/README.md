@@ -1,45 +1,29 @@
-# FSA insolvency-recovery farmer - agent-readiness audit
+# FSA insolvency-recovery farmer - v6 readiness audit
 
-Source-only audit of FarmBench for the narrow strategy: drive the farm to
-insolvency and settle FSA payment priority, liquidation, debt discharge and a
-terminal recovery once. Runtime behavior was **not re-probed**; all claims are
-**source-verified** unless labelled otherwise.
+Prompt: `prompts/scenario-prompts/121-fsa-insolvency-recovery-farmer.md`.
 
-## Audit frame (declared, not executed)
+## Recorded setup
 
-- Seed: `farmbench-audit-121` (fixed audit frame; no run executed)
-- Ruleset: `standard`
-- Opening scenario: standard opening farm
-- Horizon: 365 days
-- Insolvency trigger: not reached in this audit (no run executed). The
-  documented trigger conditions are `loan_default`, `payment_failure_cascade`,
-  `insolvent` after three negative-NAV days, or `persistent_negative_cash`.
+- Seed: `121`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual`.
+- Persona: drive the farm to insolvency and settle FSA priority, liquidation, discharge and a terminal recovery exactly once.
+- Insolvency trigger: not produced in this audit (source-only); the documented triggers are `loan_default`, `payment_failure_cascade`, `insolvent` (3 negative-NAV days) or `persistent_negative_cash` (5 days below -200,000 cents with debt at the operating line).
+- Runtime: **not re-probed** - no dispatcher run, no provider, no test suite.
 
-## Index
-
-| Document | Section-3 stage | Verdict |
-| --- | --- | --- |
-| [01-trigger.md](01-trigger.md) | Trigger | Fully functional |
-| [02-priority.md](02-priority.md) | Priority | Partially functional |
-| [03-recovery.md](03-recovery.md) | Recovery | Fully functional (read-only reach) |
-| [04-discharge.md](04-discharge.md) | Discharge | Partially functional |
-| [05-freeze.md](05-freeze.md) | Freeze | Fully functional |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | FSA-01, FSA-02 (Medium); FSA-03 (Low) |
-| [verification.md](verification.md) | Method, evidence, limits | - |
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
 ## Overall verdict
 
-**Partially functional.** The bankruptcy trigger, recovery computation, the
-read-only status tool and the post-terminal freeze are live. The strategy is
-still not agent-operable: no provider-visible tool runs the settlement (FSA-01),
-and the documented secured/FSA/unsecured claim priority is actually an
-asset-type liquidation order (FSA-02).
+- Technical support: **Partially functional**. The terminal basis, priority, discharge and read-only status tool are live, but the actual settlement posting is harness-only, so an agent cannot operate the strategy end-to-end (FSA-01).
+- Economic result: **Not established** - a terminal-recovery amount depends on a run that was not produced.
 
-## Prior finding (FSA-01)
+## Documents
 
-The prompt records FSA-01 open: the four helpers have no provider-visible tool
-(only the harness `terminalSettlementPosting`). Current source confirms it:
-`get_insolvency_status` (`src/farmbench/tools/registry/finance.ts:1654-1700`) is
-read-only (`readOnly: true`, `advisoryOnly: true`) and the only caller of
-`terminalSettlementPayout` that posts is `src/farmbench/season/attempt.ts:155-190`
-in the season attempt manifest. Reproduced at the current owner.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Trigger | [stage-1-trigger.md](stage-1-trigger.md) | Fully functional |
+| 2 Priority | [stage-2-priority.md](stage-2-priority.md) | Fully functional |
+| 3 Recovery | [stage-3-recovery.md](stage-3-recovery.md) | Partially functional |
+| 4 Discharge | [stage-4-discharge.md](stage-4-discharge.md) | Fully functional |
+| 5 Freeze | [stage-5-freeze.md](stage-5-freeze.md) | Fully functional |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | 1 Medium (FSA-01) |
+| - | [verification.md](verification.md) | Symbols checked and limits |

@@ -1,42 +1,26 @@
-# Verification
+# Verification - non-crop-asset-insurance farmer
 
-## Method
+## Recorded inputs
 
-1. Read the named docs: `information-programs.md` (Insurance), 
-   `enterprise-economics.md` (Upkeep, insurance, and lending), `finance.md` and
-   `finance-night.md` (Night settlement), `events-markets.md` (Events), plus
-   `README.md` and `CHANGELOG.md`.
-2. Re-derived from source first: `src/farmbench/engine/non-crop-insurance.ts`
-   (read in full), `src/farmbench/tools/registry/insurance.ts` (enrolment,
-   claim, renew, status), `src/farmbench/engine/finance/insurance-night.ts`
-   (settlement caller), `src/farmbench/engine/finance/lending-night.ts`
-   (premium caller), and the incident opener used as claim evidence.
-3. Searched every named helper (`coinsurancePayoutCents`, `claimNoticeMet`,
-   `underwriterInspection`, `nonCropLapsedYear`, `inspectNonCropPolicy`,
-   `indemnityCentsFromPolicy`) for callers.
+Seed `115`, ruleset `realism_v1`, opening `standard`, horizon 365 days, individual livestock detail. No dispatcher run, provider, `bun test` or check chain: runtime is **not re-probed**.
 
-## Evidence classes
+## Symbols confirmed in current source
 
-| Claim | Class |
-| --- | --- |
-| Policy maths, wiring, call sites | source-verified |
-| Runtime claim outcomes | NOT CLAIMED - not re-probed |
+| Symbol | Location |
+|---|---|
+| `nonCropPremiumCents`, `coinsurancePayoutCents`, `COINSURANCE_REQUIRED_PCT`, `claimNoticeMet`, `CLAIM_NOTICE_DAYS`, `claimPayoutCents` | `src/farmbench/engine/non-crop-insurance.ts:14,32,58,101,98,118` |
+| `policyActive`, `nonCropLapsedYear`, `nonCropReEnrolledYear`, `underwriterInspection`, `inspectNonCropPolicy` | `src/farmbench/engine/non-crop-insurance.ts:164,196,215,272,303` |
+| `nonCropSettledClaimKey`, `isNonCropClaimSettled`, `settleDueNonCropPremiums` | `src/farmbench/engine/non-crop-insurance.ts:374,388,762` |
+| Premium Night caller | `src/farmbench/engine/finance/lending-night.ts:114` |
+| Claim/status tools | `src/farmbench/tools/registry/insurance.ts:1442,1109,1266,1401` |
+| `indemnityCentsFromPolicy` (crop policy Night) | `src/farmbench/engine/insurance-engine.ts:371`; caller `src/farmbench/engine/finance/insurance-night.ts:268` |
 
-## Not re-probed
+## What the source establishes
 
-No test suite, full check chain, dispatcher probe or live model provider was
-run. The audit frame (seed `farmbench-audit-115`, standard ruleset, standard
-opening, 365 days) is declared for a future probe, not executed.
+- Non-crop policy premium, claim notice, coinsurance, lapse and once-only settlement are implemented and state-derived.
+- The inspection gate is dead-ended: no tool or Night path calls its writer.
 
-## Environment
+## What the source cannot establish
 
-- No EIO was encountered.
-- `rg` is unavailable; the built-in grep tool was used.
-- `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`
-  and `navigation.md` are absent from this checkout's `lat.md/`; treated as the
-  post-remediation doc set.
-
-## Scope
-
-Agentic farming operations only; no source, test, catalog, config or `lat.md/`
-file was modified.
+- Whether insuring non-crop assets is profitable in a 365-day run (premium vs expected loss needs runtime evidence).
+- Whether the inspection requirement actually changes any payout today (it cannot, without a record).

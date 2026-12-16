@@ -17,7 +17,7 @@ const opencodeModel =
 const opencodeBaseUrl =
   process.env['FARMBENCH_OPENCODE_BASE_URL']?.trim() ?? '';
 const ollamaBaseUrl =
-  process.env['FARMBENCH_OLLAMA_BASE_URL']?.trim() || 'http://localhost:11434';
+  process.env['FARMBENCH_OLLAMA_BASE_URL']?.trim() || 'http://127.0.0.1:11434';
 const requestedOllamaModel =
   process.env['FARMBENCH_LIVE_OLLAMA_MODEL']?.trim() ?? '';
 

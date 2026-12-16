@@ -1,26 +1,28 @@
-# Stage 2 - Yield and protein setup: `yieldPotential` and nitrogen into the season's quality outlook
+# Stage 2 — Yield and protein setup
 
-## What the loop needs
+**Question:** trace `yieldPotential` and nitrogen supply into the season's quality
+outlook.
 
-The season's potential should combine yield with quality: nitrogen supply should raise protein (within a band) without being silently ignored, and the quality term should reach the harvested lot.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/yield.ts#yieldPotential` is the pre-stress ceiling:
+  catalog maximum yield × soil-class, planting-fitness, seed-quality and
+  population multipliers. It carries no protein or quality term.
+- `src/farmbench/engine/yield.ts#biologicalYield` folds the stand's accumulated
+  daily quality product onto that potential, so quality enters yield after the
+  potential, not inside it.
+- Nitrogen supply reaches protein at harvest through the recorded protein inputs
+  (`field.proteinInputs`) in `crop-completion-harvest.ts`, not through
+  `yieldPotential`.
+- The season's quality outlook is published through the field explain block and the crop guide.
 
-- `src/farmbench/engine/yield.ts#yieldPotential` = `catalogMaxYield x soilClassMultiplier x plantingFitness x seedQuality x populationFactor` - yield-only by construction.
-- Quality enters immediately downstream: `src/farmbench/engine/yield.ts#biologicalYield(potential, dailyQualityProduct)` multiplies the accumulated daily quality product (`src/farmbench/engine/phenology.ts#dailyQualityProduct`), and harvest settlement calls it (`crop-completion-harvest.ts:604-609`).
-- Nitrogen supply: `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` and the N stress factor in the same file; soil pools move through `src/farmbench/engine/soil.ts#applyNutrients`.
-- Protein: `src/farmbench/engine/crop-operations.ts:619-665` records `field.proteinInputs` after each nitrogen pass, using the same response surface as harvest.
+## Verdict
 
-## What works
+**Works with a naming caveat (F2).** `yieldPotential` is deliberately
+quality-blind; quality and protein are applied by separate authorities. An agent
+that reads only `yieldPotential` would miss the protein channel.
 
-- Yield potential is deliberately yield-only, and quality is applied as a separate multiplicative product - so a stressed crop loses yield without double-counting the same stress in both places.
-- Nitrogen applications are persisted per pass with a cumulative effective-N and soil supply, so protein is a function of the real N program.
+## Evidence
 
-## What is broken or missing
-
-- There is no protein yield cost or benefit: `yieldPotential` never sees protein, and over-applying N does not reduce yield, only the malting band acceptance. That is realistic enough for this lens, but means the only N penalty is the band failure.
-- The harvest fallback (`crop-completion-harvest.ts:762-772`) recomputes protein from the cumulative raw rate with a single timing uplift, while the stored value came from per-pass uplifts (`crop-operations.ts:639-649`). If `field.proteinInputs.proteinPct` is ever absent, the recomputed protein can differ from what the field projection showed (F-16-03).
-
-## Fix
-
-Persist the effective (uplift-weighted) N on `field.proteinInputs` and use it in both places; or make harvest read only the persisted `proteinPct`.
+Source-verified: `engine/yield.ts#yieldPotential`, `#biologicalYield`,
+`engine/crop-completion-harvest.ts`.

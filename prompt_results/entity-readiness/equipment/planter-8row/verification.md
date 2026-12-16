@@ -1,34 +1,38 @@
-# Verification - `planter_8row`
-
-## Method
-
-- Source-only audit of `/workspace/farmer-bench`, tracing catalog row -> work-order activation -> tractor/implement binding -> completion stand factors -> Night -> observation -> ledger/NAV -> invariants.
-- No `bun test`, no full check chain, no live model provider, no dispatcher probe (RULES.md; no operator authorisation).
-- No source, tests, catalogs, configuration or `lat.md/` were modified; writes were limited to this target folder and `_rerun/completed.log`.
-
-## Evidence classes
-
-- **source-verified**: read from current source symbols named in each stage doc.
-- **committed-artifact**: none used.
-- **runtime-probed**: none; runtime behaviour is "not re-probed".
-- **historical**: none used to establish current status.
-
-## Frame
-
-Ruleset `realism_v1`, 365-day horizon, four phases per day, canonical opening (`buildStartingState`, `src/farmbench/engine/scenario.ts`). No seed drawn because no run was executed.
+# Verification - The 8-row planter (planter_8row)
 
 ## What was verified
 
-- `planter_8row` catalog row (1,800,000/945,000/40,500, 0-day lead, 75 hp, 6.1 m, 5 ac/h, 2,800 kg) and starting fleet unit (condition 65, 1,000,000 c).
-- Tractor hp gate, attachment switch, seed consumption, tractor fuel (no implement tank).
-- 365-day planter calibration and its stand consequences; factory options and weight-to-compaction; wear/service/breakdown/repair/lay-up; resale/auction/NAV; invariants and scoring.
-- NEW-CAL-DEBT, CAP-OBS and USED-BASIS re-verified as open.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## What was not verified
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-- Any runtime behaviour or the planter's 365-day economics.
-- The whole crop farm, harvest and labour beyond direct dependencies.
+## Source and corpus inspected
 
-## Environment
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-No EIO or mount errors were encountered for this prompt's paths.
+Pack-specific source inspected:
+
+- `src/farmbench/catalog/data/equipment.json (planter_8row, starting_fleet)`
+- `src/farmbench/engine/machinery.ts#checkMachineConfigure`
+- `src/farmbench/engine/calibration.ts`
+- `src/farmbench/tools/registry/machinery-configure.ts`
+- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
+
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
+
+Back to the [pack index](README.md).

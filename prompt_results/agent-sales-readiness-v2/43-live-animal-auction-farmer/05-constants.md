@@ -1,42 +1,17 @@
-# Stage 5 - Constants
+# Stage 5 — Constants
 
-Are `AUCTION_BASE_COMMISSION_BPS` and `AUCTION_RESERVE_FRACTION` actually
-consumed by the sale path?
+Question: are `AUCTION_BASE_COMMISSION_BPS` and `AUCTION_RESERVE_FRACTION` actually consumed by the
+sale path?
 
 ## What works
 
-- `AUCTION_BASE_COMMISSION_BPS = 200` (`src/farmbench/engine/livestock-processing.ts:47`)
-  is consumed by `auctionFeeSchedule` (`:540-563`), which the auction action
-  calls (`registry-livestock-depth.ts:387-399`) and passes into `auctionSale`
-  (`:423-430`). The fee schedule also applies the repeat-seller loyalty and
-  premium-channel adjustments (`livestock-processing.ts:548-560`).
-- `AUCTION_YARDAGE_CENTS_PER_HEAD = 150` (`livestock-processing.ts:50`) is
-  consumed the same way and reported per head (`registry-livestock-depth.ts:490-497`).
-- `AUCTION_BID_SPREAD_FRACTION = 0.16` (`:44`) is the default spread in
-  `auctionBidsAtSpread` (`:1150-1158`) and is bounded by state standing
-  (`:466-478`).
-- `AUCTION_RESERVE_FRACTION = 0.85` is defined at
-  `registry-livestock-depth.ts:89` and consumed at `:420-422` to set the reserve
-  from the welfare-adjusted base.
+- **source-verified** `AUCTION_BASE_COMMISSION_BPS = 200` (`src/farmbench/engine/livestock-processing.ts:45`) is consumed by `auctionFeeSchedule` (`:540-560`): 200 bps base, minus 25 bps for a repeat seller (floor 100), plus 50 bps for a premium channel. The tool passes that schedule to `auctionSale` (`registry-livestock-depth.ts:389-430`).
+- **source-verified** `AUCTION_RESERVE_FRACTION = 0.85` is defined in the tool registry (`registry-livestock-depth.ts:89`) and used to compute `reserveCentsPerHead = round(welfareAdjustedBase × 0.85)` (`:421-423`), which `auctionSale` enforces.
+- **source-verified** `AUCTION_YARDAGE_CENTS_PER_HEAD = 150` is consumed by the same schedule.
 
-## What is broken or missing
+## What is broken
 
-- **`AUCTION_RESERVE_FRACTION` is private and unobservable.** It is a module
-  local `const` (not exported), never returned to the agent, and there is no
-  reserve guidance read. The agent cannot know the reserve before the auction.
-- **Reserve is a price the caller cannot influence**, yet the persona says the
-  agent "sets a reserve"; a caller `reserveCentsPerHead` is echoed as ignored
-  (`:371-380`).
-- **`auctionSale` defaults commission to the literal `200`**, not the named
-  constant (`livestock-processing.ts:687`), a duplicate that can drift from
-  `AUCTION_BASE_COMMISSION_BPS`.
-- **`AUCTION_SHRINK_PCT = 2.5`** is a private literal (`registry-livestock-depth.ts:88`)
-  with no published basis.
+- **source-verified** `AUCTION_RESERVE_FRACTION` lives only in the tool registry as a local constant, not in the engine or a catalog, so the reserve policy is not part of the published engine surface and cannot be read by the quote preview (which omits reserve guidance).
+- **source-verified** The commission constants are engine-owned but the premium-channel flag is a caller boolean (`input['premiumChannel'] === true`), which changes the fee upward at the caller's request.
 
-## How to fix
-
-1. Export and return `AUCTION_RESERVE_FRACTION` and the computed reserve in
-   `get_auction_quote`; add an optional bounded `reserveCentsPerHead` argument
-   if the agent is meant to set one.
-2. Replace the `200` default with `AUCTION_BASE_COMMISSION_BPS`.
-3. Publish the shrink basis or derive it from state.
+Fix: move the reserve fraction to the engine, and derive the premium channel from the buyer/standing rather than a caller flag.

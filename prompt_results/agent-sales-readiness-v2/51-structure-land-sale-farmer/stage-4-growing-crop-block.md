@@ -1,19 +1,19 @@
 # Stage 4 - Growing-crop block
 
-Question: verify that a parcel under a growing crop is rejected explicitly rather than silently.
+- Status: **works** (explicit rejection, by design).
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/tools/registry/leases.ts#standBlocksLandSale` (263), sale guard (1094-1121).
 
 ## What works
 
-- `sell_land` finds a field on the parcel whose stand blocks sale: `standBlocksLandSale` returns true for any stand that is not `failed` and not `valuation.kind === 'perennial'` (`src/farmbench/tools/registry/leases.ts:266-271,1108-1120`).
-- The rejection is explicit: code `PRECONDITION_FAILED`, `reason: 'a growing crop stand occupies the parcel'`, `rejectionCode: 'CROP_STAND_BLOCKS_SALE'`, plus `standStage`, `fieldId`, `enablingTool: 'terminate_crop'` with `enablingArgs {fieldId, cropId}` and `alternativeEnablingTool: 'harvest_field'` (`leases.ts:1114-1140`). No state mutation happens before it.
-- The success payload reports `clearedStands` (fields on the parcel with non-blocking stands) so the agent sees what was allowed.
-- Perennial blocks do not block, matching the description ("live growing annual crop").
+- The guard scans fields on the parcel and refuses with `PRECONDITION_FAILED`, `reason: 'a growing crop stand occupies the parcel'`, `rejectionCode: 'CROP_STAND_BLOCKS_SALE'`, `standStage`, `enablingTool: 'terminate_crop'` with `enablingArgs {fieldId, cropId}` and `alternativeEnablingTool: 'harvest_field'` (`leases.ts:1100-1121`). The refusal is explicit and leaves state untouched.
+- `standBlocksLandSale` returns false for a failed stand and for a perennial stand, so a dead annual crop or a perennial block does not wedge the parcel forever.
+- Non-blocking stands that are removed with the parcel are reported in `clearedStands` on the successful result.
 
-## What is broken or missing
+## What is broken
 
-- No defect found: the block is explicit, actionable and pre-settlement.
-- Edge: a `failed` stand does not block, so a parcel with a failed crop can be sold - correct, it is not growing.
+No functional defect: the lens title ("land sales blocked under a growing crop") is the documented behaviour. A mature, harvest-ready stand still blocks until harvested or terminated, which is intended and has two named remedies.
 
 ## Fix
 
-No fix required.
+None required; the block names both remedies.

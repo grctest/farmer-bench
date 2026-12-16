@@ -1,32 +1,27 @@
-# Reputation-as-collateral farmer - agent-readiness audit
+# Reputation-as-collateral farmer - v6 readiness audit
 
-Source-only audit of FarmBench for the narrow strategy: deliberately build
-counterparty reputation to earn better elevator terms, lower professional fees
-and fewer buyer-standing blocks across a season. Runtime behavior was **not
-re-probed**; all claims are **source-verified** unless labelled otherwise.
+Prompt: `prompts/scenario-prompts/114-reputation-as-collateral-farmer.md`.
 
-## Audit frame (declared, not executed)
+## Recorded setup
 
-- Seed: `farmbench-audit-114` (fixed audit frame; no run executed)
-- Ruleset: `standard`
-- Opening scenario: standard opening farm
-- Horizon: 365 days / four phases per day
+- Seed: `114`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual`.
+- Runtime: **not re-probed** - no dispatcher run, no provider, no test suite.
 
-## Index
-
-| Document | Section-3 stage | Verdict |
-| --- | --- | --- |
-| [01-score-authority.md](01-score-authority.md) | Score authority | Fully functional |
-| [02-elevator-terms.md](02-elevator-terms.md) | Elevator terms | Fully functional |
-| [03-service-fees.md](03-service-fees.md) | Service fees | Partially functional |
-| [04-buyer-block.md](04-buyer-block.md) | Buyer block | Partially functional |
-| [05-default-memory.md](05-default-memory.md) | Default memory | Fully functional |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | REP-01, REP-02 (Medium) |
-| [verification.md](verification.md) | Method, evidence, limits | - |
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
 ## Overall verdict
 
-**Partially functional.** Reputation is one persisted, bounded authority that
-prices sales, terms and blocks across outlets, and defaults are remembered.
-The declared multiplier is not applied to every professional fee (REP-01), and a
-score-band blacklist has no remediation path (REP-02).
+- Technical support: **Partially functional**. Standing is state-derived and priced at the elevator and in several fees, but only the vet consultation fee is standing-scaled and a score-band buyer blacklist has no remediation.
+- Economic result: **Not established** (no runtime evidence).
+
+## Documents
+
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Score authority | [stage-1-score-authority.md](stage-1-score-authority.md) | Fully functional |
+| 2 Elevator terms | [stage-2-elevator-terms.md](stage-2-elevator-terms.md) | Fully functional |
+| 3 Service fees | [stage-3-service-fees.md](stage-3-service-fees.md) | Partially functional |
+| 4 Buyer block | [stage-4-buyer-block.md](stage-4-buyer-block.md) | Partially functional |
+| 5 Default memory | [stage-5-default-memory.md](stage-5-default-memory.md) | Fully functional |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | 2 Medium |
+| - | [verification.md](verification.md) | Symbols checked and limits |

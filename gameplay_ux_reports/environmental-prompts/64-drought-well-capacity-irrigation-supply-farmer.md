@@ -6,6 +6,44 @@
 
 Partially supported. The Water desk already separates right, well and drought, and the Irrigation wizard shows source options, an energy estimate and the engine's next refusal, but the wizard never checks requested megalitres against what the discounted well can deliver, and the capacity shown is the undiscounted farm total.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/64-drought-well-capacity-irrigation-supply-farmer.e2e.ts` · 13 expected · 3 unexpected · 0 flaky · 288 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The Water card shows drought severity, discounted well capacity and pumping energy… | UNEXPECTED FAIL | Error: reading supply changes nothing · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-64-d-d8dd3-before-an-order-is-planned-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-64-d-d8dd3-before-an-order-is-planned-/error-context.md) |
+| The wizard checks required litres against discounted capacity, the annual limit and the… | gap holds | gap: the preview has one estimate block (volume, energy, cost) and a water-budget strip; there is no separate check and state for well capacity, annual limit and energy cost, and no shortfall is computed; WELL-08: the projected energy is a base pass only - it ignores stage weight, pivot uniformity and drought [assertion: Error: expect(locator).toBeVisible() failed] |
+| A pass over capacity is refused or clamped with the shortfall and an enabling action,… | gap holds | gap: no clamped or refused pass is shown with its shortfall and an enabling action, and no inbox notice names the drought - the engine gate prints a code and next step only; WELL-07: the refusal names irrigate_field, the tool that just failed, and the clamp notice names no next step at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| Severity is derived from the active event, and the UI labels the capacity an estimate… | gap holds | gap: the drought gauge is a percentage with a source word but no severity band, and well capacity carries no estimate label or input breakdown (flow x condition x drought); WELL-02: severity reads only the active event, so a seeded drought-regime year reports severity 0 while the weather is dry [assertion: Error: expect(locator).toBeVisible() failed] |
+| The energy actually charged matches the receipt, and a mismatch would be visibly… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-64-d-b6562-iled-in-the-season-summary-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-64-d-b6562-iled-in-the-season-summary-/error-context.md) |
+| A field left dry in drought shows water stress and the yield consequence at harvest | gap holds | gap: the field environment board shows soil water against wilting point, but no drought water-stress state and no yield consequence at harvest; WELL-04: no counterfactual lens measures the drought yield or cash penalty [assertion: Error: expect(locator).toBeVisible() failed] |
+| The field and right are chosen from pickers that show crop, stage, capacity and… | gap holds | gap: the field choice prints the raw field id and the right is a well/river toggle, not a picker showing capacity and remaining ML; WELL-03: the field well is the farm-wide sum of an implied 3,000 LPM well, not that field's service [assertion: Error: expect(locator).toBeVisible() failed] |
+| Depth is bounded to the deliverable volume with the shortfall written at the input, and… | gap holds | gap: depth is a fixed 0-100 mm slider and number input, not bounded to the deliverable volume, with no shortfall written at the input and no default from the last pass or stage need; WELL-03: with the implied 3,000 LPM well ordinary depths never reach the bound at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| The wizard previews the deal (needed / deliverable / shortfall, energy, limit after)… | gap holds | gap: the preview shows depth, acres, volume, energy and cost estimates plus a budget strip, but no needed/deliverable/shortfall lines and no limit after; the receipt is a separate settled-pass paragraph; WELL-08: the energy estimate has no stage weight or uniformity term [assertion: Error: expect(locator).toBeVisible() failed] |
+| The capacity number is labelled an estimate derived from its inputs wherever it… | gap holds | gap: well capacity is printed as a plain ML/LPM figure with no estimate label, and a zero-ML right has no distinct "annual limit used" state; WELL-06: the undiscounted capacity and the severity that discounts it are not published together [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the Water card and preview do not overflow horizontally, controls are 44 px,… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-64-d-524a9--the-wizard-open---overflow/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-64-d-524a9--the-wizard-open---overflow/error-context.md) |
+| At 360 px the Water card and preview do not overflow horizontally, controls are 44 px,… | gap holds | gap: the shared button size is h-8 (32 px), below the 44 px target the prompt promises for the depth chips and Confirm [assertion: Error: every control is at least 44 px tall] |
+| A test names the behaviour: a pass over capacity is clamped at the well, the notice… | gap holds | gap: no player surface shows a pass clamped at the well or a drought notice, and there is no receipt to compare the charged energy against; the engine does clamp and disclose (IRRIGATION_CAPACITY_CLAMPED) but WELL-07 leaves the notice without a next step, and WELL-01 means the charged energy does not reflect the drought [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The Water card shows drought severity, discounted well capacity and pumping energy…` fails before its gap marker: Error: reading supply changes nothing · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false.
+- **New truth** - `The energy actually charged matches the receipt, and a mismatch would be visibly…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `At 360 px the Water card and preview do not overflow horizontally, controls are 44 px,…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- The advertised `get_water_status` tool descriptor does not set `readOnly: true` (`waterStatus?.readOnly` is not `true`).
+- Axe with the wizard open: the single blocking violation is `scrollable-region-focusable: Scrollable region must have keyboard access`.
+- The `Season recap` dialog never opened: `getByRole('dialog', { name: 'Season recap' })` is absent from the accessibility tree after `advanceDay` (`element(s) not found`, 20 s timeout) and the snapshot shows no dialog.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Three distinct numbers on the Water card: well capacity discounted by drought severity, pumping energy per megalitre, and the annual limit left.

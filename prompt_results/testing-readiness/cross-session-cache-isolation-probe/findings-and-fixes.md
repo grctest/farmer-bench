@@ -1,62 +1,35 @@
-# Findings and fixes
+# Findings and fixes - cross-session cache-isolation probe
 
-Ranked by severity. Counts: **Critical 0, High 0, Medium 1, Low 3.**
+Severity-ranked. No guard weakened, no fixture edited.
 
-All findings are `source-verified`; no runtime probe was run.
+## F1 - HIGH: pending zone-commit deltas are process-global and keyed by run-local field/zone ids
 
----
+- Where: `src/farmbench/engine/spatial/grid-tick.ts` - `pendingZoneCommitDeltas` (401), `queueZoneCommitDelta`, `drainZoneCommitDeltas`, `resetGridTickStore` (365-375).
+- Why it matters: two sessions both have `F-001`/`Z-01`. A zone commit queued by session A can be drained by session B's next grid tick, applying A's nitrogen/pH/spray deltas to B's raster - a real cross-session state leak (not memo-only). A reset in one session clears another's queued work.
+- Fix: move the pending deltas onto `GridWorld` (e.g. `world.pendingZoneDeltas`) and drain from the world the tick is using; make `resetGridTickStore` touch only the given world.
 
-## MED-1: `activeEquipmentView` is a module-global catalog view shared by every session
+## F2 - MEDIUM: the default grid store is keyed only by `seed::fieldId`
 
-- Severity: Medium
-- Evidence class: source-verified
-- File/symbol:
-  `src/farmbench/engine/machinery-system.ts:129-141` (global + setter),
-  `:264` (`createMachinerySystem` writes it at construction),
-  `:896-917` (fuel accounting reads `input.equipment ?? activeEquipmentView`)
-- Why: the machinery system publishes its catalog equipment view into one mutable module variable so an earlier tick system (fuel/cost posting, which has no catalog of its own) can read the same burn rates. Every `createMachinerySystem` call overwrites it. Two sessions in one process built from different catalogs (tests, a replay beside a live session, any multi-catalog host) therefore read whichever view was installed last; the system-set cache (`facade.ts:42`, `319-329`) means the overwrite happens exactly when the catalog differs - the case that matters.
-- Exact fix: thread the equipment view through the tick context (`TickSystemContext` already carries `seed`; add the catalog-backed options there) or key a small cache by `catalog.hash` instead of a single global; alternatively pass `equipment` into the fuel-accounting call from the system that owns the catalog. Delete `registerEquipmentView`/`activeEquipmentView`.
-- Positive regression scenario: build session A from catalog A, then session B from catalog B, interleave ticks; A's fuel burn uses A's `fuel_l_per_hour`, B's uses B's.
-- Negative regression scenario: two sessions on the same catalog produce identical hashes to a single-session run.
+- Where: `src/farmbench/engine/spatial/grid-tick.ts` - `gridStore` (350), `resolveStore` (352-357).
+- Why it matters: session-backed callers are isolated by `createGridWorld`, but direct `createRun`/`endPhase` callers fall back to the shared map. Two concurrent runs with the same seed and field id share mutable `GridFieldEntry` rasters, so one run's in-place grid writes are visible to the other.
+- Fix: require an explicit `GridWorld` on the tick path, or key the default store by run identity (catalog hash + opening hash) instead of seed alone; dispose entries when a run ends.
 
----
+## F3 - MEDIUM: lens-seed profitability cache is keyed by seed only, forever
 
-## LOW-1: The legacy module-global grid store is shared by every world-less direct call
+- Where: `src/farmbench/runner/scenario-library.ts` - `lensSeedProfitability` (852-865).
+- Why it matters: the cached promise ignores catalog, run config and engine version, so a long-lived process that reloads a changed catalog can reuse a stale profitability decision for seed selection. It is harness-only (not settlement) but it decides which seed publishes lens evidence.
+- Fix: key by `(seed, catalog.hash, engine version)` or scope the cache to one reference run.
 
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/spatial/grid-tick.ts:280` (`lastStats`), `:321` (`gridStore`), `:324-329` (`resolveStore`), `resetGridTickStore:344-354`
-- Why: sessions always pass their own `GridWorld`, but any direct engine call that omits a world shares one process-wide raster store keyed only by `${seed}::${fieldId}` (`storeKey:365-367`). Two direct runs with the same seed but different catalog/soil geometry would reuse each other's `FieldGrid`, and `lastGridTickStats()` without a world reports the last caller's stats. The source comment itself calls this a legacy default.
-- Exact fix: remove the implicit default (require a `GridWorld`), or key the default store by seed *and* catalog/soil identity and reset it between runs.
-- Positive regression scenario: two direct runs with the same seed and different soil produce independent grids.
-- Negative regression scenario: an unchanged single direct run behaves as before.
+## F4 - LOW: `lastStats` is module-global diagnostics
 
----
+- Where: `src/farmbench/engine/spatial/grid-tick.ts` (last `gridFieldStats`).
+- Why it matters: two sessions overwrite each other's stats; harmless for scoring but misleading in telemetry.
+- Fix: read stats from the world (`world.lastStats`), as `createGridWorld` already stores.
 
-## LOW-2: The live roll-up cache registry is never pruned and invalidates every session
+## Checks that held
 
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/engine/spatial/parallel/rollup-cache.ts:49-54` (`liveCaches`), `:71-78` (`liveRollupCaches`), `:223-229` (`notifyZoneCommits`), `:57-77` (`createRollupCache`)
-- Why: every created cache pushes a `WeakRef` and nothing ever removes dead ones, so the array grows for the process lifetime. `notifyZoneCommits` (called on every zone commit, `scheduler/index.ts:1169`) bumps the dirty version of every live cache - including other sessions' - forcing redundant recomputation. Correctness is untouched (the values recompute identically), but the cost is cross-session.
-- Exact fix: compact `liveCaches` while iterating (drop refs whose `deref()` is undefined) and pass the committing session's cache/world to `notifyZoneCommits` instead of invalidating all.
-- Positive regression scenario: create and drop many worlds; the registry length stays bounded and another session's cache version does not move.
-- Negative regression scenario: a zone commit still invalidates the committing session's own means.
-
----
-
-## LOW-3: `lensSeedProfitability` caches promises forever, including rejections
-
-- Severity: Low
-- Evidence class: source-verified
-- File/symbol: `src/farmbench/runner/scenario-library.ts:849-865`
-- Why: a module-level `Map<string, Promise<boolean>>` memoizes the result of a scripted year per seed with no bound and no eviction. Because the *promise* is cached, a transient failure (rejected promise) is replayed to every later caller and session for the same seed, and fulfilled entries accumulate for the process lifetime.
-- Exact fix: cache only fulfilled values and `delete` the entry on rejection; bound the map or key it by a run identity.
-- Positive regression scenario: a failed lens run is retried on the next call instead of returning the cached rejection.
-- Negative regression scenario: a successful lens run is still memoized and returns the same boolean.
-
-## Notes (not counted)
-
-- `uniformCache` / `prefixCache` (`core/rng.ts:126`, `174`) are bounded and fully seed-keyed; no action needed.
-- `CANONICAL_STRING_CACHE` (`core/canonical.ts:16`) is identity-keyed; shared catalog objects are frozen, so a shared encoding is correct.
-- `SYSTEM_SET_CACHE` (`facade.ts:42`) is correctly keyed; its only unsound element is the machinery global above.
+- Each session owns a `GridWorld` and its own `RollupCache` (`world-N` scope); zone means are keyed by scope, field, zone, layer, strip and version.
+- Dirty-version bumps and `notifyZoneCommits` invalidate rather than serve stale values; hits are memo-only.
+- RNG prefix/uniform caches are content-keyed and return identical bytes for identical coordinates.
+- `StatementCache` is bound to one `Database` by `WeakMap`; the catalog cache is content-fingerprinted and immutable.
+- `compareRunArchives` compares independently seeded runs by path/hash without executing them.

@@ -1,42 +1,37 @@
-# Verification - feed-mill receiving destination
+# Verification - feed-mill receiving destination (feed_mill)
 
-## Fixed evidence setup
+## What was verified
 
-- Seed **42**, current ruleset (`realism_v1`), opening scenario **standard diversified farm**, horizon **365 days**.
-- Runtime **not re-probed**: no dispatcher probe, no test suite, no check chain, no live model provider (no operator authorization in this batch).
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## Verified (source-verified)
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-- `feed_mill` has its own receiving row at 6,000 bu/day (`src/farmbench/catalog/data/grain-handling/receiving.json:26-30`).
-- Capacity and canonical keys come from the same band list (`src/farmbench/tools/registry/logistics.ts:120-126`, `238-246`).
-- `feed_mill` has a 24 km haul distance (`logistics.ts:198-206`; also `src/farmbench/engine/crop-haul.ts:348-356`, `src/farmbench/engine/task-assignments.ts:279-289`).
-- `receivingDestinationCapacities` lists all seven receiving keys including `feed_mill` (`logistics.ts:177-192`, `917-920`).
-- `rankHaulDestinations` iterates market channels only and filters on remaining capacity (`:481-489`); `markets.json` has no `feed_mill` channel.
-- `get_elevator_matrix` refuses a requested destination that is not ranked (`:849-864`).
-- `schedule_delivery` accepts any destination string, canonicalizes it and enforces farm + NPC occupancy against the band (`:1312-1356`).
-- `remainingReceivingBu` subtracts only farm bookings (`:154-169`), unlike the gate (`:688-689`, `:1354-1357`).
-- A same-day booking is required and consumed once by the haul (`:1078-1096`, `1155-1177`).
-- Elevator settlement is once-keyed by a state-derived ticket id (`:1441-1473`) and uses the pure `src/farmbench/engine/elevator.ts#buildSettlementTicket`.
-- NAV sums the lot as inventory until settled (`src/farmbench/engine/scoring.ts:805-813`).
+## Source and corpus inspected
 
-## Not verified
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-- Runtime routing of a second truck.
-- Economic advantage of the feed mill.
-- Whether a `feed_mill` channel row is planned elsewhere (no design doc states it).
+Pack-specific source inspected:
 
-## Queries used
+- `src/farmbench/tools/registry/logistics.ts (receivingCapacityBu, remainingReceivingBu, canonicalDeliveryDest, rankHaulDestinations, ELEVATOR_DAILY_BU_CAP)`
+- `src/farmbench/catalog/data/grain-handling/receiving.json`
+- `src/farmbench/engine/elevator.ts#buildSettlementTicket`
+- `src/farmbench/engine/scoring.ts#computeNav`
 
-- `grep` over `src/farmbench` for: `feed_mill`, `receivingBands`, `receivingCapacityBu`, `remainingReceivingBu`, `canonicalDeliveryDest`, `rankHaulDestinations`, `bookedDeliveryBu`, `competitorQueueBuForDay`, `SLOT_FULL`, `ELEVATOR_DAILY_BU_CAP`.
-- Direct reads of `logistics.ts`, `receiving.json`, `markets.json`, `crop-haul.ts`, `task-assignments.ts`, `negotiation.ts`, `elevator.ts`, `scoring.ts`.
+## Probes
 
-## Evidence-class summary
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
 
-| Class | Count |
-| --- | --- |
-| source-verified | FM-01..FM-03 and the provenance half of FM-04 |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | 0 |
+## Limits
 
-FM-04's economic claim is **needs-runtime**. The prompt note "L-02 `rankHaulDestinations` does not skip a zero-free-capacity receiver" is **stale**: current ranking filters on `remainingReceivingBu >= quantityBu` (`logistics.ts:487-488`).
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
+
+Back to the [pack index](README.md).

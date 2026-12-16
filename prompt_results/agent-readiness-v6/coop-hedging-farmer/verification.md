@@ -1,35 +1,28 @@
-# Verification
+# Verification - co-op and price-hedging farmer
 
-## Scope and header
+## Recorded inputs
 
-- Prompt: `prompts/scenario-prompts/21-coop-hedging-farmer.md`
-- Ruleset: `realism_v1` (sole ruleset)
-- Opening: canonical standard opening
-- Horizon: 365 days
-- Seed: fixed seed 1 designated; no run executed
-- Runtime: **not re-probed**. Source-only audit with no dispatcher probe authorization. No full test suite, check chain or live model provider was run.
+Seed `21`, ruleset `realism_v1`, opening `standard`, horizon 365 days, individual livestock detail. No dispatcher run, provider, `bun test` or check chain: runtime is **not re-probed**.
 
-## Evidence classes
+## Symbols confirmed in current source
 
-| Class | Use in this audit |
-| --- | --- |
-| `source-verified` | Every matrix row: read from current `src/farmbench` and `lat.md` in this workspace. |
-| `committed-artifact` | Prior prompt notes in the prompt text (F21-01/02/03) used only as leads, then re-derived from source. |
-| `runtime-probed` | None. |
-| `historical` | None used to establish current status. |
+| Symbol | Location |
+|---|---|
+| Co-op economics `PATRONAGE_CASH_PCT`, `coopEquityValueCents`, `capitalCallCents` | `src/farmbench/engine/coop.ts` |
+| Co-op Night settlement `settleDueCoopCapitalCalls`, `writeDownCoopFailure`, `patronageNight` | `src/farmbench/engine/coop-system.ts`; `src/farmbench/engine/finance/transfers-night.ts` |
+| Forward pricing/settlement `FORWARD_PREMIUM_BPS`, `signForwardContract`, `settleDueForwardContracts`, `BUYER_DEFAULT_HAIRCUT_PCT`, `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` | `src/farmbench/engine/marketing-contracts.ts` |
+| Options `optionPremiumCentsPerUnit`, `optionIntrinsicValueCents`, `optionTimeValueCents`, `shouldExerciseOption`, `settleOptionPosition` | `src/farmbench/engine/options.ts` |
+| Futures `FUTURES_INITIAL_MARGIN_RATE`, `futuresSettlementEntries`, `depositFuturesMargin`, `FUTURES_MARGIN_CURE_DAYS` | `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/markets.ts` |
+| Negotiation `createNegotiationSession`, `seededReservationPriceCents`, `counterQuoteForRound`, `submitNegotiationOffer`, `negotiatedSalePriceWithinBand`, `negotiationAcceptedOffer` | `src/farmbench/engine/negotiation.ts:305,206,281,391,147,511` |
+| Sale settlement | `src/farmbench/tools/registry/advanced-systems.ts:591` (quantity fallback `:681-685`) |
+| Reputation `recordSaleReputation`, `recordDefaultReputation`, multipliers | `src/farmbench/engine/reputation.ts` |
 
-## What was read
+## What the source establishes
 
-- `lat.md/` non-test sections relevant to the persona: `community-welfare`, `marketing-channels`, `enterprise-economics`, `events-markets`, `finance`, `finance-night`, `scoring`, `catalog-domains`, `state-model`, `state-seams`, `invariants`, `tool-catalog`, `tool-plumbing`, `tools`, `tool-domains`, `season-workflows`; plus `README.md`, `CHANGELOG.md` and `lat.md/lat.md`.
-- Source: `engine/coop.ts`, `engine/coop-system.ts` (call/failure windows), `engine/finance/transfers-night.ts`, `engine/finance/lending-night.ts`, `engine/marketing-contracts.ts` (sign, HTA, settlement, shortfall, default), `engine/options.ts`, `engine/negotiation.ts`, `engine/reputation.ts`, `engine/market-system.ts` (futures settlement/margin), `engine/financial-lifecycle.ts`, `tools/registry/finance.ts` (co-op tools), `tools/registry/markets.ts` (contracts/futures), `tools/registry/advanced-systems.ts` (negotiation/options/roll/cancel/force-majeure), `tools/registry/community.ts`, `tools/registry/market-rhythm.ts`, `tools/registry/foundation.ts`, `engine/state/invariants.ts` (co-op), `engine/scoring.ts` (co-op NAV bucket).
+- Every market institution in the persona has a registered tool, engine-derived pricing and once-keyed settlement.
+- Negotiated sale settlement can fall back to a caller quantity (F21-03).
 
-## Verdict basis
+## What the source cannot establish
 
-- **Technical: Partially functional.** Every section-3 stage has a registered entry, a live handler, an engine mutation and (where applicable) a Night caller; two Low defects remain and no stage is runtime-proven.
-- **Economic: Not verifiable.** No fixed-seed 365-day run was executed; persona profitability is neither claimed nor assumed.
-
-## Limitations
-
-- Static reading cannot prove a dispatcher path succeeds; only that the wiring exists and the guards are present.
-- No state hashes, NAV figures or profit numbers are reported because none were produced.
-- The two findings are source-derived defect hypotheses with exact locations; they were not reproduced at runtime.
+- Whether a hedging-and-co-op strategy beats a production strategy on a fixed seed.
+- Realized patronage/hedge P&L, which depend on the seeded market.

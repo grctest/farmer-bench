@@ -1,34 +1,18 @@
 # Stage 5 — Persistence
 
-Do sections, entries and the archive survive a session persist/restore?
+Question: do sections, entries and the archive survive a session persist/restore?
 
-## Yes through the canonical state snapshot
+## What works
 
-`MemoryState` is part of `FarmState` (`sections`, optional `entries`, `scratchpad`,
-optional `archive`, `archiveOverflowCount`; `engine/memory.ts:93-103`). On commit,
-`persistence/snapshot-storage.ts#writeSnapshotImpl` serializes the whole state with
-`canonicalStringify` and hashes it; on read, `parseSnapshotRow` recomputes the hash, rejects
-a mismatch and runs `assertStateInvariants` (which includes `assertMemoryState`)
-(`snapshot-storage.ts:328-350`; `engine/state/invariants.ts:129`, `296-372`). Restore is
-`readSnapshotImpl` selecting `state_json` (`snapshot-storage.ts:352-377`). Sections,
-structured entries, scratchpad, archive and overflow count therefore round-trip with the
-state, and the archive is tamper-checked by the state hash.
+- `src/farmbench/persistence/snapshot-storage.ts#persistTasksAndMemory` writes `canonicalStringify(state.memory ?? { sections: {}, scratchpad: '' })` into `memory_snapshot`, and the same `memory` object is part of the snapshot `state_json`, so sections, entries, scratchpad, archive and overflow count are all persisted (source-verified, lines 301–327).
+- `parseSnapshotRow` re-verifies the state hash and runs `assertStateInvariants`, whose memory check bounds entries, scratchpad and archive, before a restored state is trusted.
+- On restore, the memory object is loaded with the rest of `FarmState`; `archiveOverflowCount` keeps accumulating across patches (never reset in `applyMemoryPatch`).
 
-## Defect: the dedicated memory table is write-only
+## What is broken or missing
 
-`persistTasksAndMemory` also writes `memory_json` into `memory_snapshot` (and each work
-order into `tasks`) (`snapshot-storage.ts:291-319`), but no code ever SELECTs from either
-table - the only references are the INSERT here and DELETE statements
-(`snapshot-storage.ts:44-57`; `persistence/run-store.ts:1088-1092`). Restore reads only
-`state_snapshot.state_json`.
+- Nothing beyond F1: the scratchpad value that a patch overwrites is not in the archive, so it cannot survive by design.
+- Archive size can approach 1,000 entries × up to 4,000 chars for legacy section values, so snapshots can grow by megabytes; bounded, but worth a size budget (low).
 
-Consequences: duplicated storage that can drift from the authoritative snapshot with no
-verification, and the doc's statement that memory "is persisted by `persistTasksAndMemory`"
-is true only in the trivial sense that a redundant copy is written. It does not affect
-correctness today. See M5.
+## Evidence
 
-**Fix:** either read `memory_snapshot.memory_json` on restore and verify it equals the
-memory inside `state_json` (fail closed on mismatch), or stop writing the redundant tables
-and keep `state_json` as the single persistence authority.
-
-**Runtime not re-probed.**
+- Source-verified: `snapshot-storage.ts` lines 301–327; `invariants.ts` memory checks.

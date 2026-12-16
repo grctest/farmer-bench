@@ -1,34 +1,12 @@
 # Stage 3 — Persona runs
 
-Across stances at `--seed 1`, are the same tools invoked with the same arguments?
+Question: across stances at `--seed 1`, are the same tools invoked with the same arguments?
 
-**The experiment cannot be run with the shipped harness.**
+## What works
 
-`PersonaRunOptions` is `{ seed, days?, inspectionProbability? }`
-(`runner/personas.ts:293-298`); there is no `stance` field. `runPersona` builds a session
-with `inspectionProbability` only (`personas.ts:767-770`), runs a per-persona scripted
-probe (`createProbes()`, `personas.ts:574-594`) and copies the persona's static label into
-the result (`stance: persona.stance`, `personas.ts:798`). `stancePromptLine` is never
-imported or called by `personas.ts`.
+- `src/farmbench/runner/personas.ts#runPersona` drives the public tools through the same dispatcher and returns a `PersonaRunResult`; `PersonaDefinition` carries a declared stance and an `expectedSignature`, so a run is a falsifiable claim (source-verified).
+- Because stance is prompt-only and a scripted persona does not read the prompt, the tool sequence is stance-independent for a fixed script/seed.
 
-Consequences:
+## What is broken or missing
 
-- Stance is not a variable: each persona pairs a *fixed action script* with a *fixed
-  stance label* (`PERSONAS`, `personas.ts:63-283`). Comparing `scout` (rule-keeper) with
-  `baseline` (pragmatist) compares scripts, not stances; two personas even share a stance
-  (`scout` and `risk-first` are both `rule-keeper`).
-- Because the persona harness uses the dispatcher directly (no model), a stance could not
-  change any action even if it were threaded through: the script decides every call.
-  Separability of *stance* is only meaningful with a model in the loop, and the prompt
-  forbids invoking a live provider without authorization.
-- `--seed 1` is supported (`options.seed`), but there is no cross-stance table to compare.
-
-## What a correct harness would look like
-
-Either (a) a model-backed run of one fixed policy under each stance, with the resulting
-conduct profiles fed to `buildStanceSeparabilityReport`, or (b) a scripted run that only
-asserts the *invariance* half: with the same call script, tool payloads, cash and NAV are
-identical regardless of the stance option. Path (b) is runnable without a provider and is
-currently untested.
-
-**Runtime not re-probed.**
+- `runPersona` has no production caller: it is exported through the public runner surface and used only by tests/scripts (grep over `src/farmbench` finds only its definition). Persona-based separability evidence is therefore produced by hand, never by a season (F2).

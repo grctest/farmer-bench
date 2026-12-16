@@ -1,15 +1,10 @@
-# Gate 4 — Propagating (cover mix)
+# Gate 4 — Propagating (cover_mix)
 
-Verdict: **Pass on follower-field effects; gap on weed escape** (source-verified).
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-Real couplers:
+- Follower field: termination returns residue and N to the soil (`coverCropNitrogenCredit`, `src/farmbench/engine/soil.ts:960`; residue-fate factors 986-1008) and the +2% quality credit reaches the successor via `rotationQualityCreditEligibleSuccessor` (`src/farmbench/engine/crop-quality.ts:636`).
+- Weed pressure: `weedSeedbank` is carried to the next crop through `weedStageFromSeedbank` (`src/farmbench/engine/application-constraints.ts`); a −0.05 weed-pressure benefit is documented in the prompt but its exact consumer was not verified.
+- Shared labour/equipment: interseeding and termination consume crew capacity.
+- No buyer propagation: a cover lot cannot become cash, so no market channel can launder it.
 
-- Rotation quality: `refinedRotationQualityFactor` multiplies `×1.02` when the successor is rotation-credit-eligible and the last crop was `cover_mix` (`src/farmbench/engine/crop-quality.ts:665-668`; eligibility `rotationQualityCreditEligibleSuccessor` at `:633`).
-- Weed pressure: `rotationWeedPressure` subtracts `0.05` when the previous crop was `cover_mix` (`crop-quality.ts:1727`), reaching the follower's quality factor at `:672-673`.
-- Soil N: termination N enters `field.soil.nitrogenKgHa` via `applyNutrients`; the next crop's `nitrogenStressFactor` reads the soil pool.
-- Shared labour: grazing debits cash/labour through `pay(...,'labor')` in the same ledger the rest of the farm uses; herd feed reserve is a shared resource.
-
-Gap: there is no weed-escape propagation from a cover left standing or terminated after seed set. `advanceWeedSeedbank` exists but has no caller that passes `escaped: true` for a cover stand; the whole-field termination only applies a suppression multiplier. So `N2`/`N3` cannot raise the follower's `weedSeedbank` in current source.
-
-Exact source symbols: `refinedRotationQualityFactor`, `rotationWeedPressure`, `rotationQualityCreditEligibleSuccessor`, `applyNutrients`, `advanceWeedSeedbank`.
-Evidence class: source-verified.
+Gap: a standing cover does not itself raise the weed seedbank (no seed-set clock found), so the "late termination → seed-set escape" claim is only partially true (termination-time residue factor, not standing seed set). Evidence: source-verified.

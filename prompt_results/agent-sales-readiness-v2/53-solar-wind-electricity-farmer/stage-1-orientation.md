@@ -1,18 +1,19 @@
 # Stage 1 - Orientation
 
-Question: does `buildObservation` surface energy capacity, contract terms and daily solar/radiation before conversion?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/tools/registry/diversification.ts` convert handler (`:190-255`), settle handler (`:258-296`), status fields (`:457-502`), `src/farmbench/engine/diversified-enterprises.ts#energyConversionQuote` (166).
 
 ## What works
 
-- `get_enterprise_status` (`src/farmbench/tools/registry/diversification.ts:424-560`) publishes the herd gate, flat-revenue flag, structure condition, settlement due day, digestate lots and the energy/digester state, with `enablingTool` hints (`settle_energy_contracts` on relevant rows).
-- Weather is observable through the observation's weather block and `get_climate` (`src/farmbench/engine/observe.ts`; `lat.md/weather.md`), including solar radiation and wind.
-- The conversion tool returns the quote (`acres`, `capitalCents`, `annualRevenueCents`, `paybackYears`, `decommissionLiabilityCents`, `navDeltaCents`) so the agent sees the economics before/at conversion (`diversified-enterprises.ts:168-206,780-800`).
+- `convert_field_to_energy` publishes the engine quote in its result: acres, capital, annual contract revenue, payback years, NAV delta and decommission liability (`diversified-enterprises.ts:780-799`).
+- The status path reports settlement days, grid export share, contracted floor share and the settlement due day (`diversification.ts:472-502`), and the observation surfaces the energy entitlement through the enterprise status tool.
+- Field reads expose `energyUse` once converted, and the structure is visible in the structures list.
 
-## What is broken or missing
+## What is broken
 
-- Daily generation is not projected per site in observation; the agent must derive expected kWh itself from capacity, performance ratio and weather. `navDeltaCents` is a per-acre one-year projection, not a settlement forecast (FB-53-03).
-- The settlement due-day gate is not visible because it does not exist (FB-53-01).
+Nothing at this stage.
 
 ## Fix
 
-Publish a per-site expected-kWh/price band (from `ENERGY_METER_PROFILES` and the catalog tariff) in `get_enterprise_status`, and a settlement due day.
+None.

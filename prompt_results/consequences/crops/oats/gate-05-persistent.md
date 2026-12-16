@@ -1,22 +1,12 @@
-# Gate 5 — Persistent (`oats`)
+# Gate 5 — Persistent (oats)
 
-Gate verdict: **Partial**
+Verdict: **Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Year boundary, terminate, replant |
-| Registration / availability | No annual stand reset (`crop-completion.ts:1773-1852`) |
-| Handler | `advanceFieldCrop` |
-| Engine mutation | Stand kept; only perennial/flower special cases (`:1796-1820`) |
-| Scheduler/Night caller | Agronomy tick |
-| Persisted state / invariants | Stand, seedbank, lots |
-| Observation / alert | No oats unharvested alert (`observe-alerts.ts:1063-1066`) |
-| Recovery action | `terminate_crop` (`crop-completion.ts:1703-1713`) |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | No writedown on terminate |
-| Source symbol | `field-history.ts#UNHARVESTED_HISTORY_MARKERS` |
-| Evidence class | source-verified |
+Survives:
+- The `cropStand` survives Day-365 rollover (clock-only rollover; no `cropStand` clearing) and blocks replanting unless failed (`src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Seedbank, pathogen pressure, lot moisture/grade and debts persist.
 
-## Assessment
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:689`) has no `oats` entry, so an unharvested oat year writes no carry-over marker and `unharvestedCarryoverFitnessFactor` returns 1 for the successor. A nurse-crop termination is a legitimate termination (cover), but a mature unharvested grain stand has no marker.
 
-Stand, seedbank and lot condition survive the boundary. The named unharvested marker and its fitness haircut are not wired for oats - the marker map covers only pumpkin and dry bean (`field-history.ts:694-698`), and even those cannot be produced today because the yield-less planting-row helper `withPlantingHistoryQuality` has no caller (`field-history.ts:669-685`; harvest rows always carry a yield, `crop-completion-harvest.ts:150-170`).
+Evidence: source-verified.

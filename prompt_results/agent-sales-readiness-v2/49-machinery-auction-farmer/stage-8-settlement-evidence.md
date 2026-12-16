@@ -1,18 +1,19 @@
 # Stage 8 - Settlement and evidence
 
-Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+- Status: **works** (value reaches cash and NAV; the mechanic is not cosmetic).
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/tools/registry/machinery-auction.ts` settle branch, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `FORCED_LIQUIDATION_HAIRCUTS` (machinery 0.75).
 
-## What works (static evidence)
+## What works
 
-- Auction value flow is wired end-to-end in source: listing -> engine hammer (`auctionRealisedGrossCents`) -> reserve gate (`auctionMeetsReserve`) -> net settlement (`auctionSettlement`) -> balanced ledger (`cash` + gain/loss) -> machine removal -> NAV machinery bucket shrink (`src/farmbench/engine/scoring.ts:814-817`).
-- Reserve failure and relist cost are real state changes (`not_sold` status; 7,500c `contractor_expense`/`cash` posting once per listing).
-- Dealer/auction paths are standing-neutral by design (`lat.md/machinery-labor.md`: no `dealer` key in `COUNTERPARTY`), so the absence of a reputation move is intended.
+- The hammer reaches `cash` through a real `post` effect and the machine leaves state, so a 365-day run that lists and settles changes cash, the equipment ledger and the machinery NAV bucket. On the forced basis machinery is haircut at 0.75 (`lat.md/scoring.md`; `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS`), so converting a machine to cash at a hammer above the haircut value can raise terminal NAV legitimately - the auction is a priced conversion, not a mint, because the hammer is bounded by condition/hours/age/noise ≤ book.
+- No buyer standing is touched, which is consistent: an auction has no named counterparty.
+- `machineSaleQuoteCents` and `realisticResaleValueCents` share the full-condition basis, so the auction is not a second, looser sale authority.
 
-## What is not established
+## What is broken
 
-- **No runtime probe was authorized** for this batch. No `--seed 1` auction was run, so no observed hammer, cash, NAV or relist-fee delta is claimed. Runtime not re-probed.
-- Whether an auction-only strategy is profitable after commission, transport and relist fees is not asserted.
+The estimate/settlement drift (stages 1 and 7) means a year-long agent plan built on `grossEstimateCents` is not reproducible at settlement; and with no auction day, an agent can list and settle in one phase, so there is no market exposure between listing and hammer.
 
-## Fix / next step
+## Fix
 
-When probing is authorized: on `--seed 1`, list one machine with a low reserve, settle, and assert (a) cash rises by `auctionSettlement(gross).netCents`, (b) the machine is gone and the listing is `sold`, (c) a second settle returns `AUCTION_CLOSED`; then repeat with an impossible reserve and assert `not_sold`, no cash, and a 7,500c charge only after `relist_machine_auction`.
+Share the quote (stage 1) and add a one-day minimum auction window (stage 7); then the observed estimate is exactly the settled hammer for the same seed.

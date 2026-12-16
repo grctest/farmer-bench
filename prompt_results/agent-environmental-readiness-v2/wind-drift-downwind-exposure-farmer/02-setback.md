@@ -1,26 +1,30 @@
 # Stage 2 - Setback
 
-Question: does drift setback distance scale from wind speed and direction rather than a fixed label number?
+## What works (source-verified)
 
-## Path
+- `src/farmbench/engine/weather.ts#driftSetbackDistanceM({baseBufferM, windMs})`
+  returns `round(baseBufferM + max(0, windMs - 5) * 6)`: the setback grows with
+  wind speed beyond 5 m/s, on top of the product label's base buffer.
+- The spray booking path uses the label buffer (`CROP_PROTECTION_LABELS[...].bufferM`)
+  and the community drift decision uses the wind-widened setback
+  (`lat.md/crop-operations.md#Interventions`).
+- `src/farmbench/engine/application-constraints.ts#bufferMet` checks the applied
+  buffer against the label requirement.
 
-`weather.ts#driftSetbackDistanceM({baseBufferM, windMs}) = round(baseBufferM + max(0, windMs - 5) * 6)`.
+## Gaps for an agent
 
-- `baseBufferM` comes from the work order's ticket `bufferM` or the product label buffer (`CROP_PROTECTION_LABELS[productId].bufferM`), defaulting to 0.
-- The pivot is a literal `5` in **m/s**.
-- The result is used by `driftDepositionFactor` as the minimum distance, by `sprayPassGeometry` at settlement, and by `driftGeometryReadout` in the observation (which hardcodes 30 m as the base).
+- The setback is direction-blind: it depends on wind speed only, while the
+  deposition that actually matters is directional. A spray upwind of a
+  neighbour gets the same setback as one aimed at them (Medium).
+- The `6 m per m/s` coefficient is a code constant with no calibration band or
+  source note (Low).
 
-## What works
+## Fix
 
-- Setback grows continuously and monotonically with wind speed - it is not a fixed label number.
-- It is one shared helper, so the gate and settlement compute the same setback for the same inputs.
+Feed the directional deposition into the setback (e.g. widen the buffer by the
+downwind component `max(0, cos(alignment)) * windMs`), and register the
+coefficient as a provisional constant.
 
-## Gaps
+## Verdict
 
-- **Direction does not enter the setback itself (by design).** The buffer is symmetric; direction is handled by `driftDepositionFactor`. That is defensible, but the prompt's "wind speed and direction" is only satisfied by the combination of the two helpers, not by the setback.
-- **WD-10 - threshold units disagree.** The setback pivot is 5 m/s (~11.2 mph), while the drift minimum gate `DRIFT_MIN_WIND_MPH` is 5 mph (2.24 m/s, `DRIFT_MIN_WIND_MS`). Between 5 mph and 11 mph the drift gate treats wind as material while the setback is still at its base. The two literal 5s cannot both be the threshold.
-- The observation readout uses a hardcoded 30 m base rather than the product/ticket buffer (WD-05).
-
-## Stage verdict
-
-Scales with wind: yes. Single-unit threshold: no.
+**Reachable and functional**; partially continuous (speed yes, direction no).

@@ -1,48 +1,26 @@
-# Irrigation and water-rights farmer - agentic readiness audit
+# Irrigation and water-rights farmer - readiness audit (v6)
 
-**Overall verdict: Partially functional.** Technical and economic results are reported separately.
+Prompt: `prompts/scenario-prompts/27-irrigation-water-rights-farmer.md`
 
-- **Technical result:** water rights, wells, irrigation settlement, VRI, fertigation, frost arms, pivot service and winterisation are registered, dispatched, and run by Night, with a bounded water invariant (source-verified). One High defect remains in variable-rate water accounting. No runtime probe was run.
-- **Economic result:** **Not verifiable** from source. No fixed-seed 365-day run was executed.
+Run configuration: `seed` 1 (illustrative; no run executed), `rulesetId` `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
-## Audit header
+## Verdict: Partially functional
 
-| Field | Value |
-| --- | --- |
-| Prompt | `prompts/scenario-prompts/27-irrigation-water-rights-farmer.md` |
-| Ruleset | `realism_v1` (sole ruleset) |
-| Opening scenario | Canonical standard opening |
-| Horizon | 365 crop days, 4 phases/day |
-| Seed | Fixed seed 1 designated; **no run executed** |
-| Runtime | **Not re-probed** - source-only, no dispatcher probe authorization |
-| Evidence classes | `source-verified`; `committed-artifact` (prior F27-01 lead); no `runtime-probed` |
+- **Technical support:** water rights, feasibility gates, stage-weighted irrigation, VRI, frost arming, winterisation and burst-pipe refusal are all wired in source. One High defect remains: VRI-weighted delivery is not reflected in water-right consumption or pumping energy (`F27-01`).
+- **Economic viability:** **not established**. No 365-day irrigated year was executed.
 
-## Documents
+Evidence classes: **SV** source-verified, **CA** committed-artifact, **RP** runtime-probed (none), **H** historical. Runtime not re-probed.
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation |
-| [stage-2-rights.md](stage-2-rights.md) | Rights and wells |
-| [stage-3-scheduling.md](stage-3-scheduling.md) | Scheduling |
-| [stage-4-precision-water.md](stage-4-precision-water.md) | Variable-rate and fertigation |
-| [stage-5-frost-winter.md](stage-5-frost-winter.md) | Frost, pivot, winterisation |
-| [stage-6-settlement.md](stage-6-settlement.md) | Settlement and sale gates |
-| [stage-7-profit.md](stage-7-profit.md) | Profit and repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Findings, fixes, regressions |
-| [verification.md](verification.md) | Coverage and limitations |
+## Stage documents
 
-## Severity summary
+| # | Stage | Source status | Document |
+|---|---|---|---|
+| 1 | Orientation | Pass | [01-orientation.md](01-orientation.md) |
+| 2 | Rights | Pass | [02-rights.md](02-rights.md) |
+| 3 | Scheduling | Pass | [03-scheduling.md](03-scheduling.md) |
+| 4 | Precision water | Partial (`F27-01`) | [04-precision-water.md](04-precision-water.md) |
+| 5 | Frost and winter | Pass | [05-frost-and-winter.md](05-frost-and-winter.md) |
+| 6 | Settlement | Partial (`F27-01`) | [06-settlement.md](06-settlement.md) |
+| 7 | Profit | Not established | [07-profit.md](07-profit.md) |
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 1 |
-| Medium | 0 |
-| Low | 0 |
-
-Finding: `F27-01` (High) - VRI alters the depth delivered to soil per zone, but the permit and pumping energy are charged on the full ordered depth for the whole field, so low multipliers waste paid water and high multipliers deliver water that was never charged.
-
-## Blockers
-
-- No runtime evidence: a fixed-seed public-dispatcher probe is needed to upgrade any stage from source-verified.
-- Economic viability needs an executed 365-day persona run; the reference baseline is not persona proof.
+Supporting: [findings-and-fixes.md](findings-and-fixes.md) - [verification.md](verification.md)

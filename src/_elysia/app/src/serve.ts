@@ -15,6 +15,7 @@ import { JobRunner } from './jobs/runner.ts';
 import { repositoryRoot } from './paths.ts';
 import { ProviderKeyStore } from './provider-keys.ts';
 import { parseServeArgs, SERVE_HELP } from './serve-args.ts';
+import { ServerSettingsStore } from './server-settings.ts';
 import { type SessionContext, SessionManager } from './sessions/manager.ts';
 
 // @lat: [[operator-dashboard#Operator dashboard#Server composition#Serve command]]
@@ -73,6 +74,12 @@ export async function runServeCommand(
   await mkdir(settings.dataDir, { recursive: true });
   await access(settings.dataDir, constants.W_OK);
   const providerKeys = await ProviderKeyStore.open(settings.dataDir, env);
+  const serverSettings = await ServerSettingsStore.open(
+    settings.dataDir,
+    settings,
+    env,
+  );
+  const currentSettings = () => serverSettings.current();
 
   const webDistDir = join(repositoryRoot, 'src/_astro/dist');
   if (!options.apiOnly) {
@@ -95,19 +102,29 @@ export async function runServeCommand(
     dataDir: settings.dataDir,
     maxConcurrent: 2,
     maxQueued: 8,
-    environment: () => providerKeys.applyToEnvironment(process.env),
+    environment: () =>
+      serverSettings.applyToEnvironment(
+        providerKeys.applyToEnvironment(process.env),
+      ),
   });
   jobs.restore();
   const base: SessionContext = {
-    settings,
+    get settings() {
+      return currentSettings();
+    },
     dataDir: settings.dataDir,
     catalog,
   };
   const sessions = new SessionManager({ context: base, maxSessions: 4 });
   await sessions.recover();
   const context: ServerContext = {
-    ...base,
+    get settings() {
+      return currentSettings();
+    },
+    dataDir: settings.dataDir,
+    catalog,
     providerKeys,
+    serverSettings,
     jobs,
     sessions,
     logger,

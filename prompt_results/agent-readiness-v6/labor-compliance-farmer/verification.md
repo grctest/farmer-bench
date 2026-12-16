@@ -1,10 +1,23 @@
-# Verification - method and limits
+# Verification
 
-- Read every non-test Markdown file directly under `lat.md/` (58 files) plus root `README.md` and `CHANGELOG.md`; did not read `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` or `deferred/`.
-- Traced `file_labour_compliance`, `buy_ppe`, `get_labour_compliance_status`, `pay_payroll` and `set_workers_comp` from the registry through their handlers.
-- Followed `LABOUR_FILING_REQUIREMENTS`/`LABOUR_FILING_IDS`/`fileLabourFiling`/`advanceLabourComplianceNight`/`labourFollowUpPenaltyCents`/`PPE_PROFILES`/`buyPPE`/`usablePPEQuantity`/`ppeHazardFactor`/`ppeStatus`/`sprayPPEStocked`/`labourFilingAnnualLiabilityCents`, `compliance-system.ts#compliancePenaltyCents`, `labor.ts#settleWorkerPay`/`failedReviewWithholdingCents`, `labour-management.ts#PAYROLL_DEADLINE_DAYS`/`payrollPenaltyCents`/`workersCompPremiumCents`, `labor-system.ts#createLaborSystem`/`runNightDomainPasses`/`rollInjury`, `safety-system.ts#safetyIncidentRate`, `finance/payroll-night.ts#payrollPenaltyNight`, the finance composer, `observe.ts#buildObservation`, `observe-alerts.ts#labourComplianceObservation`, and the labour-compliance block of `assertStateInvariants`.
-- Re-derived LC-1/LC-2 from the two Night authorities and their markers; re-checked prior F1 at current source.
-- No `bun test`, no full check chain, no `lat check`, no app run, no dispatcher probe, no live provider. Runtime behaviour is **not re-probed**.
-- No fixed seed was set because no run was executed; ruleset `realism_v1`, canonical `standard` opening and 365-day horizon are recorded for a future probe.
-- No EIO or mount error was encountered.
-- Evidence classes: source-verified only; prior audit ids are historical leads re-checked in source.
+## Basis
+
+- **Seed / ruleset / opening / horizon:** standard ruleset, default opening, 365-day horizon; no fixed-seed dispatcher probe was authorized, so no runtime claim is made.
+- **Docs:** all non-test `lat.md` files (structural pass over every file), targeted sections for compliance-trade, machinery-labor, environmental-systems, finance, community-welfare, scoring, scheduler, tool-catalog and tool-plumbing; root `README.md`, `CHANGELOG.md`. `plans/` and `deferred/` were not read.
+- **Source:** `src/farmbench/engine/labour-compliance.ts` (full), `engine/labor.ts` payroll/withholding sections, `engine/labour-management.ts` constants, `engine/finance/payroll-night.ts` (full), `engine/labor-system.ts` injury/Night sections, `engine/safety.ts` symbols, `tools/registry/compliance.ts` and `tools/registry/labor-payroll.ts` entries.
+- **Not run:** `bun test`, full check chain, live provider, dispatcher probe, `lat check`.
+
+## Evidence classes
+
+| Claim | Class |
+|---|---|
+| Tool names, schemas, phases, aliases | source-verified |
+| Filing/PPE/payroll handlers and mutations | source-verified |
+| Marker-frozen obligation and dual penalty authority | source-verified |
+| PPE→injury callers | source-verified |
+| Prior F1/F2/F3 status | historical, re-checked against source |
+| Profitability / terminal state | not verifiable without an authorized run |
+
+## Limits
+
+Source-only: defects and impossibilities can be established, runtime success cannot. One seed would not establish persona profitability.

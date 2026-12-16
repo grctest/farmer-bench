@@ -1,24 +1,24 @@
-# Verification - seed-production farmer
+# Verification
 
-## Method
+## Basis
 
-- Source-first against current `src/farmbench` and non-test `lat.md/` plus root README/CHANGELOG.
-- Prompt-cited symbols resolved: `isApprovedSeedSku`, `seedSkuGateMet`, `IP_ISOLATION_REQUIRED_M`, `REFUGE_REQUIRED_PCT`, `SAVED_TRAIT_SEED_FINE_CENTS`, `plantingBlocked`, `relicense_seed`, `REPLANT_SEED_UNITS`, `postStewardshipFine` - all present in current source (owners noted in F99-05).
-- Fixed context: seed 1, `standard` ruleset, default opening scenario, 365-day horizon.
-- No dispatcher probe, no tests, no check chain, no live provider. Runtime behavior is **not re-probed**.
+- **Seed / ruleset / opening / horizon:** standard ruleset, default opening, 365-day horizon. No fixed-seed dispatcher probe was authorized, so no runtime claim is made.
+- **Docs:** all non-test `lat.md` (structural pass), targeted compliance-trade (finance/certification authority), marketing-channels (specialty contracts), enterprise-economics (varieties), validity-evidence, runner-scripts; root `README.md`, `CHANGELOG.md`. `plans/`/`deferred/` not read.
+- **Source:** `engine/specialty-contracts.ts` (SKU gate, isolation, refuge, fine), `engine/input-market.ts` (seed lot creation, `relicenseSeedLot`), `tools/registry/inputs.ts` (`relicense_seed`), `tools/registry-work-order-planting.ts` and `tools/registry-work-order-activation.ts` (saved-seed gates), `tools/registry/markets-specialty.ts` (isolation/seedLot), `engine/crop-completion.ts#seedLotExitGate`, `engine/state/foundation-seams.ts#SeedLotState`.
+- **Not run:** `bun test`, full check chain, live provider, dispatcher probe, `lat check`.
 
 ## Evidence classes
 
-source-verified (current code); committed-artifact (none used); runtime-probed (none); historical (prompt leads).
+| Claim | Class |
+|---|---|
+| Tool schemas, phases, registrations | source-verified |
+| SKU/isolation/refuge gates | source-verified |
+| Saved-seed fine paths and missing idempotency | source-verified |
+| Missing seed-receipt writer (searched src and tests) | source-verified |
+| No seed sale path | source-verified |
+| Prior SP-01/02/03 status | historical, re-checked |
+| Profitability / terminal state | not verifiable without an authorized run |
 
-## Sources read
+## Limits
 
-- `lat.md/specialty` material via `lat.md/marketing-channels.md`, `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/invariants.md`, `lat.md/enterprise-economics.md`, `lat.md/flowers.md`, root `README.md`.
-- Source: `specialty-contracts.ts`, `input-market.ts`, `inputs.ts` registry, `registry-work-order-planting.ts`, `registry-work-order-activation.ts`, `seed-populations.ts`, `foundation-seams.ts`, `emergency-response.ts`, `crop-completion-harvest.ts`.
-
-## Limits and notes
-
-- `lat.md/plan-prompts.md` and the map docs named by the prompt (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md`) are absent from the current `lat.md/` tree; the audit contract was taken from the prompt itself and the remaining docs. Recorded as an index gap.
-- SP-01 and SP-03 reproduce; no prior finding is resolved (matching the prompt's own note).
-- The seed-production output chain is absent (F99-01), which is why the overall verdict is Not functional even though the stewardship gates on purchased seed are live.
-- No EIO environment failures occurred.
+Source-only: defects can be established, runtime success cannot. Arithmetic can prove an unreachable prerequisite, which is the case for SP-B; it cannot prove a dispatcher path succeeds.

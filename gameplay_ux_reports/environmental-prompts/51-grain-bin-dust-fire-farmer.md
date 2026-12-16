@@ -6,6 +6,44 @@
 
 Partially supported - the engine enforces the confined-space gates, computes a dust-fire index against the 60 threshold, prices the worst-case entry loss and records denials, and the storage desk shows a lot passport with moisture, temperature, RH, wet hours, mycotoxin risk and silo heating, but no dust-fire gauge, gate checklist, entry dialog, aeration projection or in-dialog ticket reaches the dashboard.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/51-grain-bin-dust-fire-farmer.e2e.ts` · 12 expected · 4 unexpected · 0 flaky · 210 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The bin card shows moisture, temperature, RH, the dust-fire index with its 60… | UNEXPECTED FAIL | Error: the farm holds grain lots · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0 (artifact: ux_playwright/.campaign/artifacts/chunk-023/environmental-prompts-51-g-67bf3-nd-spoilage-all-with-units-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-023/environmental-prompts-51-g-67bf3-nd-spoilage-all-with-units-/error-context.md) |
+| The entry dialog lists every gate with pass, fail or assumed and a plain reason, and an… | UNEXPECTED FAIL | Error: the oxygen gate input exists · expect(received).toBeDefined() · Received: undefined · 104 \| await expect(office.getByText('Storage status')).toBeVisible(); (artifact: ux_playwright/.campaign/artifacts/chunk-023/environmental-prompts-51-g-bd2e6-tinct-from-a-probe-reading-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-023/environmental-prompts-51-g-bd2e6-tinct-from-a-probe-reading-/error-context.md) |
+| A player-supplied oxygen, harness, observer or "not crusted" claim is never shown as… | UNEXPECTED FAIL | Error: no probe writer: the engine assumes fresh air · expect(received).toBe(expected) // Object.is equality · Expected: "engine_safe_air_default" · Received: undefined (artifact: ux_playwright/.campaign/artifacts/chunk-023/environmental-prompts-51-g-0caad-is-never-shown-as-accepted-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-023/environmental-prompts-51-g-0caad-is-never-shown-as-accepted-/error-context.md) |
+| The index readout is labelled advisory with its probe timestamp, and a stale reading… | gap holds | gap: no dust-fire index readout exists, so it carries neither an advisory label, a probe timestamp nor a stale marker; the lot atmosphere is stamped on first entry and never refreshed (GBF-05) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Aeration and drying preview their cost and projected index, and the settled index is… | gap holds | gap: there is no Aeration card or Dryer batch card - the manage_storage form has no fan-hours field and exposes neither the equilibrium moisture nor a projected index (action-fields.ts:715-728); aeration does settle moisture and clears the wet clock, but only after the call (stage 5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| An entry above the threshold previews the 10% value and 2% bushel loss and the… | gap holds | gap: no high-risk entry preview exists - the loss settles inside recordBinEntry with no pre-entry number or acknowledgement, and no ticket reconciles it (bin-entry.ts:393-450); the settled shares are 10% of lot value and 2% of bushels plus a smoke_damaged grade, with no cooldown between entries (GBF-06) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Denied entries stay in the journal with the enabling action | gap holds | gap: no entry denial flow exists with the failed gate and its enabling action in the journal - a denial records a BIN_ENTRY_DENIED notice naming manage_storage, not the incident the tool description promises, and the notice carries no enablingTool (GBF-04) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Where the engine publishes a separate oilseed threshold, the card shows it; where it… | gap holds | gap: the oilseed flag is printed but no bin card publishes an oilseed threshold or an honest "not available for this lot" state [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw bin, lot or worker id appears; bins, lots, observers and PPE are pickers with… | gap holds | gap: the Storage desk lists records by raw id, and there is no entry dialog with bin, lot, observer and PPE pickers [assertion: Error: no snake_case engine identifiers outside the allowed set] |
+| Every number on the bin card and entry dialog is unit-labelled and bounded, projections… | gap holds | gap: there is no dust-fire index card or entry dialog, so units, bounds, estimate tags and stale-probe copy cannot be checked; the score itself is bounded 0-100 (stage 2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The entry dialog is one shell with a Review step and an in-dialog ticket or refusal… | gap holds | gap: there is no Enter bin shell with a Review step, a ticket/refusal stage or an acknowledgement gate above the threshold [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the dialog has no horizontal overflow and the gate rows are 44 px targets | gap holds | gap: no entry dialog exists, so its 360 px layout and the gate-row target size cannot be verified [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the assumed-oxygen case and asserts it never renders as "safe" | UNEXPECTED FAIL | Error: expect(received).toBe(expected) // Object.is equality · Expected: "engine_safe_air_default" · Received: undefined · 292 \| // the safe-air default, never a measured reading. (artifact: ux_playwright/.campaign/artifacts/chunk-023/environmental-prompts-51-g-c7efb-s-it-never-renders-as-safe-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-023/environmental-prompts-51-g-c7efb-s-it-never-renders-as-safe-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The bin card shows moisture, temperature, RH, the dust-fire index with its 60…` fails before its gap marker: Error: the farm holds grain lots · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0.
+- **New truth** - `The entry dialog lists every gate with pass, fail or assumed and a plain reason, and an…` fails before its gap marker: Error: the oxygen gate input exists · expect(received).toBeDefined() · Received: undefined · 104 | await expect(office.getByText('Storage status')).toBeVisible();.
+- **New truth** - `A player-supplied oxygen, harness, observer or "not crusted" claim is never shown as…` fails before its gap marker: Error: no probe writer: the engine assumes fresh air · expect(received).toBe(expected) // Object.is equality · Expected: "engine_safe_air_default" · Received: undefined.
+- **New truth** - `A test names the assumed-oxygen case and asserts it never renders as "safe"` fails before its gap marker: Error: expect(received).toBe(expected) // Object.is equality · Expected: "engine_safe_air_default" · Received: undefined · 292 | // the safe-air default, never a measured reading..
+
+
+
+### Notes
+
+- 3 tests fail on missing entry-safety fields in the probe payload: `entrySafety['oxygenPct']` is `undefined` ("the oxygen gate input exists") and `entrySafety['oxygenSource']` is `undefined` where `engine_safe_air_default` is expected ("no probe writer: the engine assumes fresh air"), so the assumed-fresh-air source is never published.
+- 1 test fails on an empty grain-lot list: `safety['lots'].length` is `0` ("the farm holds grain lots", `Expected: > 0`, `Received: 0`), so every per-lot dust-fire assertion is skipped.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A bin card that shows moisture, grain temperature, ambient RH, the dust-fire index against its 60 threshold, mycotoxin index, wet-holding hours and spoilage bushels, with units and probe timestamps.

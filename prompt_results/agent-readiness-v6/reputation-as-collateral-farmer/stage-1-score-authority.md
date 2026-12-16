@@ -1,27 +1,28 @@
 # Stage 1 - Score authority
 
-Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard
-diversified farm", horizon 365 days. Runtime not re-probed.
+Verdict: **Fully functional**.
+
+Goal: `counterpartyReputationMultipliers` derives every multiplier from persisted events, not a caller label.
 
 ## Trace
 
-| Link | Symbol | Evidence |
+| Element | Evidence | Class |
 |---|---|---|
-| Score read | [[src/farmbench/engine/reputation.ts#getCounterpartyReputation]] -> `getReputationScore` (`reputation.ts:144-163`) | source-verified |
-| Multiplier authority | [[src/farmbench/engine/reputation.ts#counterpartyReputationMultipliers]] (`reputation.ts:192-202`) | source-verified |
-| Only writer | `adjustReputation` (`reputation.ts:208-261`), called by sale/default/violation/lease/consult/co-op/community/finance paths | source-verified (38 call sites found) |
-| Public readout | `get_reputation` ([[src/farmbench/tools/registry/community.ts#communityToolEntries]], `community.ts:410`) | source-verified |
+| Engine | `counterpartyReputationMultipliers` (`src/farmbench/engine/reputation.ts:180`) returns price/terms from `reputationPriceMultiplier` (`:103`) and `reputationTermsMultiplier` (`:109`) | source-verified |
+| Score source | persisted `state.reputation.counterparties[key].score`, default `DEFAULT_REPUTATION_SCORE` 50, bounded by `REPUTATION_MIN_SCORE`/`REPUTATION_MAX_SCORE` | source-verified |
+| Bands | `reputationBand` with `REPUTATION_TRUSTED_MIN_SCORE` 85 (`:90,95`) |
+| Regulatory blend | `regulatorComplianceFactor` (`src/farmbench/engine/buyer-standing.ts:118`) folds compliance into every priced buyer at `REGULATOR_COMPLIANCE_WEIGHT` 0.25 (`:203-206`) |
+| Consumers | `buyer-standing.ts:158`; `consultation.ts:1653,1665,1679`; elevator terms; supplier fees | source-verified |
+| Caller authority | tools never supply a score, band or multiplier; `buyer-standing.ts` header states callers never supply one | source-verified |
 
-## Assessment
+## Gate results
 
-- Exposed: one tool entry; the readout takes a counterparty id.
-- Reachable: neutral 50 when unseen (`DEFAULT_REPUTATION_SCORE`), clamped 0..100.
-- Executed: every multiplier is a pure function of the persisted score; no
-  handler path accepts a caller score/band/multiplier (the schema fallbacks
-  reject price-style args, and `getBuyerStanding` never reads a caller value).
-- Effective: the score changes price/terms multipliers (see stages 2-3).
-- Observable: bands (`trusted` >= 85, `good`, `neutral`, `watch`,
-  `blacklisted` < 15) are published by `reputationBand`.
-- Durable: reputation lives in `state.reputation.counterparties`, so it
-  persists across ticks and years by construction.
-- Gap: no runtime verification of persistence across the year boundary.
+- Exposed: pass - standing read through `get_reputation`, `get_market_standing` and desk views.
+- Reachable: pass - scores move from recorded sales, defaults, complaints.
+- Executed: pass - one persisted record per counterparty.
+- Effective: pass - multipliers are computed, not stored.
+- Observable: pass - band + multiplier readouts, plus `regulatorStandingView` (`reputation.ts:492`) published at `observe-views.ts:6034`.
+- Settled/durable: pass - persistence round-trip pinned by `invariants-standing-reload.ts`.
+- Repeatable: pass.
+
+No findings at this stage.

@@ -1,64 +1,32 @@
-# Owner hours and ancillary income - audit index
+# Owner hours and ancillary income - agent-readiness audit
 
-Prompt: `prompts/extra-prompts/interaction/04-owner-hours-income-farmer.md`
-Project: FarmBench at `/workspace/farmer-bench`
-Lens: off-farm wages and custom-work income respect the published owner-hour
-limit, while owner fatigue stays an operational workload signal, not a
-personal-life simulation.
+Lens: off-farm wages and custom-work income must respect the published
+owner-hour limit, while owner fatigue stays an operational workload signal.
+Scenario: fixed seed `1`, `realism_v1`, canonical opening, 365-day horizon, public
+tool surface only; no live model provider.
 
-Source-only audit. No app, dispatcher probe, model provider or test suite was
-run (no probe was authorized for this batch); runtime-dependent claims are
-marked **not re-probed**.
+**Verdict: READY-WITH-GAPS.** Income is capped per phase and per season and a
+capped call still posts the accepted cash. But the 12-hour check is a local
+constant that is skipped when `ownerHours` is omitted, it is not reconciled with
+the catalog owner band or with hours already worked, and ancillary hours are
+never charged back to owner workload.
 
-## Verdict
+## Stage documents
 
-**PARTIAL.** The cap machinery is real: phase caps, the season ceiling and the
-dominance guard are applied in the ledger path of `record_ancillary_income`
-(`src/farmbench/tools/registry/finance.ts:2891-2910`), and custom work requires
-completed machine-bound harvest evidence (`:188-215`, `:2761-2773`). But the
-owner-hour bound is not one authority: the `record_ancillary_income` path checks
-it only when `ownerHours` is supplied or `offFarmHours > 0` (so a large custom
-job can skip it), the `accept_custom_job` path checks a *separate* 12-hour
-constant, neither path records the hours against the owner's real daily hours,
-and the two paths keep independent phase and season ledgers - so the same
-published caps can be paid twice.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Discovery | [01-discovery.md](01-discovery.md) | `get_owner_status` + provider-visible tool. |
+| 2 | Wage settlement | [02-wage-settlement.md](02-wage-settlement.md) | Posted once, capped, `OK`. |
+| 3 | Hour conflict | [03-hour-conflict.md](03-hour-conflict.md) | Rejected only when the arg is present. |
+| 4 | Custom-work parity | [04-custom-work-parity.md](04-custom-work-parity.md) | Harvest evidence required; same bypass. |
+| 5 | Season and phase caps | [05-season-and-phase-caps.md](05-season-and-phase-caps.md) | Truncated amounts returned to caller. |
 
-Severity counts: 3 high, 2 medium, 1 low (see `findings.md`).
+See [findings-and-fixes.md](findings-and-fixes.md), which pairs each finding
+with a positive and a negative regression scenario.
 
-## Deliverables
+## Evidence labels
 
-| File | Contents |
-|---|---|
-| [findings.md](findings.md) | Source-verified findings, each with exact symbol and positive/negative regression scenarios |
-| [runtime-evidence.md](runtime-evidence.md) | Runtime evidence: none collected; what would be required |
-| [verification.md](verification.md) | Fixed setup, verified/not-verified table, queries |
-
-## Fixed setup
-
-- Seed: `--seed 1` for any future probe.
-- Ruleset: the single forced ruleset `realism_v1`
-  (`src/farmbench/engine/run-config.ts#resolveRunConfig`).
-- Opening scenario: canonical `standard`
-  (`src/farmbench/engine/state/opening-scenarios.ts:23`).
-- Horizon: 365 days / 1,460 ticks.
-- Runtime: not re-probed.
-
-## Design sources
-
-- `lat.md/enterprise-economics.md#Ancillary income`
-- `lat.md/community-welfare.md#Owner work capacity`
-- `lat.md/tool-plumbing.md` (tool handler conventions)
-- `lat.md/finance.md` (where ancillary settlement touches the ledger)
-
-## Source anchors
-
-- `src/farmbench/engine/ancillary-income.ts#ownerHourConflict`,
-  `#offFarmWageCents`, `#cappedAncillaryIncomeCents`,
-  `#seasonAncillaryRemainingCents`, `#ancillaryDominanceGuard`
-- `src/farmbench/tools/registry/finance.ts#record_ancillary_income`,
-  `#completedHarvestWorkEvidence`
-- `src/farmbench/engine/custom-job-market.ts#customJobOwnerHours`,
-  `#acceptCustomJob`, `#CUSTOM_JOB_OWNER_HOURS_AVAILABLE`
-- `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState`
-- `src/farmbench/tools/registry/observe.ts#get_owner_status`
-- `src/farmbench/engine/wellbeing-system.ts#ownerStatusPayload`
+**source-verified** = read in this checkout (`src/farmbench/engine/ancillary-income.ts`,
+`src/farmbench/tools/registry/finance.ts`); **committed-artifact** = lat.md
+statements; **runtime-probed** = none (no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

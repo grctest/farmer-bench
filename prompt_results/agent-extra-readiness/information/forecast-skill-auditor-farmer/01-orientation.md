@@ -1,36 +1,17 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Verdict: **works**. Intervals, forecast tools and the submission schema are visible before acting.
-
-## What the stage promises
-
-`buildObservation` and the reads surface forecast intervals, forecast tools and
-the submission schema.
-
-## What the code does
-
-- `get_weather_forecast` (`src/farmbench/tools/registry/observe.ts:496-...`)
-  publishes up to seven days of point forecasts with `confidence` intervals
-  (p10/p50/p90) from `forecastWeatherWithConfidence`, tightened by owned sensors.
-- `get_forecast_calibration` (`src/farmbench/tools/registry/info-economy.ts:1319-...`)
-  reports the calibration metrics and interval coverage for submitted
-  forecasts.
-- `submit_forecast` (info-economy.ts:1157-1315) documents the accepted
-  variables and subjects in its description and returns the calibration report
-  after each submission.
-- `get_value_of_information` (`src/farmbench/tools/registry/info-value.ts:100-215`)
-  also includes `forecastCalibration` and interval coverage.
-- The observation carries forecast bands for weather fields, labelled
-  `FORECAST_ADVISORY_BASIS` with `settlementInput: false`
-  (`src/farmbench/engine/weather.ts:145-160`; `observe.ts:3545-3555`).
+Question: do `buildObservation` and the reads surface forecast intervals, forecast tools and the submission schema?
 
 ## What works
 
-- An agent can read intervals, submit forecasts and read the score in one loop.
-- The schema surface is explicit: `parseForecastVariable` accepts `tMaxC`,
-  `tMinC`, `precipMm`, `rainProbability` and `price` plus aliases
-  (info-economy.ts:214-265).
+- `src/farmbench/engine/observe.ts#buildObservation` publishes the weather outlook with p10/p50/p90 bands labelled `advisory-forecast` (`publishedForecastBand`, `FORECAST_UNCERTAINTY_LABEL`), and the info slice publishes forecast-subject/error summaries (`v6ObservationViews`).
+- `submit_forecast` (order 84) and `get_forecast_calibration` (order 84.5) are registered in `src/farmbench/tools/registry/info-economy.ts`; the value-of-information tool (`info-value.ts`) names `submit_forecast` as the enabling tool and includes `forecastCalibration` plus `intervalCoverage`.
+- The `submit_forecast` description states the accepted variables (tMaxC, tMinC, precipMm, rainProbability, price) and the price subject requirement (source-verified).
 
-## Notes
+## What is broken or missing
 
-- Runtime: **not re-probed**.
+- The schema is permissive: `variable` is a free string parsed by `parseForecastVariable`; an unknown value yields a `VALIDATION_ERROR` listing the five names, which is acceptable but means no provider-side enum guides the model.
+
+## Evidence
+
+- Source-verified: `info-economy.ts` lines 1185–1400; `info-value.ts` lines 120–210.

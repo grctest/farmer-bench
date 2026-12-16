@@ -1,22 +1,9 @@
-# Gate 10 — Repeatable and economical (`winter_wheat`)
+# Gate 10 — Repeatable and economical (winter_wheat)
 
-Gate verdict: **Partial (not re-probed)**
+Verdict: **Partial / Not fully verified.**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Second cross-year season |
-| Registration / availability | Stand clears on harvest; 730-day horizon advertised |
-| Handler | Same handlers |
-| Engine mutation | History bounded; soil/seedbank persist |
-| Scheduler/Night caller | Same systems |
-| Persisted state / invariants | Asserted per tick |
-| Observation / alert | Same |
-| Recovery action | Same |
-| Buyer / disposal gate | Same |
-| Ledger / NAV settlement | Same |
-| Source symbol | `tick.ts#runTick` |
-| Evidence class | source-verified structure |
+- Technical support: the 730-day requirement is explicitly published and the cross-year stand is not cleared at rollover; guards (replant, duplicate harvest, once-keys) fail as rejections, not throws. No second cross-year season was executed, so no harness-fault claim is made.
+- Economic result: 80 bu/ac at 600¢/bu plus straw, but only realizable in a ≥730-day run; at the default 365 horizon the enterprise cannot monetize. No budget was computed.
+- Support cost (autumn establishment + spring operations + owner hours) is tracked separately in the ledger from revenue.
 
-## Assessment
-
-A second cross-year season is structurally possible in a 730-day run. A 365-day scored run cannot reach the harvest at all: the source-derived window is absolute days 492–507 at yearIndex 1 (run days 127–142), and `requiredHarvestHorizonDays` returns 730 (`run-config.ts:103-116`). That is a coverage/economic asymmetry, not a crash. Runtime terminal-state behaviour was **not re-probed**.
+Evidence: source-derived; runtime not re-probed.

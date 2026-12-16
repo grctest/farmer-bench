@@ -1,28 +1,25 @@
-# Stage 2 - Tool exposure
+# Stage 2 — Tool exposure
 
 Question: is `sell_spot` registered, routed by the dispatcher and callable from a fixed-seed run?
 
-## Evidence chain
-
-- Handler: `sellSpotToolEntries` (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:126-...`), tool `sell_spot` at `:134`, domain `markets`, action `sell_spot`, phase `E`.
-- Registration: the entries are spread into the registry (`src/farmbench/tools/registry.ts`, same pattern as the other market entries), and the tool name appears in the provider-visible surface (tools are listed from the registry at construction).
-- Routing: tool invocation resolves by name through the dispatcher/registry; `sell_spot` has no separate route file, it is one registry entry.
-- Fixed-seed run: the tool reads `context?.seed` for the certification and residue draws (`markets-tool-sell-spot.ts:395, 401`), defaulting to `'farmbench'` when absent, so it is callable in a seeded run.
-
 ## What works
 
-The tool is a first-class registry entry with a real handler and no stub; the dispatcher route is the standard registry lookup.
+- **source-verified** `sell_spot` is defined in `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`
+  and included in the markets tool entries (`src/farmbench/tools/registry/markets.ts`), which are
+  spread into the tool grid consumed by the dispatcher.
+- **source-verified** The handler accepts a real lot/crop/quantity, runs pre-sale audits
+  (`preAuditState` is returned on refusal), and returns either a block envelope or a settled state.
+- **source-verified** The same registry exposes `settle_elevator`, `sign_marketing_contract` and the
+  specialty tools, so the spot path is not an isolated alias.
+- **source-verified** `sell_spot` calls the engine `sellSpotLot` when a lot is resolved
+  (`markets-tool-sell-spot.ts:769`), and `sellSpot` only when no lot id is given.
 
-## What is broken or missing
+## What is missing for an agent
 
-- The tool is phase `E` only, so an agent cannot sell at morning or afternoon; that is a policy choice but it narrows the sale window.
-- No tool-level preflight (dry run) exists: the only way to see the exact settled ticket is to sell.
-- The description does not mention that `product` routes into the livestock-product settlement or that price fields are rejected; an agent learns by error.
+- **source-verified** The schema is generated from the tool-catalog manifest plus fallbacks
+  (`schemaWithExtraArgs`), so `priceCentsPerUnit` is accepted by the schema even though it is ignored;
+  the tool result reports it in `ignoredArgs` but does not refuse the call. "Strip or reject" is
+  therefore "accept and ignore", which is safe but not an error naming an enabling tool.
 
-## Agent impact
-
-Reachable and callable, but with a one-shot, no-preview interface.
-
-## Fix
-
-Document the accepted identifiers and the price-rejection rule in the tool description, and add a `dryRun: true` mode that returns the quote/ticket without consuming inventory.
+Fix: reject a non-zero caller price with `INVALID_SALE` and `enablingTool: get_market_prices`, or
+document the ignore behavior as the contract.

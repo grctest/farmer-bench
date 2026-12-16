@@ -1,20 +1,9 @@
 # Gate 10 — Repeatable and economical (potato)
 
-Verdict: **Not verified (no season run).**
+Verdict: **Partial / Not fully verified.**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Season replay with mandatory plow. |
-| Handler | `runTick`. |
-| Engine mutation | All of the above. |
-| Scheduler/Night caller | Scheduler + Night. |
-| Persisted state | Snapshots. |
-| Observation/alert | n/a. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | `scoreFarmRun`. |
-| Source symbol | `runTick`, `scoreFarmRun`. |
-| Evidence class | source structure only. |
+- Technical support: guards (replant, duplicate harvest, contract refusal, clamp protection once, plow obligation) reviewed to fail as rejections, not throws; no second season with the mandatory plow was executed, so no harness-fault claim.
+- Economic result: 550 cwt/ac at 1,200¢/cwt, but the enterprise requires a buyer contract and carries cellar, machine and plow costs. No budget was computed.
+- Support cost (owner hours, fuel, cellar energy, freight) is tracked separately from revenue.
 
-A second season with the mandatory plow terminating without harness faults cannot be asserted
-without running the harness.
+Evidence: source-derived; runtime not re-probed.

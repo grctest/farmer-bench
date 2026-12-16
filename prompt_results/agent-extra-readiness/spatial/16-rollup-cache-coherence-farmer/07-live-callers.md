@@ -1,19 +1,18 @@
 # Stage 7 — Live callers
 
-Question: do readers use the cached entry point, or do they bypass it and read `qDayRollup`/`zoneMean` directly?
+Question: do readers use the cached entry point, or bypass it and read `qDayRollup`/`zoneMean` directly?
 
-## What the source shows
+## What works
 
-- `cachedZoneMean` live reader: `get_grid_status` only (`src/farmbench/tools/registry/grid.ts:71-90`), for the `moistureMm` layer.
-- `cachedFieldRollup`: no caller outside tests.
-- `zoneMean` direct caller: only `cachedZoneMean` itself (`rollup-cache.ts:180`).
-- `qDayRollup` direct caller: `closeNightChunks` (`src/farmbench/engine/spatial/grid-tick.ts:1070`) and tests.
-- `markRollupDirty` live callers: the tick-end hook (`grid-tick.ts:1354`) and `notifyZoneCommits` (`rollup-cache.ts:226`), itself called from `src/farmbench/engine/scheduler/index.ts:1169`.
+- **source-verified** `cachedZoneMean` has one live reader: `tools/registry/grid.ts:72` (grid status moisture means).
+- **source-verified** `markRollupDirty` is called from the live grid tick (`grid-tick.ts:1759`) and `notifyZoneCommits` (`rollup-cache.ts:210-214`) from the scheduler hook (`scheduler/index.ts:1192`).
+- **source-verified** the settlement path calls `qDayRollup` directly (`grid-tick.ts:1421`) and `zoneMean` is used internally by `cachedZoneMean` and by resampling helpers (`layers.ts:248-270`).
 
-## Assessment
+## Gaps
 
-The cache is consulted for exactly one diagnostic read (zone moisture) and bypassed for the quality path. `get_field_status` never touches it. The dispatcher status reports its stats (`session-commit.ts:56`) but nothing depends on the cached values for settlement.
+- `cachedFieldRollup` has no live caller (only `tests/unit/parallel-rollup-cache.test.ts:97-108`).
+- The engine's settlement bypasses the cache entirely, so the cache's correctness is only observable through the status tool.
 
-## Verdict
+## Fix
 
-**Partial.** Cached readers exist but are telemetry-only; the settlement-relevant aggregates (`qDayRollup`) bypass the cache entirely. A stale memo can only mislead the tool display, never NAV.
+- Decide the cache's purpose: if it is a settlement optimization, call it from the Night close; if it is observability-only, say so in `lat.md/spatial-realism.md#Parallel determinism and caching` and delete the unused helper.

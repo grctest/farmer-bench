@@ -2,16 +2,16 @@
 
 Question: does field quality reach scoring so the quality change is visible in NAV, not only in `data`?
 
-## What the source shows
+## What works
 
-- `gridQualityFactorFor` (`src/farmbench/engine/spatial/grid-tick.ts:232-245`) converts `state.gridQuality` into a `[0,1]` factor.
-- Its live callers are `src/farmbench/engine/crop-completion-harvest.ts:427`, `src/farmbench/engine/crop-completion.ts:1412` and `src/farmbench/engine/observe-views.ts:2406` (explain block). The first two are whole-field harvest settlement.
-- Every realism field is zoned (`lat.md/spatial-realism.md#Field zones`), and zoned harvest settles through `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` → `settleZonedHarvest` → `harvestZone`, which never call `gridQualityFactorFor` (grep of the file finds no reference).
+- **source-verified** `qDayByZone`/`fieldQDay` are persisted into `state.gridQuality` at the Night close (`grid-tick.ts:1421,1608-1650`), and `realism/zone-nav.ts#zoneCropValues` scales each zone stand's value by its zone qDay before `scoring.ts#cropAssetValues` adds it to NAV (`zone-nav.ts:34-50`; `scoring.ts:1460-1480`).
+- **source-verified** the NAV breakdown reconciles against the published total (`assertNavBreakdownReconciles`, scoring.ts:1449-1460).
+- **source-verified** the grid quality factor also feeds crop quality via `gridQualityFactorFor`.
 
-## Impact
+## Gaps
 
-On the path the agent actually plays, a change in closed `q_day` moves `data` (zone/field means) but not the lot, grade, yield or NAV. The quality factor reaches NAV only for whole-field stands, which zoned fields do not use.
+- A quality change that happens in the raster but is never closed into `qDay` (e.g. a Night zone delta with no dirty close) would not reach NAV; that is the stage 3 seam. The memo is not the mechanism that keeps NAV honest - the persisted qDay is.
 
-## Verdict
+## Fix
 
-**FAIL.** The stage's requirement "quality change visible in NAV" is not met for zoned realism runs; it is visible only in telemetry.
+- None beyond stage 3.

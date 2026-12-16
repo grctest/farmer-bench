@@ -1,25 +1,22 @@
-# Stage 8 - Settlement and evidence: where milk-quality value lands
+# Stage 8 — Settlement and evidence
 
-## What the loop needs
+**Question:** does a fixed-seed 365-day year show the value landing in cash,
+receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-The milk check should be evidenced in cash, NAV and standing, and reconcile to the persisted quality the agent saw at collection.
+## What the source shows
 
-## Source trace
+- The milk sale posts cash and reduces milk inventory; dump and spoilage shares reduce the posted amount; SCC rejection zeroes payable and returns a rejection code.
+- Component/SCC multipliers are persisted on lots at collection, so the sale reconciles to lot truth.
+- Tank physics, SCC uplift, components and market paths are deterministic per seed.
+- No committed `--seed 1` artifact isolates the component/SCC/dump price path; no targeted probe was run here.
 
-- **Cash:** `sellLivestockProduct` posts the settled revenue through the ledger (`registry-livestock-sales.ts` sale block around 1500-1580); `sell_direct` adds a catalog channel premium as a separate balanced entry (`market-channels.ts:1029-1059`).
-- **NAV:** milk inventory value is removed pro-rata to sold quantity (`registry-livestock-sales.ts:1313-1341`), cash rises, and `src/farmbench/engine/scoring.ts#computeNav` reads both.
-- **Buyer standing:** `recordBuyerSale` after the sale; residue failures drop `livestock_buyer` standing by 10 (Stage 6 of the mycotoxin audit).
-- **Evidence:** each milk lot persists `milkFatPct`, `milkProteinPct`, `scc`, `grade`, `netPriceMultiplier`, plus `origin.herdId/day/yearIndex` (`registry-livestock.ts:2015-2032`); the sale result echoes `scc`, `milkFatPct`, `milkProteinPct`, `netPriceMultiplier`, `milkGrade`, `milkSpoilageShare` (`registry-livestock-sales.ts:1641-1648`).
+## Verdict
 
-## What works
+**Not cosmetic.** Source-verified cash transmission. Evidence gap: no artifact shows a high-SCC or warm-tank milk check versus a clean one.
 
-The evidence is unusually good on the write side: collection-time truth is persisted on the lot and settlement echoes it. A replay cannot re-roll or reprice the lot.
+## Evidence
 
-## What is broken or missing
-
-- The persisted truth is not published in observation before the sale (F-18-02), so the agent's expected check cannot be reconciled until after it has sold.
-- There is no persisted dump/spoilage record on the lot (the shares are only in the sale result), so a cold-chain loss is not replayable from state.
-
-## Fix
-
-Publish the lot quality in observation and persist the applied dump/spoilage shares on the sale record.
+Source-verified: `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`,
+`engine/dairy-operations.ts#milkSettlementMultiplier`, `#milkSpoilageShare`.
+Committed-artifact: `lat.md/livestock.md` "Dairy and processing".
+Runtime-probed: none.

@@ -1,49 +1,32 @@
-# Opportunity-rotation audit
+# Opportunity rotation - agent-readiness audit
 
-Prompt source: `prompts/extra-prompts/observability/04-opportunity-rotation-farmer.md`.
 Lens: opportunities rotate to newly active domains across a pivot season.
+Persona: an AI agent on a fixed-seed (`--seed 1`) pivot season watches the
+opportunity feed as new domains activate mid-year.
 
-## Method
+**Verdict: READY-WITH-GAPS.** Opportunities are recomputed from state every
+read and relevance-ordered, with a reserved persona-critical slot, and every
+lever id has an enforced relevance case. But the observation keeps only eight,
+rotation is by relevance rather than by "new domain first", and no test asserts
+that a newly active domain's lever surfaces within a run.
 
-Source-only audit. Per `prompt_results/_rerun/RULES.md` no app run, dispatcher
-probe, live provider, test suite or full check chain was executed; findings
-cite `file#symbol` with their caller chain and runtime behaviour is marked
-**not re-probed**. Docs read: non-test `lat.md` only
-(`tools.md#Observations`, `state-model.md#Active domains`) plus `README.md`.
+## Stage documents
 
-## Verdict
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | Observation + `get_profit_levers`. |
+| 2 | Opportunity source | [02-opportunity-source.md](02-opportunity-source.md) | Relevance sort, catalog tie-break. |
+| 3 | Active-domain trigger | [03-active-domain-trigger.md](03-active-domain-trigger.md) | Availability reads state, so a pivot can add levers. |
+| 4 | Slice selection | [04-slice-selection.md](04-slice-selection.md) | Eight slots, one reserved. |
+| 5 | Count reconciliation | [05-count-reconciliation.md](05-count-reconciliation.md) | Doc says eight; source is eight. |
+| 6 | Action | [06-action.md](06-action.md) | Each lever resolves to a registered tool. |
+| 7 | Feedback | [07-feedback.md](07-feedback.md) | Re-read reflects state; no rotation history. |
+| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Coverage enforced; rotation untested. |
 
-PASS WITH FINDINGS. The opportunity feed is live, relevance-ranked and
-state-driven; a newly active domain that raises a lever's relevance can enter
-the eight-slot slice. The claim that cannot be substantiated from source is
-that rotation is *guaranteed*: the coverage assertion only proves each lever
-has a relevance case, not that it can outrank the permanently high-relevance
-set, and no test asserts rotation. The documented count is accurate (eight, not
-four).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Severity counts: **1 Medium, 4 Low** (5 findings).
+## Evidence labels
 
-## Documents
-
-| File | Stage |
-| --- | --- |
-| `stage-01-tool-exposure.md` | 1. Tool exposure |
-| `stage-02-opportunity-source.md` | 2. Opportunity source |
-| `stage-03-active-domain-trigger.md` | 3. Active-domain trigger |
-| `stage-04-slice-selection.md` | 4. Slice selection |
-| `stage-05-count-reconciliation.md` | 5. Count reconciliation |
-| `stage-06-action.md` | 6. Action |
-| `stage-07-feedback.md` | 7. Feedback |
-| `stage-08-evidence-and-settlement.md` | 8. Evidence and settlement |
-| `findings-and-fixes.md` | Severity-ranked findings with exact fixes |
-| `verification.md` | Evidence trail and environment limitations |
-
-## Key source anchors
-
-- `src/farmbench/engine/profit-opportunities.ts#PROFIT_OPPORTUNITIES` (line 22)
-- `#visibleProfitOpportunities` (line 1031)
-- `#opportunityRelevance` (line 748), `#opportunityAvailable` (line 502)
-- `#assertOpportunityRelevanceCoverage` (line 1009)
-- `src/farmbench/engine/observe.ts#selectObservedOpportunities` (line 647),
-  `#MAX_OBSERVED_OPPORTUNITIES` (line 102), `#buildObservation` (line 3336)
-- `src/farmbench/tools/registry/profit-levers.ts` (`get_profit_levers`)
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = none (no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

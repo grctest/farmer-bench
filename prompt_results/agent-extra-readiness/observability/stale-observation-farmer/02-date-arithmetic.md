@@ -1,44 +1,25 @@
 # Stage 2 - Date arithmetic
 
-Trace `infoNotExpired` and `offsetInfoDays` and the boundary they use.
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
-## Contract
-
-`lat.md/information-programs.md#Information dating`: a fixed 365-day algebra;
-`infoNotExpired` is **inclusive** (an item expiring today is still current);
-`offsetInfoDays` accepts signed offsets but clamps at absolute day zero.
-
-## What the source shows (verified)
+## What works
 
 `src/farmbench/engine/info-state.ts`:
 
-- `infoDate` (`:294-304`) rejects negative year indices and days outside 1..365.
-- `addInfoDays` (`:306-316`): `absolute = yearIndex * 365 + day - 1 + days`,
-  wraps into the next year; rejects negative offsets.
-- `compareInfoDates` (`:318-321`): absolute-day difference.
-- `infoNotExpired` (`:323-332`):
-  `current.yearIndex * 365 + current.day <= expiresYearIndex * 365 + expiresDay` -
-  the equality case is **not expired**, matching the doc.
-- `offsetInfoDays` (`:334-344`): signed, `Math.max(0, ...)` clamps at day zero,
-  then the same wrap.
+- `infoDate(yearIndex, day)` rejects year indices below 0 and days outside 1..365 (infoDate, info-state.ts:...);
+- `addInfoDays` converts to `yearIndex * 365 + day - 1 + days` and wraps into the next year;
+- `offsetInfoDays(date, days)` accepts signed offsets and clamps at absolute day zero (info-state.ts:340-...);
+- `compareInfoDates` orders on the absolute day;
+- `infoNotExpired(date, now)` is inclusive: an item expiring today is still current (info-state.ts:329-...; `lat.md/information-programs.md#Information dating`).
 
-Live callers (verified with a repo-wide symbol search): `infoNotExpired` is
-used by sensors (`info-sensors.ts:161`), subscriptions
-(`info-subscriptions.ts:132`), imagery (`imagery.ts:97`), advice
-(`info-advice.ts:222,411`), market advice (`market-advice.ts:221`),
-consultations (`consultation.ts:1146`), machinery reads
-(`machinery.ts:1034`) and alert code (`observe-alerts.ts:2823`).
-`offsetInfoDays` has a live caller at `info-advice.ts:612` (a negative lag
-offset for the provisional label day).
+Live callers of `infoNotExpired` span consultation (consultation.ts:1217), imagery (imagery.ts:97), sensors (info-sensors.ts:179), subscriptions (info-subscriptions.ts:132), market advice (market-advice.ts:218), observation alerts (observe-alerts.ts:3038), the advice tool (info-advice.ts:222, 412) and machinery (machinery.ts:1025), so the algebra is shared.
 
-## Assessment
+## What is broken or missing
 
-The arithmetic is one implementation shared by every dated artifact, and the
-inclusive boundary matches the published contract. The clamp in
-`offsetInfoDays` is documented; for a lag larger than the current absolute day
-the label saturates at year 0 day 1 rather than a negative date, which is the
-only representable choice.
+- The inclusive boundary means an artifact is usable *on* its expiry day; an agent that treats "valid until day D" as exclusive would act one day early - the semantics are documented but not surfaced in tool output.
+- `offsetInfoDays` clamps at zero instead of rejecting a negative date, so a caller with a too-large negative offset silently gets day 0 rather than an error.
 
-## Verdict
+## Fix
 
-**Correct.** No finding in this stage.
+- Publish `validThroughDay` (inclusive) in artifact observations and reject offsets that would go before absolute day zero.

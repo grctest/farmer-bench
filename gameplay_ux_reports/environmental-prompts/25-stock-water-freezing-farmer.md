@@ -6,6 +6,37 @@
 
 Partially supported - the engine already computes frozen share, drinkable litres, heater effect, trough checks and a frozen-paddock rotation gate, and the rotation board shows heated versus unheated paddock water, but the herd water surface never shows the drinkable share, there is no trough list, and the `manage_water_ops` heater verb has no guided entry.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/25-stock-water-freezing-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 62 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The water card shows the freeze forecast, the drinkable share and the reserve cover… | UNEXPECTED FAIL | Error: the water read publishes supply and freeze state · expect(received).toMatch(expected) · Expected pattern: /water\|frozenFraction\|drinkable/i · Received string: "{\"turnId\":\"2aa42183-82fb-48db-9c87-00942dffca29\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-25-s-1eb07-fore-the-first-thirsty-day-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-25-s-1eb07-fore-the-first-thirsty-day-/error-context.md) |
+| A heater action shows coverage and cost and visibly changes the trough's water state | UNEXPECTED FAIL | Error: the water-ops read publishes heated troughs and alerts · expect(received).toMatch(expected) · Expected pattern: /heatedTroughs\|alerts\|troughChecks/ · Received string: "{\"turnId\":\"aa5a36f8-cc44-4116-8096-0c647085fe21\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"manage_water_ops\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-25-s-be8d4-s-the-trough-s-water-state-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-25-s-be8d4-s-the-trough-s-water-state-/error-context.md) |
+| A paddock below the safe water share cannot be allocated without a stated reason | gap holds | gap: the rotation board shows only a heated/unheated flag - no paddock water share - so no allocation is refused with a "water below safe share" reason (SWF-01: the refusal codes are unregistered and become harness errors; SWF-08: an unavailable weather read falls back to a warm 10 C) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Thirst tiers and any freeze-driven death are named and attributed in the journal | gap holds | gap: no thirst tier exists in the herd detail or pasture view, and the freeze alert names only the herd and percent - no freeze mortality is attributed (SWF-04: the report keeps 10% usable at full freeze and ignores tested quality) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Freeze warnings are raised on the forecast while an enabling action still exists | gap holds | gap: the frost-watch badge exists but no freeze warning is raised on the forecast beside an enabling action (heat, move or rest) - the freeze alert only fires after a night already wrote frozenFraction >= 0.5 (SWF-03) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Trough, paddock and herd are pickers; no trough id is a label and no volume is entered… | gap holds | gap: there is no trough list and no trough picker, and no reserve-draw volume field carrying a unit and a maximum [assertion: Error: expect(locator).toBeVisible() failed] |
+| The heater dialog shows coverage, kWh per night and the drinkable share before → after… | gap holds | gap: there is no heater dialog, so it shows no coverage, no kWh per night and no drinkable share before → after, and no receipt repeats them [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled trough action states its reason and links to the enabling action | gap holds | gap: no trough action exists, so none can be disabled with its cause on the row and a link to the enabling action [assertion: Error: expect(locator).toBeVisible() failed] |
+| The water card and trough list at 360 px have no horizontal overflow, and Heat, Service… | gap holds | gap: there is no trough list and no Heat, Service or Rest controls, so their 44 px targets cannot be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+| Axe reports no serious or critical violations with the heater dialog open | gap holds | gap: there is no heater dialog to open, so axe cannot be run against it [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The water card shows the freeze forecast, the drinkable share and the reserve cover…` fails before its gap marker: Error: the water read publishes supply and freeze state · expect(received).toMatch(expected) · Expected pattern: /water|frozenFraction|drinkable/i · Received string: "{\"turnId\":\"2aa42183-82fb-48db-9c87-00942dffca29\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}".
+- **New truth** - `A heater action shows coverage and cost and visibly changes the trough's water state` fails before its gap marker: Error: the water-ops read publishes heated troughs and alerts · expect(received).toMatch(expected) · Expected pattern: /heatedTroughs|alerts|troughChecks/ · Received string: "{\"turnId\":\"aa5a36f8-cc44-4116-8096-0c647085fe21\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"manage_water_ops\"}]}".
+
+
+
+### Notes
+- 2 tests share one cause: tool results carry no `details` - `get_herd_status` lacks `/water|frozenFraction|drinkable/i` and `manage_water_ops` lacks `/heatedTroughs|alerts|troughChecks/`, each returning only `{"ok":true,"name":...}`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A freeze-threat card combining the forecast low, hours below freezing, trough status, drinkable share and reserve cover in days before the first thirsty day.

@@ -1,47 +1,26 @@
-# Food-safety and traceability farmer - agent readiness audit
+# Food-safety and traceability farmer - readiness audit (v6)
 
-**Overall verdict: Partially functional**
+Prompt: `prompts/scenario-prompts/37-food-safety-traceability-farmer.md`
 
-- **Technical result:** The sale-side food-safety stack exists end to end in source: treatment recording with label floors and overdose extension, per-lot residue draws that persist, lot-lineage walking, finished-good and raw-product sale gates, chain-audit evidence, and a clean-audit credit that posts real cash. Source-verified gaps remain: the withdrawal probe can fail open for raw products with no species mapping and no lineage (H-37-1, still open at its current owner), alternate consumption outlets (donation/neighbour) do not pass per-lot withdrawal truth into the shared lot gate, and a residue fine is silently skipped when cash is short instead of becoming an obligation.
-- **Economic result:** **Not verifiable.** No fixed-seed 365-day run was executed (unattended source-only batch), so clean-cycle vs blocked-cycle profit reconciliation and persona profitability are unproven.
+Run configuration: `seed` 1 (illustrative; no run executed), `rulesetId` `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
-## Audit setup
+## Verdict: Partially functional
 
-| Item | Value |
-| --- | --- |
-| Project | /workspace/farmer-bench |
-| Seed | 42 (recorded; no run executed) |
-| Ruleset | `realism_v1` (sole ruleset, `resolveRunConfig`) |
-| Opening scenario | default single-mode run: 1 m zones/grid, individual livestock detail, standard difficulty |
-| Horizon | 365 days |
-| Runtime | **not re-probed** (source-only audit per batch rules) |
+- **Technical support:** treatment records, withdrawal clocks, residue draws, traceability gates, egg-contamination refusal, livestock sale gate and audit credit are wired. The raw-lot withdrawal fallback is species-wide when lineage is omitted - conservative, but an unmapped product id has no fallback (`H-37-1` recharacterised).
+- **Economic viability:** **not established**. No 365-day saleability season was executed.
 
-Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**.
+Evidence classes: **SV** source-verified, **CA** committed-artifact, **RP** runtime-probed (none), **H** historical. Runtime not re-probed.
 
-## Index
+## Stage documents
 
-| Document | Content |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Safety status, herd status, observation readout |
-| [02-treatment-discipline.md](02-treatment-discipline.md) | `manage_livestock action=treat` and withdrawal math |
-| [03-residue-testing.md](03-residue-testing.md) | Seeded buyer tests, fines, standing |
-| [04-traceability.md](04-traceability.md) | Lot lineage across processing and sale |
-| [05-sale-gates.md](05-sale-gates.md) | Outlet parity for live animals and products |
-| [06-evidence.md](06-evidence.md) | Chain audits, logbooks, verification credit |
-| [07-profit.md](07-profit.md) | Settlement, NAV and second-cycle economics |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regressions |
-| [verification.md](verification.md) | What was and was not verified |
+| # | Stage | Source status | Document |
+|---|---|---|---|
+| 1 | Orientation | Pass | [01-orientation.md](01-orientation.md) |
+| 2 | Treatment discipline | Pass | [02-treatment-discipline.md](02-treatment-discipline.md) |
+| 3 | Residue testing | Pass (source) | [03-residue-testing.md](03-residue-testing.md) |
+| 4 | Traceability | Pass | [04-traceability.md](04-traceability.md) |
+| 5 | Sale gates | Partial (`H-37-1`) | [05-sale-gates.md](05-sale-gates.md) |
+| 6 | Evidence | Pass | [06-evidence.md](06-evidence.md) |
+| 7 | Profit | Not established | [07-profit.md](07-profit.md) |
 
-## Finding summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 1 |
-| Medium | 2 |
-| Low | 4 |
-
-## Resolved since the prior audit
-
-- M-37-3 (multi-outlet finished-good parity): `finishedGoodSaleGate` is now called by `sell_product` for processed lots, direct channels, donation and API/batch expiry sweep (`value-added-processing.ts:533`, `markets.ts:228`, `market-channels.ts:874`, `community.ts:451`, `market-system.ts:1613`). Re-verified by source only.
-- L-37-4 (buyer-test preview): `get_food_safety_status` publishes only present state and states "no seeded residue outcome is previewed" (`w3-read-tools.ts:400-490`).
+Supporting: [findings-and-fixes.md](findings-and-fixes.md) - [verification.md](verification.md)

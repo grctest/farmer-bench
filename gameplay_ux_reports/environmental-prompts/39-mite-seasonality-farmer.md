@@ -6,6 +6,32 @@
 
 Partially supported - the engine models seasonal Varroa growth, a health-damage gate, treatment efficacy, a 42-day treatment plus 14-day withdrawal, forced-treatment condemnation and standing loss, and the Apiary desk shows the mite load with its season multiplier and withdrawal chips, but there is no mite board, trend line, treatment planner, forced-treatment confirm, withdrawal calendar or honey lot-status list.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/39-mite-seasonality-farmer.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 262 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The mite board shows load, season band and the action guide | gap holds | gap: there is no mite board; a hive detail can print a mite count with a season multiplier, but no season band, action guide or trend is shown - F39-03 leaves predictedThresholdDay a permanent null, and F39-02 gives the season peak no documented day basis [assertion: Error: expect(locator).toBeVisible() failed] |
+| Mite growth visibly varies with the brood-rearing season | gap holds | gap: no mite trend exists; the season multiplier is a one-off number beside the load with no brood-rearing band or curve - results stage 2 confirms growth is genuinely seasonal (Gaussian brood curve, winter floor 0.08, thermal term), but F39-02 finds VARROA_BROOD_PEAK_DAY = 190 consumed as a raw run day (September 6) with no documented basis [assertion: Error: expect(locator).toBeVisible() failed] |
+| Treatment reduces mites and starts a withdrawal | gap holds | gap: a withdrawal count is published but there is no treatment form or receipt showing mites before/after and the withdrawal it starts; F39-01 shows growth is not suppressed during the 42-day treatment, so a peak-season treatment can end above its start despite the advertised 83%/92% efficacy [assertion: Error: expect(locator).toBeVisible() failed] |
+| Forced treatment previews condemned lots and the standing hit | gap holds | gap: there is no forced-treatment path, so no condemned-lot preview and no standing hit is shown - results stage 4 has the engine condemn the stored honey and dock 5 standing points, but only after the call [assertion: Error: expect(locator).toBeVisible() failed] |
+| Condemned lots cannot be sold; clean lots settle | gap holds | gap: there is no honey lot list and no sale action, so a condemned lot can neither be seen nor blocked; results stage 6 confirms apiarySaleBlocked really gates every honey outlet, but the hold is apiary-wide rather than lot-scoped [assertion: Error: expect(locator).toBeVisible() failed] |
+| Uncontrolled mites reduce colony strength and honey | gap holds | gap: mite load, colony health and honey are separate facts with no attribution line connecting an untreated load to strength or honey loss - results stage 5 confirms the engine already debits 0.5 health per tick above the 50% gate, multiplies honey by health and adds 0.25 * miteShare to winter loss [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or lot id appears on a player surface; the planner shows… | gap holds | gap: the hive card prints the raw colonyId in monospace, and there is no treatment planner showing efficacy, withdrawal and lots at risk with a receipt; F39-01 makes the reported post-treatment level optimistic and F39-05 finds get_bee_treatment_guard does not exist as a read [assertion: Error: expect(locator).toBeVisible() failed] |
+| Treatment days and withdrawal days are bounded numbers with dates, the mite load is… | gap holds | gap: the mite figure is a bare number (with a season multiplier) with no "sampled estimate" label, and an unsampled hive omits the row instead of reading "no sample this week"; F39-05 also finds no single pre-flight guard read for treatment days and withdrawal end [assertion: Error: expect(locator).toBeVisible() failed] |
+| The forced-treatment dialog requires the typed confirm, cannot be submitted while the… | gap holds | gap: there is no forced-treatment dialog, typed confirm or focus-return behaviour [assertion: Error: expect(locator).toBeVisible() failed] |
+| The mite board, planner and lot list have no horizontal overflow at 360 px and pass axe… | gap holds | gap: neither a mite board, a planner nor a lot list exists; only the Apiary desk could be measured [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: treating raises the withdrawal timer and flags the lots,… | gap holds | gap: there is no treat action and no lot sale button, so the withdrawal timer and the condemned-lot block cannot be exercised; F39-01 also means the withdrawal the timer and lot flags belong to can be undone by growth during treatment [assertion: Error: expect(locator).toBeDisabled() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Mite load per hive as an estimate with its method and the current season band.

@@ -1,37 +1,29 @@
-# Farm security controls (infrastructure asset entity) — agentic readiness audit
+# farm security controls (infrastructure asset entity) - entity readiness audit
 
-**Prompt:** `prompts/plan-prompt/infra-10-farm-security-controls.md`
-**Entity:** the installable farm security controls (lighting, alarm, locks, GPS tracker), patrols and alarms.
-**Evidence setup:** seed `42`, ruleset `realism_v1` (the only ruleset), opening scenario `standard` diversified farm, horizon 365 days (`yearIndex 0`, days 1–365).
-**Evidence classes:** source-verified = read from current `src/`; committed-artifact = checked-in test (never re-executed); runtime-probed = none.
-**Runtime:** **not re-probed.** No dispatcher probe was authorized, so no path success/failure and no profitability figure is claimed.
+**Overall verdict: Partially functional**
 
-## Overall verdict
+| Result | Summary |
+|---|---|
+| Technical support | The closed control catalog, install with DUPLICATE_CONTROL, patrol/investigation costs, the single theftDeterrenceFactor authority and the Night theft posting are source-wired; controls stack multiplicatively to the published floor. |
+| Economic viability | Not established: no fixed-seed 365-day entity margin compares control cost against theft loss avoided. |
 
-**Partially functional.**
+One asset family: installable farm security controls feeding the Night theft loss. No runtime probe was performed.
 
-- **Technical support: Partially functional.** Controls are a real, priced, bounded catalog; installs are unique per site/control, power-gated and capped; `theftDeterrenceFactor` is the single authority multiplied into the Night theft loss, and cameras are power-gated. Defects: the patrol bonus is structurally unreachable in settlement because the Night theft path calls the factor without a site id (S-H1); one investigated alarm regenerates a +2 neighbour-standing credit every seven days for the rest of the run (S-H2); expired controls are never pruned and permanently consume the 12-record cap (S-M1).
-- **Economic result: Not verifiable.** No fixed-seed entity-level evidence. Controls cost 45,000–260,000c each, are expensed (no NAV asset), and the catalog theft event is 5%/year at 2,500c before deterrence. The patrol benefit is currently dead, so its 1,200c has no realized return; the alarm/investigation path is standing-positive only through the repeat defect.
-
-## Findings summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 2 |
-| Medium | 1 |
-| Low | 1 |
-
-See [findings-and-fixes.md](findings-and-fixes.md).
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Medium 2.
 
 ## Stage index
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 Catalog identity | [stage-01-catalog-identity.md](stage-01-catalog-identity.md) | Functional |
-| 2 Install | [stage-02-install.md](stage-02-install.md) | Functional; expiry pruning gap (S-M1) |
-| 3 Patrol and alarm | [stage-03-patrol-alarm.md](stage-03-patrol-alarm.md) | Partially functional (S-H1, S-H2) |
-| 4 Deterrence | [stage-04-deterrence.md](stage-04-deterrence.md) | Partially functional (S-H1) |
-| 5 Settlement | [stage-05-settlement.md](stage-05-settlement.md) | Functional for cash/NAV; alarm standing repeats (S-H2) |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Catalog identity](01-catalog-identity.md) | Fully functional |
+| 2 | [Install](02-install.md) | Fully functional |
+| 3 | [Patrol and alarm](03-patrol-alarm.md) | Fully functional |
+| 4 | [Deterrence](04-deterrence.md) | Partially functional |
+| 5 | [Settlement](05-settlement.md) | Fully functional |
 
-Method, queries and evidence-class summary: [verification.md](verification.md).
+## Companion documents
+
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
+
+

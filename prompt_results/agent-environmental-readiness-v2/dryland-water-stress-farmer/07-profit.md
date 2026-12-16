@@ -1,37 +1,26 @@
 # Stage 7 - Profit
 
-Does a fixed-seed 365-day year reward moisture-aware rainfed decisions and punish
-exposure at sensitive stages, or is drought cosmetic?
+## Assessment
 
-**Status: the mechanism can move profit; the magnitude was not measured.**
+- Rainfed drought exposure is consequential: ET deficits compound through the
+  daily quality product into harvested yield, and a dry flowering window is
+  priced at its calibrated Ky. Moisture-aware decisions (planting date, crop
+  choice, stored-moisture matching, insurance) have a real payoff
+  (source-verified stages 2-6).
+- Stage-weighted sensitivity is live, so "a dry spell at a critical stage" is
+  understood by the engine - but the agent's ability to see it *before* it is
+  too late is limited to the instantaneous channel plus the 7-day forecast
+  (stages 1/3).
+- No fixed-seed 365-day run was executed. The prompt's note says the default
+  seed is dormant and profit is a fertility proxy: the environmental lenses
+  price soil and structure seams, not drought-Ky decisions
+  (`lat.md/validity-evidence.md#Counterfactual lens harness`,
+  `docs/reference/scripted-year-baseline.json` - all seeds unprofitable).
+  Committed-artifact / historical.
 
-## Source trace
+## Assessment of the edge
 
-- Yield loss flows into lot quantity and therefore revenue (stage 6).
-- Cost side: planting, field work and harvest orders post ledger entries; a failed or
-  thin stand still spends seed, fuel and labour.
-- Timing: `src/farmbench/engine/timing-curves.ts#calibratedPlantingYieldFactor`,
-  `#floweringHeatFactor` and the frost curves interact with the drought window.
-- Season driver: `farmbench run --driver scripted_farm_year` with
-  `docs/reference/scripted-year-baseline.json`; not run here.
-
-## What works
-
-- Drought at a sensitive stage cuts yield and revenue, so a moisture-aware planting and
-  an early harvest decision can change the outcome.
-- The stage table makes the penalty physiologically shaped rather than flat.
-
-## Caveats
-
-- D-1 distorts the marginal value of water by stage, so an agent optimizing against the
-  current numbers may over-value flowering water and under-value early water.
-- D-5: the default no-op driver means a naive `farmbench run` produces no stand, so a
-  student can see zero stress simply because nothing was planted.
-- The prompt's post-remediation note records that profit in the scripted driver remains
-  largely a fertility proxy; this audit did not measure a drought-attributable profit
-  delta.
-
-## Verdict
-
-Consequential by construction, not yet measured. A runtime pass should compare a
-moisture-aware and a moisture-blind fixed-seed season after D-1 is fixed.
+The edge is real but under-signposted. The most valuable agent-side fix is the
+`irrigated` double credit (stage 5) - on a rainfed farm it should be inert, and
+today a single stray pass changes the rest of the year - plus a "days to stress
+at this stage" readout.

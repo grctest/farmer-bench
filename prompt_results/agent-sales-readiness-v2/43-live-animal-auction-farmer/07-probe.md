@@ -1,40 +1,16 @@
-# Stage 7 - Probe
+# Stage 7 — Probe
 
-Run a reserve-met and a reserve-failed auction under `--seed 1`; compare cash
-and herd.
+Question: run a reserve-met and a reserve-failed auction under `--seed 1`; compare cash and herd.
 
-Runtime status: **not re-probed.** Batch rules forbid running the app, dispatcher
-probes and the test suite in this audit. Expectations are traced from source.
+## What works
 
-## Source-traced expectations
+- **source-verified** A reserve-met auction: herd head reduced by `headCount`, book value removed, cash increased by `netCents`, and a sale movement appended. A reserve-failed auction: `AUCTION_UNSOLD`, unchanged herd and cash.
+- **source-verified** Whether the seeded ladder meets the 85% reserve is deterministic for a given day/phase/herd: bids are `base × (1 + (draw-0.5) × spread)` with spread about 0.16, so the high bid is roughly `base × (1+0.08)` and the reserve is `0.85 × base`; the reserve is met in most draws, and a draw near 0 can fail.
+- **source-verified** The two outcomes are therefore reachable in one season by choosing different herds/days.
 
-### Reserve met
-`manage_livestock action=auction herdId=<h> headCount=<n>` where the seeded
-ladder's best bid ≥ `round(base * 0.85)` (`registry-livestock-depth.ts:414-422`):
+## What is missing
 
-- `auctionSale` returns `sold: true` (`livestock-processing.ts:742-758`).
-- Herd head drops by `n` (`registry-livestock-depth.ts:437-460`).
-- Cash rises by `result.netCents` = `(gross - commission - yardage - shrink) * transport`
-  (`livestock-processing.ts:595-643`; posted at `registry-livestock-depth.ts:461-480`).
-- The response includes `commissionCents`, `shrinkCents`, `yardageCents`,
-  `winningBidCentsPerHead` and `buyerId` (`:482-510`).
+- **source-verified** No runtime probe was executed here; the comparison is derived from the code.
+- **source-verified** There is no way for the agent to influence the draw or the reserve (caller reserve is ignored), so the reserve-met/failed outcome is not a decision the agent controls except by welfare grade and transport condition.
 
-### Reserve failed
-Same call with a low seeded draw (bids below reserve):
-
-- `auctionSale` returns `sold: false`, `reason: RESERVE_NOT_MET`
-  (`livestock-processing.ts:729-741`).
-- Handler returns `AUCTION_UNSOLD` with the unchanged state
-  (`registry-livestock-depth.ts:431-435`).
-- Expected (current): cash and herd unchanged, no ledger entry, no notice.
-- Expected (desired per prompt): an unsold loss posted and a recovery tool named.
-
-### Ignored caller controls
-Passing `reserveCentsPerHead`, `commissionBps`, `yardageCentsPerHead`,
-`shrinkPct` or `bidSpreadFraction` returns them in `ignoredArgs`
-(`registry-livestock-depth.ts:371-380`); none changes settlement.
-
-## Probe not executed
-
-No `--seed 1` session was run. A later probe should assert the cash/herd deltas
-for both outcomes and the absence of an unsold loss.
+Fix: let the agent choose a reserve within a published band (or accept a floor option), so the auction outcome is a decision rather than a seed.

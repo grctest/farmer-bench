@@ -1,38 +1,23 @@
 # Verification
 
-## Method
+## Basis
 
-- Source-first audit of `/workspace/farmer-bench/src/farmbench` on
-  2026-12-13, grounded in the non-test `lat.md/` sections named by the prompt,
-  `README.md` and `CHANGELOG.md`.
-- Claims are labelled **source-verified**, **committed-artifact**,
-  **runtime-probed** or **historical**. This audit used source-verified only.
-- Prior notes were leads: R-01, R-02 and R-05 were re-derived at current
-  symbols.
+- **Seed / ruleset / opening / horizon:** standard ruleset, default opening, 365-day horizon. The prompt's example `--seed 1` was not probed because no dispatcher probe was authorized.
+- **Docs:** all non-test `lat.md` (structural pass), targeted sections named in the prompt; root `README.md`, `CHANGELOG.md`. `plans/`/`deferred/` not read.
+- **Source:** `engine/field-history.ts` (acceptance, diversity, zone merge/factors), `engine/crop-plan.ts` (record/latest), `tools/registry/field-work.ts` crop-plan handler, `engine/agronomy.ts` management-quality assembly, `engine/crop-quality.ts` refined rotation factor, `engine/crop-zone-commit.ts` history merge, `tools/registry-work-order-planting.ts` accept gate, `engine/yield.ts` continuous corn.
+- **Not run:** `bun test`, full check chain, live provider, dispatcher probe, `lat check`.
 
-## Fixed setup
+## Evidence classes
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon. No run
-was made.
+| Claim | Class |
+|---|---|
+| Tool schemas, aliases, phases | source-verified |
+| History bounds and merge behavior | source-verified |
+| Acceptance default-advisory, diversity dead, double penalty | source-verified |
+| `amend` forwarding gap | source-verified |
+| Prior R-01/R-02/R-05 status | historical, re-checked |
+| Profitability / terminal state | not verifiable without an authorized run |
 
-## What was checked
+## Limits
 
-- Exposure/availability for `get_field_status`, `get_zone_detail`,
-  `get_crop_guide`, `get_observation`, `plant_field`, `record_crop_plan`,
-  `get_field_budget`, `set_tillage_system`, `record_farm_plan`.
-- Every caller of `rotationAcceptance`, `rotationDiversityIndex`,
-  `plantingRotationQuality`, `zonedRotationPenaltyFactor`,
-  `rotationPenaltyForZone`, `withPlantingHistoryQuality`,
-  `continuousCornFactorForHistory` and `harvestedYield`.
-- History bounds, zone mirroring, plan revision/amendment, harvest settlement
-  and sale/NAV plumbing.
-
-## What was not done
-
-- No dispatcher probe, app run, live model provider, full test suite or check
-  chain (`RULES.md`), so no runtime success is claimed.
-- No season was run, so profitability is not established.
-
-## Environment
-
-Workspace readable throughout; no EIO encountered on this target.
+Source-only: defects can be established, runtime success cannot. One seed would not establish persona profitability.

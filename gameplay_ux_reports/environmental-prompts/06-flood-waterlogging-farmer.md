@@ -6,6 +6,37 @@
 
 Partially supported - pond depth, pore space, tile state, drainage rate, retention and trafficability are projected and tabled on the Water desk, and a flood incident with its playbook remainder is typed and shown on the Security desk; but there is no pond card with days underwater or a crop-tolerance band, no reopen estimate, no flood incident on the field or water surface, no blocked-order grouping under the pond, and no replant-versus-write-off comparison.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/06-flood-waterlogging-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Pond depth, days ponded and the trafficability reason are visible on a blocked field | gap holds | gap: the Field desk shows ponding depth and trafficability, but there is no days-ponded count (or "not tracked" state), no crop-tolerance band, and the trafficability reason only appears once the field is blocked; pond depth is not even an input to isTrafficable, so the reason can say trafficable beside visible water (FLO-06) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Prolonged rain visibly pauses a work order, and drainage visibly reopens the field | gap holds | gap: no order-pause or field-reopen sequence is shown - the Field desk only reports the current ponding state and no reopen estimate is published; tile capacity is applied on every quarter-day tick at the full daily rate, up to 4x design drainage (FLO-01), and a blown-out tile can still reopen wet ground (FLO-03) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A flood incident exposes response options with their effects and costs | gap holds | gap: the incident lives on the Security desk as an id with a severity and a loss per day - no field or water surface shows it, and its playbook actions never expose their effects on ponding, crop and cost; the pump action is priced 3,000c but changes no state (FLO-04), and the calibrated major-flood band is not wired to natural floods (FLO-02) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Replant and write-off are compared with cost, window and expected stand before… | gap holds | gap: there is no replant or write-off dialog, so the two paths are never compared with cost, window or expected stand; the only dedicated replant symbol, applyReplantFieldCompletion, has no production caller (FLO-05) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Any pond or reopen value the engine does not publish shows an honest unavailable state | gap holds | gap: no reopen estimate exists at all, so the "reopen estimate unavailable" state the prompt requires cannot be shown; the pond-depth heuristic keeps at least 0.375 of the potential water even with a perfect tile (stage 2), so the model never fully clears a pond [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears on the Water tab or decision dialog; field,… | gap holds | gap: the Field desk lists the field as the raw engine id F-001, and there is no Water tab or decision dialog naming a machine and operator [assertion: Error: the tool name "get_grid_status" must not appear] |
+| Pond depth is mm, costs are in the farm's currency, and the reopen day is marked "est."… | gap holds | gap: no reopen day is shown at all, so it carries neither "est." nor "unavailable", and no pond-related cost is shown in currency; tileReopensField and wetSpotPondingDays exist as engine helpers but nothing projects them [assertion: Error: expect(locator).toBeVisible() failed] |
+| The replant vs write-off dialog shows both paths' cost, window and expected stand… | gap holds | gap: no replant vs write-off dialog and no receipt - neither path shows cost, window or expected stand; replant, terminate and the incident playbook are three separate actions with no consolidated decision readout (FLO-05) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled Replant explains itself, and Escape closes the dialog back to the pond card | gap holds | gap: there is no Replant control to disable with a reason and no pond card to return focus to; without a published reopen estimate the dialog cannot say "still ponded - reopen est. N days" [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: rain pauses an order, a drainage task reopens the field,… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-014/environmental-prompts-06-f-e9c85-p-keeps-the-write-off-loss-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-014/environmental-prompts-06-f-e9c85-p-keeps-the-write-off-loss-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A test names the behaviour: rain pauses an order, a drainage task reopens the field,…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+
+
+
+### Notes
+
+- This chunk ran before the `advanceDay` helper fix, so the click timed out on `/Next day/` while the Sleep dialog already says `Next morning`; requeue this spec to get real evidence.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Pond depth, tile capacity and trafficability per field, with the reason a field is blocked.

@@ -554,9 +554,9 @@ Covers [[src/_astro/tests/program-plan.test.ts]] with 25 tests.
 
 ## provider-field
 
-Verifies provider field: offers only live providers and links to settings; marks an unconfigured provider as unavailable.
+Verifies provider field: offers only live providers and links to settings; marks an unconfigured provider as unavailable; points Ollama at its address instead of API keys.
 
-Covers [[src/_astro/tests/provider-field.test.tsx]] with 2 tests.
+Covers [[src/_astro/tests/provider-field.test.tsx]] with 3 tests.
 
 ## recommendation
 
@@ -623,6 +623,12 @@ Covers [[src/_astro/tests/security-desk.test.ts]] with 13 tests.
 Verifies sensor rows: keeps sensor, station and probe records only; never invents a missing value; dates a last read from the published year and day.
 
 Covers [[src/_astro/tests/sensor-plan.test.ts]] with 18 tests.
+
+## settings-screen
+
+Verifies the settings cards: provider key status and actions, plus the Ollama address, source, test and reset controls.
+
+Covers [[src/_astro/tests/settings-screen.test.tsx]] with 4 tests.
 
 ## settlement-plan
 

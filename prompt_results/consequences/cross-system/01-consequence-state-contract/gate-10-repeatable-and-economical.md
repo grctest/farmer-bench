@@ -1,27 +1,12 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 - Repeatable and economical
 
-A second cycle or 730-day run terminates without harness faults; support cost is separate from viability.
+**Verdict: PASS (source-derived)**
 
-## Trace tuple
+- Evidence class: source-verified structure; runtime not re-probed.
+- Determinism: seed-addressed draws through `src/farmbench/core/rng.ts#uniform` keyed by `(seed, stream, day, phase, index)`; canonical hashing via `src/farmbench/core/canonical.ts#canonicalHash`.
+- System set is fixed and order-asserted: `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#assertSameSystemSet`.
+- Long horizon: `src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR` = 1,460; the 730-day wheat baseline is committed at `docs/reference/consequence-wheat-730d-baseline.json` with a replay test (committed-artifact, `lat.md/finance.md`).
+- Guard paths fail safely: provider errors end the day rather than throw (`src/farmbench/providers/session.ts#runProviderDay`); domain refusals are registered codes (`src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES`).
+- Technical support vs economics: support is the harness/determinism result (sound); economics is the NAV outcome (partially sound, see gate 9).
 
-- **Public tool/action and schema**: the full tool surface of a replay.
-- **Registration / availability**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler / engine mutation**: deterministic systems only.
-- **Scheduler/Night caller**: [[src/farmbench/engine/tick.ts#runTick]] with the exact expected set ([[src/farmbench/engine/tick.ts#assertSameSystemSet]]).
-- **Persisted state**: canonical state hashed by [[src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl]].
-- **Observation/alert**: n/a.
-- **Recovery action**: n/a.
-- **Buyer/disposal gate**: n/a.
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#scoreFarmRun]].
-- **Exact source symbols**: `runTick` (`tick.ts:87`), `assertSameSystemSet` (`tick.ts:127`), `CANONICAL_SYSTEM_ORDER` (`tick.ts:33`).
-- **Evidence class**: source-verified; the 730-day replay itself is **not re-probed**.
-
-## Assessment
-
-Determinism is structural: one canonical sixteen-slot order, duplicate/out-of-order systems rejected, and an expected-set check that throws on subsets or extras. Randomized draws are seeded through the run seed, and persisted stamps use absolute ordinals, so a second cycle reads the same state. Invariants run after every validated tick, so a harness fault surfaces as a typed error instead of silent corruption.
-
-Support cost (technical support) and economic viability are separate: `scoreFarmRun`/`bankruptcyReason` consume the same NAV fold, while a run may terminate technically clean yet economically insolvent.
-
-The only exactly-once weakness found is the bounded care ring (F2), which does not affect termination but can double-credit a repeated care task.
-
-**Result: PASS with F2 caveat.**
+No second-cycle harness fault was found in source; this is not a runtime claim.

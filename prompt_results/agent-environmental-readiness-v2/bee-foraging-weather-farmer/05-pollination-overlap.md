@@ -1,40 +1,19 @@
 # Stage 5 - Pollination overlap
 
-`pollinationForageWeather` - does bad forage weather reduce pollination
-efficacy on active contracts?
+## What works (source-verified)
 
-## What works
+- `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor` is the shared pollination path: it sanitises non-finite weather inputs, derives forage weather with `forageWeatherFactor` and crop benefit with `pollinationFactor`, and both the flowering-stage tick and harvest completion call it, so a placed hive yields identical service at either gate.
+- `effectiveHives` and `requiredHivesPerAcre` bound the service, and pollination contracts reserve colonies (`requireStandPlan`, `activePollinationContractColonyIds`).
 
-- The live path is real: `canonicalPollinationFactor`
-  (`agronomy-field-weather.ts:8-28`) calls `forageWeatherFactor` then
-  `pollinationFactor`, and it is shared by the flowering-stage tick and harvest
-  completion (`lat.md/weather.md#Field weather`), so hives produce a realized
-  pollination factor that reaches yield settlement.
-- `pollinationFactor` (`bees.ts:700-729`) combines hive coverage and forage
-  weather with crop sensitivity, and pollination contracts reserve colonies
-  (`activePollinationContractColonyIds`, `isColonyReservedForPollination`).
+## Gaps for an agent
 
-## What is broken or missing
+- **`pollinationForWeather` (agronomy) is a dead helper**: no production caller (grep-verified) - the live path is `canonicalPollinationFactor`. It is still published as an authority, which can mislead an agent reading the docs (Medium - the prompt's caveat).
+- Contract efficacy is not reported per colony-day, so the agent cannot see which day's weather cost the contract (Low).
 
-1. **`pollinationForageWeather` is a dead helper.** `agronomy.ts:424` (via
-   `resolvePollinationForageWeather` at `381`) has no production caller - only
-   tests import it. The live path is `canonicalPollinationFactor`, so the
-   published surface advertises a weather-to-pollination path that is not
-   wired. Severity: Low (F32-05).
-2. **Harvest pollination reads non-regime, non-field weather.**
-   `crop-completion-harvest.ts:1189` calls raw
-   `dailyWeather(seed ?? 'farmbench', completedClock.day)` and feeds it to
-   `canonicalPollinationFactor` (`1195-1213`), while the apiary system uses
-   `weatherForRunDay` with the climate regime and agronomy uses field weather.
-   Under drought/heat/wet regimes the same hive gets different forage weather at
-   harvest than during the season. Severity: Medium (F32-03).
-3. **Two weather models** (stage 3) mean a contract can pay near-full
-   pollination on a day the apiary records no flight.
+## Fix
 
-## Fixes
+Delete `pollinationForageWeather` or make it delegate to `canonicalPollinationFactor`, and stop referencing it as the authority.
 
-- Delete both helpers, or route `canonicalPollinationFactor` through
-  `resolvePollinationForageWeather` so the published helper is the authority.
-- At the harvest call site use `weatherForRunDay` with `state.climate` and the
-  year index, or the field's settled local weather.
-- Unify the flightability model.
+## Verdict
+
+**Functional** on the live path.

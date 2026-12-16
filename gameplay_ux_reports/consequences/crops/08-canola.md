@@ -6,6 +6,31 @@
 
 Partially supported - canola's 5.5 lb/ac seed rate appears on the crop card, crust loss is a field chip and a stand-card row, the pollination chip and bin-heating flags exist, and the rotation hint already says an oilseed after soybeans "fixes no nitrogen of its own"; but the 0.65 expected stand is never stated as normal, the no-legume-credit lesson is conditional and buried, the hive bloom deadline is missing, pod shatter is computed but unread, the small-seed self-heating page is thin, and the Jul 25-Aug 15 harvest window is unread.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/08-canola.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 239 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The 5.5 lb/ac seed rate and 0.65 expected stand are shown, not replaced by row-crop… | gap holds | gap: the engine applies the 0.65 final stand at planting and publishes it as the replant target, but it is not projected to the card, so the card cannot say it is normal for canola [assertion: Error: expect(locator).toBeVisible() failed] |
+| A legume predecessor grants no N credit or rotation bonus, and the card says so | gap holds | gap: the engine excludes both the legume N credit and the +2% rotation bonus for canola, but the lesson is conditional on the previous crop being soybean and buried in one sentence; the credit block shows a silent legume 0 instead of "no legume credit - canola is not a legume" [assertion: Error: expect(locator).toBeVisible() failed] |
+| Hives show a boost and a bloom deadline | gap holds | gap: K5 - the hive surface is a pollination chip only: no hive count, boost or bloom deadline is shown on the crop page, and pollination settles only as a price factor absent from the harvest report [assertion: Error: expect(locator).toBeVisible() failed] |
+| Crusting and pod shatter are visible before they become a sale discount | gap holds | gap: K3 - pod shatter is computed as a harvest limiter but never read, and the generic and canola-specific shatter curves compose without a pinned product; crust has no resolving action or recovery band on the row. [assertion: Error: expect(locator).toBeVisible() failed] |
+| A damp lot shows self-heating risk before the sale | gap holds | gap: K2 - the bin strip shows moisture, holding and heat flags, but not the oilseed 8-10% safe band or the rapid self-heating note before the sale; storage risk thresholds ignore the catalog band [assertion: Error: expect(locator).toBeVisible() failed] |
+| The seed field is bounded to stock, defaults to 5.5 lb/ac and labels pounds, not an… | gap holds | gap: the seed field is a generic bounded input: no stock bound, no 5.5 lb/ac default and no pound unit on the field. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The rotation row states "no legume credit" with its reason in text, never a silent zero | gap holds | gap: the engine never mints a legume credit for canola, but the rotation timeline says the credit ledger is not published; there is no explicit "no legume credit" row with the reason canola is not a legume [assertion: Error: expect(locator).toBeVisible() failed] |
+| The crust-break receipt shows the recovered stand before the next action | gap holds | gap: Gate 6 (Functional) gives crust/replant an alert with a deadline and an enabling tool, but the crust row is read-only - the roll pass exists in the catalog but is not linked, and no receipt reports a recovered stand [assertion: Error: expect(locator).toBeVisible() failed] |
+| Shatter and self-heating estimates are labelled as estimates and replaced by settled… | gap holds | gap: K2/K3 - no shatter or self-heating estimate is surfaced, let alone labelled, and no settled discount replaces it on a ticket. [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the crust card and sale dialog do not overflow and axe reports no serious or… | gap holds | gap: there is no crust card and no canola sale dialog on the Crops desk to open. [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline: field id, stand stage and GDD, seed rate debited, the previous crop's legume status, hive arrangement, soil crust and compaction, weed seedbank, N sufficiency and opening NAV.

@@ -1,25 +1,17 @@
-# Stage 2 - Posting commit
+# Stage 2 — Posting commit
 
-Trace `persistLedgerAndEvents`; does it append rows in a way that fixes their content at commit?
+Question: trace `persistLedgerAndEvents`; does it append rows in a way that fixes their content at commit?
 
 ## What works
 
-`persistLedgerAndEvents` (`src/farmbench/persistence/snapshot-storage.ts:142-230`):
+- `src/farmbench/persistence/snapshot-storage.ts#persistLedgerAndEvents` inserts each posting with `ON CONFLICT (run_id, posting_id) DO NOTHING`; when the insert changes nothing it reads the existing row and throws `ledger posting <id> changed after commit` if either the canonical payload or the stored row hash differs (source-verified, lines 141–225).
+- The payload is `canonicalStringify(posting)` and the row hash is `sha256HexUtf8(payload)` - the content is fixed by commit.
+- Append watermarks (`readWatermarks`/`writeWatermarks`) make the write incremental; a rollback below the watermark triggers a rescan from zero, and the equality guard keeps re-persistence idempotent (lines 155–170, 218–225).
 
-1. reads the per-run watermarks from `run_meta` and rescans from zero when a rollback shrank the arrays (`:147-160`);
-2. inserts each new posting with `INSERT ... ON CONFLICT (run_id, posting_id) DO NOTHING` (`:164-168`);
-3. on a conflict (`result.changes === 0`), reads the stored row and throws if either the payload JSON or the stored `row_hash` differs from what is being written (`:190-201`);
-4. repeats the same for events (`:203-220`);
-5. advances the watermarks only after every row is reconciled (`:222-229`).
+## What is broken or missing
 
-Because the insert never updates, a committed row's content can only change by an out-of-band SQL write - and the next persistence attempt would detect it. The whole thing runs inside the store transaction (`run-store.ts:1192-1202`), so a detected change rolls back the commit.
+- The guard throws a plain `Error`, not a typed `PersistedDataError` with a stable code (F1).
 
-In-memory ledger writes are append-only: `postLedgerEntry` appends a posting and updates account totals (`ledger.ts:147-257`). The only in-place posting edits (`crop-plan.ts#withPostingFieldId:33-49`, `agronomy.ts#withWeedOrderTags:753-769`) annotate postings appended in the same call, using a length captured immediately before the post - they never rewrite a previously committed posting.
+## Evidence
 
-## What is missing
-
-- `P-01` (Low): the post-commit detection throws a plain `Error` (`snapshot-storage.ts:199,218`), not a typed `HarnessError`/`PersistedDataError`, and the message omits the run id. `lat.md/error-model.md` expects harness faults to be typed records.
-
-## Verdict
-
-Functional: committed content is fixed at commit and a differing rewrite is rejected.
+- Source-verified: `snapshot-storage.ts` lines 128–300.

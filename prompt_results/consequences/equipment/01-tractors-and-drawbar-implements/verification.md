@@ -1,56 +1,48 @@
-# Verification
+# Verification - tractors and drawbar implements
 
-## Method
+## Source-derived checks (performed)
 
-Source-only audit. Every check below was performed by reading current
-`src/farmbench/**`, `src/farmbench/catalog/data/equipment.json` and `lat.md/`.
-No app, dispatcher probe, test, lint, typecheck, `lat check` chain or live model
-provider was run (batch RULES). Runtime behavior is **not re-probed**.
+- `equipment.json`: six scoped ids exist with the hp/tank/width values quoted in
+  the README; `starting_fleet` contains the four opening units and not the
+  300 hp tractor or subsoiler.
+- `scenario.ts#buildStartingState` (lines ~587-640): opening machines stamp
+  `winterExposureEligible: true`, `fuelGrade: 'summer'`, `fuelTankL` from the
+  catalog capacity, and an invariant asserts `resaleValueCents` never exceeds
+  the condition-adjusted catalog anchor.
+- `scheduler/machine-capability.ts#machineCapabilityVerdict`: refuses
+  out-of-service, expired-lease, laid-up, grounded, undelivered, overdue-service
+  and cold-start/fuel-empty units; requires a mounted implement for till/roll/
+  weed; rejects an underpowered power unit for a bound implement
+  (`IMPLEMENT_INCOMPATIBLE`); requires the attachment itself to be serviceable.
+- `machinery-system.ts`: paired-unit pause, frozen-ground pause, structural
+  break curve, fire ignition and once-keyed loss, calibration consequences,
+  service pass, lay-up, cold exposure, lease repossession, spill settlement,
+  yard-tank leak, odometer.
+- `machinery.ts`: wear cap, breakdown caps, repair quote record, idempotent
+  repair, sale quote, auction settlement.
 
-## Source-derived checks
+## Positive/negative scenarios (source-derived expectations)
 
-| # | Check | Result | Evidence |
-|---|---|---|---|
-| V1 | Six assets exist in the catalog and opening state | Pass | `equipment.json` machine rows; `starting_fleet` |
-| V2 | `MachineState.machineId`/`equipmentId` equal catalog ids for opening fleet | Pass | [[src/farmbench/engine/scenario.ts#buildStartingState]] |
-| V3 | Purchased units get generated ids, not caller ids | Pass | `buy_machine`/`lease_machine` use `nextMachineId` |
-| V4 | Wrong implement refused (`IMPLEMENT_INCOMPATIBLE`) | Pass | [[src/farmbench/engine/machinery.ts#checkMachineConfigure]], [[src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict]] |
-| V5 | Underpowered tractor refused | Pass | same; required_power_hp versus bound power_hp |
-| V6 | Breakdown pauses the same order for power unit **and** implement | Pass | `broken` set + `workingMachineId` in machinery-system |
-| V7 | Wear grows with hours and weather clamps | Pass | [[src/farmbench/engine/machinery.ts#applyMachineWear]] |
-| V8 | Breakdown hazard bounded | Pass | [[src/farmbench/engine/machinery.ts#breakdownHazard]], [[src/farmbench/engine/machinery.ts#machineBreakdownProbability]] |
-| V9 | Till completion writes compaction, deep compaction, rooting depth, residue, seedbed, tillage stamps | Pass | [[src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion]] |
-| V10 | Repair posts once and resumes only persisted order ids | Pass | [[src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries]], [[src/farmbench/engine/machinery.ts#pausedWorkOrderIdsForMachine]] |
-| V11 | Sale/auction consume condition/hours/age, not caller price | Pass | [[src/farmbench/engine/machinery.ts#machineSaleQuoteCents]], [[src/farmbench/engine/machinery.ts#auctionRealisedGrossCents]] |
-| V12 | Lien blocks sale | Pass | [[src/farmbench/engine/lender.ts#lienSaleGuard]] |
-| V13 | Fire path is wired: ignition → damage → once-keyed loss → cleanup | Pass | [[src/farmbench/engine/machinery-system.ts#createMachinerySystem]], [[src/farmbench/engine/emergency-response.ts#settleMachineFireCleanup]] |
-| V14 | Spill seam has a writer | **Fail** | no caller of [[src/farmbench/engine/machinery.ts#recordMachineSpill]] |
-| V15 | `clean_implement` is registered | **Fail** | [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]] omits it |
-| V16 | Fuel contamination stamp is written | **Fail** | no caller of [[src/farmbench/engine/machinery.ts#stampMachineFuelQuality]] |
-| V17 | Service is bounded and does not bypass downtime | **Fail** | `runScheduledMaintenance` full-heals and clears `outOfService` |
-| V18 | Automatic lay-up is once-per-year and cash-gated | **Fail** | `applyMachineLayUp`; no cash check, re-charge after draw-out |
-| V19 | Deep till requires a subsoiler | **Fail** | `createOperationWorkOrder` checks only global bounds |
+- N: bind chisel plow (150 hp) to utility tractor (75 hp) -> expect
+  `IMPLEMENT_INCOMPATIBLE`; P: bind to 150 hp tractor -> activation allowed.
+- N: skip cultivator-depth calibration -> `CULTIVATOR_DEPTH_UNCALIBRATED` and
+  +3% draft fuel on till; P: calibrate -> notice stops.
+- N: break implement mid-order -> order paused, notice; P: repair -> resumed ids.
+- N: freeze night without lay-up -> condition loss; P: lay up -> no loss.
 
-## Replay / year-boundary assertions (source-derived, not executed)
+## Replay / year-boundary assertions
 
-- Condition, engine hours, odometer, calibration ordinals and lay-up year stamps
-  are ordinary persisted fields; no year-rollover reset was found.
-- Deep compaction carries `0.9^years` by absolute ordinals
-  ([[src/farmbench/engine/soil-grading.ts#deepCompactionCarryover]]).
-- A prior-year lay-up does not create a next-year slot
-  ([[src/farmbench/engine/machinery.ts#machineLaidUpForYear]]).
-- Repair, fire, cleanup, leak and upkeep postings all check a persisted once-key
-  or marker before writing.
-- The automatic lay-up has no once-key, so the year-boundary "no phantom slot"
-  rule holds for the *gate* but not for the *charge*.
+- No day-365 reset of condition, engine hours, odometer, calibration ordinals,
+  service clocks, compaction, deep compaction, rooting depth, residue or
+  seedbank (no reset writer found).
+- `deepCompactionCarryover` is advisory (0.9/year, clamped); the persisted value
+  itself is retained unchanged across the boundary.
+- F-01-01 shows the lay-up cover extends past the boundary while capacity does
+  not - the one year-boundary inconsistency found.
 
-## Authorized probe evidence
+## Explicit non-re-probed statement
 
-None. No probe was authorized in this batch.
-
-## Explicit non-re-probed statements
-
-- Seeded breakdown/fire frequencies at seeds 1, 2, 3.
-- 365-day and 730-day outcomes, cash paths and terminal states.
-- Buyer behavior and auction draws.
-- Human/agent observability of notices in a live run.
+Runtime was **not** re-probed. No fixed-seed dispatcher probe was authorized;
+no tests, lint, typecheck, `lat check`, full check chain or live provider was
+run. Every verdict is source-verified only; success of a dispatcher path is not
+claimed.

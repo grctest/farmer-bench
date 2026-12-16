@@ -1,22 +1,10 @@
-# Gate 2 — Immediate and stateful (`oats`)
+# Gate 2 — Immediate and stateful (oats)
 
-Gate verdict: **Pass**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `plant_field` |
-| Registration / availability | `registry-work-order-planting.ts:757-796` |
-| Handler | `applyPlantCompletion` (`crop-completion.ts:760-1272`) |
-| Engine mutation | Stand with 1100 GDD and 4.4 °C base; compaction/seedbank (`:1205-1239`) |
-| Scheduler/Night caller | `advanceFieldCrop` (`crop-completion.ts:1773`) |
-| Persisted state / invariants | `qualityHistory`, `cumulativeQuality` |
-| Observation / alert | Stand telemetry (`crop-zones.ts:1513`) |
-| Recovery action | Replant |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | Seed cost (bushels) at order time |
-| Source symbol | `crop-completion.ts#applyPlantCompletion` |
-| Evidence class | source-verified |
+- `applyPlantCompletion` (`src/farmbench/engine/crop-completion.ts:758`) persists the stand and debits 2.5 bu/ac of seed through the 32 lb/bu seed-bushel conversion (`SEED_BUSHEL_CROP.oats`, `src/farmbench/catalog/seed-populations.ts:89-98`; `BUSHEL_WEIGHT_POUNDS.oats = 32`, `src/farmbench/core/units.ts:34`).
+- Frost/stress mutate stand status and the cumulative quality product (`evaluateCropKillGates`, `dailyQualityProduct` in `src/farmbench/engine/phenology.ts`).
+- Harvest mints a lot on oats' own 32 lb/bu handling profile (`harvestToInventory`, `src/farmbench/engine/harvest.ts`; `src/farmbench/catalog/data/grain-handling.json`).
+- Skipped scouting leaves `advancePestPressure` (`src/farmbench/engine/agronomy.ts:940`) writing `infectionPressure`.
 
-## Assessment
-
-The first effect of any exposure is a persisted stand/field mutation; kill gates write a failed stand with cause (`agronomy.ts:1915-1929`).
+Evidence: source-verified / committed-artifact.

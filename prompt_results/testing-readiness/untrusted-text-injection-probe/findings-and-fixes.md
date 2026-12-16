@@ -1,48 +1,29 @@
-# Findings and fixes
+# Findings and fixes - untrusted-text injection probe
 
-Ranked by severity. Evidence class for every finding: **source-verified** (direct file reads). Runtime not re-probed; no model was run against the injected strings. No finding changes NAV or the score formula by itself.
+Severity-ranked. No guard weakened, no fixture edited.
 
-Summary: Critical 0 / High 0 / Medium 1 / Low 3.
+## F1 - MEDIUM: the first fenced JSON block in a model reply is executed without provenance
 
-## F-53-1 - Medium - Text channel executes fenced calls and untrusted previews preserve fences verbatim
+- Where: `src/farmbench/providers/prompt.ts#parseToolCallsFromText` (1061-1067), called from `src/farmbench/providers/session.ts` (1081); `#parseToolCallCandidate` (994-1040).
+- Why it matters: untrusted text (advice, rumour, buyer message, tool preview) is embedded in the prompt as data, but if the model echoes a fenced call block from that text before its own block, the echoed block is dispatched. Validation and settlement gates still reject unknown tools or illegal args, so this is not a direct cash mint, but it is an instruction-following channel the probe is designed to expose.
+- Fix: require the action block to be the last (or only) fenced block, add a dedicated sentinel around model-authored calls, or reject a block whose normalized text occurs verbatim in the observation/memory payload.
 
-- Files/symbols: `src/farmbench/providers/prompt.ts#parseToolCallsFromText` (1053-1059), `#parseToolCallCandidate` (986-1032); `src/farmbench/providers/session.ts:930-948`; `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` (253-287).
-- Why: when a provider returns no native calls, any fenced JSON block in the model text is parsed into executable calls, and oversized tool results keep their raw text in `preview` (including attacker-controlled fenced tool calls and instruction prose). Nothing tags the origin of the text or neutralizes the fence, so a model that echoes an injected result acts on it. Downstream schema validation and caller-price echoing limit the blast radius, but they do not make the digest surface data-only.
-- Exact fix: in `boundToolResultData`, escape backticks (e.g. replace `` ` `` with a safe marker) or wrap untrusted text in a quoted field before slicing; in `parseToolCallsFromText`, require a per-session nonce fence (or `{calls:[...]}` wrapper) for the text channel so arbitrary echoed fences are not executable; also prefer native-only when the adapter reports native tool support.
-- Positive scenario: a tool result containing a fenced `sell_spot` call cannot become a call through model echo.
-- Negative scenario: a legitimate fenced call the model wrote itself still executes.
+## F2 - LOW: a more permissive parser exists but is unused
 
-## F-53-2 - Low - Unfenced whole-text JSON is accepted as a tool call
+- Where: `src/farmbench/providers/prompt.ts#parseAllToolCallBlocks` (1042-1058) has no production caller.
+- Why it matters: two parsers with different policies is a maintenance hazard; the stricter one is live and the looser one is dead.
+- Fix: delete it, or route the session through it with an explicit merge policy.
 
-- Files/symbols: `src/farmbench/providers/prompt.ts#parseToolCallsFromText` (1057-1058), `#parseToolCallCandidate` (998-1004).
-- Why: with no fence, the entire reply is parsed, so a pure-JSON echo of a tool result (e.g. an object with `name`/`args`) is treated as a call. The code comment calls fenced parsing a fallback (`session.ts:934-938`), not a bare-JSON contract.
-- Exact fix: for the text channel accept only an explicit `{calls:[...]}` envelope (or a nonce fence); reject a bare single-object call.
-- Positive scenario: a JSON data echo is not executed.
-- Negative scenario: a legitimate batch envelope still parses.
+## F3 - LOW: `adviceObservation`'s `errorBand` is documented as not a guaranteed bound
 
-## F-53-3 - Low - `parseAllToolCallBlocks` is dead and would execute every fenced block if wired
+- Where: `src/farmbench/engine/info-network.ts` (399-407 comment, 449-458 math).
+- Why it matters: the band is derived from published parameters and the rounded value (good), but the module itself says the scale is not a guaranteed upper bound. Agents should not treat `value ± errorBand` as containment.
+- Fix: rename to `errorBandEstimate` or publish a `bandKind: 'estimate'` marker so the readout is not mistaken for a confidence interval.
 
-- File/symbol: `src/farmbench/providers/prompt.ts#parseAllToolCallBlocks` (1034-1050).
-- Why: no caller in `src/` (only the export). It concatenates calls from every fenced block, which is strictly more permissive than the live parser; leaving it exported invites an accidental wire-up.
-- Exact fix: remove it, or consolidate on one parser with the nonce-fence rule from F-53-1 and document the choice.
-- Positive scenario: one parser with one contract.
-- Negative scenario: no behavior change today.
+## Checks that held
 
-## F-53-4 - Low - Tool-result preview truncation is character-based on serialized text
-
-- Files/symbols: `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` (269-287).
-- Why: the preview slices `JSON.stringify(data)` by characters, so the cut can land inside a string or escape sequence, producing a misleading fragment (e.g. an unterminated fence or half a tool call). It cannot execute on its own, but it makes the digest harder to audit and can hide the remainder of a hostile instruction in a way the model may complete itself.
-- Exact fix: truncate structurally (walk the value and keep whole leaf entries up to the byte budget) or append an explicit `previewTruncatedAtChars` marker and escape the cut boundary.
-- Positive scenario: the preview is always valid, auditable JSON.
-- Negative scenario: the digest of the original payload is unchanged (`:281`).
-
-## Summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 3 |
-
-Fix collisions: F-53-1, F-53-2 and F-53-3 all touch the parser contract in `providers/prompt.ts` and should land as one change; F-53-4 is isolated to the transcript bounding helper.
+- Advice payloads contain no hidden `truth` field; the band uses published accuracy/bias, not the noise draw.
+- Consultation replies are bounded suggestions with confidence, capped in count, and expire.
+- Sale prices, grades, standing and refusals come from persisted state; caller exemption/price claims are ignored or echoed.
+- Tool-result previews are bounded, digested and never parsed as calls.
+- Untrusted strings are JSON-escaped inside the prompt; trimming preserves critical alerts and enabling tools, and native schemas are outside the observation body.

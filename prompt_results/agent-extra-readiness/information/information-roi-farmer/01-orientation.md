@@ -1,38 +1,17 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Verdict: **works**. Purchasable information tools, their costs and enabling actions are visible before spending.
-
-## What the stage promises
-
-The status view surfaces purchasable info tools, their costs and enabling
-actions before any spend.
-
-## What the code does
-
-- `get_value_of_information`
-  (`src/farmbench/tools/registry/info-value.ts#infoValueToolEntries`, 95-214)
-  returns a `pricing` block that lists, with `enablingTool`:
-  - sensors with catalog cost and install hours (`buy_sensor`, 170-180);
-  - subscriptions with cost, hours and duration (`subscribe`, 181-191);
-  - per-field scouting cost and hours (`scout_field_visit`, 192-206);
-  - existing trials with cost and hours (`run_strip_trial`, 207-213);
-  - `forecast: { enablingTool: 'submit_forecast' }` (212).
-- The info slice in `buildObservation` publishes subscriptions and the advice
-  enabling tool (`src/farmbench/engine/observe.ts:3430-3525`), and
-  `get_info_network` adds the sensor/subscription/event catalog
-  (`src/farmbench/tools/registry/info-economy.ts:130-180`).
+Question: does the agent's status view surface purchasable info tools, their costs and their enabling actions before any spend?
 
 ## What works
 
-- Costs are catalog-derived, not caller-supplied, and the enabling tool is named
-  per line.
-- The agent can price a purchase before making it.
+- `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries` publishes pricing for sensors (`SENSOR_CATALOG` cost + owner hours, `enablingTool: 'buy_sensor'`), subscriptions (`SUBSCRIPTION_CATALOG`, `enablingTool: 'subscribe'`), scouting (per-field cost/hours, `enablingTool: 'scout_field_visit'`), trials (`run_strip_trial`) and forecasts (`submit_forecast`) (source-verified, lines ~190–210).
+- `src/farmbench/engine/observe.ts#buildObservation` publishes available subscriptions with costs and enabling tools, and the info view lists advice-source terms.
+- `src/farmbench/tools/registry/info-economy.ts#informationNetworkSnapshot` lists owned/active records.
 
-## What is missing
+## What is broken or missing
 
-- The readout prices only *existing* trials for `run_strip_trial`; it does not
-  quote the design cost (replicates/years) before a trial exists (IR-04).
-- It does not show that a free scouting walk exists beside the paid visit
-  (IR-01).
+- Sensor catalogue prices are not in the main observation (only the status tool); minor discovery gap.
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `info-value.ts`; `observe.ts` info view.

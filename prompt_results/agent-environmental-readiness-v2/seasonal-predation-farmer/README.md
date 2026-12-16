@@ -1,37 +1,36 @@
-# Seasonal predation and disease - agentic readiness audit
+# Seasonal-predation farmer - environmental readiness audit
 
-Lens: can an AI agent run a 365-day season through the public tool surface
-while predator activity peaks on seeded seasonal bands and introductions drive
-disease - reading the calendar, guarding against fox raids and wildlife, keeping
-barn hygiene and night shelter - and does the year reward that guarding?
+Lens: predator activity peaks on seeded seasonal bands and introductions drive
+disease, so nightly losses vary with the calendar. Fixed seed, 365 days, public
+tools.
 
-Fresh source-only audit. No runtime probe, dispatcher probe or live model
-provider was run (RULES.md), so runtime behavior is **not re-probed**. The
-earlier run in this folder was re-read and replaced; every carried finding was
-re-checked against the current tree.
+Evidence labels: **source-verified**, **committed-artifact**,
+**runtime-probed**, **historical**. No full-season run or provider was executed.
 
 ## Documents
 
-| Doc | Stage | Main sources |
-|---|---|---|
-| [01-orientation.md](01-orientation.md) | Calendar/season, predator band, exposure, housing/hygiene status | `observe-views.ts#projectHerdBlocks`, `foundation.ts#herdStatus` |
-| [02-seasonal-risk.md](02-seasonal-risk.md) | `predationRisk`, `PREDATOR_PROFILES`, seeded seasonal bands | `predation.ts:39-118, 366-457` |
-| [03-introductions.md](03-introductions.md) | `predationIntroductionMultiplier`, disease, fox_raid/wildlife flags | `predation.ts:1056+`, `livestock-tick.ts:1110-1140`, `livestock.ts:377-390` |
-| [04-housing-hygiene.md](04-housing-hygiene.md) | `checkBarnHygiene`, night shelter, guarding mutations | `predation.ts:789-824`, `livestock-husbandry.ts` |
-| [05-nightly-losses.md](05-nightly-losses.md) | Predation plus disease mortality by calendar day | `predation.ts#advancePredationNight`, `livestock-tick.ts` |
-| [06-observation.md](06-observation.md) | Do bands, introductions and hygiene alerts precede losses? | `observe-views.ts`, `observe-alerts.ts` |
-| [07-profit.md](07-profit.md) | Is the loop rewarded or cosmetic over a year? | `runner/lifecycle-drivers-environmental.ts` |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and exact fixes | all of the above |
-| [verification.md](verification.md) | Method, evidence classes, limits | - |
+| Stage | Document |
+|---|---|
+| 1 | [01-orientation.md](01-orientation.md) |
+| 2 | [02-seasonal-risk.md](02-seasonal-risk.md) |
+| 3 | [03-introductions.md](03-introductions.md) |
+| 4 | [04-housing-hygiene.md](04-housing-hygiene.md) |
+| 5 | [05-nightly-losses.md](05-nightly-losses.md) |
+| 6 | [06-observation.md](06-observation.md) |
+| 7 | [07-profit.md](07-profit.md) |
+| - | [findings-and-fixes.md](findings-and-fixes.md) |
 
 ## Verdict
 
-**Partially ready.** Seasonal predator bands are real (per-predator peak day and
-spread), the Night draw uses them, fox raid and wildlife event flags are wired,
-hygiene rounds mutate the predation seam, and kills append movement records.
-But a predation kill removes head without book value or a write-off, the risk
-readout is phase-dependent and disagrees with `get_herd_status`, hygiene credit
-for disease introduction is clamped at 1, and the retained-event cap silently
-disables Night predation forever once reached.
+Seasonal predator bands, fox raids, introduction multipliers, paid hygiene and
+nightly kill/injury settlement are real and wired. Two divergent risk
+projections coexist and realized loss is not structured in the observation. One
+High, two Medium, two Low.
 
-Counts: **1 High, 4 Medium, 3 Low** - see [findings-and-fixes.md](findings-and-fixes.md).
+## Key sources
+
+`src/farmbench/engine/predation.ts#PREDATOR_PROFILES`, `#predationRisk`,
+`#predationRiskBand`, `#predationRiskView`, `#predationIntroductionMultiplier`,
+`#checkBarnHygiene`; `src/farmbench/engine/livestock.ts` (fox_raid event, line
+385); `src/farmbench/engine/livestock-tick.ts` (lines 738-960, 1150-1155);
+`lat.md/community-welfare.md#Housing and pasture`.

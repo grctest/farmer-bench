@@ -1,63 +1,20 @@
-# Verification - ecosystem-credit-stacking-farmer
+# Verification - ecosystem-credit stacking farmer
 
-## Fixed setup
+## Checked this session (source-verified)
 
-Seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon
-365 days. **Runtime not re-probed** (no dispatcher probe authorized). No test suite or
-full check chain was run, per the batch rules.
+- `src/farmbench/engine/ecosystem-markets.ts:201-227` `ecosystemEvidenceValid` - log match without a year check.
+- `:230-241` `requiredActionsForPractice` - catalog miss falls back by keyword to `['plant']`.
+- `:474-520` `verifyEcosystemCreditsForYear` - stacking conflict and soil-test evidence branches.
+- `:560-640` verification decision - conflict rejection, already-verified reason.
+- `src/farmbench/catalog/ecosystem-markets.ts:20` `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`.
+- `src/farmbench/tools/registry/advanced-systems.ts:1995-2065` annual enrollment guards; `src/farmbench/tools/registry/programs.ts:1512-1575` season enrollment guards.
 
-## Verified (source-verified)
+## Not done
 
-- Three ecosystem programs load from the catalog with distinct practices
-  (`catalog/data/ecosystem-markets/programs.json`).
-- `ecosystemPracticeEligible` requires exact practice and eligible crop
-  (`ecosystem-markets.ts:107`).
-- Per-practice required actions are distinct and enforced
-  (`catalog/ecosystem-markets.ts`; `verification.ts:604`).
-- Live verify tool binds evidence to field and filed log rows
-  (`advanced-systems.ts:2095`, `ecosystem-markets.ts:201`).
-- Once-per-year verification and programme-priced payment with no caller price
-  (`ecosystem-markets.ts:422,762`; `advanced-systems.ts:2058-2068`).
-- Settlement once via note/settled dates (`advanced-systems.ts:2134`;
-  `ecosystem-markets.ts:685,700-735`).
-- Permanence clawback posts a real fine with standing hit
-  (`ecosystemPermanenceClawback`, `programs.ts:1691`), NAV counts verified unsettled
-  records (`ecosystemCreditsNavCents`).
-- Season enrollment enforces duplicate/stacking guards; annual enrollment does not
-  (EC-01).
-- Evidence rows are not year-bound (EC-02).
-- Stacking conflict is start-year-keyed (EC-03).
-- Cancel on a non-verified record is an OK no-op (EC-04).
-- F101-01 is resolved (distinct required actions).
+- No `bun test`, no full check, no live provider, no dispatcher probe (not authorized).
+- No credits-only 365-day run.
+- Payment and permanence stages were traced from lat.md owners and named symbols rather than full handler reads.
 
-## Not verified
+## Committed-artifact evidence
 
-- Any runtime outcome or profitability (not re-probed).
-- Whether credit stacking is profitable under a fixed seed.
-- Night auto-settlement and expiry in a live run.
-- Multi-year overlap behavior beyond the 365-day horizon.
-
-## Queries used
-
-- `grep` for `ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS`, `requiredActionsForPractice`,
-  `ecosystemPracticeEligible`, `ecosystemEvidenceValid`,
-  `verifyEcosystemCreditsForYear`, `ecosystemCreditPaymentCents`,
-  `ecosystemCreditsNavCents`, `ecosystemPermanenceClawback`,
-  `ecosystemStackingConflict`, `ecosystemEnrollmentDuplicate` and their callers.
-- `grep` for `name: 'enroll_ecosystem_market'|'enroll_ecosystem_market_season'|'verify_ecosystem_credits'|'settle_ecosystem_credits'|'cancel_ecosystem_enrollment'`.
-- Direct reads of `ecosystem-markets.ts` (eligibility, evidence, verification,
-  settlement, clawback, NAV), `catalog/ecosystem-markets.ts`, `verification.ts`
-  practice evidence, `advanced-systems.ts` enrollment/verify/settle, `programs.ts`
-  season enrollment/cancel.
-
-## Environment
-
-Workspace `/workspace/farmer-bench` was fully readable; no EIO was encountered.
-`lat search` returned no results in this environment, so direct reads and `grep` were
-used.
-
-## Evidence summary
-
-The credit enterprise is implemented with state-bound evidence, once-per-year payment,
-permanence clawback and NAV. The remaining defects are guard asymmetry between the two
-enrollment paths, non-year-bound evidence, and two latent multi-year/no-op issues.
+- `docs/reference/scripted-year-baseline.json` - mixed driver, unprofitable on all three seeds.

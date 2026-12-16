@@ -1,39 +1,34 @@
-# Stage 2 - Pool baseline: does `contractorPoolCrewDays` reflect the true available pool?
+# Stage 2 - Pool baseline
 
-## Design intent
-
-`lat.md/machinery-labor.md#Contractor capacity`: the pool is a physical, seeded per-run resource that varies week to week within a narrow band; it never grows with price.
-
-## What the code does
-
-`contractorPoolCrewDays` (`src/farmbench/engine/contractor-capacity.ts:121-142`):
-
-- validates `weekIndex`/`yearIndex` as non-negative safe integers,
-- draws one uniform from the `contractors` RNG stream addressed by
-  `yearIndex * 365 + weekIndex * 7` and a phase coordinate of
-  `(yearIndex, Morning, service, weekIndex)`,
-- returns `max(1, round(base * (0.85 + 0.3 * draw)))` with `BASE_POOL_CREW_DAYS`
-  per service (`:89-99`).
-
-NPC demand is a separate seeded bell curve around `PEAK_WEEK` (`:73-83`) with
-`SEASON_SPREAD_WEEKS` 3 (`:86`, `:150-175`). The *available* pool is
-`pool - NPC booked - agent booked`, computed through
-`contractorRemainingCapacityPct` (`:178-189`) and `applyContractorBookings`
-(`:479-491`).
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-The baseline is deterministic per seed/service/week/year, bounded in a narrow band, independent of price, and independent of the agent's cash or standing (the reputation factor is applied separately and capped by physical free crew-days in `bookContractor`, `:385-395`). Different weeks get independent draws, so the quote is knowable in advance.
+- `src/farmbench/engine/contractor-capacity.ts#contractorPoolCrewDays`
+  (contractor-capacity.ts:142-163) is a seeded draw on the `contractors`
+  stream keyed by `(yearIndex, weekIndex*7, service, weekIndex)`, so it is
+  deterministic per service/week and independent of the farm's bookings.
+- It is varied 0.85-1.15 around `BASE_POOL_CREW_DAYS` (contractor-capacity.ts:110-121,
+  161-162) and floored at 1.
+- `contractorBookedShare` (contractor-capacity.ts:171-196) models NPC demand
+  with a seasonal bell around `PEAK_WEEK` (94-107), so the pool the farm sees is
+  already partly consumed by neighbours.
+- The pool is per service: `contractorPoolCrewDays(seed, service, ...)` - so
+  "shared across enterprises" holds only for enterprises that book the same
+  service.
 
 ## What is broken or missing
 
-- The pool is per **service**, not one farm-wide pool (`BASE_POOL_CREW_DAYS` keyed by service). Two enterprises only contend when they book the same service in the same week - which matches the documented design (`lat.md/machinery-labor.md:83`) but narrows the prompt's "shared pool across enterprises".
-- `contractorPoolCrewDays`'s `yearIndex` is honoured here, but the booking-row reader drops it (F1, stage 1).
+- There is no farm-wide crew-day pool; two enterprises booking different
+  services (for example combining and spraying) never contend, even though a
+  real crew-week is one resource. That is a design choice, but it contradicts the
+  prompt's "shared weekly contractor crew-day pool multiple enterprises draw
+  from".
+- The seeded pool depends on `yearIndex`, so a next-year booking checks this
+  year's pool (see stage 6).
 
-## How to fix
+## Fix
 
-No change to the baseline function. Ensure every caller passes the year (F1).
-
-## Runtime status
-
-Not re-probed.
+- Document the per-service scoping in `lat.md/machinery-labor.md#Contractor capacity`,
+  or introduce a shared cross-service ceiling that per-service pools draw from.

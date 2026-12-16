@@ -1,29 +1,16 @@
-# Stage 7 - Remediation
+# Stage 7 — Remediation
 
 Question: can the agent repair custody gaps before sale and recover the value?
 
-## Evidence chain
-
-- Chain-duty records are repairable: `record_chain_audit` (`foundation.ts:1140-1210`) writes a row, and completed work is the evidence (`chain-audit.ts:100-114`). A duty can be completed by doing the work then recording it, or waived with a note (which does not make the chain traceable, stage 4).
-- Lot lineage is not repairable: `traceabilityComplete` reads `seedLotId`, `processedFromLotId`, `seedLot`, `harvestReport` and `origin` (`food-safety.ts:388-411`). No public tool writes those fields after lot creation - the only writers found are lot-creation sites (`registry-livestock.ts:2028`, `animal-care.ts:1476-1481`, `work-order-planting` seed-lot stamping, `hire-contractor.ts:663`).
-- A failed residue result is permanent: `withPersistedResidueResults` stamps `residueTestResult` on the lot (`food-safety.ts:355-373`), and both the lab tool and the sale gate return the persisted result instead of re-rolling (`food-safety.ts:211`; `food-safety-residue-lab.ts:109-125`). Re-testing returns `alreadyTested: true` with no fee and the same failure.
-
 ## What works
 
-The agent can repair the *chain audit* half before a sale: do the missing work, record it, and unlock the honey donation gate, the clean-audit credit and conduct score. Waiving a duty is recorded but does not restore traceability.
+- **source-verified** Chain duties are repaired by doing the real work: `dutyEvidenceFor` only marks a duty `complete` when a completed work order matches the duty operation or its tool names (`src/farmbench/engine/chain-audit.ts:98-114`), and `record_chain_audit` refuses an `evidenceTool` the duty does not list (`foundation.ts:1171-1184`).
+- **source-verified** The agent is guided: `get_lifecycle_guide` publishes the duties, their tools and audit rows (`w3-read-tools.ts:621`); `allDuties()` enumerates the duty ids the tool accepts (`foundation.ts:1147-1164`).
+- **source-verified** Lot lineage is repaired by processing/sale paths that stamp origin fields (`lat.md/livestock.md:19`), and the sale rejection names `manage_livestock action:inspect` as the enabling tool.
 
-## What is broken or missing
+## What is broken
 
-- Custody gaps on a lot cannot be repaired by any tool; the agent can only avoid them at creation.
-- One failed lab screen permanently condemns the lot's residue gate. There is no retest, clear, or appeal, even when the failure was the foreign-matter branch caused by missing lineage that the agent has since addressed.
-- The `TRACEABILITY_INCOMPLETE` block names `record_chain_audit` as the enabling tool (`food-safety.ts:875-882`), which cannot fix lot lineage - a misleading repair hint.
+- **source-verified** There is no repair tool for an existing lot with no origin data: `traceabilityComplete` is a read of whatever stamps were written at creation. The named enabling tool (`inspect`) does not write origin fields, so the rejection can be unresolvable for a lot created without lineage.
+- **source-verified** Waived duties never count toward `traceable`, so a waiver is not a recovery path either.
 
-## Agent impact
-
-A single unlucky or premature test is an irreversible dead end, and the suggested remedy does not address the cause.
-
-## Fix
-
-- Add a `record_lot_origin` / lineage repair tool (bounded: only fills missing origin fields from persisted seed/harvest/work-order truth, never overwrites).
-- Allow one paid re-test after lineage changes (or when the prior failure reason was `FOREIGN_MATTER`), with the once-per-year fine key preserved.
-- Point the block at the real enabling tool per missing field.
+Fix: let inspection stamp verified origin evidence on a lot, and count `waived` as satisfied in the outlet gate.

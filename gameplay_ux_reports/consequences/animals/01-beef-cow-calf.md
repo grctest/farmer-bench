@@ -6,6 +6,32 @@
 
 Partially supported - the Animals desk renders a beef herd page with a condition gauge, feed and water reserve meters, a reproduction timeline, withdrawal clocks and an ordered sale gate, but the calving assistant, spread panel, disposal economics, buyer refusal reasons and any condition trend are missing.
 
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/animals/01-beef-cow-calf.e2e.ts` · 12 expected · 2 unexpected · 0 flaky · 201 s · seed 1, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| Guided Farm reads as plain language | UNEXPECTED FAIL | welcome dialog never appeared after Start farming; every later test started its farm, so this is a startup flake |
+| Expensive action previews before confirm | verified | criterion passed end to end |
+| Turn result visible in the journal | verified | criterion passed end to end |
+| Herd card shows condition and reserves declining | gap holds | `region /condition trend/i` never renders; the gauges and reserve meters before it do |
+| Warning names cause, severity, ids, deadline, action | gap holds | `text /condition will fall tonight/i` not found; cause and days-left text pass |
+| Recovery charged once, residual damage visible | gap holds | `text /residual damage/i` not found; withdrawal clocks and mineral safety render |
+| Every outlet consumes the same gate | gap holds | `region 'Sale outlets'` not found; the one sale-gate banner lists its rows |
+| Disposal charges visible, no silent compounding | gap holds | `region 'Disposal card'` not found on the herd page |
+| Damage and records survive the year boundary | gap holds | `region 'Year boundary'` not found; History lists current-session records only |
+| Care dialogs end in a receipt; Do another | gap holds | `button 'Do another'` not found in the feed dialog receipt |
+| Quantities bounded, unit-labelled, defaulted | UNEXPECTED FAIL | 6-head `buy_livestock` returned TOOL_FAILED: `INVARIANT_VIOLATION - farm state embeds 6 catalog object reference(s)` |
+| Fields are pickers, no raw id typed | gap holds | `noEngineIds` found the raw tool name `get_elevator_slots` on the herd surface |
+| 360 px: no overflow, 44 px targets | gap holds | 74 visible buttons measure 26-28 px tall |
+| Axe clean with vet and calving dialogs | gap holds | 3 blocking violations incl. color-contrast; there is no vet or calving dialog |
+
+- **New truth** - the raw-id probe surfaces a tool name the Gaps section does not list (`get_elevator_slots`), so the leak is broader than `manage_livestock` and `H-001`.
+- **New truth** - sub-44 px targets are not confined to `size="sm"` (28 px): 74 visible buttons measure 26-28 px.
+- **New truth** - a 6-head beef purchase is refused by the state invariant before price, cap or minimum can be checked, so the engine-authority half of that criterion is unverified this session.
+
+
 ## What the prompt asks for
 
 - See the baseline: head, value, health, condition, weight, stage, feed and water reserves, bedding age, pasture rest, programme coverage, withdrawal and quarantine.

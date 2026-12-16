@@ -1,40 +1,18 @@
-# Verification: `fertilizer-p2o5` / `fertilizer-k2o`
+# Verification - fertilizer-p2o5 / fertilizer-k2o
 
-## Fixed evidence setup
+## Read
+- `lat.md/` non-test Markdown + root `README.md`/`CHANGELOG.md` (shared, once).
+- `prompts/plan-prompt/input-02-phosphate-potash-fertilizer.md` in full.
+- Source anchors: `catalog/data/products/fertilizer.json`, `engine/fertilizer.ts`,
+  `engine/soil.ts` (`applyNutrients`, `phosphorusPotassiumRunoffKgHa`),
+  `engine/crop-nutrients.ts`, `engine/nutrient-demand.ts`, `tools/tool-codes.ts`.
 
-- Seed: **42**; ruleset: **current (`realism_v1`)**; opening scenario: **"standard diversified farm"**; horizon: **365 days**.
-- No dispatcher probe was authorized. Nothing was executed; there are **no runtime-probed** claims.
+## Configuration
+seed `1` (declared), `realism_v1`, canonical opening, 365-day horizon.
 
-## What was verified (source-verified)
+## Not done
+No tests, check chain, live provider or dispatcher probe (no authorization).
 
-- Catalog identity and price authority: `src/farmbench/catalog/data/products/fertilizer.json:18-41`; `src/farmbench/engine/fertilizer.ts:6-21, 50-85`; `src/farmbench/engine/input-market.ts:661, 751-831`.
-- Purchase → delivery → inventory: `src/farmbench/engine/input-market.ts:595-932, 1048-1133`.
-- Application: `src/farmbench/tools/registry-work-orders.ts:1190-1674`; `src/farmbench/engine/crop-operations.ts:531-582, 668-677, 804-849`.
-- Conversions and runoff: `src/farmbench/engine/soil.ts:829-837, 1355-1456, 1392-1397`; settlement caller `src/farmbench/engine/agronomy-field-weather.ts:145-160, 350-383`.
-- Uptake and removal: `src/farmbench/engine/crop-nutrients.ts:192-413`; `src/farmbench/engine/nutrient-demand.ts:296-302, 505-516`.
-- Observation/NAV/invariants: `src/farmbench/engine/observe-views.ts:2829-2833, 2997-3006`; `src/farmbench/tools/registry/observability.ts:2538-2555`; `src/farmbench/engine/observe-alerts.ts:1183-1192`; `src/farmbench/engine/scoring.ts:69-116`; `src/farmbench/engine/state/invariants.ts:940-967`.
-
-## What could not be verified
-
-- Actual dispatcher success for any path (no probe).
-- Economic return for seed 42 (no calibration, no run).
-- Terminal-state reachability and second-season replay (no run).
-- Full provider-schema key coverage for `fertilise_field` (the generated fallback table was not enumerated key by key).
-
-## Queries used
-
-File reads by path; content searches for `fertilizerNutrientApplication`, `p2o5KgHaToElementalPKgHa`, `k2oKgHaToElementalKKgHa`, `phosphorusPotassiumRunoffKgHa`, `PHOSPHORUS_RUNOFF_THRESHOLD_KGHA`, `POTASSIUM_RUNOFF_THRESHOLD_KGHA`, `runoffForField`, `managedField`, `burnFactorsForSoil`, `PK_BURN_MIN_SOIL_KGHA`, `updatePhosphorusStratification`, `applyErosionSoilDebit`, `nutrientSufficiency`.
-
-## Evidence-class summary
-
-| Class | Used |
-|---|---|
-| source-verified | all findings and stage claims |
-| committed-artifact | none |
-| runtime-probed | none |
-| historical | only to name prior caveats (F-I1, F-I2, F-I4, F-I5) that were re-checked against today's source |
-
-## Environment notes
-
-- `lat check` was not run: the batch rules forbid the full check chain and `lat.md/` must not be edited.
-- No Input/output error was encountered on any path read for this prompt.
+## Result
+Overall **Partially functional**; application and runoff are source-live; the
+unregistered rejection code is a real Medium defect.

@@ -1,78 +1,27 @@
-# Findings and fixes - farm-security farmer
+# Findings and fixes
 
-All findings **source-verified**; no runtime probe. Re-audit guard first.
+## FS-1 (prior High) — High — Alarm investigation has no risk or loss effect
+- **Owner:** `src/farmbench/engine/farm-security.ts#investigateSecurityAlarm` (390); consumer gap in `src/farmbench/engine/finance/transfers-night.ts#theftNight` (182) and `#theftDeterrenceFactor` (481).
+- **Evidence (source-verified):** investigation sets `alarm.investigated = true` and pays 800 cents. Deterrence reads cameras, controls and patrol stamps only; theft settlement never reads alarms.
+- **Impact:** the advertised response work is pure cost; the persona's "answer every alarm" strategy cannot reduce losses.
+- **Fix:** make an investigated alarm reduce risk for its site/window - e.g. repair control condition, refresh the site patrol stamp, or suppress the next theft event at that site - and surface the effect in status.
+- **Positive regression:** investigating a high alarm before the next theft night lowers the realized loss (or avoids the event) relative to leaving it open.
+- **Negative regression:** investigation without an alarm is `UNKNOWN_ID` and posts nothing.
 
-## Re-audit guard
+## FS-2 (prior High) — High — The control tree cannot pay back in one horizon
+- **Owner:** `src/farmbench/engine/farm-security.ts#SECURITY_CONTROLS` (22), `#theftDeterrenceFactor` (481).
+- **Evidence (source-verified arithmetic):** full controls cost 605,000 cents; best-case factor ≈0.089 with camera+patrol; max saving per high theft ≈22,775 cents → ≈27 events needed. Without a camera ≈38 events. Theft events are event-system draws; at ordinary frequencies this is a multi-year payback.
+- **Fix (design):** lower control costs, raise per-event theft magnitude, or make controls protect valuable assets proportionally (loss scaled by exposed asset value rather than a flat severity), and let investigated alarms add deterrence (FS-1).
+- **Positive regression:** a lens comparing protected vs unprotected seed with the published theft rate shows a positive careful-minus-control NAV delta.
+- **Negative regression:** with theft disabled, controls change no cash.
 
-| ID | Status |
-| --- | --- |
-| F4 (High, prior) | **Resolved**: `raiseSecurityAlarm` prunes investigated alarms above `MAX_SECURITY_ALARMS` and ids use `nextSequenceAfter('ALARM', alarms, alarmSequence)` (`farm-security.ts`, alarm section). |
-| F1 (Medium, prior) | **Still open**: `theftNight` calls `theftDeterrenceFactor(next)` with no site id (`transfers-night.ts:211`). Re-reported as FS-4. |
-| F3 (Medium, prior) | **Not reproduced**: uncovered theft loss posts to accounts payable (`transfers-night.ts:245-254`), included in NAV obligations (`scoring.ts#outstandingObligationsCents`). |
+## FS-4 (prior F1) — Medium — Theft ignores site scope
+- **Owner:** `src/farmbench/engine/finance/transfers-night.ts` line 211.
+- **Evidence (source-verified):** `theftDeterrenceFactor` accepts `siteId` and `securityStatusView` uses it, but `theftNight` calls it with no site, so patrol recency is farm-wide.
+- **Fix:** settle theft per affected site (event carries a site or asset) and call the factor with that site id.
+- **Positive regression:** a patrol at site A does not discount a theft at site B.
+- **Negative regression:** single-site farms are unchanged.
 
-## New findings
-
-### FS-1 - High - alarm response has no effect on deterrence or theft loss
-
-`security.alarms` is read only by `securityAlerts` and `securityStatusView`; `theftDeterrenceFactor` and `theftNight` never read it. Investigating an alarm charges 800 cents and clears an alert, but does not reduce loss, raise deterrence or respond to the theft event (which never raises an alarm). The persona premise "raise and investigate alarms so theft losses collapse" is false.
-
-- Fix: either credit investigated alarms toward deterrence (e.g., a bounded patrol-like freshness in `theftDeterrenceFactor`), or wire theft events to raise an alarm and make investigation reduce that event's loss; otherwise remove the paid investigation cost.
-- Positive regression: with an uninvestigated alarm, investigating raises `theftDeterrenceFactor` for that day (or reduces the next theft loss).
-- Negative regression: investigating an already-investigated alarm returns `ALREADY_CONTAINED` and charges nothing.
-
-### FS-2 - High - security tech tree cannot pay back within 365 days
-
-Theft severity is `low` (2,500 cents) and settles once a year; the four controls at one site cost 605,000 cents; the cheapest lock costs 45,000 and can avoid at most 300 cents/year; a weekly patrol costs 62,400/year for a 10% reduction (250 cents). No seed can change this bound (`SECURITY_CONTROLS`, `theftNight`, `theftDeterrenceFactor`).
-
-- Fix (calibration): raise theft loss magnitude or lower control costs so that the published coverage bands have a plausible payback inside one year, or document that security is a loss-mitigation, not an investment, and score it as a guardrail.
-- Positive regression: a fixed-seed protected year's losses plus control costs is strictly lower than the unprotected year's losses.
-- Negative regression: deterrence without controls is 1 and the loss is the full severity amount.
-
-### FS-3 - Medium - theft triggers every year regardless of annual_probability
-
-In the theft branch (`events.ts` ~788-800) the trigger is `annualProbability > 0 && phase === 'night' && day === theftDay`; no random draw is made, so the catalog 0.05 probability is ignored and theft is guaranteed once per year on a seeded day. The day is also predictable only by the seed, so calibration and difficulty multipliers have no effect on theft.
-
-- Fix: multiply by a seeded draw (`uniform(seed,'events',clock.yearIndex,'theft-roll',0) < annualProbability`) or reuse `tickProbability`.
-- Positive regression: across many seeds the theft frequency matches 0.05/year.
-- Negative regression: `shockFrequencyMultiplier` still scales the probability.
-
-### FS-4 - Medium - site scope is read-only; settlement is farm-wide
-
-`theftDeterrenceFactor` accepts `siteId`, and `securityStatusView` passes it, but `theftNight` omits it (`transfers-night.ts:211`), so the factor uses `lastPatrolYearIndex/Day` - the most recent patrol on any site. Controls are likewise summed farm-wide with no site filter. A patrol or control at site A protects site B at settlement.
-
-- Fix: pass the protected site to `theftDeterrenceFactor` (the theft event has no site, so either scope the theft event to a site or make the farm-wide semantics explicit and drop the per-site status filter), and filter controls by site when a site is supplied.
-- Positive regression: a patrol at A leaves B's factor unchanged in both status and settlement.
-- Negative regression: the farm-wide call (no site) keeps the legacy value.
-
-### FS-5 - Low - expired controls permanently consume the record cap
-
-Controls are ignored by deterrence after `persistenceDays` 365 but are never pruned, and no tool removes a control; at 12 records every further install returns `RECORD_CAP_EXCEEDED` forever.
-
-- Fix: prune expired controls at install time (like the alarm cap), or add a removal/refresh action.
-- Positive regression: installing after 12 expired controls succeeds.
-- Negative regression: an active control is never pruned.
-
-### FS-6 - Low - same-day repeat patrols charge repeatedly with no state change
-
-`runSecurityPatrol` has no day guard; each call posts 1,200 cents while `patrols[siteId]` stays the same stamp for the day.
-
-- Fix: return the existing stamp with no charge when a patrol for that site/day already exists (or make it idempotent).
-- Positive regression: a second same-day patrol costs nothing and reports the existing stamp.
-- Negative regression: the next day's patrol charges again.
-
-### FS-7 - Low - no power-loss or coverage-gap alert
-
-`theftDeterrenceFactor` silently drops powered controls and cameras when `powerAvailable` is false, and no alert reports it; `securityAlerts` covers only alarms and failed perimeter assets.
-
-- Fix: add a power/coverage alert in `securityAlerts` naming `refuel_generator`/`install_security_control`.
-- Positive regression: an outage during an active powered control emits a high alert.
-- Negative regression: a powered farm with a fresh patrol emits none.
-
-## Severity summary
-
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | - |
-| High | 2 | FS-1, FS-2 |
-| Medium | 2 | FS-3, FS-4 |
-| Low | 3 | FS-5, FS-6, FS-7 |
+## Resolved / not reproduced (re-verified)
+- F4 resolved: investigated alarms are pruned above 12 and ids use the high-water sequence.
+- Prior F3 not reproduced: the uncovered theft remainder posts to `accounts_payable` and is counted in NAV obligations.

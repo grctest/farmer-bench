@@ -1,37 +1,23 @@
-# field_rotation_history verification
+# Verification and limits — field history and rotation memory
 
-## Method
+## Checked
 
-Source-first audit of the current `src/farmbench` tree; `lat.md/*.md` read as intent only. No `bun test`, no full check chain, no live provider, no dispatcher probe, no app run.
+- `src/farmbench/engine/field-history.ts` (bounded series, zone merge, rotation acceptance/diversity, zoned penalty, planting quality, legume credit), `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor`, `src/farmbench/engine/agronomy.ts:2038-2042`, `src/farmbench/engine/state/invariants-extra.ts:2169`, `src/farmbench/engine/crop-zones.ts`, shared `lat.md/` documents.
+- No repository file outside this output folder was written.
 
-## Persona record
+## Not run
 
-- **Seed / ruleset / scenario / horizon:** none executed. Intended: seed 1, `realism_v1`, opening scenario (two-strip zones), one field with recorded past crops, 365-day horizon, second season for persistence. Plan only.
-- **Runtime:** `not re-probed` everywhere.
-
-## Sources read
-
-- `src/farmbench/engine/field-history.ts`, `field-zones.ts`, `crop-zones.ts`, `crop-zone-commit.ts`, `crop-quality.ts`, `crop-completion.ts`, `crop-completion-harvest.ts`, `crop-operations.ts`, `agronomy.ts`, `soil.ts`, `scoring.ts`, `tile-drainage.ts`, `lease-engine.ts`, `lease-shared.ts`, `leases.ts`, `parcel-transfers.ts`, `realism/zone-nav.ts`, `realism/zone-observation.ts`, `zone-observability.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `state/field-state.ts`, `state/invariants-extra.ts`, `state/invariants-advanced-systems.ts`, `state/advanced-systems-state.ts`, `scenario.ts`.
-- Tools: `registry-work-order-planting.ts`, `registry-work-orders.ts`, `registry-work-order-zones.ts`, `registry/observability.ts`, `registry/advanced-systems.ts`, `registry/land-auctions.ts`, `registry/leases.ts`, `registry.ts`.
-- Tests read as committed evidence (not run): `tests/field-history.test.ts`, `tests/helper-wiring.test.ts`, `tests/unit/engine/zone-persistence.test.ts`, `tests/unit/engine/enh-slice-28.test.ts`, `tests/unit/engine/enh-slice-28b.test.ts`, `tests/unit/runner/zone-tools.test.ts`.
+- No `bun test`, check chain, model provider or dispatcher probe (no operator authorization). Runtime **not re-probed**. Persona record: seed `1`, default ruleset, `standard` opening scenario, 365-day horizon.
 
 ## Evidence classes
 
-- **source-verified** for every stage claim.
-- **runtime-probed:** none.
-- **historical:** the `standard`-ruleset bit-identity requirement (single `realism_v1` ruleset now); prior IDs F-04/F-06.
+| Class | Used |
+|---|---|
+| source-verified | All stage claims and findings |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | Prompt notes F-04/F-06/FH-01 (cross-checked) |
 
-## Prior items checked against current source
+## Confidence
 
-- F-04 "harvest never refreshes `field.zoneHistories`": **resolved** - `src/farmbench/engine/crop-zone-commit.ts` (1104) calls `mirrorHarvestZoneHistories` → `withFieldZoneHistories`.
-- F-06 "per-zone series lack invariant/dedup coverage": **resolved** - `invariants-extra.ts` (2150-2200) caps at four and rejects duplicates/out-of-order entries; `withFieldZoneHistories` dedupes on write.
-- L-05 unwired history helpers: partially stands (FH-02, FH-03).
-
-## Unverified claims / uncertainty
-
-- Runtime behaviour of a multi-season rotation, harvest history writes and the realized penalty product.
-- Whether the duplicated consecutive penalty is intentional layering; no source comment says so.
-
-## Probes not performed
-
-- No fixed-seed run, no `invokeTool` probe, no `bun test`, no full check chain.
+High on FH-A (both factors are multiplied in one expression); high on FH-B (invariant file); low on economics.

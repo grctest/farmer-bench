@@ -1,30 +1,29 @@
-# Stage 7 - Settlement path
+# Stage 7 — Settlement path
 
 Question: call the specialty settlement tool and confirm cash/receivables reflect the gate outcome.
 
-## Evidence chain
-
-- Tool: `settle_specialty_contract` (`markets-specialty.ts:811`), action `settle_specialty`, registered via `specialtyMarketToolEntries` (`registry.ts:171`).
-- Order of gates: lot existence/ownership/empty, quantity cap (`quantity = min(requested, lot.quantity)`, `:988-1002`), contract/document check (`:1004-1044`), programme scope/unit for flowers (`:1046-1148`), persisted identity gates (`:1149-1236`), settled price (`:1251-1326`), discount clamp (`:1342-1351`), IP settlement (`:1363-1417`), malting branch (`:1423-1595`), posting (`:1611-1648`).
-- Cash: `postSpecialtySettlement` posts `cash` debit / `crop_sales` credit for `payable` and updates `finance.cashCents` (`:1800-1822`). There is no receivable on this path; a processor slot reservation is a separate scheduled `delivery` intent with `amountCents: null` (`:1671-1709`).
-- Failure outcomes post nothing: `IDENTITY_GATES_FAILED` returns the unchanged state (`:1222-1236`); `MISSING_DOCUMENT` likewise (`:1028-1038`).
-
 ## What works
 
-Cash exactly reflects the gate outcome: premium and cap when conforming, zero when rejected, discounted canola when diverted. Caller price marks never change the payable.
+- **source-verified** `settle_specialty_contract` consumes the lot quantity,
+  `consumeInventoryQuantity(state.inventory, lotId, quantity)`, and posts through
+  `postSpecialtySettlement` (`markets-specialty.ts:1745-1800`):
+  - `payable = round(payableCents * (1 + certificationPremiumPct/100))`;
+  - a balanced entry debits `cash` and credits `crop_sales` for the payable;
+  - `finance.cashCents` is refreshed from `accountBalanceCents(ledger, 'cash')`.
+- **source-verified** A certification premium is resolved from persisted state via
+  `resolveCertificationSale`; a withheld certification reason is reported, not paid
+  (`markets-specialty.ts:1761-1778`).
+- **source-verified** A failed gate exits before inventory consumption and before the ledger write.
+  The only discounted path (canola feed diversion) consumes inventory and posts the discounted cash
+  together (`markets-specialty.ts:1187-1215`).
 
-## What is broken or missing
+## What is missing for an agent
 
-- **The malting branch reports the wrong settlement figure.** `postSpecialtySettlement` is called with `maltingSettlementCents` as payable, but the response data sets `settlementCents: amount` (`markets-specialty.ts:1562-1575`), where `amount` is the commodity contract amount before the malting/feed price outcome. A failed-spec lot can therefore show a higher `settlementCents` than the cash it received - the same "discount erased in the report" pattern the code comment at `:1409-1412` warns about.
-- A caller `discountCents` within the cap is applied to `amount` but dropped when IP gates pass, because `ipBaseCents` uses `ipSettlementCents` (`:1413`) and is not echoed as ignored.
-- On a lot with no persisted identity/contract, settlement pays the flat commodity amount with no IP premium and no identity check; the response does not say the IP path was bypassed.
+- **source-verified** Settlement is immediate cash; there is no receivable variant, so a specialty
+  delivery cannot model deferred payment. That is consistent with the rest of the spot/specialty
+  channel but means "cash or receivable" is always cash here.
+- **source-verified** The result payload does not echo the programme's expected unit or the
+  post-settlement remaining lot quantity, so an agent must re-read inventory to verify.
 
-## Agent impact
-
-The agent cannot trust `settlementCents` in the malting response, and cannot tell from the response that a non-IP lot was settled without gates.
-
-## Fix
-
-- Report `settlementCents: maltingSettlementCents` (and keep `amount` as `commodityContractCents`).
-- Echo `discountCents` whenever it is not applied.
-- Add `identityPath: 'persisted-gates' | 'none'` to the response.
+No posting defect found: the entry is balanced and the tool result code is `OK` only after the
+ledger write.

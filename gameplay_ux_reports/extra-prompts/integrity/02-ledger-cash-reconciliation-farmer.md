@@ -6,6 +6,37 @@
 
 Partially supported - cash on hand, ledger cash and their difference are already shown together with a reconciled/difference badge in the Integrity Money tab and in the run evidence, postings list their account legs, the settlement desk compares ticket net against posted, and receivables are listed; but there is no Finance-desk strip, no "checked at" state, no per-posting before/after deltas, no difference drawer, no probe, no cash-evidence export, and a receivable is never labelled as cash-unchanged until Night.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/integrity/02-ledger-cash-reconciliation-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 229 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Cash, ledger cash and the difference are shown together after every posting | UNEXPECTED FAIL | TimeoutError: apiRequestContext.post: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-02-e7286-gether-after-every-posting-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-02-e7286-gether-after-every-posting-/error-context.md) |
+| A receivable shows cash unchanged until its Night settlement | gap holds | gap: no receivable card renders with a cash row; the contract book (when a contract slice exists) lists receivable amounts only and never labels cash as unchanged until Night (and L-04 records settlement runs in the evening phase) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A difference names its posting and both values and cannot be rounded away | gap holds | gap: a difference is printed as one amount with cents, but the strip never names the posting behind it and nothing keeps it pinned until it is explained [assertion: Error: expect(locator).toContainText(expected) failed] |
+| A posting checked only at Night is labelled as such | gap holds | gap: the Night settlement card says cash does not change between settlements, but no posting is labelled "checked only at Night"; postings show only a day and a phase [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unpublished ledger balance shows "unavailable", never zero | gap holds | gap: an account with no published balance is omitted from the trial balance (zero rows are filtered out) and the desk has no "unavailable" state for one balance - only a whole-slice "Not published" [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw posting id, account code, tool name or JSON appears on the strip or ticket; ids… | gap holds | gap: the trial balance prints raw account ids as row headers and the posting list prints raw posting ids in the first layer, not in a drawer or hover title [assertion: Error: expect(locator).toBeVisible() failed] |
+| Cash, ledger and the difference always share a row (or a stacked labelled group at 360… | verified | passed end to end |
+| The ticket shows both deltas and the check timing before commitment, and a receipt with… | gap holds | gap: the review step shows changed sections and a state digest but no cash delta, no ledger delta and no "checked at posting or Night" timing; the receipt repeats only cents-keyed money lines [assertion: TimeoutError: locator.click: Timeout 20000ms exceeded.] |
+| A receivable's cash row is explicitly unchanged until Night, and its Settle control… | gap holds | gap: no receivable card renders with a cash row or a Settle control; the contract book's Receivables tab (when a contract slice exists) lists amounts only [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the reconciliation rule: one balanced posting leaves the difference at… | UNEXPECTED FAIL | TimeoutError: apiRequestContext.post: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-02-639ed-s-cash-only-at-night-close-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-02-639ed-s-cash-only-at-night-close-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Cash, ledger cash and the difference are shown together after every posting` fails before its gap marker: TimeoutError: apiRequestContext.post: Timeout 20000ms exceeded..
+- **New truth** - `A test names the reconciliation rule: one balanced posting leaves the difference at…` fails before its gap marker: TimeoutError: apiRequestContext.post: Timeout 20000ms exceeded..
+
+### Notes
+
+- Both UNEXPECTED FAILs share one cause (2 tests): `POST /api/sessions/<id>/turn` for an `end_phase` call got no response within Playwright's 20000 ms limit in `submitTurn` (`support/flows.ts:96`; spec lines 100 and 273), so no HTTP status was ever returned; the error-context snapshot shows the Guided Farm rendered (Farmstead region, chore list, Farm desk), and the timeout is on the turn request itself.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Cash on hand and ledger cash side by side before and after every posting, with the difference.

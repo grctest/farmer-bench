@@ -1,43 +1,32 @@
-# Verification
+# Verification - neighbour-standing complaint farmer
 
-## Method
+## Recorded inputs
 
-1. Read the named design docs: `community-welfare.md` (Community standing,
-   Food-bank donation outlet), `crop-operations.md`/`compliance-trade.md` (label
-   and drift gates), `marketing-channels.md` (Direct channels), plus
-   `events-markets.md`, `finance.md`, `finance-night.md`, `information-programs.md`,
-   `README.md` and `CHANGELOG.md`.
-2. Re-derived from source first: `src/farmbench/engine/community.ts` (drift,
-   complaint, donation and sale-block sections), `src/farmbench/tools/registry/community.ts`
-   (tool handlers), `src/farmbench/engine/crop-interventions.ts` (drift call
-   site), `src/farmbench/engine/application-constraints.ts` (shared drift
-   decision), and the state invariants.
-3. Searched every named helper for callers and checked both success and
-   rejection branches.
+Seed `112`, ruleset `realism_v1`, opening `standard`, horizon 365 days, individual livestock detail. No dispatcher run, provider, `bun test` or check chain: runtime is **not re-probed**.
 
-## Evidence classes
+## Symbols confirmed in current source
 
-| Claim | Class |
-| --- | --- |
-| Schemas, handlers, engines, callers, constants | source-verified |
-| Prior NSC-01 defect | historical claim, re-checked and now resolved (source-verified) |
-| Runtime behavior / profitability | NOT CLAIMED - not re-probed |
+| Symbol | Location |
+|---|---|
+| `driftComplaintRisk` | `src/farmbench/engine/community.ts:981` |
+| `neighbourWithinDriftDistance` | `src/farmbench/engine/community.ts:875` |
+| `waterSetbackGate` | `src/farmbench/engine/community.ts:916` |
+| `SPRAY_DRIFT_RISK_TOLERANCE` | `src/farmbench/engine/community.ts:1033` |
+| `recordNeighbourComplaint` / `recordComplaint` alias | `src/farmbench/engine/community.ts:788,1183` |
+| `neighbourSaleBlock` | `src/farmbench/engine/community.ts:372` |
+| `resolveDonationLot` | `src/farmbench/engine/community.ts:303` |
+| `communityTermsMultiplier` / `communityStandingNavHint` | `src/farmbench/engine/community.ts:152,1774` |
+| `donate` / `trade_with_neighbour` / `deliver_to_coop` / `respond_to_complaint` / `get_drift_risk` | `src/farmbench/tools/registry/community.ts:1386,881,511,1772,1904` |
+| Neighbour-standing NAV adjustment + donation neutralization | `src/farmbench/engine/scoring.ts:629-653`, folded at `:736` |
 
-## Not re-probed
+## What the source establishes
 
-No test suite, full check chain, dispatcher probe or live model provider was
-run. The audit frame (seed `farmbench-audit-112`, standard ruleset, standard
-opening, 365 days) is declared for a future probe, not executed.
+- Risk derives from wind, neighbour geometry, buffer and crop - never a caller flag.
+- Complaints persist as unique, bounded records with a standing consequence, and standing is priced into terms and NAV.
+- Donations consume one lot once, are capacity/safety gated, and are NAV-neutral by construction.
+- `respond_to_complaint` is a priced, bounded recovery action.
 
-## Environment
+## What the source cannot establish
 
-- No EIO was encountered.
-- `rg` is unavailable; the built-in grep tool was used.
-- The prompt's implementation-map files `agent-readiness.md`,
-  `remediation-state.md`, `code-quality-improvements.md` and `navigation.md`
-  are absent from this checkout; treated as the post-remediation doc set.
-
-## Scope
-
-Agentic farming operations only; no source, test, catalog, config or `lat.md/`
-file was modified.
+- Whether the persona's standing/donation strategy improves terminal NAV on a fixed seed.
+- The break-even of mitigation (`debit*100` cents per up-to-12 standing points).

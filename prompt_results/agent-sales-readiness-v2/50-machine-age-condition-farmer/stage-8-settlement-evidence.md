@@ -1,17 +1,19 @@
 # Stage 8 - Settlement and evidence
 
-Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+- Status: **works** (not cosmetic).
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `scoring.ts#scoreFarmRun`, `#computeNav`, `#forcedLiquidationNav`, `docs/reference/scripted-year-baseline.json` (committed-artifact), `lat.md/validity.md#Calibration and performance`.
 
-## What works (static evidence)
+## What works
 
-- Age/condition flow is live in source across the loop: wear (`applyMachineWear` -> `withRecomputedResale`) -> NAV (`collectRawSums`) -> quote (`machineSaleQuoteCents`) -> auction hammer (`auctionRealisedGrossCents` with age depreciation) -> settlement (`auctionSettlement`, gain/loss posting).
-- Repair cost and value gain both derive from `fullConditionValueCents`, so a repair cannot mint NAV through a stale basis.
+- Age/condition value lands in the scored NAV through `collectRawSums` machinery, and in cash through the auction/sale tools, so a fixed-seed 365-day run that repairs and sells shows both an NAV and a cash effect.
+- Validity does not gate these helpers as advisory-only: `evaluateValidityGates` consumes the calibration bands (`CALIBRATION_BANDS`) and the machinery resale basis is not on an advisory list; the published machinery-vs-quote split is disclosed in `lat.md/scoring.md` rather than silently hidden.
+- The committed reference year (`docs/reference/scripted-year-baseline.json`) records an unprofitable result on all three seeds, which is consistent with machinery resale being loss-making on a worn fleet rather than a value mint.
 
-## What is not established
+## What is broken
 
-- **No runtime probe was authorized** for this batch. No `--seed 1` season measured whether a repair's NAV gain offsets its cost, or how the opening-fleet re-basing affects NAV. Runtime not re-probed.
-- Profitability of repair-and-resale is not asserted.
+No settlement defect. The mixed age basis of stage 5 is the only value-flow inaccuracy.
 
-## Fix / next step
+## Fix
 
-When probing is authorized, on `--seed 1`: record NAV, repair one opening machine, and assert (a) `condition` rose, (b) `resaleValueCents` equals `realisticResaleValueCents` after the write, (c) the NAV delta is the new resale minus the old resale minus the repair cost, and (d) the sale pays `machineSaleQuoteCents` net of commission/transport. This will quantify FB-50-01.
+Stage 5 fix; optionally add a calibration band for the machinery resale basis so a basis drift is caught by V8 rather than only by prose.

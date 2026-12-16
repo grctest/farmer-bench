@@ -1,46 +1,36 @@
-# Entity audit: Baler + hay equipment (`baler_hay_equipment`)
+# The baler and hay equipment (baler_hay_equipment) - entity readiness audit
 
-Overall verdict: **Partially functional**.
-Technical support: the baler package is a real T1 tractor-drawn implement with
-two distinct bale operations, a state-derived windrow moisture/curing model, a
-capacity-gated storage intake, wet-bale spontaneous-combustion Night loss, a
-live baler-calibration quality debit and a contractor alternative. Gaps: bale
-density/size settings are not persisted, a wet windrow still burns fuel before
-the completion refusal, and one older calibration write is dead. Economic
-viability: **not established** (source-only audit).
+**Overall verdict: Partially functional**
 
-## Scope and method
+| Result | Summary |
+|---|---|
+| Technical support | Both bale operations, moisture-derived forage settlement, baler calibration, storage capacity, wear, repair, lay-up, auction and recovery are source-wired; a dead parallel calibration branch and fuel burned on a refused curing windrow remain. |
+| Economic viability | Not established: a used purchase mints NAV about 59% below its 1,837,500c price, and no fixed-seed hay year was executed. |
 
-- Entity: `baler_hay_equipment`, 1.5 m, 75 hp requirement, `bale_straw` +
-  `bale_forage`, T1, 7-day lead.
-- Evidence classes: **source-verified**, **committed-artifact**,
-  **runtime-probed** (none), **historical**.
-- Declared replay identity (not executed): seed
-  `farmer-bench-audit-baler-hay-equipment`, ruleset `standard`, opening scenario
-  `default` (40-acre starting lease), horizon 365 days.
+One machine entity: `baler_hay_equipment`, T1 tractor-drawn baler, `bale_straw` and `bale_forage`, 75 hp required, 1.5 m, 7-day lead, absent from the opening fleet. Forage moisture, storage and contractor baling are in scope only as baling depends on them. No runtime probe was performed.
+
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Medium 4.
 
 ## Stage index
 
-| # | Stage | Document | Verdict |
-|---|-------|----------|---------|
-| 1 | Identity, catalog and acquisition | stage-01-identity-catalog-acquisition.md | Functional |
-| 2 | Work enabled and compatibility | stage-02-work-enabled-compatibility.md | Functional |
-| 3 | Best and worst field conditions | stage-03-field-conditions.md | Functional |
-| 4 | Settings, moisture and calibration | stage-04-settings-moisture-calibration.md | Partial (BALE-SETTINGS-ABSENT, BALER-CAL-DUPLICATE) |
-| 5 | Operation, capacity, buffers, refuel | stage-05-operation-capacity-buffers-refuel.md | Partial (WET-WINDROW-FUEL) |
-| 6 | Wear, service and breakdown | stage-06-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
-| 7 | Repair and parts | stage-07-repair-parts.md | Functional |
-| 8 | Winter lay-up and cold start | stage-08-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
-| 9 | Interaction with the forage enterprise | stage-09-forage-enterprise-interaction.md | Functional |
-| 10 | Resale, auction and NAV | stage-10-resale-auction-nav.md | Functional (USED-BASIS) |
-| 11 | Failure modes and recovery | stage-11-failure-modes-recovery.md | Functional |
-| 12 | Profit, invariants and repeatability | stage-12-profit-invariants-repeatability.md | Not verifiable |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
-Verification record: [verification.md](verification.md).
+## Companion documents
 
-## Blockers
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-- None that stop the bale-to-feed loop in source.
-- Economic viability (bale value vs. fuel, wear, spoilage/combustion and the
-  contractor alternative) is unproven without a fixed-seed run.
+

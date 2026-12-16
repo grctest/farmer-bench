@@ -1,43 +1,24 @@
-# Verification - warehouse receipt
+# Verification and limits — warehouse receipt
 
-Date: 2026-12-13. Workspace: `/workspace/farmer-bench`. Source-only audit.
+## Checked
 
-## What was done
+- `src/farmbench/engine/lender.ts` (`WAREHOUSE_RECEIPT_PREFIX`, `warehouseReceiptKey`, `hasWarehouseReceipt`, `recordWarehouseReceipt`, `eligibleCollateralFromState`, `collateralAdvanceCents`, `borrowingBaseFromState`, pledge/payoff/release, `lienSaleGuard`, `lienSaleStatusForLot`), `src/farmbench/tools/registry/finance-credit.ts` (receipt, pledge, payoff, release), `src/farmbench/tools/registry/markets-tool-sell-spot.ts`, `src/farmbench/engine/scoring.ts#computeNav`.
+- Greps: `pledgedSaleAllowed(`, `lienSaleGuard(` (17 non-test call sites outside the definition), receipt-key writers/readers.
+- No repository file outside this output folder was written.
 
-- Read the design map: `lat.md/finance.md`, `lat.md/finance-night.md`,
-  `lat.md/enterprise-economics.md`, `lat.md/marketing-channels.md`, `lat.md/scoring.md`,
-  `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`,
-  `lat.md/tools.md`, `lat.md/tool-plumbing.md`.
-- Read current source: `src/farmbench/engine/lender.ts` (receipts, eligibility, advance,
-  pledge/payoff/release, lien guard), `src/farmbench/tools/registry/finance-credit.ts`
-  (`record_warehouse_receipt`, `pledge_collateral`, `pay_off_lien`, `release_lien`),
-  `src/farmbench/tools/registry/finance.ts` (`get_lender_status`),
-  `src/farmbench/tools/registry/markets-tool-sell-spot.ts`, `src/farmbench/engine/markets.ts`
-  (`sellSpotLot`), `src/farmbench/engine/scoring.ts`, `src/farmbench/engine/state/invariants.ts`,
-  and the consuming outlets in `community.ts`, `advanced-systems.ts` and `lease-engine.ts`.
-- Enumerated `lienSaleGuard`/`lienSaleStatusForLot`/`fishLienSaleGuard` call sites and
-  `sellSpotLot` callers with grep.
-- Re-checked WR-01..WR-04.
+## Not run
 
-## What was not run
+- No `bun test`, check chain, model provider or dispatcher probe (no operator authorization). Runtime **not re-probed**. Persona record: seed `1`, default ruleset, standard opening scenario, 365-day horizon.
 
-- No test suite or check chain; no dispatcher probe, app run or live provider.
-- No fixed-seed 365-day season.
-- No source, test, catalog, configuration or `lat.md/` file was modified.
+## Evidence classes
 
-## Evidence classes used
+| Class | Used |
+|---|---|
+| source-verified | All stage claims and findings |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | Prompt notes WR-01..WR-04 (cross-checked) |
 
-- **source-verified**: current `src/` reads.
-- **committed-artifact**: none.
-- **runtime-probed**: none (not re-probed).
-- **historical**: prior WR ids for cross-checking.
+## Confidence
 
-## Environment
-
-- No Input/output (EIO) errors; all paths read successfully.
-- `rg` is not installed; the built-in search and `grep` were used.
-
-## Limits
-
-- The unguarded-outlet finding is established from the absence of a guard between handler entry and inventory/cash mutation, not from a live invocation.
-- No runtime success is claimed. Economic viability is not established.
+High on WR-A (existence-only check); high on WR-B (grep shows no receipt readout); medium on WR-C (legacy keys are not present in a fresh run).

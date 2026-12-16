@@ -1,38 +1,17 @@
-# Stage 4 - Tool exposure
+# Stage 4 — Tool exposure
 
-Verdict: **works**. Rumour reads and event attendance are registered, routed and
-callable.
-
-## What the stage promises
-
-Rumour reads and event attendance must be real public tools.
-
-## What the code does
-
-- Rumour read: `get_observation` (`src/farmbench/tools/registry/observe.ts`,
-  order 0, phase `*`) returns the seeded list (line 347).
-- Info read: `get_info_network` (`observe.ts:1519-1531`) returns the network
-  snapshot and catalogue.
-- Event attendance: `attend_event`
-  (`src/farmbench/tools/registry/info-events.ts#infoEventsToolEntries`, 23-88),
-  `domain: 'observe'`, phase `*`, registered through
-  `src/farmbench/tools/registry/info-economy.ts:1376` and
-  `src/farmbench/tools/registry.ts:145`.
-- Handler aliases: `eventId`, `event`, `event_id` (info-events.ts:35).
-- Fallback schema keys for `attend_event` come from
-  `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (1411-1429)
-  over the generated table; the table contains `eventId` but not `event` or
-  `event_id`.
+Question: are rumour reads and event attendance registered, routed and callable from the public surface?
 
 ## What works
 
-- Both tools are in the ordered registry, so the dispatcher routes them by
-  name; `attend_event` is listed in the registry inventory test
-  (`tests/unit/tools/registry-inventory.test.ts:41`).
+- `get_observation` (`src/farmbench/tools/registry/observe.ts`, order 0) returns the rumour rows; it is phase `'*'` and dispatched through `src/farmbench/runner/dispatcher.ts#invokeTool`.
+- `attend_event` is registered by `src/farmbench/tools/registry/info-events.ts#infoEventsToolEntries` at order 85, domain `observe`, phase `'*'`, with a schema that accepts `eventId`/`event`/`event_id` and an `anyOf` required alternative (source-verified).
+- The handler resolves the offer through `farmEventOffer` and answers an unknown id with `UNKNOWN_ID` plus the published list, so the agent can correct itself without a schema dead end.
 
-## Notes
+## What is broken or missing
 
-- The handler accepts `event`/`event_id` but the schema surface does not
-  advertise them, so an agent using snake_case can be rejected before the
-  handler runs (finding RR-05).
-- Runtime: **not re-probed**.
+- Nothing at this stage; attendance and rumour reads are exposed and callable.
+
+## Evidence
+
+- Source-verified: `info-events.ts` lines 27–120; `observe.ts` order-0 entry.

@@ -1,45 +1,17 @@
-# Stage 2 - Weather interval
+# Stage 2 — Weather interval
 
-Verdict: **works** for interval production and horizon aging; the producer and
-the truth resolver disagree on the climate regime.
-
-## What the stage promises
-
-`forecastWeatherWithConfidence` should produce calibrated intervals that age
-toward the realized day.
-
-## What the code does
-
-- `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence` (646-686):
-  `point = forecastWeather(...)`, `temperatureSd = forecastErrorScale(horizonDays) * 5`
-  (precip 20, humidity 30), and `forecastInterval(point, sd, floor, variable)`
-  per field. The error scale grows with horizon, so a 0-horizon forecast is
-  tight and a 7-day one is wide.
-- `forecastInterval` (around 1720-1750) returns `{variable, p10, p50, p90}`.
-- Live callers: `get_weather_forecast` (`src/farmbench/tools/registry/observe.ts:555`),
-  the paid weather advice `weatherAdviceGround`
-  (`src/farmbench/tools/registry/info-advice.ts:129-134`), observation alerts and
-  views (`src/farmbench/engine/observe-alerts.ts:1607,1636,2008,2029,2921`;
-  `src/farmbench/engine/observe-views.ts:3193`);
-  `src/farmbench/tools/registry/field-work-advisory.ts:23`.
-- `forecastWeather` (`weather.ts:559-643`) resolves its point from
-  `dailyWeather(seed, targetDay)` (line 596) unless field options supply a
-  climate/catalog.
+Question: does `forecastWeatherWithConfidence` produce calibrated intervals that age toward the realized day?
 
 ## What works
 
-- Intervals are real, per-variable, and widen with horizon
-  (`forecastErrorScale`).
+- `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence` requires a target day 1–365, a horizon 0–7 and `issuedDay === targetDay - horizonDays`, perturbs seeded truth with `forecastErrorScale(horizon) = 0.05 + 0.12*horizon`, and wraps the point in `forecastInterval(value, sd, min, variable)` using `CENTRAL_80_Z` (1.28155) for p10/p90 (source-verified).
+- Intervals never invert: `p90 = max(p10, p90)` and only variables with a real physical floor pass a `minimum`.
+- `tightenForecastInterval` narrows a band by a sensor scale without clipping a signed temperature p10 to zero, and it is applied by the forecast/advice tools.
 
-## What is missing
+## What is broken or missing
 
-- No climate regime is passed by any tool caller: `forecastWeatherWithConfidence`
-  has no climate parameter (651), so the forecast is generated under the
-  default `normal` regime, while the calibration truth (`weatherForRunDay`,
-  `resolveWeatherForDay`, weather.ts:1988-2015) applies the year's regime from
-  `climateRegimeForYear` (978-1030, which returns a non-neutral regime ~45% of
-  years even with no catalog) or the persisted `state.climate.regime`
-  (1995-1997). The interval is therefore calibrated against a different weather
-  process than the one that scores it. FC-01.
+- The error scale grows linearly with horizon but the interval is symmetric around the perturbed point; nothing reconciles the published band with realized outcomes (that is the job of coverage scoring, Stage 6).
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `weather.ts` lines ~1750–1900; `forecastErrorScale`.

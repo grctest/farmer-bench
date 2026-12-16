@@ -1,31 +1,29 @@
 # Stage 2 - Ranking
 
-Goal: `get_variety_ranking` with crop, remainingGdd and frostRisk; verify `rankVarieties` maturity/cold-risk tradeoffs, then compare with per-field stress and market information; do not claim the ranking itself consumes field or destination state.
-
-## Fixed setup
-
-Seed `1`, `realism_v1`, canonical opening, 365 days. No probe run: runtime not re-probed.
+Verdict: **Partially functional** - ranking is destination-blind and the field multiplier cannot reorder. Evidence class: **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Tool entry | `src/farmbench/tools/registry/observe.ts#observeToolEntries` order 70, phase `*`, domain `observe` (`:1579-1585`) | source-verified |
-| Crop required | `crop`/`cropId`/`crop_id`; empty is `VALIDATION_ERROR` (`observe.ts:1590-1598`) | source-verified |
-| Bounded inputs | `remainingGdd >= 0`, `frostRisk` in 0..1 when supplied (`:1599-1615`); defaults from `remainingSeasonGddForDay` (12 GDD/day) and `seededFrostRiskForDay` (`:1660-1669`; `src/farmbench/engine/varieties.ts:300-317`) | source-verified |
-| Field input | optional `fieldId`, unknown id -> `UNKNOWN_ID` (`observe.ts:1616-1626`), soil-class multiplier applied to every row (`:1640-1646`) | source-verified |
-| Engine ranker | `rankVarieties` (`src/farmbench/engine/varieties.ts:238-289`): `expectedYieldFactor = yieldPotentialFactor * (1 - maturityShortfall) * (1 - coldRisk*0.5)`; throws on bad GDD/frost | source-verified |
-| Catalog ranker | `rankCatalogVarieties` (`src/farmbench/catalog/varieties.ts:230-296`): GDD need approximated at 15/day, late-planting and frost penalties, floored at 0.4 | source-verified |
-| Merge | `rankVarietiesCanonical` (`varieties.ts:330-375`) concatenates engine + catalog rows, sorts by yield then id; source tag `engine`/`catalog` | source-verified |
-| Empty case | no varieties -> `UNKNOWN_CROP` with reason (`observe.ts:1647-1653`) | source-verified |
-| Field stress beyond class | compaction, stone, lime, water, history are not read by the ranking (`rankVarieties` takes only crop/GDD/frost; the tool adds only `soilClassYieldMultiplier`) - F-VS-01 | source-verified |
-| Destination | no market/channel input (`:1588-1595`); `get_market_offers` is a separate read - F-VS-01 | source-verified |
-| Persisted decision | none - the ranking returns data and writes no state (`:1654-1681`) - F-VS-01 | source-verified |
+| Exposed | pass | `get_variety_ranking {crop, remainingGdd?, frostRisk?, fieldId?}` registered once. |
+| Reachable | pass | Any crop with registered varieties. |
+| Executed | pass | `src/farmbench/engine/varieties.ts#rankVarieties` discounts maturity shortfall and frost risk; the tool calls `rankVarietiesCanonical` which merges engine and catalog varieties. |
+| Effective | **partial** | `rankVarieties(cropId, remainingSeasonGdd, frostRisk)` takes no field or market destination. The tool applies `soilClassYieldMultiplier` *after* ranking by multiplying every choice's `expectedYieldFactor` by the same scalar, which preserves the order - so passing `fieldId` changes displayed values but never the ranking. No ranking decision is persisted.
+| Observable / recoverable | pass | The assumptions block discloses what was applied. |
+| Settled / durable | n/a | Nothing persists. |
+| Repeatable / economical | pass | Deterministic. |
 
 ## Trace
 
-Tool -> validate crop/GDD/frost/field -> `rankVarietiesCanonical` -> engine rows (`VARIETIES`) and catalog rows (`varieties.json`) -> optional soil-class scaling -> sorted response with `assumptions` (GDD, frost, field soil class, multiplier, catalog included). No mutation, no persistence, no destination input.
+- Tool: `get_variety_ranking`.
+- Engine: `rankVarieties`, `rankVarietiesCanonical`, `varietiesForCrop`, `rankCatalogVarieties`.
+- Handler: `observe.ts:1632-1690`.
+- Persisted state: none.
+- Observation/alert: ranking payload.
+- Ledger/NAV: none.
+- Exact symbols as above.
 
-## Verdict
+## Notes
 
-Partially functional (source-verified). The maturity/frost tradeoff is real and the field's soil class now enters, but the ranking is not a field-stress or destination matcher and leaves no decision record.
+VS-01 in findings-and-fixes.md.

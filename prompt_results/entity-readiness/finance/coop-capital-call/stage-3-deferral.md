@@ -1,35 +1,13 @@
-# Stage 3 - Deferral
+# Stage 3 — Deferral (co-op capital call)
 
-Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+Verdict: **Partially functional**. Evidence class: **source-verified**.
 
-## Agent deferral
+| Gate | Evidence | Result |
+|---|---|---|
+| Tool deferral bounded | `coop_capital_call` with `defer:true` refuses at `deferrals >= COOP_CALL_DEFERRAL_CAP` (3) with `DEFERRAL_CAP_REACHED` | Pass |
+| Persisted per call id | `coop_call_deferrals:<id>` funds key | Pass |
+| Night auto-defer | `settleDueCoopCapitalCalls` shifts 7 days and increments deferrals when cash is short, even past the cap | Pass (by design) |
+| Cap notice | `DEFERRAL_CAP_REACHED` notice when the Night sees the cap | Pass |
+| Default timing | `settleOverdueCoopCalls` runs after the same Night's deferral and defaults when `deferrals > cap`, i.e. immediately after the 4th deferral rather than on the shifted due date | **Gap (COOP-B)** |
 
-`coop_capital_call` with `defer: true`:
-- reads `coopCallDeferrals(state, item.id)` from `coop_call_deferrals:<id>`;
-- if `deferrals >= COOP_CALL_DEFERRAL_CAP (3)` returns `DEFERRAL_CAP_REACHED` with the
-  count, cap, reason and enabling tool, changing nothing;
-- otherwise shifts the due date by 7 absolute days (year-correct), increments the count
-  and returns `{deferred:true, deferrals, cap, dueDay, dueYearIndex, enablingTool}`.
-
-A fourth attempt is refused non-destructively with a specific code. COOP-03 and COOP-05 are
-resolved (the action exists and the date wraps correctly).
-
-## Night auto-deferral
-
-`settleDueCoopCapitalCalls` on the due day with insufficient cash also shifts the call 7 days
-and increments the count. When the count is already at the cap it still shifts once more and
-emits a `DEFERRAL_CAP_REACHED` notice; `settleOverdueCoopCalls` (running later in the same
-Night) then defaults anything with `deferrals > cap`. So the effective sequence is three agent
-deferrals, one Night deferral, then default.
-
-## Evidence matrix
-
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Cap is enforced in the tool | `coop_capital_call` 2146-2160 | source-verified |
-| Dates wrap across the year | absolute-day arithmetic 2162-2167 | source-verified |
-| Night defers and then defaults | `#settleDueCoopCapitalCalls`; `#settleOverdueCoopCalls` | source-verified |
-
-## Verdict
-
-Fully functional (with the documented auto-deferral nuance).
+Finding **COOP-B** (Medium): order and predicate cause a default 7 days before the newly deferred due date. Fix: default only when the item is actually due (`dueYearIndex/dueDay <= clock`) and `deferrals > cap`, or reorder the passes. Positive regression: a call with four deferrals defaults on its due date. Negative regression: it is not defaulted the night the 4th deferral is recorded.

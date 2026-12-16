@@ -2,13 +2,16 @@
 
 Question: does the live codec pack sorted dirty chunks with per-chunk lengths and a deterministic payload?
 
-## What the source shows
+## What works
 
-- `GridChunkDelta` (`src/farmbench/engine/spatial/grid-tick.ts:1531-1552`) carries `kind: 'grid-chunk-delta-v1'`, `fieldId`, `layer`, `cells`, `cellsPerChunk`, sorted `gridChunks`, authoritative `chunkLens` and the inner `GridDelta`.
-- `encodeChunkSlices` (`grid-tick.ts:1568-1583`) computes each chunk's real cell count with `chunkCellRange` (short edge chunks at 5/10 m), packs cells in `cellsOfChunk` order, and runs the shared codec over one logical chunk: `encodeDelta(packed, [0], total)` (or `[]` when empty).
-- `encodeDelta` (`src/farmbench/engine/spatial/parallel/snapshot-delta.ts:48-91`) sorts chunk ids, concatenates slices in order, base64-encodes the little-endian Float32 bytes and appends an FNV-1a checksum. No clock, no timestamps.
-- Dirty chunk order comes from `DirtyChunks.dirtyList()` (ascending), and `encodeDelta` sorts again defensively.
+- **source-verified** `grid-tick.ts#encodeFieldDelta`/`encodeChunkSlices` (:1950-2000) pack each dirty chunk's cells into one vector in ascending chunk order, compute `chunkLens` from `chunkCellRange` (authoritative for short 5/10 m edge chunks), and call the shared `encodeDelta(packed, [0], total)`.
+- **source-verified** `snapshot-delta.ts#encodeDelta` produces a `grid-delta-v1` record with base64 little-endian Float32 payload and an FNV-1a checksum; no timestamps or wall clock, so the bytes are deterministic.
+- **source-verified** `encodeRecordFieldDelta` is the per-layer variant used by persistence (`grid-snapshots.ts#encodeAllLayerDeltas`, sorted layer names).
 
-## Verdict
+## Gaps
 
-**PASS.** Sorted, length-explicit and deterministic for a fixed host and input. The only caveats are the unvalidated input ids and the payload-only checksum recorded in `04-field-delta-decode.md`.
+- The payload is deterministic only if the dirty chunk list is; `dirtyList()` sorts, so it is.
+
+## Fix
+
+None.

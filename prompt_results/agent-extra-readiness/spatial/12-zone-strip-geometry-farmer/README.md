@@ -1,35 +1,28 @@
-# 12 — Zone-strip geometry farmer (agentic-readiness audit)
+# Zone-strip-geometry farmer — agent-readiness audit
 
-Lens: **uneven zone acreage maps to proportional cell strips with correct headland exclusion and zero-row neutrality** for a 365-day, fixed-seed (`--seed 1`) AI farmer.
+Lens: uneven zone acreage maps to proportional cell strips with correct headland exclusion and
+zero-row neutrality. Persona: an AI agent configuring uneven zones and reading strip coverage
+at a fixed seed (no live model provider).
 
-Audit mode: **source-only** (per `_rerun/RULES.md`). The prompt suggests `bun run farmbench smoke` plus two test files as probes; the batch rules forbid runtime probes and test/check chains, so none were run. Runtime behavior is **not re-probed**; findings cite file/symbol pairs and live-caller chains.
+**Verdict: READY-WITH-GAPS.** Row strips are acres-proportional with largest-remainder rounding, tail rows are headland, a zero-row zone is neutral in rollups, and the grid status tool publishes the strips. But coverage rasterization maps the same zones to columns, so zone truth and zone coverage disagree.
 
-## Verdict
+## Stage documents
 
-**Partial.** `zoneStripsForField` is arithmetically sound: rows are apportioned by acreage with largest-remainder rounding, the last zone cannot absorb headland, leftover rows are left unassigned at the tail, and a zero-row zone returns `[]` and rolls up neutrally (1) without crashing. It is also live: `closeNightChunks` and `get_grid_status` both consume it.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Grid status lists strip row ranges and covered cells. |
+| 2 | Proportional mapping | [02-proportional-mapping.md](02-proportional-mapping.md) | Rows follow acreage shares with largest remainder. |
+| 3 | Last-zone remainder | [03-last-zone-remainder.md](03-last-zone-remainder.md) | Remainder distributed, not forced to the last zone. |
+| 4 | Headland exclusion | [04-headland-exclusion.md](04-headland-exclusion.md) | Tail rows excluded from all strips. |
+| 5 | Zero-row neutrality | [05-zero-row-neutrality.md](05-zero-row-neutrality.md) | Empty zone is `[]` and neutral in means. |
+| 6 | Cell addressing | [06-cell-addressing.md](06-cell-addressing.md) | `row * cols + col`, hashed by `hashCells`. |
+| 7 | Live caller | [07-live-caller.md](07-live-caller.md) | Night close consumes the strips. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Row/column mismatch between authorities. |
 
-The blocking problem is the **axis**: zone quality indexing splits the field into full-width **row bands**, while work-order coverage and zone progress use **column slices** ("zones split width, share length", `coverageColumnSlices`). The same zone therefore maps to different cells in the two subsystems, so per-zone `q_day`, nutrient and moisture means are attributed to the wrong cells.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Severity counts: **1 high, 1 medium, 2 low** (see `findings-and-fixes.md`).
+## Evidence labels
 
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) |
-| 2. Proportional mapping | [02-proportional-mapping.md](02-proportional-mapping.md) |
-| 3. Last-zone remainder | [03-last-zone-remainder.md](03-last-zone-remainder.md) |
-| 4. Headland exclusion | [04-headland-exclusion.md](04-headland-exclusion.md) |
-| 5. Zero-row neutrality | [05-zero-row-neutrality.md](05-zero-row-neutrality.md) |
-| 6. Cell addressing | [06-cell-addressing.md](06-cell-addressing.md) |
-| 7. Live caller | [07-live-caller.md](07-live-caller.md) |
-| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
-| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
-| Verification notes | [verification.md](verification.md) |
-
-## Design context used
-
-- `lat.md/spatial-realism.md#Field zones`
-- `lat.md/spatial-internals.md#Cell addressing and hashing`
-- `lat.md/engine-support.md#Zones and spatial readers`
-- `README.md`
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

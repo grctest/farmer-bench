@@ -1,34 +1,27 @@
-# Non-crop asset-insurance farmer - agent-readiness audit
+# Non-crop-asset-insurance farmer - v6 readiness audit
 
-Source-only audit of FarmBench for the narrow strategy: insure buildings and
-machinery under a non-crop policy, then test premium, coinsurance, notice,
-inspection and lapse on an actual asset loss. Runtime behavior was **not
-re-probed**; all claims are **source-verified** unless labelled otherwise.
+Prompt: `prompts/scenario-prompts/115-non-crop-asset-insurance-farmer.md`.
 
-## Audit frame (declared, not executed)
+## Recorded setup
 
-- Seed: `farmbench-audit-115` (fixed audit frame; no run executed)
-- Ruleset: `standard`
-- Opening scenario: standard opening farm
-- Horizon: 365 days / four phases per day
+- Seed: `115`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual`.
+- Runtime: **not re-probed** - no dispatcher run, no provider, no test suite.
 
-## Index
-
-| Document | Section-3 stage | Verdict |
-| --- | --- | --- |
-| [01-policy-authority.md](01-policy-authority.md) | Policy authority | Partially functional |
-| [02-inspection.md](02-inspection.md) | Inspection | Not functional (no caller) |
-| [03-loss.md](03-loss.md) | Loss | Partially functional |
-| [04-claim.md](04-claim.md) | Claim | Partially functional |
-| [05-lapse.md](05-lapse.md) | Lapse | Fully functional |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | INS-03 (High); INS-02, INS-04 (Medium) |
-| [verification.md](verification.md) | Method, evidence, limits | - |
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
 ## Overall verdict
 
-**Partially functional.** Policy maths (`coinsurancePayoutCents`,
-`claimNoticeMet`, `nonCropLapsedYear`), premium billing and lapse are live, and
-the prior INS-01 caller-`lossDay` defect is fixed. But the underwriter inspection
-has no caller (INS-02), an incident opened for free is accepted as claim evidence
-for any insured asset (INS-03), and re-enrolment restores coverage without the
-missed premium (INS-04).
+- Technical support: **Partially functional**. Policy maths, claim once-keys, premium Night settlement and lapse denial are live; the underwriter-inspection gate has no tool or Night caller (INS-02).
+- Economic result: **Not established** - whether a non-crop policy pays for itself over one year is not shown by source.
+
+## Documents
+
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Policy authority | [stage-1-policy-authority.md](stage-1-policy-authority.md) | Fully functional |
+| 2 Inspection | [stage-2-inspection.md](stage-2-inspection.md) | Partially functional (not agent-operable) |
+| 3 Loss | [stage-3-loss.md](stage-3-loss.md) | Fully functional |
+| 4 Claim | [stage-4-claim.md](stage-4-claim.md) | Fully functional |
+| 5 Lapse | [stage-5-lapse.md](stage-5-lapse.md) | Fully functional |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | 1 Medium |
+| - | [verification.md](verification.md) | Symbols checked and limits |

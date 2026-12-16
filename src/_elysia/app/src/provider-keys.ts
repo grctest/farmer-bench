@@ -137,6 +137,7 @@ export class ProviderKeyStore {
   private readonly values = new Map<ProviderKeyId, StoredProviderKey>();
   private readonly removed = new Set<ProviderKeyId>();
   private readonly secretValues: string[] = [];
+  private revisionCount = 0;
 
   private constructor(dataDir: string) {
     this.filePath = join(dataDir, KEY_FILE_NAME);
@@ -202,6 +203,11 @@ export class ProviderKeyStore {
     return this.secretValues;
   }
 
+  /** Monotonic counter for caches that depend on the current credentials. */
+  revision(): number {
+    return this.revisionCount;
+  }
+
   /** Copies an environment with current keys applied or removed. */
   applyToEnvironment(
     source: Readonly<Record<string, string | undefined>>,
@@ -234,6 +240,7 @@ export class ProviderKeyStore {
     const key = normalizeProviderKey(rawKey);
     this.values.set(id, { value: key, source: 'dashboard' });
     this.removed.delete(id);
+    this.revisionCount += 1;
     if (!this.secretValues.includes(key)) this.secretValues.push(key);
     await this.persist();
   }
@@ -242,6 +249,7 @@ export class ProviderKeyStore {
   async remove(id: ProviderKeyId): Promise<void> {
     this.values.delete(id);
     this.removed.add(id);
+    this.revisionCount += 1;
     await this.persist();
   }
 

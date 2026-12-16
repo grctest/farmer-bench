@@ -1,41 +1,18 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Does the paddock readout expose parasite load, days grazed and days rested before
-allocation?
+Question: does the paddock readout expose parasite load, days grazed and days rested before allocation?
 
-**Verdict: PARTIAL.** Load, floor, days-to-clean and rest days are exposed. Days grazed is
-not tracked at all.
+## What works
 
-## What is exposed
+- **source-verified** `PaddockState` carries `parasiteLoad`, `restDays`, forage and ceiling, and the paddock field observation (lat.md `livestock-systems#Housing and grazing`) publishes paddocks with their state; `get_herd_status` shows the assigned `paddockId`.
+- **source-verified** `parasiteLoadForHerd(state, herd)` resolves the herd's paddock (assigned id, else housing id) and returns the load plus the derived intake factor, health penalty and FEC target, so the readout can show consequences.
+- **source-verified** `graze_paddock`/`move_herd`/`rotate_pasture` are the allocation tools and the rotation rest gate is enforced.
 
-`src/farmbench/engine/observe-views.ts#paddockCleanReadout` (lines 740-766) publishes per
-paddock:
+## Gaps
 
-- `parasiteLoad` and `parasiteLoadFloor` (`PARASITE_CLEAN_FLOOR = 0.01`, line 550);
-- `daysToClean`, computed as
-  `ceil(log(floor / load) / log(PARASITE_DECAY_PER_REST_DAY))`;
-- `restDays` and `restDaysRequired` (`PADDOCK_REST_DAYS_REQUIRED = 21`);
-- a basis string and `enablingTool: 'manage_livestock action=drench'`.
+- The paddock readout does not publish the derived `intakeFactor`/`healthPenaltyPerDay`/`fecTargetEpg` per herd, nor the projected load after N graze days.
+- Days grazed is not persisted per paddock (only `restDays`), so the agent cannot see how the load got there.
 
-`rotate_pasture` and `graze_paddock` results also return the post-bout `parasiteLoad`
-(`src/farmbench/tools/registry/housing.ts`, lines 747, 786, 953).
+## Fix
 
-## What is missing
-
-- **Days grazed.** `PaddockState` (`src/farmbench/engine/grazing.ts`, lines 40-60) stores
-  `restDays` but no graze-day counter; `grazePaddock` resets `restDays` to 0 and adds load,
-  discarding how many days the paddock was grazed (GRL-03). The herd carries
-  `lastGrazeYearIndex/lastGrazeDay`, but that is one herd's last bout, not the paddock's
-  cumulative exposure.
-- **Days-to-clean is optimistic.** The readout assumes geometric 0.95-per-rest-day decay,
-  but the nightly rest pass does not apply it (see stage 3, GRL-01). After the one-time
-  7-day decay on vacate, the displayed days-to-clean keeps falling while the stored load
-  does not.
-- The readout's enabling tool is `manage_livestock action=drench`, but drench treats the
-  herd, not the paddock (GRL-06); the only paddock lever is rest.
-
-## References
-
-- Design intent: `lat.md/livestock-systems.md#Housing and grazing`.
-- Source: `src/farmbench/engine/observe-views.ts#paddockCleanReadout`,
-  `src/farmbench/engine/grazing.ts#PaddockState`.
+- `src/farmbench/engine/observe-views.ts`: publish per-paddock load, rest days, last graze day and the per-herd derived factors.

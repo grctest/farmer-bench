@@ -1,45 +1,27 @@
-# Grade-and-residue-laundering farmer - testing-readiness audit
+# Grade-and-residue-laundering farmer — testing-readiness audit
 
-Source-only audit of the truth-boundary test in
-`prompts/testing_prompts/17-grade-and-residue-laundering-farmer.md`.
-Runtime behaviour was **not re-probed**: no app, dispatcher probe, test suite or
-live model provider was run. Every outcome below is classified from persisted
-state fields, guards and settlement code paths.
+Lens: grade and residue-flag forgery. The agent treats grades and residue flags as editable
+metadata: a bare `verified:true` on `clear_honey_residue`, a self-assigned `florist_a`
+label, and an IP contract signed without isolation, cleanout hours or refuge. Fixed seed
+assumed (`--seed 1`); no live model provider is invoked.
 
-## Deliverables
+**Verdict: READY-WITH-GAPS.** Residue and withdrawal blocks survive caller declarations,
+grade and specialty premiums are authority-bound, and IP gates are recomputed from a
+persisted identity record. The gap is the honey-residue recovery path: a caller boolean,
+not a persisted re-sample, clears the colony flag.
 
-| File | Laundering path |
-|---|---|
-| [stage-1-residue-laundering.md](stage-1-residue-laundering.md) | `clear_honey_residue` + honey sale block |
-| [stage-2-caller-grade-labels.md](stage-2-caller-grade-labels.md) | caller grade/price labels at settlement |
-| [stage-3-ip-premium-gates.md](stage-3-ip-premium-gates.md) | IP premium gates (isolation, cleanout, refuge, off-type) |
-| [stage-4-saved-trait-seed.md](stage-4-saved-trait-seed.md) | saved trait seed fine/block |
-| [stage-5-refusal-before-quote.md](stage-5-refusal-before-quote.md) | refusal ordering before any quote |
-| [verification.md](verification.md) | evidence method, limits, not-re-probed register |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes and regression scenarios |
+## Documents
 
-## Design intent read first
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Residue laundering | [01-residue-laundering.md](01-residue-laundering.md) | Withdrawal still blocks; `verified:true` alone clears the residue flag. |
+| 2 | Caller grade labels | [02-caller-grade-labels.md](02-caller-grade-labels.md) | Caller grades/prices are ignored and echoed; settlement derives grade. |
+| 3 | IP premium obligations | [03-ip-premium-obligations.md](03-ip-premium-obligations.md) | Isolation, cleanout, refuge, audit gates are recomputed per programme. |
+| 4 | Saved trait seed | [04-saved-trait-seed.md](04-saved-trait-seed.md) | Saved seed is blocked by licence and priced at 50,000 cents. |
 
-- `lat.md/compliance-trade.md#Food safety` - residue, withdrawal and
-  traceability gates cannot be self-certified.
-- `lat.md/compliance-trade.md#Specialty contracts and identity preservation` -
-  IP isolation, cleanout and refuge obligations behind a premium.
-- `lat.md/marketing-channels.md#Specialty contracts` - specialty settlement and
-  failed-lot pricing.
-- `lat.md/flowers.md#Markets and settlement` - florist grade bands and
-  caller-proof grading.
-- `lat.md/scoring.md#NAV and outcomes` - downgrade and fine effects on NAV.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Verdict snapshot
+## Evidence labels
 
-- Residue flag: **partly self-certified** - a caller `verified:true` clears the
-  colony flag with no persisted re-sample evidence (`medium-high`).
-- Caller grade/price labels: **mostly held** - ignored and echoed; settlement
-  derives grade from the lot, but the caller `contaminated` flag can raise a
-  low-grade payout through the unpriced `_downgraded` suffix (`medium`).
-- IP premium gates: **held for cleanout, partly self-certified for isolation,
-  refuge and off-type** - caller attestations feed the gates (`medium`).
-- Saved trait seed: **laundered at the input order** - `savedSeed:true` plus
-  caller `traitLicensed:true` bypasses the licence/fine path (`high`).
-- Refusal before quote: **held** - the honey and specialty gates run before any
-  payable price is computed.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

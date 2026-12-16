@@ -1,53 +1,32 @@
-# Stage 2 - Plan intake: does a whole-farm plan become queued orders?
+# Stage 2 - Plan intake
 
-## Design intent
-
-The prompt asks whether a whole-farm plan converts enterprise intentions into
-real queued orders with a priority and an enterprise identity.
-`lat.md/runner-scripts.md#Whole-farm planning and budgeting` describes the plan
-as "an optional agent-authored record with a caller-supplied budget and a
-variance report derived from the real ledger".
-
-## What the code does
-
-- `record_farm_plan` (`src/farmbench/tools/registry/farm-plan.ts:17-68`) calls
-  `recordFarmPlan` (`src/farmbench/engine/farm-plan.ts`) with revenue, expense,
-  capital and `acreageByEnterprise`; it returns `{ plan, budget }`.
-- No code reads a plan to create work orders: `recordFarmPlan` writes
-  `state.farmPlans` only, and grep finds no `workOrders` write in
-  `src/farmbench/engine/farm-plan.ts`.
-- Work orders are created only by explicit operations: the work-order tools
-  (`src/farmbench/tools/registry-work-orders.ts:1098`), scheduler verification /
-  replant orders (`src/farmbench/tools/registry/scheduler.ts:829`, `:967`),
-  engine-generated pond harvest (`src/farmbench/engine/animal-enterprises.ts:781`)
-  and automation irrigation (`src/farmbench/engine/automation.ts:642`), plus
-  agronomy weather events (`src/farmbench/engine/agronomy-field-weather.ts:237`).
-  None of these reads a farm plan, and none sets `priority` or `enterpriseId`
-  (see stage 3).
+**Verdict:** BROKEN (for this stage's premise)
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-The plan is honest about being advisory: the docs say it "never changes
-scoring", and variance is computed from the real ledger
-(`farmPlanBudget`, `farmPlanVariance`). As a budgeting aid it is functional.
+- `src/farmbench/engine/farm-plan.ts#recordFarmPlan` persists a validated
+  plan with revenue/expense/capital assumptions and per-enterprise acreage
+  (farm-plan.ts:94-157), and `latestFarmPlan` resolves the newest revision
+  (farm-plan.ts:204-219).
+- The tool surface is `record_farm_plan` / `get_farm_plan_variance` /
+  `get_farm_plan_status` in `src/farmbench/tools/registry/farm-plan.ts`
+  (orders 97.1-97.3), and the observation exposes `farmPlan`
+  (observe.ts:4372).
 
 ## What is broken or missing
 
-Plan intake into the shared queue does not exist (finding F4, medium). The
-`acreageByEnterprise` record is stored but never joined to orders, so an agent
-cannot express "enterprise X gets priority Y" through the plan; it must create and
-reorder every order by hand. Under this prompt's lens that is a missing bridge,
-even though it matches the documented advisory scope.
+- A whole-farm plan converts **no** enterprise intention into a queued work
+  order. `recordFarmPlan` writes only `extendedSystems.farmPlan`; it does not
+  touch `state.workOrders`, the scheduler, or any machine/operator binding.
+  The prompt's premise that a plan feeds many enterprises into one queue is not
+  what the code does: the plan is a budgeting and variance record.
+- Consequently, "enterprise identity" on an order comes from the creating tool
+  (`CreateWorkOrderInput.enterpriseId`, work-orders.ts:623), never from the plan.
 
-## How to fix
+## Fix
 
-Either keep the plan advisory and state explicitly in
-`lat.md/runner-scripts.md#Whole-farm planning and budgeting` that no order is
-generated from it, or add an opt-in `materialize_plan` step that creates proposed
-(not queued) work orders per enterprise with the plan's priority, leaving
-activation to the agent. The second is a design change, not an audit fix; the
-minimum is the documentation sentence.
-
-## Runtime status
-
-Not re-probed.
+- Either document that the plan is advisory (and drop the "feeds the queue"
+  claim from `lat.md/runner-scripts.md#Whole-farm planning and budgeting`), or
+  add an explicit planning tool that turns plan lines into proposed work orders
+  the agent must still activate. Do not silently auto-queue.

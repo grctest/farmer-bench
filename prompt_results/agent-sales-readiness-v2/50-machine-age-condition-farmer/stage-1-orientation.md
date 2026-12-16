@@ -1,18 +1,22 @@
 # Stage 1 - Orientation
 
-Question: does `buildObservation` surface engine hours, condition and full-condition value before a decision?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/machinery.ts#machineryToolEntries` status branch (825, 1601-1606), `src/farmbench/engine/observe-views.ts` (1883), `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`.
 
 ## What works
 
-- `get_machinery_status` (`src/farmbench/tools/registry/machinery.ts:650+`) publishes per machine: condition, engine hours, out-of-service, maintenance status, hours until service, odometer and km until service, lease flag/expiry, fuel/cold regime.
-- `buildObservation` publishes `assetSales.machines` with `quoteCents` (the realistic resale), `bookCents` and `enablingTool: sell_machine` (`src/farmbench/engine/observe-views.ts:1445-1455`), and auction listings carry `bookCents` plus a `grossEstimateCents`.
-- The `sell_machine` payload reports `fullConditionValueCents`, `conditionAppliedCents` and `ageYears` at settlement (`src/farmbench/tools/registry/machinery.ts:1592-1612`).
+Before a decision the agent can read, from state:
 
-## What is broken or missing
+- `estimatedAgeYears: machineAgeYearsAt(machine, state.clock)` on the machinery status (`machinery.ts:825`);
+- `fullConditionValueCents`, `conditionAppliedCents` and `ageYears` on the sale/quote read (`machinery.ts:1601-1606`);
+- `quoteCents: realisticResaleValueCents(machine, machine.condition, clock)` in the equipment desk projection (`observe-views.ts:1883`);
+- condition and engine hours on every machine record, plus `MACHINE_LAY_UP_NOTICE` for seasonal lay-up.
 
-- Full-condition value is not itself in the observation slice; the agent can derive it only by calling the sale or reading the tool payload. Minor observability gap, not a settlement gap.
-- The auction estimate and the direct-sale quote are computed from different bases (see 49) so "condition and hours" do not map to one displayed value.
+## What is broken
+
+Nothing at this stage. The readout and the write paths share `fullConditionValueCents` as basis; only the age basis differs between read and NAV write (stage 5).
 
 ## Fix
 
-Add `fullConditionValueCents` and `ageYears` to the `assetSales.machines` observation slice; they are already computed by `machineSaleQuoteCents` inputs.
+None required here.

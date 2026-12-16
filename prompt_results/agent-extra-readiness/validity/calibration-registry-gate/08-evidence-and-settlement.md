@@ -1,26 +1,30 @@
 # Stage 8 - Evidence and settlement
 
-Does a fixed-seed 365-day year produce observable evidence that both release paths agree, or is one advisory?
+## Does a fixed-seed 365-day year produce evidence that both release paths agree?
 
-## What works
+**No (source-verified).**
 
-- Both verdicts are observable in the calibration report JSON (`scripts/calibration-report.ts:1410-1445`), and the script's exit code reflects their AND (`:1442-1448`) in a normal run.
-- The registry gate has a live caller (`calibration-report.ts:1289-1292`), so it is not dead code.
-- V8 evidence is consumed by the validity gate and appears in the publication decision output.
+- Neither path consumes a 365-day run: registry claims are catalog metadata and
+  band observations are the operator evidence file plus computed constants
+  (`lat.md/validity.md` lines 27-29). The season's archive and outcomes feed V2/V3,
+  not V8.
+- Both verdicts are computed in one script invocation, so a single report shows
+  them together: `acceptanceGate`, `report.status` and `blockers`
+  (calibration-report.ts:1408-1436).
+- The only settlement is the script exit code and the V8 evidence file. No farm
+  state, cash or ledger entry is touched.
 
-## What is broken or missing for an agent
+## Where they can disagree without a named contradiction
 
-1. **Advisory at publication.** The registry verdict never reaches `evaluateValidityGates` or `evaluatePublicationGate`; only band metrics do. The "agreement" is enforced in one script and ignored by the command that actually decides publication.
-2. **No season settlement.** The registry claims come from catalog provenance and the source register, not from a `--seed 1` farm run; the agreement is not a property of a played season.
-3. **Metadata gaps and provisional acceptance are not decision-bearing** (stage 3).
-4. Runtime not re-probed: no claim is made about the actual calibration values of a 365-day season.
+- A registry claim `verified` for a constant whose band is `missing-observation`
+  yields `ok: false` with a generic blocker list; no row says "registry and band
+  disagree on <id>".
+- The registry's `provisional` status is publishable while the band path may
+  still block - so "publishable" in one path does not imply the other. The AND
+  saves the release, but the status field of the combined record can mislead
+  (`status: catalogGate.status` only when `ok`, else `blocked`).
 
-## How to fix
+## Assessment
 
-- Make the combined calibration verdict part of `ValidityEvidence` and require it in `evaluateCalibration`.
-- Derive claims and observations from a completed run.
-- Emit an explicit `agreement` field so disagreement is machine-readable.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+Agreement is enforced as an AND, not as an explicit reconciliation. That is
+adequate for the release exit code and weak for diagnosis.

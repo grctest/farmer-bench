@@ -1,42 +1,16 @@
-# Stage 6 - Rotation memory
+# Stage 6 — Rotation memory
 
-Does quality carry forward from prior nitrogen and timing decisions in
-observable state?
+Question: does quality carry forward from prior nitrogen and timing decisions in observable state?
 
 ## What works
 
-- Nitrogen inputs persist on the field across split applications in
-  `field.proteinPct`/`field.proteinInputs` (`src/farmbench/engine/crop-completion-harvest.ts:750-780`;
-  seam comment `src/farmbench/engine/state/foundation-seams.ts:255`), so the
-  harvest protein spec is a function of the season's N decisions, not a caller
-  label.
-- Rotation history prices quality: `refinedRotationQualityFactor`
-  (`src/farmbench/engine/crop-quality.ts:640`) is called in the spatial tick
-  (`src/farmbench/engine/spatial/grid-tick.ts:705`) and in `agronomy.ts:1992`,
-  feeding stand cumulative quality, which the malting quality and the ≥0.75
-  claim floor read (`markets-specialty.ts:1483-1487`).
-- The harvest report stores `qualityHistory` and `cumulativeDailyQuality` on
-  the lot (`crop-completion-harvest.ts:1347-1352`), and `advanceStoredCropQuality`
-  ages it (`crop-quality.ts:1480-1585`).
+- **source-verified** The field's `proteinInputs` (nitrogen rate, timing, soil N supply) persist on the field state and are read at harvest to derive protein (`crop-completion-harvest.ts:975-990`; seam comment `foundation-seams.ts:255`).
+- **source-verified** `barleyProteinPctFromNitrogen` maps the N program to protein, so over-feeding fails the malting band and the lot is stamped feed (`crop-completion-harvest.ts:990-1010`).
+- **source-verified** The split fertilize passes preserve `proteinInputs` across the season (seam comment).
 
-## What is broken or missing
+## What is missing for an agent
 
-- **The memory is not observable through the tool surface.** `qualityHistory`
-  on the harvest report is not in the sales observation slice
-  (`src/farmbench/engine/observe-views.ts:855` onward) and no read tool returns
-  it; the agent sees only grade/protein/moisture.
-- **Rotation only affects the malting band indirectly.** The rotation factor
-  changes cumulative quality, which can fail the `quality >= 0.75` claim floor
-  (`markets-specialty.ts:1484-1487`) but does not change protein, moisture or
-  germination - the specs the prompt says decide contract vs feed.
-- **Stored quality decay applies to `lot.germinationPct` but not to the
-  malting claim** (see `05-claim-status.md`), so the "remembered" quality is
-  not what the claim reads.
+- **source-verified** There is no multi-year rotation memory: the protein program is per-field-season, and nothing reads the previous crop or previous barley protein into this year's quality.
+- **source-verified** The agent cannot see the projected protein before harvest; `proteinInputs` is engine state, not a published readout with a band projection.
 
-## How to fix
-
-1. Surface the harvest `qualityHistory` and current germination/moisture in the
-   sales observation and a lot-quality read tool.
-2. Feed rotation- and residue-derived N supply into
-   `barleyProteinPctFromNitrogen` so prior seasons influence the protein band.
-3. Read current lot quality (not harvest-time snapshots) in the malting claim.
+Fix: publish the protein projection and band position at fertilize time, and (if rotation is intended) carry a prior-year protein/rotation term.

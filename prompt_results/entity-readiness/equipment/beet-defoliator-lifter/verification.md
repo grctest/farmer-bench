@@ -1,54 +1,37 @@
-# Verification: Beet defoliator + lifter set (`beet_defoliator_lifter`)
-
-## Run identity
-
-| Item | Value |
-|---|---|
-| Entity | `beet_defoliator_lifter` |
-| Seed | `farmer-bench-audit-beet-lifter` (declared, not executed) |
-| Ruleset | `standard` |
-| Opening scenario | `default` |
-| Horizon | 365 days |
-| Replay executed | **No** |
+# Verification - The beet defoliator + lifter set (beet_defoliator_lifter)
 
 ## What was verified
 
-- Read `lat.md/machinery-labor.md`, `scheduler.md`, `crops.md`,
-  `crop-operations.md`, `marketing-channels.md` context, `land-water.md`,
-  `weather.md`, `finance.md`, `tool-plumbing.md`, `tools.md`.
-- Read source for the beet trace: `catalog/equipment.ts`,
-  `catalog/data/equipment.json`, `engine/crop-completion-harvest.ts`,
-  `engine/crop-quality.ts`, `engine/market-sale-paths.ts`,
-  `engine/storage-logistics.ts`, `engine/calibration.ts`,
-  `engine/machinery.ts`, `engine/machinery-system.ts`,
-  `engine/scheduler/machine-capability.ts`, `engine/scheduler/index.ts`,
-  `engine/scheduler/work-orders.ts`, `tools/registry-work-order-harvest.ts`,
-  `tools/registry-work-orders.ts`, `tools/registry-work-order-activation.ts`,
-  `tools/registry/storage.ts`, `tools/registry/machinery.ts`,
-  `tools/registry/machinery-repair.ts`,
-  `tools/registry/machinery-logistics.ts`, `engine/scoring.ts`,
-  `engine/transaction-friction.ts`.
-- Checked live callers of `sugarBeetQuality`, `SUGAR_BEET_QUALITY_BANDS`,
-  `protectClampLot`, `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER`,
-  `rootFrostExposureLossPct`, `rootOccupancyCwt`, `rootHoldingDays`,
-  `storageCapacityAvailable`, `liftingWindowRefusal`, plus the shared
-  machinery helpers in stages 6-11.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## Evidence classes
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-| Class | Used |
+## Source and corpus inspected
+
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
+
+Pack-specific source inspected:
+
+- `src/farmbench/catalog/data/equipment.json (beet_defoliator_lifter)`
+- `src/farmbench/engine/crop-quality.ts#sugarBeetQuality`
+- `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`
+- `src/farmbench/tools/registry/machinery.ts (lifting-window refusal)`
+
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
 |---|---|
-| source-verified | yes — every claim in stages 1-12 |
-| committed-artifact | no new artifact relied on |
-| runtime-probed | **none** |
-| historical | prompt remediation notes, re-checked against source |
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
 
-## Not verified (environment/harness limits)
-
-- No fixed-seed 365-day run: stage 13 is **not verifiable**.
-- No dispatcher probe: no runtime-success claim.
-- No full test suite or check chain, per batch rules.
-
-## Environment notes
-
-No I/O errors (EIO) were encountered on the paths read for this audit.
+Back to the [pack index](README.md).

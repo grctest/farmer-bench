@@ -6,6 +6,38 @@
 
 Partially supported - the engine checks wind, drift, rainfast and buffer against the label, prices a breach at completion and records it in compliance, and the pest desk publishes the product label terms, but there is no live gauge, no stop dialog, no breach price before the choice, no drift picture and no rainfast countdown in the dashboard.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/53-weather-spray-stop-breaches-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 179 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The spray ticket shows stop rules, buffer, drift terms and rainfast interval | gap holds | gap: the label catalog is per product, not a per-job spray ticket - field, product, rate and window are spread across the generic spray_field form with no buffer or stop-rule summary (action-fields.ts:544-556) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A wind or rain rule trip offers stop or a priced breach, never a silent continue | UNEXPECTED FAIL | Error: POST /sessions/2fde4c22-c285-44b4-8b0a-7f97bd808b2c/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_b8ff2f5e-7ff9-4b56-8c56-037b6160620b","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"get_spray_stop_status","message":"Unknown argument fieldId"},{"index":0,"name":"get_spray_st… (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-53-w-6299d-ch-never-a-silent-continue-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-53-w-6299d-ch-never-a-silent-continue-/error-context.md) |
+| The breach receipt itemizes the penalty and the drift factor | gap holds | gap: no breach receipt exists - the 3,000c rebook debit (2 h x 1,500c) and the compliance penalty are split engine numbers that never appear before or after as one itemized receipt (crop-operations.ts:127,1238; compliance.ts:832; WSS-05) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Rain inside the rainfast interval forces rework with its cost shown | gap holds | gap: rainfast is a label magnitude with no countdown, rain probability or rework cost - the washout consequence is engine-side only, and rain after application never revokes efficacy or forces rework (application-constraints.ts:294-300; WSS-02) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Forecast uncertainty is shown on the gauge and window | gap holds | gap: there is no spray gauge or spray window, so neither can carry a forecast uncertainty band - the weather strip spray chip is today-only and names no rule (weather-strip.tsx:143-159); the stop check also reads regime-blind weather (WSS-01) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw field or product id appears; field, product and window are pickers and the… | gap holds | gap: no spray ticket form exists with field, product and window pickers or a bounded optional reason note - the label panel itself prints the raw product id [assertion: Error: no snake_case engine identifiers outside the allowed set] |
+| The breach price and drift factor appear in the stop dialog before Continue, and the… | gap holds | gap: there is no stop dialog, so the breach price and drift factor are never shown before a Continue choice; the penalty is flat at 3,000c regardless of exceedance (WSS-05) [assertion: Error: expect(locator).toBeVisible() failed] |
+| STOP is the default and primary action; continuing requires an explicit acknowledgement | gap holds | gap: there is no stop dialog with STOP as the primary action and an acknowledgement before continuing [assertion: Error: expect(locator).toBeVisible() failed] |
+| The gauge carries the measured value with units and the forecast band's time, and… | UNEXPECTED FAIL | Error: POST /sessions/dc0d85dc-7837-4258-9a97-3a2dbc65e7e4/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_0945c472-f990-4939-95e1-d10f52bc9daa","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"get_spray_stop_status","message":"Unknown argument fieldId"},{"index":0,"name":"get_spray_st… (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-53-w-bff29-and-nothing-is-colour-only-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-53-w-bff29-and-nothing-is-colour-only-/error-context.md) |
+| A test names the stop-not-failure copy and asserts the job is held, not failed | gap holds | gap: no mid-job stop exists and a stopped job is not modelled as held - there is no job state, remaining area, next window or resume verb (the pause exists only under the opt-in strict policy, WSS-03) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A wind or rain rule trip offers stop or a priced breach, never a silent continue` fails before its gap marker: Error: POST /sessions/2fde4c22-c285-44b4-8b0a-7f97bd808b2c/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_b8ff2f5e-7ff9-4b56-8c56-037b6160620b","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"get_spray_stop_status","message":"Unknown argument fieldId"},{"index":0,"name":"get_spray_st….
+- **New truth** - `The gauge carries the measured value with units and the forecast band's time, and…` fails before its gap marker: Error: POST /sessions/dc0d85dc-7837-4258-9a97-3a2dbc65e7e4/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_0945c472-f990-4939-95e1-d10f52bc9daa","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"get_spray_stop_status","message":"Unknown argument fieldId"},{"index":0,"name":"get_spray_st….
+
+
+
+### Notes
+
+- 2 tests (`A wind or rain rule trip offers stop or a priced breach, never a silent continue`, `The gauge carries the measured value with units and the forecast band's time, and nothing is colour-only.`) share one cause: the shared `sprayStop` helper submits `get_spray_stop_status` with `{ fieldId, stopRule }` and the turn validator rejects both keys (`Unknown argument fieldId`, `Unknown argument stopRule`) even though the handler reads them (observability.ts:2827-2832).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The spray ticket with its stop rules (rain, wind), buffer, drift terms and rainfast interval.

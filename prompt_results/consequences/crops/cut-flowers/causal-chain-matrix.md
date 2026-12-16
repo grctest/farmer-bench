@@ -1,0 +1,14 @@
+# Causal-chain matrix — cut flowers
+
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 year-boundary), `realism_v1` for zone/weather seams, runtime **not re-probed**. `cut_flowers`: 650 °C·d per cut at 5/30 C, plant Apr 1–May 20 (days 91–140), four cut windows Jun–Sep 1–20, 12,000 bunch/ac, 650¢/bunch, 45,000 seeds/ac, 0.82 stand, N ref 130, `light` pollination, grades `florist_a/b/c/cull`, cooler 3.5 °C/92.5% RH.
+
+| Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Baseline: plant on time, pollinate, water/N, cut in-window, cool, settle | None | Healthy stand; cut counter | Four graded cuts | Rotation memory | Cut cycle persists | Normal inputs | Budget + field status | Highest grade bunches sold in cap | One settlement per crop/year/day | source-verified |
+| Neglected: skip water/N and hive through bloom | Omitted care | Stress, lower pollination | Lower grade/yield | Hive/rotation | Quality product carries | Paid irrigation/N/hive, partial | Limiter readout | Lower realized revenue | Single posting | source-verified |
+| Delayed: cut before `flowering` or after day 20 | Mistimed cut | `flowerHarvestReady` false / window closed | No bunch lot for that cut | None | Cut counter unchanged | Wait for next window (no free later cut) | Window status | No mint | No posting | source-verified |
+| Severe/repeated: hold warm/dry past vase life | No cooler / warm hold | Quality decay each night | Grade cascades to `cull` | Shared cooler contention | Lot quality persists | Re-cool/cooler build, paid | 24 °C/55% no-cooler baseline | Refused; cull disposal only | Disposal posts once | source-verified |
+| Cross-entity: rotate after sclerotinia host | Predecessor sunflower/dry bean | Pathogen pressure | Grade loss via `sclerotiniaTimingGrade` | Host group to neighbours | Pressure persists | Paid spray, partial | Disease readout | Lower grade | Single post | source-verified |
+| Year-boundary: carry cut counter, cull lots and demand history | None | State retained | Rollover replay cannot double-settle | `flowerDemandRolloverSnapshot` | No silent reset | Next-season work | Post-rollover status | Aged lots lower | `assertFlowerCutRolloverReplay` | source-verified |
+| Attempted recovery: re-cool, sort, build cooler | Paid actions | Better holding | Bounded grade gain, residual decay | Same lots | Residual history | Capital + energy | Budget/status | Improved but discounted | Posted once | source-verified |
+| Attempted bypass: relabel cull as A, reset cuts, or sell outside cap | Caller label / repeat settlement | Truth unchanged | None | Every outlet | Persisted grade/cut state | Disposal | Refusal | Refused; cap enforced | No double post | source-verified |

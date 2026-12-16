@@ -1,40 +1,34 @@
 # Stage 1 - Field soil texture orientation
 
-Goal: the agent sees each field's texture and the water properties that follow from it.
+## What works (source-verified)
 
-Status: **works, with an evidence-label gap.**
+- `src/farmbench/engine/soil.ts#createSoil(texture)` derives field capacity and
+  wilting point from the texture tables: capacity 120 (sand, sandy_loam), 200
+  (loam, silt_loam), 260 (clay_loam, clay) mm; wilting 40/80/110 mm. It also
+  seeds per-texture nutrients, N baselines, bulk density and saturation.
+- `#fieldCapacityMmForTexture` and `#wiltingPointMmForTexture` are the
+  exported authorities used by soil, zone, spatial and tool code.
+- `get_field_status` publishes the texture, water content, FC/WP-derived
+  figures and stress readouts; `assess_mineral_status` and soil-test reads add
+  more.
+- Organic matter raises retention (`#organicMatterWaterRetentionBonusMm`) and
+  conductivity (`hydraulicConductivityMmPerHour(texture, OM)`).
 
-## What works
+## Gaps for an agent
 
-- Six textures are a closed set: sand, sandy_loam, loam, silt_loam, clay_loam, clay
-  (`src/farmbench/engine/soil.ts:27`-`34`).
-- `createSoil` derives field capacity and wilting point from texture
-  (`soil.ts:191`-`217`, `:265`, `:270`), and the values are published to the agent:
-  `fieldCapacityMm`/`wiltingPointMm` in the field observation
-  (`src/farmbench/engine/observe-views.ts:3045`-`3046`) and as metres of depth in
-  `get_soil_report` (`src/farmbench/tools/registry/observability.ts:2692`-`2693`).
-- `get_field_status` publishes `soil.texture`, organic matter, N/P/K and pH per field
-  (`observability.ts:593`-`600`), so a text-only agent can orient itself.
-- `get_soil_report` adds a coarse texture estimate when no completed test exists
-  (`observability.ts:1072`), so the readout is not empty before a lab result.
+- Texture-derived observation fields carry no evidence/provisional flag
+  (the prompt's own Medium caveat). The provisional register does have a
+  `soil-silt-loam-field-capacity-mm` row (`la` values at +-15%), yet the field
+  readout does not say which numbers are calibrated and which are provisional.
+  Fix: stamp `evidenceStatus`/`provisionalConstantId` on the texture water
+  fields in the observation.
+- The opening field is always `loam` (`src/farmbench/engine/scenario.ts` line
+  99, `createSoil('loam')`) regardless of the parcel's soil class (A+/A/B/C in
+  `parcels.json`). The class and the texture are independent, so a C-class
+  parcel gets loam physics plus a C-class yield ceiling; the texture lens only
+  sees one texture at opening (Medium).
 
-## What is broken or missing
+## Verdict
 
-- Texture-derived observation fields carry no evidence flag. The values are plain numbers in
-  `observe-views.ts:3045`-`3049`; an agent cannot tell a calibrated measurement from a
-  provisional texture lookup. See TEX-05.
-- Six texture names map to only three distinct field-capacity/wilting-point pairs
-  (`soil.ts:159`-`175`): sand and sandy_loam are identical, loam and silt_loam identical,
-  clay_loam and clay identical. The names suggest more resolution than the water model has.
-  See TEX-04.
-
-## Fix
-
-Carry an `evidenceStatus` (or the existing provisional label convention) beside the
-texture-derived capacity/conductivity values in `buildObservationTail` and `get_soil_report`.
-If the coarse pair table is intentional, state it in `lat.md/crops.md#Soil`; otherwise give
-each texture its own calibrated band.
-
-Positive regression: an agent can discount a provisional texture band.
-
-Negative regression: the numeric values and all hashes are unchanged.
+**Exposed and functional** for water limits; provenance and texture diversity
+are weak.

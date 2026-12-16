@@ -1,24 +1,43 @@
-# Findings and fixes - flower value-added farmer
+# Findings and fixes
 
-Seed `--seed 1`, ruleset `standard`, default opening scenario, 365-day horizon. All source-verified; none runtime-probed. Counts: Medium 2, Low 1.
+## VA-1 (Medium) — In-code processing prices, no catalog rows (prior VA-06)
 
-## F97-01 - Medium: flower finished-good prices live in code with no catalog rows (VA-06 reproduces)
+- **Where:** `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` (56-199), `#finishedGoodPriceCentsPerKg` (206-212).
+- **Why:** flower finished goods are priced from the engine register; the product catalog has no `processed_bouquet`/`processed_wreath`/`processed_dried_flowers` rows.
+- **Effect:** any catalog-driven surface (input market, quotes, insurance, contracts) cannot name the product; only the engine-register path knows it.
+- **Fix:** add catalog product rows (unit kg, category processed, price provenance) for the three flower finished goods and derive the engine price from them.
+- **Positive regression:** `get_input_market` and `sell_product` both resolve `processed_bouquet`.
+- **Negative regression:** unknown `processed_*` ids still return undefined.
 
-- Evidence: `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` sets `salePriceCentsPerKg` (bouquet 4,200, wreath 3,600, dried 5,800) and the file header at line 52 states the product catalog has no `processed_*` rows yet. `#finishedGoodPriceCentsPerKg` reads the register.
-- Impact: prices are provisional and cannot be calibrated or provenance-tracked through the catalog; `validity` coverage cannot see them.
-- Fix: add `processed_bouquet`/`processed_wreath`/`processed_dried_flowers` catalog rows (with `estimate`/`low` provenance and bands) and make `finishedGoodPriceCentsPerKg` resolve the catalog row.
-- Regression scenarios - positive: a catalog edit changes the payable price. Negative: a caller-supplied price is still ignored.
+## VA-2 (Medium) — Packaging is engine-only (prior VA-04 half)
 
-## F97-02 - Medium: packaging is a boolean cost with no flower state (VA-04 half-resolved)
+- **Where:** `src/farmbench/tools/registry/value-added-processing.ts#valueAddedToolEntries`.
+- **Why:** the tool passes four args and no packaging field/state is exposed or priced.
+- **Effect:** packaging cannot be chosen, observed or paid for; it is a documentation label.
+- **Fix:** add a bounded packaging field on batches/finished lots, expose it in `get_value_added_status` and price it in the line cost.
+- **Positive regression:** a packaged lot carries the state and cost.
+- **Negative regression:** an unpackaged lot still sells at the base price.
 
-- Evidence: `processValueAddedBatch` persists `packagingState: { packaged: true, costCents }` (lines 908/999); the tool exposes only a `packaged` flag (line 131); `get_value_added_status` reports `packagingCostCents` only.
-- Impact: packaging has no live effect on shelf life, appeal or sale price - it is a label plus a cost, so the "packaging has a live state effect" gate fails.
-- Fix: give `packagingState` per-product attributes (sleeve/box/ribbon) and feed them into shelf-life or price multipliers in `finishedGoodPriceCentsPerKg`/`advanceProcessingNight`.
-- Regression scenarios - positive: packaged bouquets hold shelf life longer than unpackaged ones. Negative: omitting packaging charges nothing and leaves the base life.
+## VA-3 (Medium) — Mass-denominated flower batches lose bunch identity
 
-## F97-03 - Low: dried-flower shelf life exceeds much of the horizon
+- **Where:** `src/farmbench/engine/value-added-processing.ts#rawLotQuantityKg` (268-282).
+- **Why:** bunch lots convert through `flowerBunchesToPounds`/`LB_PER_KG` before batching, and finished goods are kg.
+- **Effect:** the finished lot cannot be attributed back to an integer number of stems/bunches except through lineage metadata; yield comparisons across crops are mass-based.
+- **Fix:** carry `rawBunches` on the batch/finished lot alongside kg, or denominate flower lines in bunches.
+- **Positive regression:** a 100-bunch batch records 100 raw bunches and the matching kg.
+- **Negative regression:** milk/meat lines keep kg.
 
-- Evidence: `PROCESSING_LINES.dried_flowers.shelfLifeDays` is 365 against a 365-day run.
-- Impact: only a batch produced at the very start can expire within the scored horizon, so the one-time spoilage path is rarely exercised for dried goods.
-- Fix: document the horizon relationship, or calibrate a shorter provisional life.
-- Regression scenarios - positive: an early dried batch expires once. Negative: a late batch remains saleable and is not haircut.
+## VA-4 (Low) — No flower NAV line
+
+- **Where:** `src/farmbench/engine/state/nav.ts#detailedNavSync`.
+- **Fix:** add an optional flower finished-good bucket.
+- **Positive regression:** flower inventory shows its own NAV line.
+- **Negative regression:** other inventory is unchanged.
+
+## VA-5 (Low) — Stale AUD-02 note
+
+- **Where:** `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` (1748-1749); `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES` (657, 666).
+- **Why:** the prompt says the flower heat branch is missing; it exists.
+- **Fix:** update the audit note.
+- **Positive regression:** hot bloom lowers grade.
+- **Negative regression:** neutral days do not.

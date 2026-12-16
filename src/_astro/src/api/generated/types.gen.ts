@@ -93,6 +93,23 @@ export type GetApiConfigData = {
     url: '/api/config';
 };
 
+export type DeleteApiConfigOllamaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/config/ollama';
+};
+
+export type PutApiConfigOllamaData = {
+    body: {
+        baseUrl?: string;
+        contextTokens?: number | null;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/config/ollama';
+};
+
 export type DeleteApiConfigProviderKeysByProviderData = {
     body?: never;
     path: {

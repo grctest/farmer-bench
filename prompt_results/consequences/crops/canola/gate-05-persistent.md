@@ -1,19 +1,12 @@
 # Gate 5 — Persistent (canola)
 
-Verdict: **Not verified (year boundary not re-probed).**
+Verdict: **Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Year rollover. |
-| Handler | `assertStateInvariants`. |
-| Engine mutation | Pathogen pressure, seedbank, lot condition persist. |
-| Scheduler/Night caller | `runTick`. |
-| Persisted state | `fieldHistory`, `weedSeedbank`, lots. |
-| Observation/alert | n/a. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | Receivables. |
-| Source symbol | `assertStateInvariants`. |
-| Evidence class | source structure only. |
+Survives:
+- The `cropStand` survives Day-365 rollover (clock-only rollover; no `cropStand` clearing) and blocks replanting unless failed (`src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Pathogen pressure (rotation interval 2), seedbank, lot moisture/grade and debts persist.
 
-No silent reset found in the code read; the 365/730-day replay was not executed.
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:689`) has no `canola` entry, so an unharvested canola year writes no carry-over marker and the successor's fitness factor is 1.
+
+Evidence: source-verified.

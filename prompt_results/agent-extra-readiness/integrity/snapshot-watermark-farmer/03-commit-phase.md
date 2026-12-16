@@ -1,29 +1,16 @@
-# Stage 3 - Commit phase
+# Stage 3 — Commit phase
 
-Trace `commitSessionPhase`; does it advance the cursor exactly once per successful commit?
+Question: trace `commitSessionPhase`; does it advance the cursor exactly once per successful commit?
 
 ## What works
 
-`commitSessionPhase` (`src/farmbench/runner/session-commit.ts:84-117`):
+- `src/farmbench/runner/session-commit.ts#commitSessionPhase` slices the unpersisted transcript, calls `store.commitPhase(...)`, merges the returned checkpoint ids, and advances `persistedTranscriptLength` only after success (source-verified, lines 77–110).
+- `src/farmbench/persistence/run-store.ts#commitPhaseImpl` wraps everything in `db.transaction(() => { day log; snapshot (ledger/events + watermarks); transcript; prune })` (lines 1275–1307). Either the whole commit lands or nothing does, so the cursor cannot advance without its rows.
 
-1. returns early when the session has no persistence (`:92`);
-2. slices the transcript from `persistedTranscriptLength` (`:93`);
-3. calls `store.commitPhase(...)` (`:94-103`), which is one SQLite transaction (`run-store.ts:1192-1202`) covering the day log, the snapshot (and with it the ledger/event append and watermark write), the transcript slice and retention pruning;
-4. only after the transaction succeeds, merges the returned checkpoint ids (`:104-107`) and advances `persistedTranscriptLength` (`:108`);
-5. trims the in-memory transcript tail to `MAX_TRANSCRIPT_ENTRIES` and adjusts the persisted length by the same drop (`:109-116`).
+## What is broken or missing
 
-Retries are safe: `appendDayLogImpl` reuses an identical existing day-log row (`run-store.ts:1223-1236`), `writeSnapshotImpl` reuses a snapshot with the same `(run_id, tick, state_hash)`, and `persistLedgerAndEvents` skips rows already at or below the watermark. The checkpoint merge uses `Math.max`, so a stale retry cannot move it backwards.
+- Nothing; retries are idempotent (day-log dedupe by payload, snapshot dedupe by `(run_id, tick, state_hash)`, ledger/event inserts `DO NOTHING`).
 
-Callers: `advanceSessionPhase` (`phase-advance.ts:162-174`) and `persistReflectionResolution` (`phase-advance.ts:204-225`).
+## Evidence
 
-## What is missing
-
-- `W-03` (Low): the transcript append (`appendTranscriptEntriesImpl`, `run-store.ts:1018-1040`) has no dedupe, unlike the day log and snapshot writes. A commit retried after a crash that happened *after* the DB transaction but *before* `persistedTranscriptLength` advanced would append the slice twice. In-process retries restore the length from the session snapshot (`session-snapshot.ts:137-138`) and truncate durable rows, so the window is crash-only.
-
-## Exact fix
-
-Add a natural key or a persisted transcript watermark to the append (or record the committed transcript id before returning and skip rows at or below it on retry).
-
-## Verdict
-
-Functional: exactly once per successful commit in-process.
+- Source-verified: `session-commit.ts` lines 77–110; `run-store.ts` lines 1275–1307.

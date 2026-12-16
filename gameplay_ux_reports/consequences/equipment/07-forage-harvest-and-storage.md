@@ -6,6 +6,41 @@
 
 Partially supported - the Equipment desk already has a genuinely good forage planner with a cut-window line, curing windrows, moisture-versus-safe-band gauges and graded lots with heating and combustion badges, but there is no bale deal preview, no moisture verdict that blocks storage, no herd feed-cover card beside it, and no test, move or isolate actions.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/07-forage-harvest-and-storage.e2e.ts` · 10 expected · 3 unexpected · 0 flaky · 197 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| A bale above the severe moisture threshold is blocked from storage with the reason and… | gap holds | gap: the moisture gauge only changes tone against the safe band - no "will heat / blocked from storage" verdict, no storage picker and no next action is shown on the windrow or the lot (report; V6 proves baling refuses severe moisture, and gate 6 emits FORAGE_BALE_BLOCKED with the next storage and enabling tool) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Rain damage is visible on the lot and cannot be restored | gap holds | gap: rain hits are a badge and a multiplier note with no history tab and no statement that the lost grade cannot be re-earned by drying (report; V5 proves rain during curing lowers quality, and gate 3 floors quality at 35) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Feed cover days and the purchased-feed fallback are visible before the herd runs short | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Forage cover\|Days of cover/).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--3bd0f-before-the-herd-runs-short-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--3bd0f-before-the-herd-runs-short-/error-context.md) |
+| Combustion risk and co-storage spread are shown per structure with an isolation action | gap holds | gap: combustion is a RiskBadge on a flat lot list - no per-structure grouping, no lot ids in words, no isolation action to move a heating lot (report; V8 proves Night combustion removes kg and posts a loss, but P7-04 leaves the cleanup unreachable) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Failed cover termination is recorded and persists into the next season | gap holds | gap: cover termination is not recorded anywhere - the mulch verb opens a generic form - so its weed legacy cannot persist into the next season (report; gate 4 proves an unterminated intercrop persists on the field and raises the weed seedbank engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Lot kg, testing, repair and feed reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--fa343-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--fa343-concile-once-in-the-ledger-/error-context.md) |
+| No raw lot id, tool name or JSON appears on a player surface; a lot is named by crop,… | gap holds | gap: a forage lot leads with its raw mono lot id; crop, moisture and quality are secondary and the id is not confined to a disclosure [assertion: Error: expect(locator).toBeVisible() failed] |
+| Acres, moisture and storage choices are bounded, unit-labelled and defaulted; a missing… | gap holds | gap: the forage planner is a row of verb buttons - no acres, moisture or storage input exists to bound, label or default (report; gate 3 bounds curing to 12..90% and the bale quality factor to 0.75..1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The bale dialog shows the deal (expected bales, moisture against the threshold, fuel,… | gap holds | gap: the bale dialog has no moisture-versus-threshold block, no expected bale count and no in-dialog receipt with "Do another" - it is the generic action form (report; P7-01: settlement reads the tractor, so every bale takes the 6% calibration loss even when the baler is calibrated) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The bale dialog is 360 px overflow-free and axe serious/critical clean, and the… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--dbf8c-rdict-reads-without-colour-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-07--dbf8c-rdict-reads-without-colour-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Feed cover days and the purchased-feed fallback are visible before the herd runs short` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Forage cover|Days of cover/).first() · Expected: visible · Timeout: 20000ms.
+- **New truth** - `Lot kg, testing, repair and feed reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+- **New truth** - `The bale dialog is 360 px overflow-free and axe serious/critical clean, and the…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- No forage cover / days-of-cover readout is shown before the fallback.
+- Axe reports `color-contrast` violations on the bale dialog at 360 px.
+- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Forage tiles for `baler_hay_equipment`, `forage_cutter`, `roller` and `mulcher`: condition, hours, service, calibration, tractor pairing.

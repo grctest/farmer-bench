@@ -6,6 +6,39 @@
 
 Partially supported - the engine models seeded seasonal predator bands, priced controls, guardian dogs, barn hygiene, introduction multipliers and attributed nightly losses, and the herd page publishes the band with the measured protection and recovery steps, but there is no predation card, calendar strip, shelter or control dialog, nightly loss list or year recap, and `manage_predation` is absent from the guided catalog.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/30-seasonal-predation-farmer.e2e.ts` · 10 expected · 3 unexpected · 0 flaky · 71 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The predation card shows the season, band, exposure and shelter status together | UNEXPECTED FAIL | Error: the herd read carries a predation band · expect(received).toMatch(expected) · Expected pattern: /predation\|predator/i · Received string: "{\"turnId\":\"aa63a580-e749-4863-8e59-1511eeff5a2e\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-30-s-8ca62-nd-shelter-status-together-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-30-s-8ca62-nd-shelter-status-together-/error-context.md) |
+| An introduction event names its multiplier and the herds it affects | gap holds | gap: the hygiene/carcass introduction multiplier is applied invisibly and PREDATION_EVENT notices appear only in the generic journal/inbox - no card names what arrived, its multiplier and the herds it touches (P30-M3: hygiene credit for disease introduction is clamped at 1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Night shelter shows cost and duration and changes the exposure value | gap holds | gap: manage_predation has no guided verb and there is no shelter dialog, so no nightly cost or duration is shown and no exposure value can change (P30-L3: duplicate controls stack without a guard; P30-M4: the event cap silently disables Night predation) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every morning loss names its cause and the event behind it | gap holds | gap: the kill notice reads 'Fox kill on HERD-1' with no exposure context, no band at the time and no next action - there is no morning loss list (P30-H1: a kill removes head but not book value or a write-off; P30-L1: realized loss is persisted but never published) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The recap compares losses against the calendar bands | gap holds | gap: the season recap has no predation panel comparing losses with the calendar bands, and peakDay/daysToPeak are never rendered as a calendar [assertion: Error: expect(locator).toBeVisible() failed] |
+| Herd, barn, paddock and fence type are pickers; shelter nights and cost are bounded and… | gap holds | gap: there is no night-shelter booking form with herd and barn pickers, and no fence-type select with bounded nights and cost [assertion: Error: expect(locator).toBeVisible() failed] |
+| A full or unavailable barn is disabled with its reason and occupants listed | gap holds | gap: the housing card shows head occupancy, but there is no barn picker with a disabled full barn, its reason and its occupants listed [assertion: Error: expect(locator).toBeVisible() failed] |
+| Night shelter's receipt shows nights covered, cost and exposure before → after, and… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-30-s-86e71-rning-loss-names-its-cause-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-30-s-86e71-rning-loss-names-its-cause-/error-context.md) |
+| The predation card at 360 px has no horizontal overflow, and shelter, clean and fence… | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
+| Axe reports no serious or critical violations with the shelter dialog open | gap holds | gap: there is no shelter dialog to open, so axe cannot be run against it [assertion: Error: no serious or critical axe violations] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The predation card shows the season, band, exposure and shelter status together` fails before its gap marker: Error: the herd read carries a predation band · expect(received).toMatch(expected) · Expected pattern: /predation|predator/i · Received string: "{\"turnId\":\"aa63a580-e749-4863-8e59-1511eeff5a2e\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}".
+- **New truth** - `Night shelter's receipt shows nights covered, cost and exposure before → after, and…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+- **New truth** - `The predation card at 360 px has no horizontal overflow, and shelter, clean and fence…` was marked as a known gap but now passes; re-verify the surface and remove the marker.
+
+
+
+### Notes
+- `get_herd_status` returns no `details` - `/predation|predator/i` does not match results `[{"ok":true,"name":"get_herd_status"}]`.
+- 1 test (`Night shelter's receipt...`) times out clicking `getByRole('dialog').getByRole('button', { name: 'Review' })`: the button is disabled while the `Apply lime` dialog has the required `Tons per acre` field empty and the implement still on `Choose...` (page snapshot).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The calendar day and season, the predator band, herd exposure and housing/hygiene status on one card.

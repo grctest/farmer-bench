@@ -1,15 +1,10 @@
-# Gate 9 — Settled and durable
+# Gate 9 — Settled and durable (alfalfa)
 
-Run identity: seed 1, standard, 730-day horizon for rollover. Runtime not re-probed.
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Posting | Authority | Evidence |
-|---|---|---|
-| Seed / lime | Planting completion | `crop-completion.ts#applyPlantCompletion` |
-| Cutting / baling labour | Forage work-order completion | `forage.ts#applyForageWorkOrderCompletion` |
-| Bale sale / receivable | `postLedgerEntry` + sale path | `market-sale-paths.ts`, `engine/ledger.ts` |
-| Manure / N credit | `applyNutrients` on grazing/termination | `intercropping.ts:25` |
-| NAV | `computeNav`; perennial stand valued by `perennialStandValueCents` | `engine/scoring.ts#computeNav`; `scoring.ts:1208`; `realism/zone-nav.ts:60` |
-| Invariants | `assertStateInvariants` | `engine/state/invariants.ts` |
+- Single-shot ledger postings: `postLedgerEntry` (`src/farmbench/engine/ledger.ts`), order-keyed completion postings (`src/farmbench/engine/crop-operations.ts`), haul receipt `L-<order.id>-ELEV` (`src/farmbench/engine/crop-haul.ts`).
+- Inventory mint/consume choke points: `harvestToInventory` (`src/farmbench/engine/harvest.ts`), `consumeInventoryQuantity` (`src/farmbench/engine/storage-logistics.ts`).
+- `HarvestSummaryRecord` keyed `fieldId:cropId:yearIndex` aggregates repeated cuts (same crop-year aggregates into one row instead of duplicating) and reconciles revenue/cost/net (`src/farmbench/engine/harvest-summary.ts`), asserted by `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`).
+- NAV via `computeNav` (`src/farmbench/engine/scoring.ts`); canonical hashing (`src/farmbench/core/canonical.ts`).
 
-Duplicate cut completion is guarded by the annual cut guard
-(`forage.ts#forageFieldCutThisYear`). **Verdict: pass (source-verified; replay not re-probed).**
+Evidence: source-verified.

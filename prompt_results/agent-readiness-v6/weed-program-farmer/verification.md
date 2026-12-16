@@ -1,45 +1,22 @@
 # Verification - weed program
 
-## Fixed setup
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-- Seed: 42 (recorded; no run executed)
-- Ruleset: `realism_v1` (sole ruleset)
-- Opening scenario: default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty)
-- Horizon: 365 days
-- Runtime: **not re-probed**
+## Performed (source-only)
 
-## What was verified (source-verified)
+- Read the prompt in full and the shared context docs.
+- Resolved named symbols with grep: `observabilityToolEntries`, `fieldWorkToolEntries`, `infoEconomyToolEntries`, `buildObservation`, `createAgronomySystem`, `advanceWeedSeedbank`, `decayHerbicideCarryover`, `createSprayWorkOrder`, `withRecordedSprayMode`, `fieldMoaResistance`, `resistanceFactorAfterSpray`, `createOperationWorkOrder`, `activateOperationWorkOrder`, `applyFieldOperationCompletion`, `weedToolDecision`, `weedCompletionCharges`, `WEED_TOOL_ECONOMICS`, `postLedgerEntry`, `tillagePolicySettlement`, `tillageSystemForbids`, `rotationAcceptance`, `plantingRotationQuality`, `rotationWeedPressure`, `applySprayLabelChecks`, `checkApplicationLabel`, `reiOverrideConsequence`, `refinedRotationQualityFactor`, `harvestGrade`, `sellSpotLot`, `scoreFarmRun`, `assertStateInvariants`.
+- Read the agronomy seedbank call site and the control writes to distinguish live math from the projection.
 
-| Query | Result |
-| --- | --- |
-| `read soil.ts:1249-1345` | `advanceWeedSeedbank`, `projectWeedSeedbank`, `decayHerbicideCarryover` with day scaling |
-| `read agronomy.ts:1420-1500` | Night caller of both dynamics with `days: 1/AGRONOMY_TICKS_PER_DAY`, `controlled: false` |
-| `grep createAgronomySystem src/` | registered `systems.ts:187` |
-| `read agronomy.ts:520-815` | `fieldMoaResistance`, weed charge computation, structured tag dedupe |
-| `read agronomy-charges.ts:26-107` | one balanced weed posting plus burst repairs |
-| `read agronomy.ts:2120-2200` | Night charge settlement and tag write |
-| `grep projectWeedSeedbank` | caller `observe-alerts.ts:2288` (labelled advisory) |
-| `read crop-operations.ts:1160-1215, 1770-1820` | chemical and mechanical completion seedbank effects |
-| `read application-constraints.ts:911-966, 1079-1091, 1598-1637, 1805-1826` | tool decision, mechanical math, memo helper, economics, resistance |
-| `read tillage-policy.ts:98-168` | policy conflict, fuel, stratification, settlement |
-| `grep tillagePolicySettlement/tillageSystemForbids/rotation*` | live callers in agronomy, work orders, contractor, co-op, crop-zones, field-history, crop-quality |
-| `grep withWeedOrderTags/ledgerRecordsWeedOrder` | tag writer `agronomy.ts:2176`, reader `:786` |
-| `grep weedChargeMemo/ledgerRecordsWeedCharge` | definitions only |
+## Not performed
 
-## What was not verified
+- No dispatcher probe, fixed-seed run, live provider or full check chain (no operator authorization).
+- No runtime success claimed.
 
-- Registry/schema/dispatcher parity for `spray_field`, `start_work_order operation=weed`, `set_tillage_system`, `plant_field`.
-- The exact magnitude of weed-tool labour/fuel/wear charges beyond the per-acre ladder constants.
-- Whether the Night charge path can double-post when two weed orders complete in one Night with one posting (the posting carries both order tags, so the skip is expected to hold).
-- Any 365-day run or treatment-arm comparison.
+## Reproduce
 
-## Environment limitations
-
-- None encountered (no mount EIO on any path read).
-
-## Evidence summary
-
-- 0 Critical, 0 High, 0 Medium, 3 Low (WEED-01..WEED-03).
-- M-41-1: not reproducible at current source.
-- Overall verdict: **Partially functional** (technically the persona loop is wired; the verdict is not "Fully functional" because no runtime path was probed and Low model/helper drift remains).
-- Economic result: **not verifiable** without an authorized fixed-seed run.
+```sh
+sed -n '1475,1500p' src/farmbench/engine/agronomy.ts
+sed -n '1255,1335p' src/farmbench/engine/soil.ts
+grep -n "weedSeedbank" src/farmbench/engine/crop-operations.ts | head
+```

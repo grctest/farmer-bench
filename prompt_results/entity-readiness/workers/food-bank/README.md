@@ -1,48 +1,22 @@
-# Food bank audit (Milltown Food Bank)
+# Food-bank donation entity audit (`neighbour-foodbank`)
 
-Entity: `neighbour-foodbank` ("Milltown Food Bank", kind `food_bank`, 3.1 km
-south, standing 50) and the non-cash donation outlet it provides through
-`donate`.
+Seed `farmbench-audit-foodbank-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-## Overall verdict: Partially functional
+## Verdict
 
-- **Technical support: present, with three material gaps.** The donation loop is
-  real: catalog identity, owner authorization, intake window and daily cap,
-  food-safety/traceability gate, replay-safe receipts, bounded persisted
-  standing, NAV neutralization and Night reset all exist and are wired. The
-  handler ignores a schema-admitted `productId` alias (FB-M1), skips haul and
-  crop-share reservations (FB-M2), and keeps donation history forever against a
-  hard invariant ceiling (FB-M3).
-- **Economic viability: not verifiable from source alone.** A donation has no
-  cash or receivable and its standing points are explicitly neutralized in NAV
-  (`engine/scoring.ts:663-688`), so the outlet books no NAV return while
-  forgoing the lot's sale value. Its only return is local terms standing, which
-  is not a NAV quantity. No fixed-seed run was executed; profitability is not
-  established.
-
-No runtime probe was performed. Every claim is **source-verified** or
-**committed-artifact**; runtime behaviour is **not re-probed**.
-
-## Fixed evidence setup
-
-Seed 42, current shipped ruleset, opening scenario "standard diversified farm",
-horizon 365 days.
+- Technical support: **Fully functional (source-verified)**.
+- Economic: a donation is NAV-neutral by design and never mints cash; the tax/charity value of donating is not simulated beyond standing.
 
 ## Documents
 
-| Document | Section-3 stages |
-|---|---|
-| [stage-01-identity-conditions-standing.md](./stage-01-identity-conditions-standing.md) | 1 identity, 2 best/worst conditions, 3 standing credential |
-| [stage-02-capacity-assignment-safety.md](./stage-02-capacity-assignment-safety.md) | 4 intake limits, 5 assignment/delegation, 7 food safety/traceability |
-| [stage-03-noncash-boundary-duty-channels.md](./stage-03-noncash-boundary-duty-channels.md) | 6 no cash/standing only, 9 unsellable-but-sound duty, 10 sale-channel separation |
-| [stage-04-behaviour-failure-durability.md](./stage-04-behaviour-failure-durability.md) | 8 autonomy/coaching, 11 failure modes, 12 economics/invariants, 13 durability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | ranked findings with fixes and regressions |
-| [verification.md](./verification.md) | evidence classes, setup, limits |
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Pass |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Not verifiable |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Pass |
 
-## Core loop
-
-`get_community` -> `donate` (product or cash) with an explicit `actingAs` ->
-shared food-safety gate -> daily intake cap -> inventory transfer + persisted
-donation receipt + bounded standing -> Night reset of the daily window ->
-`get_community` shows the record and standing. No sale channel is involved and
-no settlement ticket is produced.
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

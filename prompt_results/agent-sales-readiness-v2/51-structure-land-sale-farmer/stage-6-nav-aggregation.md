@@ -1,19 +1,19 @@
 # Stage 6 - NAV aggregation
 
-Question: `collectRawSums` structures bucket - is structure value realizable at all through a tool?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/scoring.ts#collectRawSums` (766), structures bucket (790-796), `#structureNavBasisCents` (431), `#structureWriteDownCents` (440).
 
 ## What works
 
-- The structures bucket sums `structureNavBasisCents(structure)` (`src/farmbench/engine/scoring.ts:454-461,826`), which is `fullResaleValueCents` plus the condition write-down - i.e. the condition-scaled resale.
-- That value **is** realizable: `sell_structure` prices exactly `structureResaleValueAtCondition(structure)` (`src/farmbench/tools/registry/structures.ts:158-170`; `src/farmbench/engine/machinery.ts:554-568`) and pays it net of commission/transport. So the NAV structures bucket now has a live outlet for farm structures.
-- Land is a separate NAV bucket (`landMarketValueCents`) and is realizable through `sell_land` at the engine quote.
-- Registered infrastructure assets and manure facilities are audit sub-buckets of structures; infrastructure assets are not sold by `sell_structure`, but they have their own service/repair seams (`lat.md/land-water.md#Farm utilities`).
+- The structures bucket sums `structureNavBasisCents` (full-condition basis when stamped) plus registered infrastructure and manure facilities, and `structureWriteDownCents` applies exactly one condition write-down so the net equals the recorded condition-scaled resale.
+- That value is realizable: `sell_structure` prices the same condition-scaled resale and converts it to cash. The structures bucket is therefore not a paper NAV.
+- On the forced basis structures are haircut at 0.5, so the sale is still better than liquidation for a healthy structure.
 
-## What is broken or missing
+## What is broken
 
-- `sell_structure` realizes only `state.structures`; the audit sub-buckets (infrastructure assets, manure facilities) have no sale outlet, so part of the structures bucket remains unrealizable. Whether those assets are meant to be saleable is not documented; they do have repair/service paths.
-- See FB-51-02 for the ledger-basis mismatch on the structure sale itself.
+No aggregation defect. The `sell_structure` book-credit issue from stage 2 affects the ledger, not this bucket.
 
 ## Fix
 
-Document the intentional non-saleable sub-buckets, or expose a disposal tool for infrastructure assets if they are meant to be realizable.
+None here.

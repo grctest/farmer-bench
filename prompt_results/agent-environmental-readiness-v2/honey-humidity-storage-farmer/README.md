@@ -1,42 +1,39 @@
-# Honey-humidity-storage farmer - re-audit of current source
+# Honey-humidity-storage farmer - environmental readiness audit
 
-Fresh source-only audit for the lens: warm humid storage downgrades honey and
-cool storage crystallizes it, while residue holds force processing. No app run,
-dispatcher probe or live provider was used.
+Lens: warm humid storage downgrades honey and cool storage crystallizes it,
+while residue holds force processing. Fixed seed, 365 days, public tools.
 
-## Overall verdict
+Evidence labels: **source-verified**, **committed-artifact**,
+**runtime-probed**, **historical**. No full-season run or provider was executed.
 
-**PARTIAL** - weather genuinely drives the persisted storage climate, and
-residue holds genuinely block sale, but the storage tool lets caller-supplied
-climate regrade and revalue honey lots, and the climate is farm-wide and
-ratcheted over the year. No blocking dead end was found.
+## Documents
 
-- Technical: `STORAGE.WEATHER_CHAIN` works (daily weather -> rolling storage
-  temperature/humidity -> grade), `STORAGE.SALE_HOLD` works (residue/withdrawal
-  block every honey outlet), but `STORAGE.CALLER_AUTHORITY` is a real gap.
-- Economic: **not demonstrated**. No fixed-seed 365-day run was executed
-  ("runtime not re-probed").
+| Stage | Document |
+|---|---|
+| 1 | [01-orientation.md](01-orientation.md) |
+| 2 | [02-harvest-capacity.md](02-harvest-capacity.md) |
+| 3 | [03-storage-conditions.md](03-storage-conditions.md) |
+| 4 | [04-weather-linkage.md](04-weather-linkage.md) |
+| 5 | [05-residue-holds.md](05-residue-holds.md) |
+| 6 | [06-sale-grade.md](06-sale-grade.md) |
+| 7 | [07-profit.md](07-profit.md) |
+| - | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Findings by severity
+## Verdict
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 1 |
-| Medium | 2 |
-| Low | 2 |
+Grade responds to storage climate at Night (ambient weather feeds a running
+average), suitability rules and extraction capacity are real, and residue holds
+gate sales. The `dry_storage` tool is still caller-climate-driven, regrades all
+lots, and broadcasts one climate to every colony; the residue read still probes
+a non-existent apiary-level field. One High, three Medium, two Low.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+## Key sources
 
-## Index
-
-- [01-orientation.md](01-orientation.md) - stage 1: grade, storage, residue reads.
-- [02-harvest-capacity.md](02-harvest-capacity.md) - stage 2: extraction capacity.
-- [03-storage-conditions.md](03-storage-conditions.md) - stage 3: warm/humid downgrade, cool crystallization.
-- [04-weather-linkage.md](04-weather-linkage.md) - stage 4: weather to storage.
-- [05-residue-holds.md](05-residue-holds.md) - stage 5: residue holds pause processing.
-- [06-sale-and-grade.md](06-sale-and-grade.md) - stage 6: graded lots to cash.
-- [07-profit.md](07-profit.md) - stage 7: does storage care pay?
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+`src/farmbench/engine/apiary-quality.ts#honeyGrade`, `#dryStorageSuitability`,
+`#apiaryStorageQuality`, `#advanceHoneyStorage`, `#harvestCapacity`,
+`#HONEY_EXTRACTION_KG_PER_WORKER_DAY`;
+`src/farmbench/tools/livestock/registry-livestock-bees-storage.ts#manageBeesStorage`;
+`src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`;
+`src/farmbench/engine/weather.ts#relativeHumidityForDay`;
+`src/farmbench/engine/food-safety.ts#apiarySaleBlocked`;
+`lat.md/livestock.md#Apiary`.

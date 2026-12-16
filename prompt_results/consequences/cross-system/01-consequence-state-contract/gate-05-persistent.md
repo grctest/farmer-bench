@@ -1,23 +1,12 @@
-# Gate 05 — Persistent
+# Gate 5 - Persistent
 
-Cause, severity, clocks, stamps and history survive their documented ticks, phases and crop years.
+**Verdict: PARTIAL**
 
-## Trace tuple
+- Evidence class: source-verified.
+- Absolute ordinals are used across the year line: `src/farmbench/engine/scheduler/carry-over.ts#pausedDays` uses `src/farmbench/core/calendar.ts#absoluteRunDay`; `src/farmbench/engine/livestock-movements.ts#activeMaterialVectorEpisode` compares `startedYearIndex * 365 + startedDay`; insurance invariants compare `claimYearIndex`/`settledYear` to the clock.
+- Idempotency stamps persist: `src/farmbench/engine/state/field-state.ts#FieldState.serviceCreditPostedYearIndex`; `src/farmbench/engine/state/storage-state.ts#InventoryLotState.heatDamageApplied`; `src/farmbench/engine/state/record-state.ts#NoticeState.yearIndex`.
+- Snapshot durability: `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` deduplicates `(run_id, tick, state_hash)` and `#parseSnapshotRow` re-verifies the digest and invariants on read.
+- **Gap F-01-01 (Medium, repeat)**: deep compaction persists at 100% across the boundary while the disclosure says 90%/year; the field does survive, but the documented decay is not settled.
+- **Gap F-01-04 (High)**: a persisted honey residue violation can be cleared by the caller boolean `verified: true` through the public `clear_honey_residue` tool (`src/farmbench/tools/registry/food-safety-residue-lab.ts#clearHoneyResidue` -> `src/farmbench/engine/food-safety.ts#clearApiaryResidueViolation`). The persisted flag is therefore clearable by attestation, not by a persisted re-sample result. (The withdrawal clock is still enforced separately by `#apiarySaleBlocked`.)
 
-- **Public tool/action and schema**: `drain`/`end_phase`, `next_season`-style rollover, lot split, herd replacement/transfer.
-- **Registration / availability**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]], [[src/farmbench/engine/facade.ts#endPhase]].
-- **Handler / engine mutation**: phase/year boundary in [[src/farmbench/engine/tick.ts#runTick]] and [[src/farmbench/engine/facade.ts#endPhase]].
-- **Scheduler/Night caller**: clock slot.
-- **Persisted state with absolute ordinals/stamps**: `NoticeState.yearIndex` ([[src/farmbench/engine/state/record-state.ts#NoticeState]]), `FieldState.serviceCreditPostedYearIndex`, `InventoryLotState.heatDamageApplied`, `HealthEpisodeState.startedYearIndex`, `InventoryLotState.lotHoldUntilTick`, `HerdState.antibioticScreenPositive`.
-- **Observation/alert**: [[src/farmbench/engine/observe-alerts.ts#namedDeadlines]] uses `daysUntilYearDay(dueYearIndex, dueDay, yearIndex, day)` so a prior-year deadline cannot read as current; stale-notice handling uses `notice.yearIndex` (`observe-alerts.ts:3763`).
-- **Recovery action**: n/a (persistence).
-- **Buyer/disposal gate**: lot grade/hold read after rollover by [[src/farmbench/engine/drying.ts#effectiveGradeForLot]] and [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]] at the year boundary; ledger period close in [[src/farmbench/engine/ledger.ts#postLedgerEntry]].
-- **Exact source symbols**: [[src/farmbench/engine/state/invariants.ts#assertStateInvariants]], [[src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-All audited consequence fields are absolute ordinals or boolean/idempotency stamps, so none is keyed to "yesterday" or to a phase-local index. The snapshot digest check ([[src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow]]) rejects a persisted row whose bytes were reclassified. `serviceCreditPostedYearIndex` guards the one-time cover-mix credit against duplicate termination across phases (`crop-operations.ts:1552`). No silent-reset field was found in the audited seams. The 730-day carry-over row is source-reasoned, not replayed.
-
-**Result: PASS.**
+No sampled field was found to reset merely because the clock wrapped.

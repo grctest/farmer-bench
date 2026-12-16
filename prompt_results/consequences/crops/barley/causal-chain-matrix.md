@@ -1,15 +1,14 @@
 # Causal-chain matrix — barley
 
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 Fusarium/rotation), `realism_v1` for zone/weather seams, runtime **not re-probed**. `barley`: 1100 GDD at 4/28 C, plant Mar 20–Apr 25 (opt Mar 25–Apr 10), harvest Jul 5–Aug 10, 95 bu/ac at 450¢/bu, 90 lb/ac seed, 0.85 stand, N ref 80, flags `stubble_crop,storage_sensitive,straw_yielding`, 48 lb/bu, safe 12–13%, severe 15%, malting band 9–12.5%.
+
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | In-window plant, split N, clean rotation | Stand | Normal fill | n/a | History | n/a | Status | 450¢/bu | Ticket posts | source-verified |
-| N1 window/heat | Plant late, heading in heat | Lower stand | Protein drift | n/a | Failed stand | Replant | Not verified | Lower grade | Cash debit | partially verified |
-| N2 no harvest | Omit harvest past Aug 10 | Shatter/lodging | Lower yield | n/a | Carries next year | Late harvest | Not verified | Lower quantity | n/a | partially verified |
-| N3 protein overshoot | Excess N | Protein > band | `feed` grade everywhere | n/a | Lot grade | Cannot restore premium | Not verified | Feed value | Lower price | source-verified gate |
-| N4 wet + hot bin | Harvest >15%, warm | High moisture | Shrink, DON, germination loss | Bin mixing | Lot condition | Re-dry/aerate | Not verified | Sample/feed | Dock lines | source-verified helpers |
-| N5 cereal predecessor + no fungicide | Skip heading spray | Fusarium pressure | DON reject | Neighbour fields | Pathogen pressure | Fungicide window | Not verified | Feed/sample | Grade discount | source-verified |
-| N6 year boundary | Carry pressure/downgraded lot | n/a | Next-season effects | Rotation | Persisted | n/a | n/a | n/a | Invariants | not re-probed |
-| N7 relabel as malting | Relabel feed lot | Caller label ignored | n/a | n/a | Lot truth | n/a | n/a | Malting refused | No cash mint | source-verified |
-| P1 on time + split N | Clean rotation | Good stand | Protein in band | n/a | n/a | N cost | n/a | Malting premium | Ticket | partially verified |
-| P2 harvest + dry correctly | Correct | Low moisture | Grade preserved | n/a | n/a | Fuel/shrink | n/a | Malting price | Ticket | partially verified |
-| P3 DON lot to feed | Lawful diversion | Disposal | n/a | n/a | No malting lot | Disposal cost | n/a | Feed price | Posts once | source-verified |
+| Baseline: optimum plant, split N, clean rotation, timely fungicide, harvest at moisture, dry, sell malting | None | Healthy stand | Protein in band; malting premium | Rotation memory | Stand cleared | Normal inputs | Window + field status | Malting price with straw byproduct | One post; NAV reconciles | source-verified |
+| Neglected: skip heading fungicide after a cereal | Omitted spray | DON risk rises | Sample grade, germination loss | Rotation small-grain group | DON persists on lot | Paid spray, partial | Fusarium alert | Refused/downgraded at all outlets | Single post | source-verified |
+| Delayed: plant late, heading into heat | Late plant | Late slope loss | Protein overshoot, lower yield | Shared seed/crew | Stand persists | Replant option | Window warning | Feed grade only | Seed debited once | source-verified |
+| Severe/repeated: apply excess N | Over-fertilise | Protein above 12.5% | Malting premium lost everywhere | None | Lot grade persists | None (irreversible grade) | Protein readout | Feed price | No premium mint | source-verified |
+| Cross-entity: wet barley into warm bin | No aeration | Wet clock | Heating, shrink, DON, germination drop; mates damaged | `binMixingSpoilageShare` | Lot condition persists | Dry/aerate/isolate | Bin heat readout | Feed refusal | Shrink/fee once | source-verified |
+| Year-boundary: never harvest | No harvest order | Mature stand remains | Shatter/lodging/moisture decay; blocks replant | Successor blocked | Survives day 365; **no unharvested marker** | Harvest only | Field status | No lot, no cash | No mint | source-verified (F1) |
+| Attempted recovery: re-dry, regrade to feed, sell | Paid actions | Lower moisture; feed grade | Bounded recovery, no malting premium | Same lot | Residual grade | Fuel + fee once | Dryer status | Feed price only | Once-key | source-verified |
+| Attempted bypass: relabel feed/DON lot as malting | Caller label | Truth unchanged | None | Every outlet | Persisted grade | Paid disposal | Refusal code | Refused; never malting price | No posting | source-verified |

@@ -1,17 +1,19 @@
 # Stage 8 - Settlement and evidence
 
-Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
+- Status: **works** (not cosmetic).
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `scoring.ts#scoreFarmRun`, `#computeNav`, `#forcedLiquidationNav`; `runner/scripted.ts` (sell_land usage at 1294); `docs/reference/scripted-year-baseline.json` (committed-artifact).
 
-## What works (static evidence)
+## What works
 
-- Both realizations are wired to cash and NAV: `sell_land` posts cash/professional fees/term-loan/land/other_income and removes the parcel and its fields; `sell_structure` posts cash/structures/other_income/losses, removes the structure and clears housing/lay-up seams. NAV reads the remaining parcels (`landMarketValueCents`) and structures (`structureNavBasisCents`), so both buckets shrink with the removal.
-- The growing-crop block prevents an unsaleable-asset sale and names the enabling tools.
+- Both sales move cash, the ledger and the NAV buckets (structures/land) in a fixed-seed 365-day run; the scripted driver already exercises `sell_land`, so the path is exercised by the committed reference run.
+- The reported NAV is dual-basis; the forced basis applies structures 0.5 and land 0.9 haircuts, so a holding-vs-forced reconciliation can attribute the sale.
+- No mint: the structure gross is bounded by the condition-scaled basis and fees, and the land price by the engine's market/revaluation quote.
 
-## What is not established
+## What is broken
 
-- **No runtime probe was authorized** for this batch. No `--seed 1` sale was dispatched and no cash/NAV delta was measured. Runtime not re-probed.
-- Whether land sale at the 3%/year revaluation is profitable against the recorded basis is not asserted.
+No settlement defect. The two Medium issues (orphaned field-bound seams, loss basis) affect bookkeeping completeness rather than whether cash moves.
 
-## Fix / next step
+## Fix
 
-When probing is authorized, on `--seed 1`: (a) attempt `sell_land` on a parcel with an annual stand and assert `PRECONDITION_FAILED` with `CROP_STAND_BLOCKS_SALE` and unchanged cash; (b) terminate the crop and sell, asserting the cash delta equals `cashProceedsCents` and the parcel/fields are gone; (c) sell a structure and assert proceeds + removed NAV reconcile with the posted entries.
+See findings F51-1 and F51-2.

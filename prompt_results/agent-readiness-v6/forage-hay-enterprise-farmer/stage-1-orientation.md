@@ -1,20 +1,20 @@
 # Stage 1 - Orientation
 
-Grounding before hay work: eligible crops, windrows/lots, cure advice, weather and levers. Evidence **source-verified**; runtime not re-probed.
+Verdict: **Fully functional**.
 
-Audit header: ruleset `realism_v1`, canonical standard opening, 365-day horizon, fixed seed 1 designated, no run executed.
+Goal: eligible crop/storage bands, current windrows/lots, cure advice, alerts and capacity prerequisites are visible before production.
 
-## Evidence matrix
+## Trace
 
-| Tool / action | Registration | Availability | Handler behaviour | Evidence | Verdict |
-| --- | --- | --- | --- | --- | --- |
-| `manage_forage action=status` | `src/farmbench/tools/registry-work-order-forage.ts#forageToolEntries` (order 25, `field_work`, phase `M/A/E`) | always advertised | Reads the forage seam: windrows, stored lots, cover days and budget from persisted state | `forageToolEntries`; `src/farmbench/engine/forage.ts#forageCoverDays` | Functional read |
-| `get_field_status` | `src/farmbench/tools/registry/observability.ts:500` (`observe`, `*`) | always advertised | Per-field stand, soil and history projection | `#observabilityToolEntries` | Functional read |
-| `get_weather_forecast` | `src/farmbench/tools/registry/observe.ts:496` (`observe`, `*`) | always advertised | Seeded forecast with a published skill band, used for curing/work-window decisions | `#observeToolEntries`; `lat.md/weather.md` | Functional read |
-| `get_profit_levers` | `src/farmbench/tools/registry/profit-levers.ts:21` | always advertised | Read-only lever list with prerequisite tools | `#profitLeversToolEntries` | Functional read |
+| Element | Evidence | Class |
+|---|---|---|
+| Forage status | `manage_forage action=status` (`src/farmbench/tools/registry-work-order-forage.ts:262`) -> `forageAlerts` (`src/farmbench/engine/forage.ts:1682`), lots, windrows, tests, budget | source-verified |
+| Field status | `get_field_status` (stand, soil, stress, harvest readiness) | source-verified |
+| Weather | `get_weather_forecast` with p10/p50/p90 uncertainty | source-verified |
+| Levers | `get_profit_levers` (forage lever registered) | source-verified |
+| Storage bands | `FORAGE_STORAGE` / `FORAGE_STORAGE_CAPACITY_KG` (`forage.ts:140-141`) | source-verified |
+| Crop set | `FORAGE_CROPS` (`forage.ts:73`) and `isForageCropId` (`:102`) | source-verified |
 
-## Notes
+Read-only stage.
 
-- `manage_forage` is the single forage entry; there is no shadow `mow`/`bale` tool (source-verified: one entry in `forageToolEntries`).
-- Orientation is read-only; none of these tools mutates state (source-verified handlers).
-- The eligible crop set is small: `FORAGE_CROPS` contains `alfalfa` and `cover_mix` only (`forage.ts:80-103`), so orientation should not assume a broad hay-crop list.
+No findings at this stage.

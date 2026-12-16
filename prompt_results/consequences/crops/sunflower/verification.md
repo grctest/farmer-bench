@@ -1,51 +1,27 @@
 # Verification — sunflower
 
-## Verified (source-verified)
+## Evidence identity
 
-- Catalog values in `sunflower.json` (GDD 6.7/38/1200, 2,200 lb/ac, 25¢/lb, flags,
-  water peak `seed fill`, pollination `fs25_boosted`).
-- Ky `{ overall: 0.85, flowering: 1.15 }` and stage map (`yield.ts:203`, `:266`).
-- Hive requirement/sensitivity (`bees.ts:629`, `:650`, `:655`).
-- Sclerotinia timing grade (`crop-quality.ts:2050`) consumed at harvest
-  (`crop-completion-harvest.ts:1064`).
-- Oilseed grain-handling profile and lb↔bu Night shrink conversion (`drying.ts:392`).
-- Settlement gate and ticket arithmetic (`market-sale-paths.ts:474`, `elevator.ts:916`).
+Seed `1`, `standard`, observability `full`, livestock `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 year-boundary/rotation), `realism_v1` for pollination/head-rot seams. Runtime **not re-probed**: no tests, lint, typecheck, `lat check`, probe or provider.
 
-## Not verified
+## Source-derived checks
 
-- Runtime behaviour is **not re-probed**.
-- Specialty contract outlets, bird-damage caller, harvest horizon and 365/730-day rollover.
-- Exact tool schemas.
+1. Catalog [committed-artifact]: `sunflower.json` → 1200 GDD at 6.7/38 C, plant May 1–Jun 15 (opt May 10–30), harvest Oct 1–Nov 10, 2,200 lb/ac, 25¢/lb, 22,000 seeds/ac, 0.9 stand, N ref 50, `fs25_boosted` pollination, flags `row_crop,stubble_crop,pollination_dependent,storage_sensitive`, rotation interval 2; handling 28–32 lb/bu, safe 8–10%, severe 15%.
+2. Ky [source-verified]: `WATER_STRESS_KY.sunflower = {overall:0.85, flowering:1.15}` (`src/farmbench/engine/yield.ts:207`).
+3. Sclerotinia share [source-verified]: host-group comment and table (`src/farmbench/engine/crop-quality.ts:1646-1663`); `sclerotiniaDiseasePressure` (`src/farmbench/engine/pests.ts:655`); `sclerotiniaTimingGrade` (`src/farmbench/engine/crop-quality.ts:2092`).
+4. Unit truth [source-verified]: pound lot preserved by `harvestToInventory` (`src/farmbench/engine/harvest.ts`); test weight is a quality band, not a conversion.
+5. Contract fallback [source-verified]: `sunflower` in `CONTRACT_DISCOUNTED_CROPS` (`src/farmbench/engine/timing-curves.ts:1059`), factor 0.8 (1111).
+6. Persistence [source-verified]: no rollover clear of `cropStand`; replant guard `src/farmbench/tools/registry-work-order-planting.ts:793`; unharvested markers only pumpkin/dry bean (`field-history.ts:689`).
 
-## Queries used
+## Replay and year-boundary assertions (to run when authorized)
 
-`rg` over `src/farmbench` for: `sunflower`, `WATER_STRESS_KY`, `waterStressStageFor`,
-`pollinationSensitivity`, `sclerotiniaTimingGrade`, `sclerotiniaDiseasePressure`,
-`grainNightShrinkLoss`, `settledLotPriceCents`, `buildSettlementTicket`.
+- Hived vs unhived same seed: assert higher realized pounds with hives at a real hive cost.
+- Dry-bean predecessor vs clean: assert Sclerotinia pressure and grade lower for the successor.
+- 2,200 lb at 25¢/lb settles as pounds × cents (no bushel conversion).
+- Day 365 diff: no reset of stand, pressure, lot quality, ledger or NAV.
 
-## Evidence-class summary
+## Explicit non-re-probed statements
 
-source-verified (code + catalog); committed-artifact (catalog thresholds); runtime-probed: none;
-historical: none relied upon.
-
-## Enhancement pass
-
-Re-verified in current source (read/grep only, no bun/harness/provider/lat CLI, no dispatcher probe):
-
-- `yield.ts:195-217`, `:249-291`; `sunflower.json:70` - Ky table and stage map still leave `seed fill`
-  unmapped (U1).
-- `elevator.ts:916-920`, `:1034-1073` - settlement ticket parameter names and unit-unchanged pass-through (U2).
-- `bees.ts:611-623`, `:655-657`, `:690-709` - advisory vs live pollination sensitivity (U3).
-- `registry-work-order-harvest.ts:260-265`; `scheduler/index.ts:1055-1091`; `crop-zone-commit.ts:488-500`;
-  `crop-zones.ts:991-1142`; `scenario.ts:724-745`; `run-config.ts:89-93` - zoned harvest is the default and
-  bypasses whole-field sunflower settlement (NEW-01).
-
-Could not be settled from source: realised price and pollination effect (needs-runtime). Evidence
-classes for this pass: source-verified; runtime-probed none; historical none.
-
-
-## Fixed identity
-
-seed 1, ruleset `standard`, opening scenario "standard diversified farm", observability `full`,
-livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`,
-horizon 365 days (730 for year-boundary claims), `realism_v1` for pollination/head-rot seams.
+- No dispatcher success is asserted.
+- Economic figures are catalog inputs, not realized outcomes.
+- Seeds 2/3 and 730-day runs were not executed.

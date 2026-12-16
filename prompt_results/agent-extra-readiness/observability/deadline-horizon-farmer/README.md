@@ -1,53 +1,31 @@
-# Deadline-horizon audit
+# Deadline horizon - agent-readiness audit
 
-Prompt source: `prompts/extra-prompts/observability/05-deadline-horizon-farmer.md`.
-Lens: payables, named contract dates and the RMA cutoff enter `deadlines` in
-time to act.
+Lens: payables, named contract dates and the RMA cutoff enter deadlines in time
+to act.
+Persona: an AI agent on a fixed-seed (`--seed 1`) season reads the deadlines
+slice each phase, watching whether an approaching payable, a named contract
+date and an RMA insurance cutoff appear before their action lapses.
 
-## Method
+**Verdict: READY-WITH-GAPS.** The observation merges a short near-term window
+with a 60-day named-deadline horizon and sorts them, so long-horizon dates are not crowded out by payables. But several named deadlines (premium due, policy dues, certification expiry) carry no enabling tool, and named deadlines older than seven days silently drop out even when unpaid.
 
-Source-only audit. Per `prompt_results/_rerun/RULES.md` no app run, dispatcher
-probe, live provider, test suite or full check chain was executed; findings
-cite `file#symbol` with their caller chain and runtime behaviour is marked
-**not re-probed**. Docs read: non-test `lat.md` only
-(`tools.md#Observations`, `finance.md#Obligations, tax, and bankruptcy`) plus
-`README.md`.
+## Stage documents
 
-## Verdict
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | Deadline slice on every observation. |
+| 2 | Obligation source | [02-obligation-source.md](02-obligation-source.md) | Live state-derived payables, 30-day default. |
+| 3 | Payable window | [03-payable-window.md](03-payable-window.md) | Near-term is 3 days and has no lower bound. |
+| 4 | Named deadlines | [04-named-deadlines.md](04-named-deadlines.md) | 60-day horizon, some without tools. |
+| 5 | Deadline slice | [05-deadline-slice.md](05-deadline-slice.md) | Merged and sorted; -7 floor drops overdue. |
+| 6 | Action | [06-action.md](06-action.md) | Tool-bearing deadlines resolve; tool-less do not. |
+| 7 | Feedback | [07-feedback.md](07-feedback.md) | State-derived ids clear when settled. |
+| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | No deadline-horizon probe. |
 
-PASS WITH FINDINGS. The two-horizon design is real: obligations and scheduled
-items are near-term (3 days), named contract/insurance/certification/lease/
-compliance dates use 60 days, and the RMA Dec 10 cutoff is always present.
-Lease notice/renewal and RMA dates are covered well before their action
-windows. The defects are in the edges: the payable wall drops overdue items
-(so `overdueCents` is structurally zero and `critical` ignores them), the same
-obligation gets contradictory due dates between `cashFlow` and `deadlines`, and
-several actionable deadlines have no enabling tool.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Severity counts: **3 Medium, 4 Low** (7 findings).
+## Evidence labels
 
-## Documents
-
-| File | Stage |
-| --- | --- |
-| `stage-01-tool-exposure.md` | 1. Tool exposure |
-| `stage-02-obligation-source.md` | 2. Obligation source |
-| `stage-03-payable-window.md` | 3. Payable window |
-| `stage-04-named-deadlines.md` | 4. Named deadlines |
-| `stage-05-deadline-slice.md` | 5. Deadline slice |
-| `stage-06-action.md` | 6. Action |
-| `stage-07-feedback.md` | 7. Feedback |
-| `stage-08-evidence-and-settlement.md` | 8. Evidence and settlement |
-| `findings-and-fixes.md` | Severity-ranked findings with exact fixes |
-| `verification.md` | Evidence trail and environment limitations |
-
-## Key source anchors
-
-- `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems`
-  (line 67)
-- `src/farmbench/engine/observe-alerts.ts#obligationDeadline` (line 272),
-  `#scheduledDeadline` (line 471), `#namedDeadlines` (line 512),
-  `#NAMED_DEADLINE_HORIZON_DAYS` (line 232)
-- `src/farmbench/engine/observe-views.ts#NEAR_TERM_DEADLINE_DAYS` (line 34),
-  `#buildObservationTail` (line 4246; deadlines at 4462-4492)
-- `src/farmbench/engine/observe.ts#buildObservation` (line 3336)
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = none (no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

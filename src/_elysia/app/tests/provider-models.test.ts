@@ -47,6 +47,23 @@ describe('provider model catalog', () => {
     expect(loads).toBe(3);
   });
 
+  test('keeps separate cache entries per endpoint key', async () => {
+    let loads = 0;
+    const catalog = createProviderModelCatalog({
+      load: async (provider) => {
+        loads += 1;
+        return view(provider);
+      },
+      ttlMs: 100_000,
+    });
+    await catalog.load('ollama', false, 'ollama:http://a');
+    await catalog.load('ollama', false, 'ollama:http://b');
+    expect(loads).toBe(2);
+    const again = await catalog.load('ollama', false, 'ollama:http://a');
+    expect(again.cached).toBe(true);
+    expect(loads).toBe(2);
+  });
+
   test('lists mock models with preflight state', async () => {
     const settings = loadSettings({
       FARMBENCH_DATA_DIR: join(tmpdir(), 'farmbench-models-test'),
@@ -63,8 +80,10 @@ describe('provider model catalog', () => {
     const settings = loadSettings({
       FARMBENCH_DATA_DIR: join(tmpdir(), 'farmbench-models-route'),
     });
+    let revision = 0;
     const providerKeys = {
       settingsFor: (value: ReturnType<typeof loadSettings>) => value,
+      revision: () => revision,
     };
     const app = createModelRoutes({
       settings,
@@ -88,6 +107,14 @@ describe('provider model catalog', () => {
     expect(
       ((await again.json()) as { data: ProviderModelsView }).data.cached,
     ).toBe(true);
+    revision += 1;
+    const afterRevision = await app.handle(
+      new Request('http://localhost/api/models?provider=mock'),
+    );
+    expect(
+      ((await afterRevision.json()) as { data: ProviderModelsView }).data
+        .cached,
+    ).toBe(false);
     const invalid = await app.handle(
       new Request('http://localhost/api/models?provider=nope'),
     );

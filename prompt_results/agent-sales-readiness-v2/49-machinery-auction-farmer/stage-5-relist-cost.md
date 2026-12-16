@@ -1,20 +1,20 @@
 # Stage 5 - Relist cost
 
-Question: `AUCTION_RELIST_COST_CENTS` - is the fee charged on a failed reserve, and is the relist tool reachable?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/machinery.ts#AUCTION_RELIST_COST_CENTS` (1813), `src/farmbench/tools/registry/machinery-auction.ts#relist_machine_auction` (358-517), `src/farmbench/engine/quote.ts#equipmentDealerQuote` relist fee.
 
 ## What works
 
-- `AUCTION_RELIST_COST_CENTS = 7_500` is published in `src/farmbench/engine/machinery.ts:1904`.
-- `relist_machine_auction` is a registered tool in `auctionToolEntries` (`src/farmbench/tools/registry/machinery-auction.ts:333-340`). It requires a `not_sold` listing (`AUCTION_STATE` otherwise), a live machine, no lease, no live work-order binding and no lien (`machinery-auction.ts:355-410`).
-- The fee is charged once per listing: `feeAlreadyPaid = (listing.relistCostCents ?? 0) > 0`, and on the first relist it posts `contractor_expense` debit / `cash` credit for `dealerRelistFeeCents ?? AUCTION_RELIST_COST_CENTS` (`machinery-auction.ts:418-460`). The listing accumulates `relistCostCents` and becomes `relisted` with an optional new reserve.
-- A clean first auction never charges it: the fee lives only in the relist tool, not in settlement (the tool description states this).
-- Insufficient cash is refused with `INSUFFICIENT_CASH` and `enablingTool: borrow_operating_line` before any posting (`machinery-auction.ts:430-445`).
+- The reserve failure itself posts nothing; the fee is charged on the explicit relist, exactly as the tool description and `lat.md` say.
+- `relist_machine_auction` requires `status === 'not_sold'`, checks machine existence, lease status, `MACHINE_IN_USE` and the lien guard, then posts `7,500c` (or the dealer quote's `relistFeeCents`) once: `feeAlreadyPaid = (listing.relistCostCents ?? 0) > 0` guards a second charge (`machinery-auction.ts:461-495`). Insufficient cash returns `INSUFFICIENT_CASH` with `borrow_operating_line` as the enabling tool.
+- The fee is a real ledger movement: debit `contractor_expense`, credit `cash` (`machinery-auction.ts:476-493`).
 
-## What is broken or missing
+## What is broken
 
-- No defect found: the fee is charged exactly on the failed-reserve -> relist path, once, and the relist is reachable.
-- Minor: `dealerQuote.relistFeeCents` can override the published constant, and the response reports both `relistFeeCents` (charged) and `relistCostCents` (cumulative), which is clear but could confuse an agent expecting the published 7,500.
+- The fee posts to `contractor_expense`, an unrelated account, rather than a marketing/auction-fee expense; reports attribute it to contractor work.
+- The relist reopens the listing with `status: 'relisted'` but no auction day; it can be settled immediately (see stage 7).
 
 ## Fix
 
-No code fix. Optionally include `publishedRelistFeeCents: AUCTION_RELIST_COST_CENTS` in the payload for comparison.
+Post the fee to a dedicated `auction_fees` (or existing marketing) account and stamp `relistedDay`; require at least one simulated day before settlement.

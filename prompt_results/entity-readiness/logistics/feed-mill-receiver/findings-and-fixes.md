@@ -1,43 +1,59 @@
-# Findings and fixes - feed-mill receiving destination
+# Findings and fixes - feed-mill receiving destination (feed_mill)
 
-Fixed setup for any future runtime evidence: seed **42**, `realism_v1`, standard diversified farm, 365 days. Runtime was **not re-probed**.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## FM-01 - `feed_mill` cannot be ranked or quoted by the matrix
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| FM-RIVAL-OCCUPANCY | Medium | Open | remainingReceivingBu omits rival occupancy |
+| FM-NO-MATRIX-ROW | Medium | Open | feed_mill has no market channel row, so get_elevator_matrix cannot rank it |
+| FM-PROVISIONAL-BAND | Low | Open | The 6,000 bu/day feed-mill band is a provisional estimate |
 
-- **Severity: Medium**
-- **Evidence class: source-verified**
-- **Where:** `src/farmbench/tools/registry/logistics.ts#rankHaulDestinations:443-537` (candidates from `context.catalog.markets.channels`), `getElevatorMatrix:849-864` (requested dest must be ranked), `src/farmbench/catalog/data/markets/markets.json` (no `feed_mill` channel), `receiving.json:26-30` (the band exists).
-- **Why it matters:** The feed mill is a first-class receiving destination for capacity and distance, and `schedule_delivery dest=feed_mill` accepts it, but the matrix - the documented discovery surface - can neither rank it nor answer a direct query about it. An agent that starts from the matrix will never learn the receiver exists.
-- **Exact fix:** Add a `feed_mill` market channel row (channel type `contract` or `direct`, crop ids for the feed crops, delivery slots and premium), or extend `rankHaulDestinations` to union receiving-band keys into the candidate set with a neutral price. Keep `canonicalDeliveryDest` as the single key.
-- **Positive regression:** `get_elevator_matrix dest=feed_mill` returns an offer with its 6,000 bu band and 24 km distance.
-- **Negative regression:** An unknown destination still returns `VALIDATION_ERROR` listing the available buyers.
+## FM-RIVAL-OCCUPANCY - remainingReceivingBu omits rival occupancy
 
-## FM-02 - Remaining capacity omits competitor occupancy
+**Severity:** Medium  
+**Status:** Open
 
-- **Severity: Medium**
-- **Evidence class: source-verified**
-- **Where:** `src/farmbench/tools/registry/logistics.ts#remainingReceivingBu:154-169` vs the booking gate `:686-703` and `:1354-1387`.
-- **Why it matters:** The gate refuses a booking when farm + rival bushels exceed the band, but the matrix's `remainingCapacityBu` subtracts only farm bushels. Under rival load the matrix advertises room that the next booking will refuse with `SLOT_FULL`, stranding the second truck the audit is about.
-- **Exact fix:** Subtract `competitorQueueBuForDay(state, day)` (clamped at zero) in `remainingReceivingBu`, or publish both `farmRemainingBu` and `netRemainingBu` and rank on the net value.
-- **Positive regression:** With rival slots fully occupying the feed-mill day, the matrix shows zero remaining and ranking excludes it.
-- **Negative regression:** With no rival slots, the value equals capacity minus farm bookings.
+**Claim.** The free-capacity read does not subtract neighbouring-farm or competitor occupancy, so `rankHaulDestinations` can prefer a receiver that the booking gate then rejects with `SLOT_FULL`.
 
-## FM-03 - Receiving bands are bound to a module-level import
+**Evidence.** Prompt note records L-02 as reproduced; the receiver band is in `src/farmbench/catalog/data/grain-handling/receiving.json` read by `src/farmbench/tools/registry/logistics.ts#receivingCapacityBu` and `#remainingReceivingBu`.
 
-- **Severity: Low**
-- **Evidence class: source-verified**
-- **Where:** `src/farmbench/tools/registry/logistics.ts:3` (`import receivingBands from ... receiving.json`), `:120-126`, `receivingCapacityBu:136-145`.
-- **Why it matters:** The `catalog` argument only gates a truthiness branch; the band map is fixed at module load. A run or test with a different receiving catalog in the same process cannot change capacity, so the catalog argument is a false authority.
-- **Exact fix:** Build the band map from the invocation's `catalog.grainHandling` (or the loaded bundle) on each call, falling back to the shipped JSON constants.
-- **Positive regression:** A catalog with feed_mill at 1,000 bu/day yields 1,000 in the matrix and the gate.
-- **Negative regression:** The shipped catalog yields the same 6,000 as today.
+**Fix.** `src/farmbench/tools/registry/logistics.ts#remainingReceivingBu`
 
-## FM-04 - Economics not evidenced
+**Regression scenarios.**
 
-- **Severity: Low**
-- **Evidence class: source-verified for provenance; needs-runtime for the economic claim**
-- **Where:** `src/farmbench/catalog/data/grain-handling/receiving.json` (estimate/low); no fixed-seed season.
-- **Why it matters:** The value of routing to the feed mill versus the elevator depends on premium, freight and queue time, none of which has a run result.
-- **Exact fix:** Run a fixed-seed 365-day season hauling to each receiver and record net revenue and queue cost.
-- **Positive regression:** The feed mill shows a higher net revenue than the elevator at equal distance in a congested seed.
-- **Negative regression:** A seed with a low feed premium shows no advantage without a harness fault.
+- Positive: The ranked free capacity equals what the booking gate will accept for the same lot and day.
+- Negative: With no rival occupancy the read is unchanged.
+
+## FM-NO-MATRIX-ROW - feed_mill has no market channel row, so get_elevator_matrix cannot rank it
+
+**Severity:** Medium  
+**Status:** Open
+
+**Claim.** `schedule_delivery dest=feed_mill` is accepted, but the matrix has no channel row for the feed mill, so an agent reading the matrix never sees the destination it could use.
+
+**Evidence.** Prompt note records FM-01; the matrix is `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` over `src/farmbench/catalog/data/markets/markets.json`.
+
+**Fix.** `src/farmbench/catalog/data/markets/markets.json`
+
+**Regression scenarios.**
+
+- Positive: The feed mill appears in the matrix with its band, distance and free capacity, and a booking to it settles.
+- Negative: Existing channel rows keep their prices and ranks.
+
+## FM-PROVISIONAL-BAND - The 6,000 bu/day feed-mill band is a provisional estimate
+
+**Severity:** Low  
+**Status:** Open
+
+**Claim.** The receiving band is catalog-derived and not caller-overridable, but it is a low-confidence estimate rather than a calibrated buyer figure.
+
+**Evidence.** Prompt note records L-01 as reproduced; `src/farmbench/catalog/data/grain-handling/receiving.json` and the provisional register.
+
+**Fix.** `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER`
+
+**Regression scenarios.**
+
+- Positive: The band is registered as a provisional constant with a source binding and tolerance, and a calibration artifact can supersede it.
+- Negative: The band stays bounded and cannot be raised by a caller.
+
+Back to the [pack index](README.md).

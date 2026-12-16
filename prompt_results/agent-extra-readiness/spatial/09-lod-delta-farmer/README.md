@@ -1,38 +1,31 @@
-# 09 — LOD-delta farmer (agentic-readiness audit)
+# LOD-delta farmer — agent-readiness audit
 
-Lens: **LOD coarsening is bounded, warned, and keeps dirty-chunk delays replayable** for a 365-day, fixed-seed (`--seed 1`) AI farmer using only the public tool surface.
+Lens: LOD coarsening is bounded, warned and keeps dirty-chunk deltas replayable. Persona: an AI
+agent sizing a grid past the memory cap and replaying dirty-chunk deltas at a fixed seed (no
+live model provider).
 
-Audit mode: **source-only** (per `_rerun/RULES.md`). No app, dispatcher probe, full test suite or live model provider was run; runtime behavior is **not re-probed**. Every finding below cites a file/symbol pair and its live-caller chain.
+**Verdict: READY-WITH-GAPS.** The ladder is downgrade-only and always warns, the warning reaches
+the observation as a deduped notice, and the chunk-delta codec round-trips in the persisted path.
+But a mid-run LOD change re-allocates the field and discards accumulated rasters (the resampler
+has no caller), and `computeDirtyChunks` is test-only.
 
-## Verdict
+## Stage documents
 
-**NOT READY for this lens.** The LOD guard and delta codec are implemented and wired into the live grid tick and CLI replay, but:
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | `cellM` and LOD warning are observable. |
+| 2 | Memory estimate | [02-memory-estimate.md](02-memory-estimate.md) | `cells × layers × 4` MB, bounded inputs. |
+| 3 | Bounded coarsening | [03-bounded-coarsening.md](03-bounded-coarsening.md) | 1→5→10 only, degraded always warns. |
+| 4 | Warning reach | [04-warning-reach.md](04-warning-reach.md) | Stored on entry, emitted as a stable notice. |
+| 5 | Dirty chunks | [05-dirty-chunks.md](05-dirty-chunks.md) | Sorted exact Float32 comparison; no live caller. |
+| 6 | Delta determinism | [06-delta-determinism.md](06-delta-determinism.md) | Base64 + FNV checksum, chunkLens authoritative. |
+| 7 | Round-trip | [07-round-trip.md](07-round-trip.md) | Decode overlays a copy, exact Float32 values. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Warning live; re-allocation data loss (gap). |
 
-- the `1 → 5 → 10` downgrade branch is **unreachable in shipped runs** (per-field 1 m estimate never crosses the 256 MB cap at the largest 240-acre parcel, and no run-config/CLI/tool knob exposes `maxGridMB`);
-- the `GRID_LOD_DOWNGRADE` warning is a **passive notice** that the 100-notice observation slice may silently drop;
-- `computeDirtyChunks` has **no live caller**, and the persisted "delta" is layered on top of a full base snapshot, so it saves no bytes and replay does not depend on it.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Severity counts: **2 high, 3 medium, 3 low** (see `findings-and-fixes.md`).
+## Evidence labels
 
-## Documents
-
-| Stage | Document |
-|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) |
-| 2. Memory estimate | [02-memory-estimate.md](02-memory-estimate.md) |
-| 3. Bounded coarsening | [03-bounded-coarsening.md](03-bounded-coarsening.md) |
-| 4. Warning reach | [04-warning-reach.md](04-warning-reach.md) |
-| 5. Dirty chunks | [05-dirty-chunks.md](05-dirty-chunks.md) |
-| 6. Delta determinism | [06-delta-determinism.md](06-delta-determinism.md) |
-| 7. Round-trip | [07-round-trip.md](07-round-trip.md) |
-| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
-| Findings and fixes | [findings-and-fixes.md](findings-and-fixes.md) |
-| Verification notes | [verification.md](verification.md) |
-
-## Design context used
-
-- `lat.md/spatial-internals.md#Level of detail`, `#Delta encoding`
-- `lat.md/spatial-realism.md#Grid truth`
-- `lat.md/simulation.md#Phase clock`
-- `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md#get_grid_status entry`
-- `README.md`
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

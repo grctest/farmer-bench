@@ -1,20 +1,24 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Are eligible species, registration state, due chores, intervals, costs and health effects visible, and are guardian-dog herds reachable through public acquisition?
+Verdict: **fully functional**
+Evidence: source-verified.
 
-Evidence class: **source-verified**. Runtime **not re-probed**.
+## Question
+Are eligible species, registration state, due chores, intervals, costs and health effects visible, and is the guardian-dog herd reachable through public acquisition?
 
 ## Trace
 
-| Gate | Public tool/action and schema | Registration / availability | Handler | Night caller | Persisted state | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Species status | `get_species_status` (read-only, phase `*`) | `speciesHusbandryToolEntries` order 94.8 | inline | - | reads `speciesDetail`, contaminated egg lots | detail, due count, contaminated lots | none | `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries` | source-verified |
-| Herd status | `get_herd_status` | `foundation.ts` order 1 | herd view | - | reads species detail, health, care | detail fields | none | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` | source-verified |
-| Welfare | `get_welfare_report` | `animal-care.ts#animalCareToolEntries` order 91 | inline | - | reads welfare inputs | score and reasons | none | `src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries` | source-verified |
-| Observation | `get_observation` | `observe.ts#observeToolEntries` order 0 | `buildObservation` | - | - | species chore alerts via `speciesChoreProjection` (cap 8) | none | `src/farmbench/engine/species-husbandry.ts#speciesChoreProjection`, `#MAX_SPECIES_CHORE_PROJECTION` | source-verified |
-| Eligible species | - | `detailKindFor`: layer/broiler -> poultry; sheep/doe/goat -> small_ruminant; guardian_dog/dog -> working_dog | - | - | - | - | - | `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` (species kinds) | source-verified |
-| Guardian-dog acquisition | `buy_livestock speciesId=guardian_dog` | catalog `guardian_dog` animal exists; `HERD_CAPACITY_CAPS.guardian_dog = WORKING_DOG_CAP`; `buy_livestock` creates the herd | - | - | herd with `workingAnimal`, yard siting | siting alerts name repair/water/assign tools | purchase cost | `src/farmbench/catalog/data/animals/animals.json`, `src/farmbench/tools/livestock/registry-livestock-sales.ts#HERD_CAPACITY_CAPS` | source-verified |
+| Element | Value |
+|---|---|
+| Public tools | `get_species_status`, `get_herd_status` (`foundation.ts:282`), `get_welfare_report`, `get_observation` |
+| Registration | `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries` |
+| Engine | `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES` (line 176: brooder 900c/7d, litter 1400/14, eggs 700/1, hoof 1600/60, parasite 1800/45, walk 800/7, repair_yard 12,000/30, water_yard 400/1, mortality_pickup 1200/7; health deltas 1/2/0/2/3/1/…), `#speciesChoreAlerts` |
+| Reachability | guardian dogs are ordinary working-dog herds (species gate `working_dog`/`dog`); they are acquired like other livestock through `buy_livestock`, not a special opening state |
+| Persisted state | `herd.speciesDetail`, yard siting, care ledger |
+| Observation | due chores, litter, egg buckets, health
+| Ledger/NAV | read-only
+| Invariant | `assertLivestock`, `assertCropAnimalCareState`
+| Evidence class | source-verified |
 
-## Assessment
-
-Everything needed before a chore is visible, and guardian dogs are reachable through the public purchase path (catalog species + capacity cap + herd creation), not merely a species mapping. No finding at this stage.
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled n/a; Repeatable pass.

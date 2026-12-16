@@ -6,6 +6,42 @@
 
 Partially supported - the florist bench is an unusually complete flower card (grade mix, vase life, cooler readings, demand cap, sale gate, price ladder) and root lots carry clamp and prep facts, but there is no lifting planner with a scope verdict, bruise risk, holding-window or frost card, and no receipt, cull or sort flow on the root side.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/08-root-and-specialty-harvest.e2e.ts` · 8 expected · 5 unexpected · 0 flaky · 214 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| A wrong scope is refused before dispatch with the crop named | gap holds | gap: the harvest form has a plain machine picker with no scope chip, so a wrong machine is discovered only from the engine refusal, which does not name the crop in the UI (report; gate 1 proves the engine refuses with IMPLEMENT_INCOMPATIBLE and names the crop plus configure_machine) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Bruise risk, holding window and frost are visible before lifting | gap holds | gap: no lifting planner exists - the field card shows water and microclimate, but no bruise risk, holding-window countdown or frost forecast before a lift (report; gate 1 proves stone dockage and frost exposure are live engine-side, but F8: the holding alert fires only after the window is exceeded) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The cooler's temperature and capacity reach flower decay and buyer grade | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--52c3c-ower-decay-and-buyer-grade-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--52c3c-ower-decay-and-buyer-grade-/error-context.md) |
+| Florist demand caps are shown before the sale, not after | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--891db--before-the-sale-not-after-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--891db--before-the-sale-not-after-/error-context.md) |
+| Long parts leads are shown against the remaining window | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--9e460-ainst-the-remaining-window-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--9e460-ainst-the-remaining-window-/error-context.md) |
+| Lots, culls, repairs and sales reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--b9534-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--b9534-concile-once-in-the-ledger-/error-context.md) |
+| No raw lot id, scope code or JSON appears on a player surface; the crop is named in… | gap holds | gap: inventory rows lead with a raw mono lot id and no disclosure separates the id from the crop name [assertion: Error: expect(locator).toBeVisible() failed] |
+| Depth, bunch size and acres are bounded, unit-labelled and defaulted; an unpublished… | gap holds | gap: no depth, bunch-size or acres control exists for a specialty lift, so nothing is bounded, labelled or defaulted (report; gate 3 bounds the cure/storability curves 0.45-0.95 and the cumulative storage loss at 0.95) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The lift dialog shows the deal (expected cwt or bunches, bruise risk, holding days,… | gap holds | gap: there is no lift dialog with expected cwt or bunches, bruise risk, holding days, fuel or cash before -> after, and no in-dialog receipt (report; F1: store_root_crop accepts a caller-declared protected clamp for free) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The lift dialog is 360 px overflow-free and axe serious/critical clean, and scope,… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--1468f-demand-read-without-colour-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-08--1468f-demand-read-without-colour-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The cooler's temperature and capacity reach flower decay and buyer grade` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `Florist demand caps are shown before the sale, not after` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `Long parts leads are shown against the remaining window` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `Lots, culls, repairs and sales reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+- **New truth** - `The lift dialog is 360 px overflow-free and axe serious/critical clean, and scope,…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Florist bench' }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The `Florist bench` region does not exist on the office dialog (four tests fail on it, including the lift dialog axe test).
+- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Specialist tiles for `potato_harvester_2row`, `beet_defoliator_lifter` and `flower_cutter`: condition, hours, service, depth and attachment settings, lead times.

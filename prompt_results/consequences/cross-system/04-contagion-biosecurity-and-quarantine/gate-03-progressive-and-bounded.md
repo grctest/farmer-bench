@@ -1,29 +1,11 @@
-# Gate 03 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-Pressure, mortality, withdrawal and quarantine progress under published clamps; no instant reset.
+**Verdict: PASS**
 
-## Trace tuple
-
-- **Public tool/action and schema**: repeated exposure, missed treatment, movement.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: origin tools.
-- **Engine mutation**: bounded counters.
-- **Scheduler/Night caller**: `livestock` disease/health passes.
-- **Persisted state**: `HerdDiseaseState.daysRemaining` (relative countdown), withdrawal ticks, `healthPct` (0..100), head.
-- **Observation/alert**: severity over time.
-- **Recovery action**: treat.
-- **Buyer/disposal gate**: [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
-- **Exact source symbols**: `livestock-disease.ts:212` (single decrement), `:256-258` (clear at ≤0), [[src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-- Disease countdown decrements once per disease pass and clears only at ≤ 0; nothing resets it at a day boundary.
-- Withdrawal ticks are derived from treatment records and the clock, and expire only when actually elapsed.
-- Health is clamped 0..100 and checked by [[src/farmbench/engine/state/invariants-livestock.ts#assertLivestock]].
-- Quarantine/zone days decrement on their own clock.
-
-One auditability caveat: `HerdDiseaseState.daysRemaining` is relative with no absolute until stamp (F3), so a boundary mishap would not be detectable from state alone; source shows a single decrement, so this is Low.
-
-**Result: PASS with Low caveat F3.**
+- Evidence class: source-verified for the bounds read; committed-artifact for SEIR detail.
+- Prevalence: `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` grows `withinHerdPrevalencePct` by seeded incidence and subtracts a 0.1 recovery decay; `src/farmbench/engine/livestock-cohorts.ts#withinHerdIncidencePct` bounds contacts through `#WITHIN_HERD_CONTACT_CAP` (2), with quarantine/treatment halving and vaccination reducing.
+- Mortality: `src/farmbench/engine/livestock-tick.ts#withinHerdMortalityFor` is capped and applies only on Night in herd detail (function at line 162, call at 1213).
+- Withdrawal: `src/farmbench/engine/livestock-health.ts#withdrawalTicksRemaining` = `max(0, startedTick + withdrawalTicks - currentTick)`; no clamp can go negative.
+- Processor capacity: `src/farmbench/engine/livestock-processing.ts#processorCapacityGate` bounded by persisted slots.
+- Apiary hold: `#lotHoldActive` is a tick comparison.
+- No instant reset found: clearance requires expiry, verified re-sample or disposal (see F-04-01 for the verification gap).

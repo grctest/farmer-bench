@@ -1,28 +1,31 @@
-# 39 - Specialty-contract farmer audit (agent-sales-readiness-v2)
+# Specialty contract — agent-readiness audit
 
-Audit of the specialty-programme sales tech tree (identity preservation,
-documents, caller-mark rejection) for agentic readiness over a 365-day season.
-Source-only audit: runtime behavior is **not re-probed** (see
-`verification.md`).
+Lens: programmes require filed documents and identity gates, and caller marks must be ignored.
+Persona: an AI agent running one fixed-seed 365-day season through the public tool surface (no live
+model provider).
 
-Lens: programmes require filed documents and identity gates; caller marks must
-be ignored.
+**Verdict: READY-WITH-GAPS.** The program terms are the engine authority the tools read directly,
+identity is rebuilt from persisted state, caller marks are echoed as ignored, and settlement pays a
+capped premium only after every gate and document passes. Gaps: isolation evidence is caller-typed,
+and the gate aggregate folds a string-valued cleanout evidence field.
 
 ## Stage documents
 
-| Stage | Document | Headline result |
-|---|---|---|
-| 1 Orientation | `01-orientation.md` | Programme terms are readable; observation exposes only delivery deadlines, not gate state. |
-| 2 Terms | `02-terms.md` | `SPECIALTY_PROGRAMME_TERMS` is consumed by sign, gates, premium, unit, slots and shortfall helpers. |
-| 3 Identity gates | `03-identity-gates.md` | Gates block a non-conforming lot, but audit and isolation evidence are weak or self-attested. |
-| 4 Caller marks | `04-caller-marks.md` | `deriveIdentityRecord` rebuilds from state and caller price/grade/identity flags are echoed as ignored. |
-| 5 Settlement | `05-settlement.md` | `identityPreservedSettlementCents` posts real cash; the malting branch reports a settlement figure that differs from the posted one. |
-| 6 Tools | `06-tools.md` | `specialtyMarketToolEntries` is routed; `specialtyContractDeadlines` is dead (duplicated in `namedDeadlines`). |
-| 7 Probe | `07-probe.md` | Source-traced expected rejections (missing documents, forged marks); not executed in this audit. |
-| 8 Settlement and evidence | `08-settlement-and-evidence.md` | Cash and inventory mutate; document ids are checkboxes without evidence payloads; no runtime year replayed. |
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Terms and gate state via reads; no preview. |
+| 2 | Terms | [02-terms.md](02-terms.md) | Engine constant, not catalog data. |
+| 3 | Identity gates | [03-identity-gates.md](03-identity-gates.md) | Gates block non-conforming lots. |
+| 4 | Caller marks | [04-caller-marks.md](04-caller-marks.md) | `deriveIdentityRecord` ignores caller identity. |
+| 5 | Settlement | [05-settlement.md](05-settlement.md) | Capped premium posted to cash. |
+| 6 | Tools | [06-tools.md](06-tools.md) | All specialty entries registered. |
+| 7 | Probe | [07-probe.md](07-probe.md) | Missing docs and forged marks are refused/ignored. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Value lands in cash, not standing. |
 
-## Findings and fixes
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-`findings-and-fixes.md` ranks every finding by severity with the exact
-file/symbol fix. `verification.md` records method, constraints and caller
-chains.
+## Evidence labels
+
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

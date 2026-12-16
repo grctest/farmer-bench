@@ -1,107 +1,52 @@
-# Findings and fixes - 38 direct-channel farmer
+# Findings and fixes — direct channel
 
-Verdict: **partial**. The crop direct-sale loop is real (engine price, cash
-settlement, labour debit, standing write), but capacity is enforced per
-crop/unit bucket instead of per channel, livestock direct sales ignore standing,
-and the standing downside is unreachable or permanent. Severities: **3 high, 5
-medium, 4 low**. Source-only audit: runtime not re-probed.
+Verdict **READY-WITH-GAPS**: the crop direct channel is fully wired; the animal-product branch skips
+standing scaling and labour is a pure cash sink.
 
-## High
+## F1 [Medium] Livestock-product direct premium ignores standing
 
-### H1 - Daily capacity is bypassable across crops/units
-- Evidence: `src/farmbench/tools/registry/market-channels.ts:935-957` checks
-  `directCapacityRemaining(capacity, soldToday)` where
-  `soldToday = directSales[directSalesCounterKey(channelId, crop, saleUnit)]`.
-  `daily_capacity_units` is channel-wide (`src/farmbench/catalog/data/markets/markets.json:92`).
-- Effect: 600 bu corn + 600 bu wheat both pass a 600-unit `direct_csa` cap; the
-  read then clamps the overrun to zero (`src/farmbench/tools/registry/quotes.ts:362`).
-- Fix: enforce on the channel-wide sum of counters (normalized to the capacity
-  unit) in `market-channels.ts:935-957`, or make the capacity explicitly
-  per-unit in the catalog schema and readout.
+- **Where:** `src/farmbench/tools/registry/market-channels.ts:1035-1060` (livestock branch of
+  `sell_direct`).
+- **Why:** it adds `baseRevenue × headlinePremiumPct/100` without `directPremiumPct`, unlike the crop
+  branch (`:1192`), so a low-standing buyer still gets the full premium.
+- **Fix:** price the adjustment through `directPremiumPct(headline, standing)`.
+- **Evidence:** source-verified.
 
-### H2 - Livestock direct sales pay a flat premium, not the standing-scaled one
-- Evidence: `market-channels.ts:1029-1033` uses
-  `channelPremiumPct(channel.price_premium_pct)` directly;
-  `directPremiumPct`/`directSalePriceCents`
-  (`src/farmbench/engine/direct-channels.ts:92-112`) are only called on the crop
-  branch (`market-channels.ts:1189-1193`). The tool description promises a
-  standing-scaled premium (`market-channels.ts:469-470`).
-- Fix: apply `directSalePriceCents`/`directPremiumPct` in the livestock branch.
+## F2 [Medium] Packing labour is a cash charge with no labour-market effect
 
-### H3 - Direct standing can only rise; a miss, once recorded, is permanent
-- Evidence: `directDeliveryOutcome` (`direct-channels.ts:167-196`) returns
-  `fulfilled:false` only for `deliveredQuantity <= 0`, but its only caller
-  passes the validated positive sale quantity (`market-channels.ts:584-590`,
-  `937-941`) - the -8 branch is dead. `sell_direct` creates no delivery
-  booking, so a miss is reachable only via `schedule_delivery` to a direct
-  channel id (`src/farmbench/tools/registry/logistics.ts:1306-1404`) plus
-  `applyDeliveryWindowMisses` (`src/farmbench/engine/market-system.ts:1008`,
-  `1040-1090`); the `delivery_miss:` marker is never cleared
-  (`src/farmbench/engine/buyer-standing.ts:124-129`).
-- Fix: create a real direct delivery obligation and pass
-  `sale.paidQuantity`; add a marker clear/expiry path.
+- **Where:** `src/farmbench/engine/direct-channels.ts#directLabourCostCents`;
+  `market-channels.ts:1065-1080`, `:1280-1295`.
+- **Why:** labour is posted as an expense regardless of crew availability or hours, and no work order or worker record is created.
+- **Fix:** book real crew hours (or require available labour) instead of a notional cash charge.
+- **Evidence:** source-verified.
 
-## Medium
+## F3 [Low] Capacity is consumed by settled sales regardless of delivery outcome
 
-### M1 - Channel read publishes the headline premium, not the effective one
-- Evidence: `quotes.ts:352` sets `effectivePremiumPct` to
-  `channel.price_premium_pct ?? 0`; no standing or labour is published, though
-  the sale uses `getBuyerStanding` (`market-channels.ts:958-959`) and
-  `directLabourCostCents` (`market-channels.ts:1245`).
-- Fix: publish `standing`, `directPremiumPct(headline, standing)`,
-  `labourCostCents` and a net figure in `getMarketChannels`.
+- **Where:** `market-channels.ts:1300-1320` (counter written after sale).
+- **Why:** a late/unfulfilled delivery still consumes the day's capacity; capacity is not reserved at booking.
+- **Fix:** consume at booking and release on miss, or document the rule.
+- **Evidence:** source-verified.
 
-### M2 - Certification gate ignores crop coverage and names no enabling tool
-- Evidence: gate checks only the id (`market-channels.ts:557-578`), while
-  `resolveCertificationSale` filters by `certificationCoversCrop`
-  (`src/farmbench/engine/certifications.ts:1005-1017`, `195-200`). `local_csa`
-  does not cover winter_wheat/oats/barley (`certifications.json:98-107`) that
-  `food_hub` accepts (`markets.json:154-166`). Refusal data lacks
-  `enablingTool` (`market-channels.ts:570-575`).
-- Fix: add crop coverage to the gate and `enablingTool: 'apply_certification'`.
+## F4 [Low] Certification requirement is permissive by omission
 
-### M3 - Channel delivery slots are not enforced
-- Evidence: `sell_direct` is phase `M/A/E` only (`market-channels.ts:468`);
-  `channel.delivery_slots` (`markets.json:68,90,105,122,138,167`) is never read,
-  unlike `schedule_delivery` (`logistics.ts:1319-1329`).
-- Fix: compare `phaseDeliverySlot(clock.phase)` with the channel slots and
-  return `OUT_OF_HOURS`.
+- **Where:** `market-channels.ts:1180-1195` (`channel.requires_certification` optional).
+- **Why:** a premium channel without the field has no gate, and the animal branch hides the certification outcome.
+- **Fix:** require explicit certification fields on premium channels and echo the outcome in both branches.
+- **Evidence:** source-verified.
 
-### M4 - Labour is charged on requested quantity, not paid quantity
-- Evidence: `directLabourCostCents(labourMinutes, quantity)`
-  (`market-channels.ts:1245`) runs before `sellSpotLot`, whose
-  `sale.paidQuantity` may be lower (`src/farmbench/engine/markets.ts:940-1000`).
-- Fix: reconcile labour against `sale.paidQuantity` after settlement.
+## F5 [Low] No typed channel summary / default channel
 
-### M5 - No settlement receipt or reconciliation
-- Evidence: the success payload (`market-channels.ts:1339-1374`) has no ledger
-  ids and no gross-minus-labour reconciliation; premium, sale and labour are
-  separate `postLedgerEntry` calls (`market-channels.ts:1036-1088`,
-  `1279-1305`).
-- Fix: return ledger ids and a reconciliation block; post the legs atomically.
+- **Where:** `src/farmbench/tools/registry/market-channels.ts#get_market_channels`,
+  `#sell_direct`.
+- **Why:** the agent gets raw catalog records and must always pass channel and crop.
+- **Fix:** add a summary row with effective premium and a default resolution.
+- **Evidence:** source-verified.
 
-## Low
+## Verified working
 
-### L1 - `buyer_contact_id` is ignored by `sell_direct`
-- Evidence: `florist_direct`/`flower_cull`/`oil_crush` declare
-  `elevator-staff` (`markets.json:111,127,144`), but standing is keyed by the
-  channel id (`src/farmbench/engine/buyer-standing.ts:33-37`).
-- Fix: use the contact as the standing key or drop the field.
-
-### L2 - `sell_direct` admits `contract` channels with no sale outlet
-- Evidence: `market-channels.ts:525-537` accepts `channel_type: 'contract'`;
-  `cover_mix_service` (`markets.json:178-188`) has no settlement outlet and is
-  refused later as unsellable (`market-sale-paths.ts:600-614`).
-- Fix: restrict to `direct` or return an explicit `NO_SALE_OUTLET`.
-
-### L3 - `direct_local` has no premium, cap or labour
-- Evidence: `markets.json:64-74` declares none of the three fields, so the
-  channel is uncapped, unpaid and free; `market-channels.ts:943-944` skips the
-  capacity check when undefined.
-- Fix: disclose the intent or add provisional values.
-
-### L4 - The -8 unfulfilled standing branch is dead code
-- Evidence: `direct-channels.ts:172-174` cannot be reached from its only
-  caller (`market-channels.ts:937-941`); folded into H3 but recorded separately
-  as dead code.
-- Fix: remove it or wire a real unfulfilled outcome.
+- **source-verified** All five `direct-channels` helpers have live callers in the `sell_direct` handler.
+- **source-verified** The crop premium is standing-scaled and the standing delta is persisted and read back into the next premium.
+- **source-verified** Daily capacity is enforced per `channel:crop:unit` with an explicit `CAPACITY_EXCEEDED` refusal.
+- **source-verified** Labour is posted as a balanced ledger cost with an insufficient-funds refusal.
+- **source-verified** The catalog's 9 channels load and `sell_direct` resolves them by id.
+- **source-verified** The sale consumes a real lot and updates cash, inventory and standing.

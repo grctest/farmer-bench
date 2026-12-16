@@ -1,39 +1,34 @@
-# Scoring policy hash - fresh audit
+# Scoring policy hash audit
 
-- Prompt: `prompts/extra-prompts/validity/08-scoring-policy-hash-farmer.md`
-- Output: `prompt_results/agent-extra-readiness/validity/scoring-policy-hash/`
-- Evidence mode: **source-verified only**. Per the re-run rules no app, dispatcher probe, full suite or live provider was run; runtime behaviour is "not re-probed".
-
-## Verdict
-
-The scoring identity is real and it does travel with results: `SCORING_POLICY_HASH` hashes the version, both haircut tables, the outcome-basis rule and three quality constants; the season attempt writes it into sealed `ResultProvenance`; `resultProvenanceFingerprint` covers that provenance; and `verifySealedRunResultRecord` rejects a tampered provenance/fingerprint pair. Seed disclosure also fails closed for private-key fields and for caller-supplied seeds.
-
-The binding is narrower than the documentation claims. The hash does **not** cover every score-affecting constant (deferred-sale risk, liquidation window, residue NAV constants and bucket tables are outside it), so editing them changes NAV without changing the identity. The seal covers provenance, not the score, and it never compares the recorded `scoringHash` to the live policy hash, so a stale or forged scoring hash verifies. Finally, the leaderboard writer treats `baseSeed` as an operator seed while the leaderboard record itself carries `baseSeed`, which makes a public write with base seeds self-blocking.
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 3 |
-| Low | 2 |
+Lens: scoring identity is bound into sealed result provenance, and public
+artifacts must not disclose seeds.
 
 ## Documents
 
-| Document | Prompt stage | Purpose |
-|---|---|---|
-| [01-orientation.md](01-orientation.md) | 1 | Policy hash, version and haircuts |
-| [02-scoring-run.md](02-scoring-run.md) | 2 | NAV and outcomes from `scoreFarmRun` |
-| [03-policy-identity.md](03-policy-identity.md) | 3 | What the hash binds and what it misses |
-| [04-seal.md](04-seal.md) | 4 | Provenance fingerprint and scoring identity |
-| [05-tamper-probe.md](05-tamper-probe.md) | 5 | Tampered record verification |
-| [06-version-binding.md](06-version-binding.md) | 6 | Version change and sealed identity |
-| [07-seed-disclosure-probe.md](07-seed-disclosure-probe.md) | 7 | Public artifact seed leakage |
-| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | 8 | Fixed-seed year: bound or cosmetic |
-| [findings-and-fixes.md](findings-and-fixes.md) | - | Severity-ranked findings with exact fixes |
+| Stage | Document |
+|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) |
+| 2 Scoring run | [02-scoring-run.md](02-scoring-run.md) |
+| 3 Policy identity | [03-policy-identity.md](03-policy-identity.md) |
+| 4 Seal | [04-seal.md](04-seal.md) |
+| 5 Tamper probe | [05-tamper-probe.md](05-tamper-probe.md) |
+| 6 Version binding | [06-version-binding.md](06-version-binding.md) |
+| 7 Seed-disclosure probe | [07-seed-disclosure-probe.md](07-seed-disclosure-probe.md) |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Technical vs economic result
+## Verdict
 
-- Technical: identity and sealing exist and detect provenance tampering, but the hash omits score-affecting policy and the seal does not cover the score.
-- Economic: benchmark-instrument machinery, not farm economics; no 365-day gameplay claim is made because runtime was not re-probed.
+The policy hash does bind both haircut tables, the holding table, the
+outcome-basis rule and quality constants, and it travels into provenance.
+Two real gaps remain: the fingerprint seals provenance but not the score, so a
+self-consistent score edit survives verification; and the seed-disclosure
+guard only checks a fixed key list unless the caller passes the seeds.
+
+## Sources read
+
+`lat.md/provenance-integrity.md#Canonical hashing`, `lat.md/scoring.md#NAV and
+outcomes`, `lat.md/validity.md#Independent verifiers`; code:
+`src/farmbench/engine/scoring.ts` (haircuts, version, hash),
+`src/farmbench/runner/results.ts` (provenance schema, fingerprint, verification,
+private-field stripping, disclosure assertion).

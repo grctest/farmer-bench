@@ -1,34 +1,26 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-**Verdict: pass (source-verified).** Every neglect, copper, parasite, foot, predation,
-disease and overstocking case named by the prompt has a public tool path in current
-source. Configuration-only helpers (`calibrated-livestock.ts#survivorsAfterDays`,
-`livestock-growth.ts#advanceReproduction`, `livestock-genetics.ts#projectHerdStructure`)
-are explicitly not counted as live consequences.
+Prompt `06-sheep` | Evidence: **source-verified**; no runtime probe.
 
-## Trace tuples
+Trace tuple:
 
-| Case | Public tool/action and schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state | Observation/alert | Recovery action | Buyer/disposal gate | Ledger/NAV settlement | Exact source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Buy/stock sheep | `buy_livestock` (`speciesId`, `headCount`, optional housing) | species in buy map; 8–80 head band enforced at purchase | `registry-livestock-sales.ts#buyLivestock` | herd created, starter feed/water reserve charged | none | `HerdState` row | `get_herd_status` | sell/cull | arrival standstill on resale | purchase debit to livestock asset + cash credit | `registry-livestock-sales.ts` (:1680–1709 caps) | source-verified |
-| Feed / water / minerals | `manage_livestock` `action:feed\|water\|minerals` | live herd id; mineral lot must be `mineral-mix` or `sheep-mineral`, unit `kg` | `registry-livestock.ts` action table → `registry-livestock-followups.ts#mineralsFollowup` for minerals | feed reserve/value, `minerals.inventoryKg`, `lastSupplemented*`; copper poisoning on cattle bag | Night feed/water consumption in `livestock-tick.ts#advanceHerdForTick` | `feedReserveKg`, `feedReserveValueCents`, `minerals`, `treatments`, `copperDoseStamps` | `get_herd_status`, deficiency flags, `HERD_HUNGER_THIRST` | `sheep-mineral`, vet treat, cull | withdrawal blocks sale | feed expense/inventory credit; vet cost/cash | `livestock-nutrition.ts#supplementMinerals`, `#applyCopperPoisoning` | source-verified |
-| Graze / rest / rotate | `rotate_pasture`, `graze_paddock`, `move_herd`, `fence_check` | herd stands in the paddock; one bout per herd per day; 7-day bout cap | `tools/registry/housing.ts` (`invokeGrazePaddock` :849) | `PaddockState.forageKgHa/residualCm/restDays/parasiteLoad/forageCeilingKgHa`; herd `paddockId`, `lastGraze*` | `advancePaddocksNight` from `livestock.ts` (:428) | `paddocks[]`, `HerdState.paddockId` | `PADDOCK_PARASITE_LOAD`, `GRAZING_ERRORS` codes | rest 21 days, re-seed paddock | none | forage value credited to herd reserve | `grazing.ts#grazePaddock`, `#checkRotation`, `#advancePaddocksNight` | source-verified |
-| Hoof / parasite chores | `register_species_detail`, `perform_species_chore` `choreId:hoof_check\|parasite_check` | species maps to `small_ruminant`; one claim per phase | `species-husbandry.ts#performSpeciesChore` | `speciesDetail.lastHoofCheck*/lastParasiteCheck*`, `recordCareTask` health delta | Night `advanceSpeciesChoresNight` (`labor-system.ts`:561) | `SpeciesDetailState`, care ledger | `speciesChoreAlerts`, `get_species_status` | repeat chore; footbath | none | labor expense/cash | `species-husbandry.ts#SPECIES_CHORES` (`hoof_check` 1600c/60d, `parasite_check` 1800c/45d) | source-verified |
-| Footbath / fly / FEC / drench | `manage_livestock` `action:footbath\|fly_control\|fec_test\|drench` | live herd; cash for fee | `tools/livestock/registry-livestock-parasites.ts` | `parasiteProgramme.*` stamps, treatments, health | `herdDiscipline` in the daily tick | `parasiteProgramme`, `treatments` | programme notices, withdrawal data | rotate product, refugia | 48-tick drench withdrawal | vet fee/cash | `livestock-husbandry.ts#drenchEfficacy`, `#programmePenalties` | source-verified |
-| Shear / wool | `manage_livestock action:shear`, `manage_livestock action:collect product:wool` | sheep only; once per crop year | `registry-livestock.ts` shear → `care.ts#recordCareTask`; `animal-care.ts` shear (:634) → `applyWoolClip`; collect handler (:1850-2037) | `woolLastShearYearIndex`, `care.lastShear*`, inventory `WOOL-<year>-<herdId>` | none | wool lot, shear stamps, `productUnitsByProductId.wool` consumed | wool grade on lot; `woolGradeForHerd` readout | shear next year | lot grade priced at sale | inventory asset; labor fee | `livestock-husbandry.ts#applyWoolClip` (:2037) | source-verified |
-| Predation controls / guardians | `manage_predation` `action:register\|install\|assign_guardian\|dispose\|hygiene\|status` | herd predation seam registered; dog live/healthy/freshly walked | `tools/registry/predation.ts` → `predation.ts` | `HerdPredationState` events/controls/guardian ids/bedding/pests | `advancePredationNight` (`labor-system.ts`:552) | predation seam, dog walk stamps, death movements | `predationRiskView`, `PREDATION_EVENT`, `DEAD_STOCK_OVERDUE` | dispose, install control, assign dog, hygiene | processor/live sale; no free restock | disposal fee vet/cash; restock purchase | `predation.ts#predationRisk`, `#advancePredationNight`, `#assignGuardian` | source-verified |
-| Disease / quarantine / vaccinate | `manage_livestock` treat/vaccinate; `schedule_health_programme`, `run_herd_diagnostic` | live herd, skill and cash gates | `livestock-disease.ts`, `herd-health-programme.ts#runHealthDiagnostic` | `disease` (pathogen, severity, daysRemaining, quarantined), `vaccinations`, `clinicalSick` | `advanceHerdDisease` in the tick; `deriveClinicalSick` Night | disease/quarantine/vaccination seams | `QUARANTINE_BLOCK`, `CLINICAL_SICK`, `HERD_PREVALENCE`, `DISEASE_OUTBREAK` | vet treat, quarantine, vaccine programme | sale gate refuses; grade `processing` | vet cost/cash | `livestock-disease.ts#advanceHerdDisease`, `livestock-health.ts#deriveClinicalSick` | source-verified |
-| Overstock | `buy_livestock` above cap | `HERD_HOUSING_CAPS.sheep = 80`; cap duplicated not imported | `registry-livestock-sales.ts#buyLivestock` | `overstockingMortalityUplift`, `overstockingConditionPenalty`, welfare space points | `livestock-tick.ts` `overstock` → `settleMortality` | herd head/condition/health | welfare band, `HOUSING_FULL` | sell/depopulate | cull/auction | sale proceeds | `livestock-constants.ts#HERD_HOUSING_CAPS`; `housing-grazing.ts#overstockingMortalityUplift` | source-verified |
-| Sale / cull / process | `sell_product`, `manage_livestock action:sell`, `manage_livestock_depth action:auction\|processor_delivery`, `cull_livestock`, `send_to_processing` | live head, grade, welfare, withdrawal/standstill/quarantine gates | `registry-livestock-sales.ts#sellLivestockProduct`, `registry-livestock-depth.ts`, `registry-livestock.ts#sellLivestock`, `tools/registry/markets.ts` | head and book value removed, movement recorded | none | movement rows, inventory lot | gate codes via `LIVESTOCK_SALE_GATE_CODES` | inspect, movement certificate, treat | all outlets share `livestockSaleGate` | sale margin + book-value exit | `livestock-sale-gate.ts#livestockSaleGate`; `livestock-processing.ts#sheepCarcassGradeForHerd` | source-verified |
+- **Tool/schema**: `buy_livestock` (`sheep`), `manage_livestock` (feed, water, graze/move, shear,
+  drench, treat, sell, inspect), `perform_species_chore` (`hoof_check`, `parasite_check`),
+  `graze_paddock`/`move_herd`, `apply_manure`/mineral tools, `manage_predation`,
+  `manage_herd_work`, `sell_product`.
+- **Availability**: herd/domain gated by `src/farmbench/tools/registry.ts#availableToolsForState`.
+- **Handler**: `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock`,
+  `src/farmbench/tools/registry/species-husbandry.ts#speciesHusbandryToolEntries`.
+- **Engine**: `src/farmbench/engine/grazing.ts#grazePaddock`, `#checkRotation`;
+  `src/farmbench/engine/livestock-nutrition.ts#applyMineralTick`;
+  `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`.
+- **Night caller**: `advanceHerdForTick`, `advancePaddocksNight`, `advancePredationNight`,
+  `advanceSpeciesChoresNight`.
+- **Persisted**: HerdState (parasite score, minerals/dose stamps, wool shear year, health,
+  treatments), paddock rest/forage, wool lots.
+- **Observation**: `careStatus`, `speciesChoreAlerts`, `predationRiskView`, sale-gate codes.
+- **Recovery**: graze/rest, hoof/parasite checks, sheep-mineral, vet, cull, shear.
+- **Buyer gate**: `livestockSaleGate`, `sheepCarcassGradeForHerd`, wool grade.
+- **Ledger/NAV**: `postLedgerEntry`, `computeNav`.
 
-## Unreachable-by-design / gaps
-
-- No wool-store fire or wool-inventory spill path exists: the herd incident seam
-  (`species-husbandry.ts#registerHerdIncident`, species set includes `sheep`) damages the
-  herd's health/condition/feed, not the `WOOL-<year>-<herdId>` inventory lot.
-- No sheep-specific lamb-crop herd is created; births accrue into the same `HerdState`
-  (`livestock-tick.ts` `recordHerdBirth`, `newbornHead`). Weaning exists generically
-  (`livestock-growth.ts#weanEligibility` maps sheep to `lamb`), so a lamb product lot is
-  reachable, but there is no separate lamb cohort with its own disease/copper record.
-- `assess_copper_risk` is a registered dry-run read (`tools/registry/w3-read-tools.ts`:544,
-  `registry-livestock-followups.ts#copperRiskFollowup`); it changes no state.
+Result: **PASS**.

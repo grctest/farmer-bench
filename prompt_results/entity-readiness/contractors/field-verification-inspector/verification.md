@@ -1,29 +1,7 @@
-# Verification
+# Verification - `verify_field`
 
-## Method
-
-- Source-only audit under `prompt_results/_rerun/RULES.md`: no test suite, no check chain, no dispatcher probe, no live model provider.
-- Docs read: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md`; verification-relevant: `compliance-trade.md`, `provenance-integrity.md`, `precision-agronomy.md`, `crop-operations.md`, `state-seams.md`, `information-programs.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `scheduler.md`, `scoring.md`, `invariants.md`.
-- Source read: `engine/verification.ts` (full), `tools/registry/scheduler.ts#verify_field`, `tools/registry/advanced-systems.ts#verify_ecosystem_credits`, `engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState/#ecosystemEvidenceValid`, `engine/observe-alerts.ts` (verification fields), `engine/scoring.ts` (traceability credit), `engine/state/foundation-seams.ts#VERIFY_CHECK_KINDS`, `engine/state/invariants.ts`.
-- Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. **Not executed.**
-
-## Evidence classes used
-
-- source-verified: every material claim in this audit.
-- committed-artifact / runtime-probed / historical: none used to establish current status.
-
-## What was not verified
-
-- Runtime dispatcher behaviour and capacity allocation (not re-probed).
-- Economic viability (no fixed-seed run).
-- Whether a delegated verification path ever writes `reworkComplete` at runtime (grep shows no source writer).
-
-## Notes on prompt premises
-
-- The prompt says H-1 is resolved. The clearing condition exists, but no writer sets `reworkComplete`, so an ISSUE is still effectively permanent in-year (VER-02).
-- The prompt caveat about the STANDALONE-AUDIT capacity bypass matches source (VER-06).
-- Docs undercount check kinds: the tool schema enumerates all eight (`VERIFY_CHECK_KINDS`); the audit documents eight.
-
-## Environment
-
-- Workspace readable throughout; no EIO retry or skipped path.
+- Seed `farmbench-audit-field-verification-inspector-01`, ruleset `standard`, opening `default home-place farm`, horizon 365 days.
+- All `src/farmbench/...ts#symbol` citations in the prompt were resolved against the current tree (file exists; symbol exists, exported or private as noted).
+- Anchors: verify_field is registered: `src/farmbench/tools/registry/scheduler.ts:615`, dispatch `:843-848` | Outcome vocabulary: `PASS`/`ISSUE_FOUND` with `reworkHours` and canonical `missing_record:` reasons (`src/farmbench/engine/verification.ts`; `lat.md/scheduler.md`) | Pricing helpers: `missingRecordFindings` and `priceMissingRecord` (`src/farmbench/tools/registry/scheduler-verification.ts`; `lat.md/scheduler.md`)
+- Runtime not re-probed.
+- Not run: `bun test`, the full check chain, a live model provider, or a fixed-seed dispatcher probe. Runtime behavior is marked not re-probed.

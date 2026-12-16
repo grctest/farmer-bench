@@ -1,32 +1,17 @@
-# Stage 6 - Advice and imagery
+# Stage 6 — Advice and imagery
 
-Verdict: **works**. Both families are dated and flagged on the same 365-day basis, with their own lifetimes.
-
-## What the stage promises
-
-Advice and imagery should be dated and flagged on the same schedule.
-
-## What the code does
-
-- Same algebra: both use `addInfoDays`, `compareInfoDates` and `infoNotExpired`
-  (`src/farmbench/engine/info-state.ts:307-332`).
-- Advice: 3-day read freshness (`ADVICE_FRESHNESS_DAYS`, info-advice.ts:71),
-  2-day warning (`ADVICE_FRESHNESS_WARNING_DAYS`, info-state.ts:255).
-- Imagery: product revisit 7-14 days (`IMAGERY_PRODUCTS`, imagery.ts:24-49),
-  2-day warning (imagery.ts:84).
-- Both publish alerts into the same observation alert list
-  (observe-alerts.ts:2843, observe-views.ts:4404).
+Question: are advice and imagery dated and flagged on the same schedule?
 
 ## What works
 
-- Consistent inclusive expiry and warning semantics.
-- Both name a registered enabling tool.
-- Advice reads are evicted when full; imagery orders are not (ST-01).
+- Both use the same `InfoDate` algebra and inclusive expiry: advice reads expire 3 days after purchase (`ADVICE_FRESHNESS_DAYS`), signals 3 days after delivery (`ADVICE_SIGNAL_FRESHNESS_DAYS`), and imagery at the product revisit day (`profile.revisitDays`, 7 or 14). Both warn two days before expiry (`ADVICE_FRESHNESS_WARNING_DAYS`, `IMAGERY_EXPIRY_WARNING_DAYS`).
+- Both alerts name an enabling tool and appear in the observation.
 
-## What is missing
+## What is broken or missing
 
-- The advice tool's `alerts` field omits already-expired reads while the
-  observation includes them (ST-02) - the two surfaces disagree about the same
-  record.
+- Advice carries two clocks (read `expiresAt` and decision `signalExpiry`); when lag is 3 days the read clock expires exactly at delivery, so the signalRef response can show an already-past `expiresAt` beside a live `signalExpiry` (F3).
+- Imagery's warning is 2/7 or 2/14 of its life, advice's is 2/3 - the schedules share the warning constant, not a proportional rule.
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `info-advice.ts` lines 613–614 and 744–760; `market-advice.ts` lines 328–329, 402–408; `imagery.ts` lines 84–108, 195.

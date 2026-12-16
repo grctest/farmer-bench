@@ -1,43 +1,41 @@
 # Stage 4 - Treatment
 
-**Verdict: Partially functional. Booking gates are strong; the threshold decision is not re-validated at activation (IPM-01).**
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-`spray_field` checks the spray window, drift risk, scouting threshold freshness and resistance, label rate, duplicate product, then creates a spray work order with label checks. Activation binds a machine and operator and re-runs the standard label/REI/weather gates. Completion applies coverage efficacy, consumes inventory, stamps resistance and books residue/REI.
+## Gates
+
+| Gate | Result |
+|---|---|
+| Exposed | Pass - `spray_field`, `activate_work_order` registered |
+| Reachable | Pass - product inventory, applicator/WPS certs, machine/operator |
+| Executed | Pass (source) - booking then activation |
+| Effective | **Partial** - the threshold decision is not re-checked at activation/resume (`IPM-01`) |
+| Observable/recoverable | Pass - label reasons, queued recovery |
+| Settled/durable | Pass (source) - completion once per order |
+| Repeatable/economical | Not established |
+
+## Evidence matrix
+
+| Claim | Source symbol | Class |
+|---|---|---|
+| Booking records current stage and label checks | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`; `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks`, `#checkStandardSprayBlocks` | SV |
+| Threshold block reads fresh scouting | `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` | SV |
+| Completion applies efficacy, residue and resistance | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` | SV |
+| Coverage efficacy prices setup/scouting/drift | `src/farmbench/engine/crop-interventions.ts#sprayCoverageEfficacy` | SV |
+| Resistance accrues per same-mode pass | `src/farmbench/engine/application-constraints.ts#RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`, `#resistanceStampAfterPass` | SV |
+| Activation revalidates capacity and implement | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` | SV |
 
 ## Trace
 
-| Gate | Tool/action | Handler / engine | Evidence |
-| --- | --- | --- | --- |
-| Exposed | `spray_field` | `field-work.ts` spray entry (`:380-470`) | source-verified |
-| Exposed | `activate_work_order` | `scheduler.ts:372-445` → `activateOperationWorkOrder` (`registry-work-order-activation.ts`) | source-verified |
-| Reachable | window and drift | `closedWindowBlock` (`field-work.ts:387-390`), `sprayDriftDecision` (`:393-417`) | source-verified |
-| Reachable | threshold + resistance | `sprayThresholdBlock` (`:417-420`) | source-verified |
-| Reachable | label rate, duplicate product | `labelRateExceeded` (`:421-433`), `duplicateSprayForField` (`:434-454`) | source-verified |
-| Executed | work-order creation | `createSprayWorkOrder` (`registry-work-orders.ts:2065-2100`) | source-verified |
-| Executed | activation re-checks | `checkStandardSprayBlocks` (`registry-work-order-activation.ts:725`) | source-verified |
-| Effective | stage recorded from state, not caller | `createSprayWorkOrder` records field stage (`lat.md` claim, source: `registry-work-orders.ts`) | source-verified |
-| Effective | label/re-entry/buffer/resistance | `applySprayLabelChecks` (`work-order-label-checks.ts:91`), `checkStandardSprayBlocks` (`:514`) | source-verified |
-| Effective | completion efficacy and once-only effects | `applySprayWorkOrder` (`crop-operations.ts`), `sprayCoverageEfficacy` (`crop-interventions.ts`) | source-verified |
-| Effective | inventory consumption | `crop-operations.ts` spray completion | source-verified |
-| Observable | rejection codes and enabling tools | `ENABLING_TOOL_REQUIRED` + `SCOUT_REQUIRED` (`field-work-resistance.ts:20-27`, `:168-180`), `RESISTANCE_LIMIT` (`:257-269`) | source-verified |
-| Recoverable | queue then activate | work order stays proposed/queued; activation path exists | source-verified |
-| Settled | input cost and completion fuel/labour | work-order completion path (`scheduler/index.ts`) | source-verified |
-| Repeatable | duplicate product per field/year refused | `DUPLICATE_SPRAY` (`field-work.ts:434-454`) | source-verified |
-| Runtime | a spray cycle | not executed | not re-probed |
+- Tool: `spray_field`, `activate_work_order`.
+- Availability: M/A/E; inventory; certification.
+- Handler mutation: work order; on completion stand spray record.
+- Night: resistance rebuild.
+- Persisted state: spray history.
+- Observation: resistance alerts.
+- Ledger/NAV: product consumed, expense once.
+- Rejection/recovery: `SCOUT_REQUIRED`, label block, queued order.
 
-## Evidence Matrix
+## Notes
 
-| Claim | Symbol | Class |
-| --- | --- | --- |
-| No spray without a fresh matching scout on crops with a pest profile | `sprayThresholdBlock` (`field-work-resistance.ts:157-197`) | source-verified |
-| Below-threshold latest scout refuses the spray | `BELOW_ACTION_THRESHOLD` (`:198-221`) | source-verified |
-| Same-mode resistance at 0.9 refuses | `SPRAY_RESISTANCE_GATE = 0.9` (`:28`), `:262-269` | source-verified |
-| Threshold gate runs only at booking | sole caller `field-work.ts:417`; activation calls only label/standard blocks | source-verified |
-| A paused spray can resume after the scout is stale | carry-over resume path (`scheduler/index.ts:1685-1900`) with no threshold re-check | source-verified (path), not runtime-probed |
-
-## Gaps
-
-- **IPM-01 (Medium):** `sprayThresholdBlock` is invoked only from `spray_field` (`field-work.ts:417`). A booked spray that waits (weather pause, queue, resume) is activated later by `activate_work_order`/`resume_work_order`, whose checks are label/REI/weather only (`registry-work-order-activation.ts:725`). By then the 45-day scout freshness (`SPRAY_SCOUT_FRESHNESS_DAYS`) may have lapsed or a newer low-pressure scout may exist, so the threshold decision that justified the spray is not revalidated. Fix: call `sprayThresholdBlock` in the activation path for `spray` orders (before any capacity binding), with the same rejection codes.
-- Completion settlement and inventory consumption were confirmed at their owners but not re-derived line by line.
-
-Setup: seed 42 recorded, `realism_v1`, default opening scenario, 365-day horizon. Runtime not re-probed.
+`IPM-01`: `sprayThresholdBlock` runs at booking, but activation/resume re-derives capacity and machine capability only; a stale scouting read or a changed threshold can be bypassed by booking early and activating later.

@@ -1,53 +1,21 @@
-# Deferred-payment-fee farmer
+# 72 - The deferred-payment-fee farmer
 
-Narrow sales lens: the published deferred-payment storage-fee schedule is charged once
-from state, cannot be waived by the caller, and lands in cash beside any buyer-default
-haircut.
+Audit of the deferred-payment lens: the published storage-fee schedule charged once from state, unwaivable by the caller, landing in cash beside any buyer-default haircut.
 
-Fixed evidence setup: seed `1` (persona example), current ruleset, opening scenario
-"standard diversified farm", horizon 365 days. No dispatcher probe, harness run, test
-suite or live model provider was used. Every claim is **source-verified**; runtime
-behaviour is **not re-probed**.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+Partially works. The deferred-payment receivable is real: it is booked on the contract, collected at the due day with one posting, and a buyer-default marker applies a 50% haircut with standing loss and blacklisting. But `deferredPayStorageFeeCents` has zero callers - the published storage-fee schedule is never charged - and `buyerDefaultKey` has no production writer, so the default haircut cannot occur in normal play.
 
-- **Technical result:** the deferred-pay contract is real: signing persists a contract
-  with a payment year/day, delivery books the crop sale into `receivables`, and the
-  Evening market tick pays the receivable into cash once and closes it. Delivery and
-  collection share one persisted contract record.
-- **Economic result:** delayed settlement has no price. `deferredPayStorageFeeCents` has
-  no caller anywhere in `src/`, so the published storage fee is never charged, never
-  disclosed in settlement, and cannot be waived because it does not exist. The
-  buyer-default haircut is also unreachable: no production workflow writes the
-  `buyer_default:<contractId>` marker (the `lat.md` doc admits this). The deferred
-  payment is plain spot, paid up to a year later.
+## Stage documents
 
-## Deliverables
+| Stage | Document | Status |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Fee authority | [stage-2-fee-authority.md](stage-2-fee-authority.md) | dead/missing |
+| 3 Receivable recognition | [stage-3-receivable-recognition.md](stage-3-receivable-recognition.md) | works (gross of fee) |
+| 4 Default | [stage-4-default.md](stage-4-default.md) | advisory-only (unreachable marker) |
+| 5 Collection | [stage-5-collection.md](stage-5-collection.md) | works |
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation |
-| [stage-2-fee-authority.md](stage-2-fee-authority.md) | Fee authority |
-| [stage-3-receivable-recognition.md](stage-3-receivable-recognition.md) | Receivable recognition |
-| [stage-4-default.md](stage-4-default.md) | Default |
-| [stage-5-collection.md](stage-5-collection.md) | Collection |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
-| [verification.md](verification.md) | Evidence, limits and queries |
-
-## Design references
-
-- `lat.md/marketing-channels.md#Forward contracts and collections`
-- `lat.md/enterprise-economics.md#Chains and sale paths`
-- `lat.md/finance-night.md`
-- `lat.md/finance.md#Ledger`
-- `lat.md/scoring.md`
-
-## Finding counts
-
-Critical 0 · High 2 · Medium 3 · Low 2
-
-Central symbols: `src/farmbench/engine/calibrated-finance.ts#deferredPayStorageFeeCents`,
-`src/farmbench/engine/marketing-contracts.ts#BUYER_DEFAULT_HAIRCUT_PCT`,
-`#settleDueForwardContracts`.
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

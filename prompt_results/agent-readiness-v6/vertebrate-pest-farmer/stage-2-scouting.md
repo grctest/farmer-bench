@@ -1,32 +1,29 @@
-# Stage 2 - Scouting
+# Stage 2 - Scouting (scout_wildlife, observation creation)
 
-Trace `scout_wildlife`: field aliases, standard scouting fee, noise bounds, bounded observations, and creation of the optional wildlife seam.
-
-Verdict: **Partially functional** (source-verified).
+Verdict: **Partially functional** - scouting activates hidden damage. Evidence class: **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Exposed | One registration: `src/farmbench/tools/registry/wildlife.ts:29-110`, domain `field_work`, phase `M/A/E`. | source-verified |
-| Schema/aliases | Handler reads `fieldId|field_id` (`wildlife.ts:39`); fallback surface records both plus `noiseMultiplier` (`src/farmbench/tools/input-schema-fallbacks.json`). | source-verified |
-| Reachable | Needs a real field and enough cash for `scoutingCostCents(acres)` (1,500 c + 25 c/ac from `src/farmbench/engine/scouting.ts`); insufficient cash returns `INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'` (`wildlife.ts:49-58`). | source-verified |
-| Executed | `wildlifeObservation` draws seeded pressure with bounded noise, then `recordWildlifeObservation` appends a capped record and creates the seam (`src/farmbench/engine/wildlife.ts:234-272`, `:779-833`); the fee is posted to `crop_protection`/`cash` after a successful record (`src/farmbench/tools/registry/wildlife.ts:75-96`). | source-verified |
-| Effective | The recorded values are the noisy estimate, never the hidden draw; an all-zero draw stays exactly zero. | source-verified |
-| Observable | Response returns `values`, `seamActive`, `damageModelActivated` and echoed `ignoredArgs` (`wildlife.ts:98-107`). | source-verified |
-| Settled | Cash recomputed from the ledger (`accountBalanceCents(ledger,'cash')`, `wildlife.ts:92-95`). | source-verified |
+| Exposed | pass | `scout_wildlife {fieldId}` registered once in the wildlife tool group. |
+| Reachable | pass | Requires field and cash for the standard scouting fee. |
+| Executed | pass | `src/farmbench/engine/wildlife.ts#recordWildlifeObservation` validates ids, prunes stale records, caps at `MAX_WILDLIFE_OBSERVATIONS_PER_FIELD`, allocates a `WS-` id and creates the `field.wildlife` seam.
+| Effective | **partial** | `#wildlifeObservation` returns a noisy estimate of the hidden seeded `wildlifePressure` (noise bounded 0.5..2, all-zero truth stays zero). But `#wildlifeFieldFactor` returns 1 only while `field.wildlife === undefined`; once scouting creates the seam, hidden pressure begins reducing yield through `fieldPestQuality` even with **no control installed** (M-62-1). The agent pays to discover damage by switching it on, and the true pressure driving the loss is never exposed.
+| Observable / recoverable | pass | The record carries values, age and confidence; a zero-value scout on a field with no seam returns `recorded: false` and is not charged.
+| Settled / durable | pass | Records persist (bounded) and observations of earlier years expire.
+| Repeatable / economical | pass | Re-scouting is supported; stale records are pruned.
 
 ## Trace
 
-- Seam: `recordWildlifeObservation` writes `field.wildlife = { controls, observations: [...] }` only when the field already had a seam or the values are not all zero (`wildlife.ts:800-806`); the tool description states scouting activates the damage model (`wildlife.ts:36`).
-- Noise: `wildlifeObservation` adds `(raw - 0.5) * 0.5 * clampedNoise` per species, clamped to [0,1], with `clampedNoise` in [0.5, 2] (`:250-271`). The tool hardcodes `noiseMultiplier = 1` (`registry/wildlife.ts:46`), so caller noise is echoed as ignored, not applied (W-03).
-- Bounds: old records are filtered to the 30-day age bound and at most 12 records are retained (`:787-796`; constants `:142-148`).
-- Dupes: the record id is `uniquePrefixedId('WS', taken)` over all fields (`:807-816`).
-- Unplanted field: `wildlifePressure` returns zero for a non-host crop (`'fallow'`), so `recordWildlifeObservation` returns unchanged state while the tool still posts the scouting fee (W-05).
+- Tool: `scout_wildlife`.
+- Engine: `wildlifeObservation`, `recordWildlifeObservation`, `wildlifePressure`, `wildlifeFieldFactor`.
+- RNG: isolated `wildlife` stream (`src/farmbench/core/rng.ts#RNG_STREAMS`).
+- Persisted state: `field.wildlife.observations` (cap), `controls`.
+- Observation/alert: wildlife status.
+- Ledger/NAV: scouting fee; hidden yield loss.
+- Exact symbols as above.
 
-## Defects
+## Notes
 
-- **W-01 (Medium)**: the scout activates hidden-pressure damage, and the hidden per-species pressure is never disclosed (see stage 5/6).
-- **W-02 (Low)**: `recordWildlifeObservation` persists caller-supplied values without clamping, so the exported engine seam accepts negative, >1 or NaN pressures (`wildlife.ts:779-833`); the public tool happens to supply bounded values.
-- **W-03 (Low)**: `noiseMultiplier` is admitted by the schema and surface but hardcoded to 1 and echoed in `ignoredArgs`.
-- **W-05 (Low)**: scouting an unplanted field charges the fee but persists nothing.
+M-62-1 in findings-and-fixes.md.

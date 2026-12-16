@@ -1,43 +1,31 @@
-# Futures-margin-liquidation farmer - agent sales readiness audit
+# Futures margin and liquidation — agent-readiness audit
 
 Lens: initial and maintenance margin, mark-to-market P&L and forced liquidation
-must post balanced cash. Fixed evidence setup: seed 1 (`--seed 1`), current
-ruleset, standard opening scenario, horizon 365 days. Runtime is **not
-re-probed**; every claim is source-verified.
+must post balanced cash. Persona: an AI agent running one fixed-seed 365-day
+season through the public tool surface (no live model provider).
 
-## Overall verdict
+**Verdict: READY-WITH-GAPS.** Opening posts 8% margin plus a fee, the nightly
+mark is a state-only posting, and close/expiry/liquidation all settle through
+one balanced helper. The gaps: a margin call cured by a price recovery is never
+cleared, so a later dip liquidates immediately without a fresh cure window; and
+the persisted `marginFloorCents` is undeclared on `FuturesPosition`.
 
-**Functional.**
+## Stage documents
 
-- Technical result: the margin loop is real. `buy_futures` debits cash into
-  the `margin` account at `FUTURES_INITIAL_MARGIN_RATE` (8%) plus an exchange
-  fee (`src/farmbench/tools/registry/markets.ts:1113-1256`,
-  `src/farmbench/engine/markets.ts:127`); the Night pass settles expired
-  positions, persists marks from the stored expiry, and enforces maintenance
-  with a cure window and forced liquidation
-  (`src/farmbench/engine/market-system.ts:552-560`, `:1964-2075`, `:1356-1456`);
-  every settlement uses the balanced `futuresSettlementEntries`
-  (`src/farmbench/engine/market-system.ts:1197-1236`); margin is a NAV asset
-  at par (`src/farmbench/engine/scoring.ts:159`, `:1099`).
-- Economic result: the suspect seam ("liquidation leaves cash or margin
-  unbalanced") is **not confirmed** - the posting helper balances by
-  construction, with losses beyond margin becoming an `accounts_payable`
-  obligation. Residual issues are calibration: the maintenance floor is keyed
-  to the processor counterparty and can sit below the published 6% with a
-  good score, and the interface comment still says 4%.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Futures tools and margin book are readable. |
+| 2 | Position shape | [02-position-shape.md](02-position-shape.md) | FuturesPosition carries qty, entry, margin, mark, call fields. |
+| 3 | Initial margin | [03-initial-margin.md](03-initial-margin.md) | 8% of notional debits margin and credits cash. |
+| 4 | Mark-to-market | [04-mark-to-market.md](04-mark-to-market.md) | Nightly mark is state-only; P&L posts at close/expiry. |
+| 5 | Maintenance | [05-maintenance.md](05-maintenance.md) | Call after breach; forced close 3 days later. |
+| 6 | Cash balance | [06-cash-balance.md](06-cash-balance.md) | `futuresSettlementEntries` always balances. |
+| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | Entry/mark/exit are engine quotes. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Real cash settlement; no committed probe. |
 
-Counts: Critical 0, High 0, Medium 1, Low 3 (see
-[findings-and-fixes.md](findings-and-fixes.md)).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Files
+## Evidence labels
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-position-shape.md](stage-2-position-shape.md)
-- [stage-3-initial-margin.md](stage-3-initial-margin.md)
-- [stage-4-mark-to-market.md](stage-4-mark-to-market.md)
-- [stage-5-maintenance.md](stage-5-maintenance.md)
-- [stage-6-cash-balance.md](stage-6-cash-balance.md)
-- [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
-- [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

@@ -1,59 +1,27 @@
-# Findings and fixes - value-added-direct-marketing-farmer
+# Findings and fixes - value-added / direct marketing farmer
 
-All findings are **source-verified** against current source (no runtime probe
-authorized).
+Prior-audit notes are historical leads; each item was re-checked against current source.
 
-## Summary
+## VA-01 - No fixed-seed processing/direct margin (High)
 
-Critical 0 - High 1 - Medium 0 - Low 0
+- **Evidence class:** committed-artifact (absence).
+- **Where:** `docs/reference/scripted-year-baseline.json` is mixed and unprofitable on seeds 1-3; no value-added/direct attempt exists.
+- **Fix:** add a processing+direct lifecycle driver with paired evidence and a `provisional-interim` band, reporting line-capital payback separately.
+- **Positive regression:** 365-day attempt completes, invariants hold, output lots sell.
+- **Negative regression:** no-op golden hash unchanged.
 
-| ID | Rank | Title |
-|---|---|---|
-| VA-04 | High | Selling a processing/postharvest line's structure leaves the line and its capacity live |
+## VA-02 - Downgraded specialty grade prices at the default discount (Low)
 
-## VA-04 (High): selling a processing/postharvest line's structure leaves the line and its capacity live
+- **Evidence class:** committed-artifact (lat.md marketing-channels#Specialty contracts) plus source-verified grade-table lookup path.
+- **Where:** `src/farmbench/engine/specialty-contracts.ts#contaminationDowngrade` appends `_downgraded` to the grade string; `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` /
+  `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` has no such entry, so `DEFAULT_GRADE_DISCOUNT` (5%) applies instead of the intended 40 c/bu failed-lot discount.
+- **Why:** a failed identity-preserved lot may be priced better than intended (5% vs the 40 c/bu penalty), making contamination cheaper than the design says.
+- **Fix:** register the downgraded grade explicitly or have `contaminationDowngrade` return a structured failed-lot flag consumed by `failedLotPriceCents`.
+- **Positive regression:** a contaminated IP lot settles at the commodity price minus 40 c/bu.
+- **Negative regression:** a conforming lot keeps its premium.
 
-- **Evidence:** source-verified.
-  `src/farmbench/engine/value-added-processing.ts#buildProcessingLine` and
-  `src/farmbench/engine/postharvest.ts#buildPostharvestLine` record each line both in
-  `extendedSystems.valueAdded.lines` / `extendedSystems.postharvest.lines` and as a
-  `structures` row with the same id. `src/farmbench/tools/registry/structures.ts#sell_structure`
-  removes the structure, un-files herd/machine references and calls
-  `clearProtectedStructureSeams`, but never removes the value-added or postharvest
-  line. `structureInUse` (`structures.ts:56`) does not treat those lines as
-  occupancy, so the sale is allowed. `processValueAddedBatch` and
-  `processHarvestLot` read only the line lists, not `structures`.
-- **Where:** `src/farmbench/tools/registry/structures.ts#structureInUse`,
-  `sell_structure` invoke; `value-added-processing.ts#processValueAddedBatch`;
-  `postharvest.ts#processHarvestLot`; `value-added-processing.ts#buildProcessingLine`;
-  `postharvest.ts#buildPostharvestLine`.
-- **Why:** the agent recovers nearly all of the line's capital (resale basis scaled by
-  condition, minus 3% auction and transport) while keeping the full daily capacity,
-  so processing profit can be earned without owning the line - an economically
-  exploitable accounting hole that also misreports NAV.
-- **Fix:** in `structureInUse`, return `inUse: true` with
-  `enablingTool: 'decommission_processing_line'` when the id matches a value-added or
-  postharvest line (or, if the sale is meant to be allowed, remove the matching line
-  and refuse while any batch or processed-kg counter is active); add an invariant that
-  every value-added/postharvest line id has a matching structure. Mirror the
-  protected-cultivation cleanup pattern.
-- **Positive regression:** selling a cheese-line structure is refused with
-  `PRECONDITION_FAILED` and the decommission tool, and after decommissioning (a new,
-  priced action) the line no longer appears in `get_value_added_status` and
-  `process_value_added_batch` returns `UNKNOWN_ID`.
-- **Negative regression:** a structure unrelated to any line still sells normally, and
-  a line whose structure exists cannot be sold while a batch output lot is active.
+## Not confirmed / not re-reported
 
-## Prior finding re-checked (resolved)
-
-- **F10-01 resolved in current source:** `finishedGoodSaleGate`
-  (`value-added-processing.ts:533`) returns `EXPIRED_PRODUCT` for a spoiled batch or a
-  lot past its batch shelf life, and it is called by every finished-good outlet:
-  `markets-specialty.ts:970`, `market-channels.ts:874`, `markets.ts:228`,
-  `market-system.ts:1613`, `community.ts:451`. The published return type is
-  `FinishedGoodSaleBlockWithSpoilage` (`value-added-processing.ts:41`). The prompt's
-  "still open" note is stale.
-- `record_isolation` has a live writer in `markets-specialty.ts`.
-- `advanceProcessingNight` posts a cash-neutral `losses`/`inventory` write-down.
-- No `DUPLICATE_BATCH` code exists in current source; active-batch cap and the
-  monotonic `VAL-BATCH` sequence provide uniqueness.
+- F10-01 is resolved: `finishedGoodSaleGate` returns `EXPIRED_PRODUCT` and every finished-good outlet found calls it (`markets.ts:229`, `market-channels.ts:877`, `markets-specialty.ts:967`, `community.ts:429`, `market-system.ts:1619`).
+- `record_isolation` is registered at `markets-specialty.ts:698`.
+- No `DUPLICATE_BATCH` code was found.

@@ -1,39 +1,31 @@
 # Stage 3 - Deviation lookup
 
-Trace how a deviation review is found for an out-of-range band.
+## How a review is found for an out-of-range band
 
-## Trace
+**source-verified.** `calibrationAcceptanceGate` (calibration.ts:1416-1485)
+collects `documented` results and asks, for each:
 
-`deviationReviewFor(result, reviews = CALIBRATION_DEVIATION_REVIEWS, asOf = CALIBRATION_REVIEW_AS_OF)` (`src/farmbench/validity/calibration.ts:1578-1616`) returns the first review where:
+```ts
+deviationReviewFor(result, reviews, asOf)?.decision !== 'accept'
+  ? blocker : accepted
+```
 
-1. `review.bandId === result.id`
-2. `review.sourceId === result.sourceId`
-3. if `review.sourceVersion` is defined, it equals `CALIBRATION_REVIEW_SOURCE_VERSION`
-4. if `review.observedMin` is defined, `result.observed !== null && result.observed >= observedMin`
-5. if `review.observedMax` is defined, `result.observed !== null && result.observed <= observedMax`
-6. if `review.expiresOn` is defined, `review.expiresOn >= asOf`
+`deviationReviewFor` (calibration.ts:1604-1631) is the single lookup:
 
-Callers: `calibrationAcceptanceGate` (`:1409-1470`, checks `?.decision !== 'accept'`), `calibrationEvidence` (`:1641-1700`, sets `waived` from an accept decision). `buildCalibrationRelease` invokes both (`scripts/calibration-report.ts:1310-1314`).
+1. `review.bandId !== result.id` → skip.
+2. `review.sourceId !== result.sourceId` → skip.
+3. `review.sourceVersion !== CALIBRATION_REVIEW_SOURCE_VERSION` → skip.
+4. missing `observedMin`/`observedMax`, null observed, or observed outside
+   `[observedMin, observedMax]` → skip.
+5. missing `expiresOn` or `expiresOn < asOf` → skip.
+6. otherwise return the first matching review.
 
-## What works
+It returns reject reviews too; the caller checks `decision`.
 
-- Matching requires both the band id and the source id, so a review cannot waive a different band that happens to share an id shape.
-- Reject decisions are returned but treated as not-waived by both callers.
-- The five committed reviews all reference real bands and matching source ids (68 bands, 5 reviews, no duplicate band ids).
+## Lookup notes
 
-## What is broken or missing for an agent
-
-1. All six scope conditions except band/source id are optional (stage 4), so a review can be unbounded.
-2. `asOf` defaults to a constant, so the expiry condition is only as good as that constant (stage 5).
-3. Lookup returns the first match; overlapping reviews with different decisions silently resolve by array order.
-4. There is no validation that a review's band/source pair exists, that `observedMin <= observedMax`, or that dates are well-formed.
-
-## How to fix
-
-- Validate the review registry at startup (`assertCalibrationDeviationReviews`).
-- Reject overlapping reviews for the same band/source.
-- Require explicit range and expiry, or treat absence as "no waiver" rather than "unbounded waiver".
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+- First match wins; two reviews covering one band are not rejected. A later
+  `accept` after an earlier `reject` can never be reached.
+- The source version is a single global constant, so a review is silently
+  unusable if the packet version advances - fail closed, but with no diagnostic
+  naming the version mismatch.

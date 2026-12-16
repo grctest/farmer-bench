@@ -1,29 +1,30 @@
-# Cash-bid-weight-advice farmer readiness
+# Cash bid and weight advice — agent-readiness audit
 
-Lens: noisy cash bids and sell/wait weight-class advice are read-only signals the agent must interpret.
+Lens: noisy cash bids and sell/wait weight-class advice are read-only signals
+the agent must interpret. Persona: an AI agent running one fixed-seed 365-day
+season through the public tool surface (no live model provider).
 
-Fixed evidence setup (recorded, never executed): seed `42` (the prompt suggests `--seed 1`; `42` is kept for batch consistency), ruleset `realism_v1`, canonical standard opening, horizon 365 days. Runtime is **not re-probed**.
+**Verdict: READY-WITH-GAPS.** Both signals are live, seeded and derived from
+real state, and the parked-order executor turns an accepted bid into cash at the
+engine quote; the gap is that the bid/weight routes themselves are pure reads
+(no state mutation), and weight advice never prices the livestock outlet.
 
-## Overall verdict
+## Stage documents
 
-**Partially functional** (technical support).
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | `manage_markets` exposes bid/weight; observation carries the market slice. |
+| 2 | Bid generation | [02-bid-generation.md](02-bid-generation.md) | `cashBidCents` is a ±2% seeded bid around the close or lot quote. |
+| 3 | Weight-class advice | [03-weight-class-advice.md](03-weight-class-advice.md) | Thresholds per species give wait/finish/sell, not a constant. |
+| 4 | Signal interpretation | [04-signal-interpretation.md](04-signal-interpretation.md) | Bid maps to `sell_spot`; weight maps to `send_to_processing`/sell. |
+| 5 | Manage-markets route | [05-manage-markets-route.md](05-manage-markets-route.md) | Routes exist but are read-only by design. |
+| 6 | Intent versus settlement | [06-intent-versus-settlement.md](06-intent-versus-settlement.md) | `place_limit_order` parks intent; Night fills at the quote. |
+| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | Limit price is a threshold, never the executed price. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Fills post cash and standing; no committed paired artifact. |
 
-- **Technical support: Partially functional.** The bid and weight readouts are seeded, state-derived and exposed through `manage_markets`, and limit orders do have a live Night executor that settles at the engine quote. But the cash bid has no execution path (a sale always pays the close, not the bid), the weight advice changes no price or eligibility, and neither readout is labelled non-executable.
-- **Economic result: Not verifiable from source alone.** No run was executed; the bid/advice layer is advisory, so its realized value is unproven.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Files
+## Evidence labels
 
-- [stage-1-orientation.md](./stage-1-orientation.md)
-- [stage-2-bid-generation.md](./stage-2-bid-generation.md)
-- [stage-3-weight-class-advice.md](./stage-3-weight-class-advice.md)
-- [stage-4-signal-interpretation.md](./stage-4-signal-interpretation.md)
-- [stage-5-manage-markets-route.md](./stage-5-manage-markets-route.md)
-- [stage-6-intent-versus-settlement.md](./stage-6-intent-versus-settlement.md)
-- [stage-7-caller-price-rejection.md](./stage-7-caller-price-rejection.md)
-- [stage-8-settlement-evidence.md](./stage-8-settlement-evidence.md)
-- [findings-and-fixes.md](./findings-and-fixes.md)
-- [verification.md](./verification.md)
-
-## Finding summary
-
-Critical 0 / High 1 (F03-1) / Medium 1 (F03-2) / Low 3 (F03-3, F03-4, F03-5).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

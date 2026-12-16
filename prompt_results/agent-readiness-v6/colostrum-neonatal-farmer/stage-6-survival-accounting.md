@@ -1,25 +1,23 @@
-# Stage 6 - Survival accounting
+# Stage 6 — Survival accounting
 
-Trace births, colostrum coverage, neonatal mortality, head/value changes, movement records, and sale eligibility through weaning.
+Verdict: **partially functional**
+Evidence: source-verified.
 
-Verdict: **Functional** (source-verified).
-
-## Evidence matrix
-
-| Gate | Evidence | Class |
-|---|---|---|
-| Births | Birth movements and head gain recorded in `src/farmbench/engine/livestock-tick.ts:1810-1850` and the husbandry tools; `recordHerdBirth` stamps the colostrum state (`livestock-nutrition.ts:410-433`). |
-| Colostrum coverage | `calvesFed / newborns` inside the window (`livestock-nutrition.ts:375-391`). |
-| Neonatal mortality | `newbornShare * (1 - cover) * 0.02` added to the mortality rate (`src/farmbench/engine/livestock-tick-helpers.ts:332-345`, settled in `:363-470`). |
-| Head/value | `removeHead`/movement records update head and herd value; NAV reads herd value (`src/farmbench/engine/scoring.ts:832-840`). |
-| Movements | `appendHerdMovement` writes birth/death/sale rows with day/year (`src/farmbench/engine/livestock-movements.ts` callers in the tick). |
-| Sale eligibility | Withdrawal/standstill gates (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`) block a treated newborn or copper-poisoned herd until withdrawal ends; a weaned animal is otherwise sellable. |
-| Weaning | `weanFollowup` handles the `wean`/`wean_calves` actions (`registry-livestock-followups.ts:1596-1597`). |
-| Bounded/durable | Colostrum counts reset on year rollover (`resetColostrumForYear`); treatment ids are unique (`assertLivestock`). |
+## Question
+Do births, colostrum coverage, neonatal mortality, head/value changes, movement records and sale eligibility reconcile through weaning?
 
 ## Trace
 
-- Birth -> newborns n, reserve 2n L.
-- `give_colostrum` k calves -> cover k/n -> mortality share `(n/head)*(1-k/n)*0.02` while the window is open.
-- After the window closes (`ageDays > 2`) coverage no longer applies and mortality returns to the uncovered baseline - so a late feeding has no effect (correctly punishing a missed window).
-- Death movements feed the disposal clock and reduce NAV.
+| Element | Value |
+|---|---|
+| Engine | `src/farmbench/engine/livestock-nutrition.ts#recordHerdBirth` (line 441), `#giveColostrum`, `#colostrumMortalityInputs`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` (mortality settlement), `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` |
+| Weaning | `src/farmbench/engine/livestock-growth.ts#weanEligibility`, `#weanedSaleProductId`; `src/farmbench/tools/livestock/registry-livestock-followups.ts#weanFollowup`; premium transferred by `src/farmbench/tools/registry/animal-care.ts#removeHead` |
+| Movement | `src/farmbench/engine/livestock-movements.ts#appendHerdMovement` records births/deaths/sales within `HERD_MOVEMENT_CAP` 256
+| Sale eligibility | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`, withdrawal via `withdrawalTicksRemaining`
+| Persisted state | head, value, colostrum counters, treatments, movements
+| Ledger/NAV | mortality write-off and sale book-value entries post once; weaned premium counted by `src/farmbench/engine/livestock-value.ts#totalWeanedHeadPremiumCents`
+| Invariant | `assertLivestock`, `src/farmbench/engine/state/invariants-foundation.ts#assertInventorySeams`
+| Evidence class | source-verified |
+
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled **partial** (colostrum itself unsettled, CN-D); Repeatable pass (second birth cycle resets the window by year).

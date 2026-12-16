@@ -1,20 +1,27 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-**Verdict: pass (source-verified).** Every starvation, mite, dearth, queen, drift and contract case named by the prompt has a public path.
+Prompt `09-honey-bees` | Evidence: **source-verified**; no runtime probe.
 
-| Case | Public tool/action and schema | Registration / availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state | Observation/alert | Recovery action | Buyer/disposal gate | Ledger/NAV settlement | Exact source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Establish colony | `manage_bees action=establish` | apiary count < `max_colonies` 30 | `registry-livestock-bees-actions.ts` | colony row `B-<n>`, value, seams | Night colony tick | `ApiaryState` | apiary status | keep | n/a | hive capital debit/cash | `apiary-gates.ts#allocateColonyId`, `#withColonyHighWater`; cap check :1047 | source-verified |
-| Feed / water | `manage_bees action=feed\|water` | supply inventory; worker available | bees actions | syrup reserve, water reserve, chores | `settleApiaryWinterAndStorage` | reserves, chore counts | feed ETA / alerts | refill | none | feed expense/inventory; haul cost | `bees.ts#consumeColonyWater`, `#colonyWaterHaulCostCents` | source-verified |
-| Mite treatment | `manage_bees action=treat_mites` | hive count, cash, worker | bees actions | `miteTreatment`, withdrawal, mite level | `updateColony` each tick | treatment seam | alerts | repeat per 42-day course | harvest withdrawal gate | dose cost/cash | `bees.ts#MITE_HEALTH_DEBIT_PER_TICK`; `bees-mite-constants.ts#MITE_HEALTH_DEBIT_THRESHOLD` | source-verified |
-| Split | `manage_bees action=split` | `splitGate`: queenright, ≥10000 pop, health ≥50, no withdrawal, ≥5 kg syrup, season | bees actions | daughter colony `B-<n>` and split | Night | two colonies, high-water | split readiness | wait/feed | none | none | `apiary-gates.ts#splitGate`, `#SPLIT_MIN_HEALTH_PCT` | source-verified |
-| Requeen | `manage_bees action=requeen` | cash, colony exists | bees actions | `queenStatus`, `requeenUntilTick`, recovery cap | Night queen recovery | queen seam | apiary alerts | wait recovery 25 days | none | cost/cash | `apiary.json` queen values; `bees.ts#updateColony` | source-verified |
-| Reposition | `manage_bees action=reposition` | placement valid; stand plan | bees actions | `placement`, `placementFactor`, move stress | Night | placement seam | drift/siting alerts | move back | n/a | move cost/cash | `bees.ts#hiveMoveStress` | source-verified |
-| Pollination contract | `manage_bees action=offers\|accept_contract\|cancel_contract` | offer exists, colonies delivered | `registry-apiary-contracts.ts#manageApiaryContracts` | contract record, deposit, settlement | Night settlement | `apiaryContracts` | contract alerts | deliver/cancel | bloom-spray evidence | deposit/fee once-keys | `apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE` | source-verified |
-| Harvest honey | `harvest_apiary_honey` | once per apiary day, withdrawal clear, capacity | `registry-apiary-harvest.ts#harvestApiaryHoney` | honey lot, storage fields, last harvest stamp | Night storage | inventory lot + apiary seam | withdrawal/storage notices | harvest after withdrawal | buyer channel gate on sale | inventory asset; labor cost | `apiary-quality.ts#harvestCapacity`, `#apiaryStorageQuality` | source-verified |
-| Sell honey | `sell_product product=honey_extracted` | lot exists, buyer channel | `registry-livestock-sales.ts#sellLivestockProduct` | lot removed, cash | none | inventory | grade/standing in receipt | alternate buyer | `buyerChannelGate` | cash/livestock_sales | `apiary-quality.ts#buyerChannelGate` | source-verified |
-| Sell hive | `manage_bees action=sell_hive` | live colony, not distressed, not reserved | `bees.ts#sellHiveColony` (:2101) | colony removed, cash | none | apiary | return grade | n/a | no product | cash/apiary credit | `bees.ts#sellHiveColony` | source-verified |
-| Dispose colony | `manage_bees action=dispose_colony` | colony exists, not reserved | `bees.ts#disposeColony` (:2037) | colony removed, losses write-off | none | apiary | return grade | n/a | dead-colony exit | losses/apiary | `bees.ts#disposeColony` | source-verified |
-| Drift / spray | spray work order + placement | apiary exists; field applied | engine `beeDriftExposureFactor`; observation `driftExposureForPlacement` | `driftExposureFactor`, health loss, taint | Night | seam | apiary alerts, beekeeper fallout notice | reposition | contract dock | standing hit | `bees.ts#beeDriftExposureFactor` (:204) | source-verified |
+Trace tuple:
 
-Helpers without callers are not counted; `pollinationContribution` and the calibrated bloom projections are advisory where the live path uses `effectiveHives`/`pollinationFactor`.
+- **Tool/schema**: `manage_bees` (establish, feed, water, treat, requeen, split, reposition,
+  grade, extraction, storage, forage, standing, plan_move, stand_upkeep, sell_hive,
+  dispose_colony), `get_apiary_quality`, `get_bee_treatment_guard`, apiary contract tools,
+  `harvestApiaryHoney`.
+- **Availability**: apiary tools appear once an apiary/colony exists
+  (`src/farmbench/tools/registry.ts#availableToolsForState`).
+- **Handler**: `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBees`;
+  `.../registry-apiary-contracts.ts#manageApiaryContracts`;
+  `.../registry-apiary-harvest.ts#harvestApiaryHoney`.
+- **Engine**: `src/farmbench/engine/bees.ts#createApiarySystem`, `#updateColony`;
+  `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`;
+  `src/farmbench/engine/apiary-gates.ts#splitGate`, `#contractBloomSpray`.
+- **Night caller**: apiary settlement inside the Night pass (createApiarySystem).
+- **Persisted**: colony population/health/mite/syrup/queen/taint/grade, contracts, honey lots,
+  high-water ids, buyer standing.
+- **Observation**: `get_apiary_quality`, `apiaryAlerts`, sale gates.
+- **Recovery**: feed, treat, requeen, split, reposition, clean storage, harvest after withdrawal.
+- **Buyer/disposal gate**: honey buyer channel; hive sale/disposal.
+- **Ledger/NAV**: `postLedgerEntry`, `computeNav`.
+
+Result: **PASS**.

@@ -1,26 +1,31 @@
-# Paid-information-portfolio farmer - agent-readiness v6 audit
+# Paid-information-portfolio farmer - v6 readiness audit
 
-Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. No dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified** against current `src/farmbench`.
+Prompt: `prompts/scenario-prompts/110-paid-information-portfolio-farmer.md`.
 
-## Overall verdict: Partially functional
+## Recorded setup
 
-- **Technical support: Partially functional.** Sensors, subscriptions, advice and strip trials are state-bound, catalog-priced and once-charged; fidelity multipliers really reach scouting noise, advice noise and trial noise. The information edge has no engine-settled marketing payoff, and the strip-trial variety recommendation is written but never read by the planting handler.
-- **Economic viability: Not established.** No fixed-seed 365-day run was executed; the information spend versus realized gain was not measured.
+- Seed: `110` (fixed string; not assumed profitable).
+- Ruleset: `realism_v1` (the only ruleset - `src/farmbench/engine/run-config.ts#resolveRunConfig`).
+- Opening scenario: `standard` (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`).
+- Livestock detail: `individual` (`resolveLivestockDetail`); spatial defaults 1 m zones + grid.
+- Horizon: 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#DAYS_PER_CROP_YEAR`, `TICKS_PER_CROP_YEAR`).
+- Runtime: **not re-probed**. No fixed-seed dispatcher run was authorized or executed; no live provider was used.
 
-Finding counts: Critical 0, High 0, Medium 1, Low 1.
+Evidence classes used below: **source-verified** (read in current `src/farmbench`), **committed-artifact** (checked-in artifact), **runtime-probed** (none here), **historical** (prior docs/notes only).
 
-## Index
+## Overall verdict
 
-| Document | Scope |
-| --- | --- |
-| [01-portfolio-purchase.md](./01-portfolio-purchase.md) | Stage 1: sensors/feeds cost cash and bind |
-| [02-fidelity.md](./02-fidelity.md) | Stage 2: each asset tightens only its band |
-| [03-forecast-skill.md](./03-forecast-skill.md) | Stage 3: submitted forecast scored against realised |
-| [04-trial-inference.md](./04-trial-inference.md) | Stage 5/4: strip-trial confidence interval into a decision |
-| [05-settlement.md](./05-settlement.md) | Stage 5: costs and decisions post once, NAV reconcile |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, fixes, regression scenarios |
-| [verification.md](./verification.md) | Verified/not verified, queries, environment |
+- Technical support: **Partially functional**. The purchase, fidelity and durability gates are implemented; trial inference and the value-of-information readout have no consumer that changes a priced decision.
+- Economic result: **Not established**. A source-only audit cannot show that an information portfolio pays for itself in 365 days.
 
-## Prior-audit state
+## Documents
 
-The prompt's guard says the single `infoEconomyToolEntries` registry view, catalog-priced state-bound purchases, centralized fidelity and strip-trial Night settlement are resolved; current source confirms each. F110-01 is re-derived below as INF-01 with current evidence.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Portfolio purchase | [stage-1-portfolio-purchase.md](stage-1-portfolio-purchase.md) | Fully functional |
+| 2 Fidelity | [stage-2-fidelity.md](stage-2-fidelity.md) | Fully functional (view-only by design) |
+| 3 Forecast skill | [stage-3-forecast-skill.md](stage-3-forecast-skill.md) | Partially functional |
+| 4 Trial inference | [stage-4-trial-inference.md](stage-4-trial-inference.md) | Partially functional |
+| 5 Settlement | [stage-5-settlement.md](stage-5-settlement.md) | Partially functional |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | 1 High, 2 Medium, 1 Low |
+| - | [verification.md](verification.md) | What was checked and its limits |

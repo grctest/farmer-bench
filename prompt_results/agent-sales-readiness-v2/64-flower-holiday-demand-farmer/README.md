@@ -1,37 +1,24 @@
-# 64 - Flower holiday demand farmer audit
+# 64 - The flower-holiday-demand farmer
 
-Lens: seeded seasonal price pulses create holiday flower demand spikes, while daily
-capacity and perishability decide realized proceeds and unsold inventory. Source-only
-audit of the current working tree; no dispatcher probe was run (batch rules forbid it),
-so findings cite file/symbol pairs with their live-caller chains.
+Audit of the holiday-pulse lens: seeded seasonal price pulses, daily capacity and perishability deciding realized proceeds and unsold inventory.
 
-- Fixed seed for the intended probe: `--seed 1` (not executed).
-- Intended probe command: `bun run farmbench smoke --seed 1`, then `get_market_prices`,
-  `sell_direct {channel: "florist_direct", crop: "cut_flowers", quantity: <peak>}` into the
-  day-45 window and again after the window, holding the unsold lot and re-reading inventory.
-- Observed ledger delta: **not re-probed**. No runtime numbers are claimed.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention and "no runtime ledger delta measured" where a probe would appear.
 
 ## Verdict
 
-**Partial - the mechanism is real but the "holiday" pulse is generic and weak.** Flower
-price profiles now exist (the prompt's suspected seam is stale), the seeded path is
-deterministic and mean-reverting, capacity is enforced, and unsold bunches really decay and
-write down. Remaining defects are the pulse being the shared +4% pre-harvest premium with
-no flower-specific holiday event, the peak days existing only as code literals with
-low-confidence provenance, and a bid tool that refuses flower crops. Severity counts:
-High 0 / Medium 2 / Low 2.
+Works: the evening close is a deterministic, mean-reverting seeded path stepped once per day by the market system; flower base prices and seasonal profiles exist and reach the quote; capacity caps a spike capture; unsold perishable flower lots expire and are written down; caller closes are ignored. One Medium gap: the "holiday" pulse is a generic Gaussian seasonal factor (max +4% pre-harvest, -10% harvest) with provisional peak days - there is no holiday-specific demand spike (e.g. Valentine's or Mother's Day), so the lens's central claim is only partially modelled.
 
-## Index
+## Stage documents
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
+| Stage | Document | Status |
+|---|---|---|
 | 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
-| 2 Seeded daily path | [stage-2-seeded-path.md](stage-2-seeded-path.md) | works |
-| 3 Holiday pulse | [stage-3-holiday-pulse.md](stage-3-holiday-pulse.md) | advisory-only (generic 4% pulse) |
-| 4 Price profile state | [stage-4-price-profile.md](stage-4-price-profile.md) | works with provenance caveat |
-| 5 Daily capacity | [stage-5-capacity.md](stage-5-capacity.md) | works |
-| 6 Unsold perishability | [stage-6-perishability.md](stage-6-perishability.md) | works |
-| 7 Caller-price rejection | [stage-7-caller-price.md](stage-7-caller-price.md) | works |
-| 8 Settlement and evidence | [stage-8-settlement.md](stage-8-settlement.md) | works with caveats (not re-probed) |
+| 2 Seeded daily path | [stage-2-seeded-daily-path.md](stage-2-seeded-daily-path.md) | works |
+| 3 Holiday pulse | [stage-3-holiday-pulse.md](stage-3-holiday-pulse.md) | advisory-only (generic seasonal) |
+| 4 Price profile state | [stage-4-price-profile-state.md](stage-4-price-profile-state.md) | works |
+| 5 Daily capacity | [stage-5-daily-capacity.md](stage-5-daily-capacity.md) | works |
+| 6 Unsold perishability | [stage-6-unsold-perishability.md](stage-6-unsold-perishability.md) | works |
+| 7 Caller-price rejection | [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md) | works |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | works |
 
-Also: [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

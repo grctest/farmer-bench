@@ -1,28 +1,35 @@
-# Findings and fixes - land-and-capital expansion farmer
+# Findings and fixes - land expansion / leasing farmer
 
-Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days. Runtime not re-probed; findings source-verified.
+Prior-audit notes are historical leads; each was re-checked against current source.
 
-Counts: Critical 0, High 0, Medium 1, Low 1.
+## LAND-02 - Rent renegotiation is self-approved with a caller-shaped rent (Medium)
 
-## LAND-01 (Low) - Rent renegotiation is registered twice
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/lease-engine.ts#renegotiateLeaseRent` (999-1072) takes `requestedAnnualRentCents` from the caller and returns `accepted: true` whenever it is between `minimumAnnualRentCents` (0.9x fair) and `maximumAnnualRentCents` (1.1x fair), with `newAnnualRentCents` equal to the request (or the maximum). The `request_rent_renegotiation` handler in `src/farmbench/tools/registry/land-auctions.ts` builds `proposedRentCents` from a caller `discountPct`, and `decide_rent_renegotiation` then records the accepted figure.
+- **Why:** the landlord has no independent refusal and the agent chooses both the request and the accepted number, so the lease rent is effectively caller-set inside a ±10% band.
+- **Fix:** derive the requested rent from a seeded landlord reservation (standing, commodity cycle, current rent) and let the decision be a seeded accept/counter/refuse; ignore caller rent except as an offer that can be refused.
+- **Positive regression:** a below-fair offer is refused or countered, not accepted.
+- **Negative regression:** an at-fair offer is accepted and the Night rent installment reflects it once.
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/tools/registry/community.ts#negotiate_lease` (order 89, domain community) and `src/farmbench/tools/registry/land-auctions.ts#request_rent_renegotiation` (order 108, domain leases); both append to `state.landAuctions.renegotiations` and use ids `RENEG-COMMUNITY-<year>-<day>-<n>` versus `RENEG-<year>-<day>-<n>`.
-- Why: two public entry points write the same queue with different pricing (standing-only discount versus commodity cycle + caller proposal), and `decide_rent_renegotiation` cannot tell which priced the request except by inspecting `proposedRentCents`. An agent can pick whichever yields the better rent, doubling the surface without a second decision.
-- Fix: keep one tool (or make `negotiate_lease` delegate to the `request_rent_renegotiation` handler) and one id authority; publish a single pricing rule.
-- Positive regression: one renegotiation tool appears in the registry and one request id is produced per attempt.
-- Negative regression: the remaining tool still records a pending request that `decide_rent_renegotiation` prices.
+## LAND-03 - Rent renegotiation registered twice (Low)
 
-## LAND-02 (Medium) - Renegotiation is self-approved with a caller-shaped accepted rent
+- **Evidence class:** source-verified.
+- **Where:** `negotiate_lease` is registered in `src/farmbench/tools/registry/community.ts:1687` and `request_rent_renegotiation` in `src/farmbench/tools/registry/land-auctions.ts:675`; both reach rent renegotiation.
+- **Why:** two public names for one economic action invite divergent handling (the same class of defect as the annual-vs-season ecosystem split).
+- **Fix:** keep one registration (or make one a strict alias that delegates to the same handler) and document the canonical name.
+- **Positive regression:** both spellings produce identical state and one pending request.
+- **Negative regression:** a second request while one is pending is refused.
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/tools/registry/land-auctions.ts#request_rent_renegotiation` (caller `proposedRentCents`) and `#decide_rent_renegotiation`; `src/farmbench/engine/lease-engine.ts#decideRentRenegotiationForState` (lines 1950-1960) and `#renegotiateLeaseRent` (lines 1024-1071).
-- Why: there is no independent landlord actor. The agent requests a rent and then invokes the accept decision itself. On accept, the engine prices `newAnnualRentCents` from the request's proposed rent, bounded only to `[0.9, 1.1] x fairAnnualRentCents`; proposing the floor and accepting always yields the maximum 10% cut and +1 landlord standing. The caller therefore shapes the accepted rent inside a band and is the sole authority for acceptance.
-- Fix: make the landlord's decision state-derived (seeded acceptance from standing/cycle, or a Night sweep) rather than an agent-invoked accept, and price the accepted rent inside `decideRentRenegotiationForState` from the agreement and market rather than from `request.proposedRentCents`.
-- Positive regression: a request at the floor is refused on a high commodity cycle or poor standing, and acceptance can never settle below the engine fair band.
-- Negative regression: on a low cycle with good standing, an accepted renegotiation lowers rent and both installments and the parcel rent move once.
+## EXP-01 - No fixed-seed land-expansion margin (High)
 
-## Prior F11 items
+- **Evidence class:** committed-artifact (absence).
+- **Where:** `docs/reference/scripted-year-baseline.json` is mixed and unprofitable on seeds 1-3; no expansion-only attempt.
+- **Fix:** add an expansion lifecycle driver (lease/buy acres + capital) with paired evidence and a provisional band.
+- **Positive regression:** 365-day attempt completes with invariants holding.
+- **Negative regression:** no-op golden hash unchanged.
 
-- Lease structure/rent/notice/termination and the fixed finance Night order are present and not re-reported.
-- F11-01 is re-derived as LAND-01.
+## Not confirmed / not re-reported
+
+- Lease structure/rent/notice/termination and the fixed finance Night order are live per the prompt.
+- Land-enterprise NAV double count is removed (lat.md scoring and enterprise-economics).
+- `recordWarehouseReceipt`, `hasWarehouseReceipt`, `COLD_STORE_FLOOD_PROTECTION_FACTOR` and `emergencyMicroDistressReason` are current symbols; no defect found in this pass.

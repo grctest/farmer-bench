@@ -1,25 +1,30 @@
-# Stage 3 - Refuge
+# Stage 3 — Refuge
 
-Trace order-time `refugeAcres`/`refugeTotalAcres` validation and the planting-side refuge gate; verify persisted evidence, required share, shortfall codes, and recovery.
+Verdict: **not functional**
+Evidence: source-verified; no runtime probe.
 
-Verdict: **Not functional** - the gate is inert (source-verified).
-
-## Evidence matrix
-
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `order_input` reads `refugeAcres`/`refugeTotalAcres` with aliases (`src/farmbench/tools/registry/inputs.ts:291-296`); `plant_field` reads both (`src/farmbench/tools/registry-work-order-planting.ts:1560-1570`). | source-verified |
-| Executed | `src/farmbench/engine/input-market.ts#refugeOrderGate` (`input-market.ts:1250-1320`) resolves a requirement through `#refugeRequirementForSeedProduct` (`:1167-1200`), which needs a signed contract whose `documents` (or programme terms) match `/refuge/i`. | source-verified |
-| Inert | No `SPECIALTY_PROGRAMME_TERMS` document list contains a refuge document (`src/farmbench/engine/specialty-contracts.ts:665-1010`), and `file_specialty_document` only accepts documents from that list (`src/farmbench/tools/registry/markets-specialty.ts:560-616`), so `contract.documents` can never gain one. `refugeRequirementForSeedProduct` therefore always returns `undefined` and the gate always returns `OK`. | source-verified |
-| Planting side | `src/farmbench/tools/registry-work-order-planting.ts:1557-1600` runs the strict check only when `signedRefugeRequirement` is true (never) or a caller passes `refugePolicy: 'strict'`; even then `refugeOrderGate` returns `OK`, so `REFUGE_REQUIRED`/`REFUGE_SHORTFALL` can never be raised. | source-verified |
-| Asymmetric downstream | An attested refuge acreage is persisted onto the seed lot's `specialtyIdentity` (`input-market.ts:860-890`). With an insufficient share, the order still succeeds with only a `SEED_REFUGE_SHORTFALL` notice (`:930-955`), but the later specialty identity gate rejects the lot (`src/farmbench/engine/specialty-contracts.ts:1246-1256`), so the premium is lost after the fact. | source-verified |
-| Recoverable | No shortfall code is reachable from the public surface, so there is nothing to recover from at order time. | source-verified |
+## Question
+Do order-time `refugeAcres`/`refugeTotalAcres` validation and the planting-side refuge gate persist evidence, enforce the required share, return shortfall codes and offer recovery?
 
 ## Trace
 
-- `order_input { refugeAcres, refugeTotalAcres }` -> parameter band validation (acres within [0,total], total > 0) (`inputs.ts:298-320`) -> `refugeOrderGate` (no-op) -> `placeInputOrder` seeds identity with refuge fields -> `seedOrderRefugeCheck` non-strict branch computes compliance and warns only.
-- `plant_field { refugePolicy: 'strict' }` -> `seedOrderRefugeCheck` strict -> `refugeOrderGate` (no-op) -> planting proceeds.
+| Element | Value |
+|---|---|
+| Public tool/action | `order_input` with `refugeAcres`/`refugeTotalAcres`; `plant_field` (work order) with `refugePolicy`/refuge acres |
+| Registration | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`; `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` |
+| Handler | `src/farmbench/engine/input-market.ts#placeInputOrder` (line 636 gate); `src/farmbench/tools/registry-work-order-planting.ts` line 1557 |
+| Engine helper | `src/farmbench/engine/input-market.ts#refugeOrderGate` (line 1253), `#seedOrderRefugeCheck` (line 329), `#refugeRequirementForSeedProduct` (line 1167), `#REQUIRED_REFUGE_PCT` (0.2, line 1158) |
+| Requirement source | `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` `documents` arrays + `#refugeComplianceMet`, `#REFUGE_REQUIRED_PCT` |
+| Persisted state | `specialtyIdentity.refugeAcres`/`refugeTotalAcres` on inventory lots, scheduled deliveries and fields; `stewardshipAuditPassed` on the seed identity |
+| Observation/alert | `SEED_REFUGE_SHORTFALL` notice |
+| Ledger/NAV | none specific to refuge |
+| Invariant | none specific |
+| Evidence class | source-verified |
 
-## Assessment
+## Why it fails
+`refugeRequirementForSeedProduct` only returns a requirement when a **signed** specialty contract's programme has a document matching `/refuge/i` (or its catalog terms do). I read every `documents` array in `SPECIALTY_PROGRAMME_TERMS` (ip_corn, ip_soybean, malting_barley, high_oleic_soybean, food_grade_oats, food_grade_dry_bean, ip_sorghum …): none contains a refuge record. Consequently:
+- the order-time gate at `input-market.ts:636` always receives `{ code: 'OK', data: { required: false } }`;
+- the planting-side gate at `registry-work-order-planting.ts:1557` is only entered when `refugePolicy === 'strict'` or `refugeRequirementForSeedProduct(...) !== undefined`, and even in strict mode `seedOrderRefugeCheck` re-enters the same dormant requirement path and returns `checked: false`;
+- no persisted refuge evidence is ever demanded, so a 0% refuge planting cannot be refused by the engine.
 
-This is the prompt's still-open M-64-2/M-64-3, re-confirmed at current source. The advertised "refuge compliance" loop exists as code but has no activation path; a programme document list containing a refuge record (or a catalog trait seed) is required. The only live refuge consequence is the settlement-side identity gate, which can penalize an attested shortfall the order path accepted with a warning.
+This is finding SB-1 (M-64-2) and SB-2 (M-64-3), carried forward from the dated audit and confirmed at the current owners.

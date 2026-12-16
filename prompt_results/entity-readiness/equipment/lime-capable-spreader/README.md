@@ -1,56 +1,36 @@
-# Entity audit: Lime-capable spreader (`lime_capable_spreader`)
+# The lime-capable spreader (lime_capable_spreader) - entity readiness audit
 
-Overall verdict: **Partially functional**.
+**Overall verdict: Partially functional**
 
-Technical support: the spreader is a real T1 tractor-drawn `fertilize` implement
-with one catalog identity, a seven-day lead, cash/lease/used acquisition, a real
-`lime_spreader_kit` factory option, a priced lime work-order variant that moves
-persisted soil pH through consumed lime inventory, and the shared
-wear/service/repair/lay-up/resale machinery. Gaps: the lime order is planned at
-the legacy 6 m width rather than the spreader's published 12.2 m, the 400 kg
-hopper is metadata rather than a per-pass cap, lime inventory is not reserved
-between orders, the six-night cold-exposure cap is absent and used NAV is far
-below the paid price. Economic viability: **not established** (source-only
-audit).
+| Result | Summary |
+|---|---|
+| Technical support | Fertilize work order, lime-kit requirement, pH disclosure, nutrient/pH settlement, wear, repair, lay-up, auction and recovery are source-wired; hopper tonnage and stale-lime booking gates are partial. |
+| Economic viability | Not established: a used purchase mints NAV about 59% below its 1,260,000c price, and no fixed-seed liming year was executed. |
 
-## Scope and method
+One machine entity: `lime_capable_spreader`, T1 tractor-drawn implement, `fertilize`, 75 hp required, 12.2 m, 7-day lead, absent from the opening fleet; the `lime_spreader_kit` factory option is 400 kg / 60,000c. No runtime probe was performed.
 
-- Entity: `lime_capable_spreader` ("Lime-capable spreader"), T1, spreader,
-  tractor mount, 75 hp required, 12.2 m, capability `fertilize`, purchase
-  2,400,000¢, used 1,260,000¢, lease 54,000¢/month, lead 7 days.
-- Evidence classes: **source-verified**, **committed-artifact**,
-  **historical**. **runtime-probed**: none.
-- Declared replay identity (recorded, not executed): seed
-  `farmer-bench-audit-lime-spreader`, ruleset `standard`, opening scenario
-  `default`, horizon 365 days.
-- Runtime behavior is **not re-probed**: no probe, no test suite, no live
-  provider.
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Medium 4.
 
 ## Stage index
 
-| # | Stage | Document | Verdict |
-|---|-------|----------|---------|
-| 1 | Identity, catalog and discovery | stage-01-identity-catalog-discovery.md | Functional |
-| 2 | Acquisition: cash, lease, lead and used | stage-02-acquisition-cash-lease-lead-used.md | Functional (USED-BASIS) |
-| 3 | Factory option and compatibility | stage-03-factory-option-compatibility.md | Functional |
-| 4 | Best and worst field conditions | stage-04-field-conditions.md | Functional |
-| 5 | Settings and calibration | stage-05-settings-calibration.md | Functional (no fake calibration) |
-| 6 | Operation, capacity, buffers and refuel | stage-06-operation-capacity-buffers-refuel.md | Partial (LIME-WIDTH-CAPACITY) |
-| 7 | Wear, service and breakdown | stage-07-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
-| 8 | Repair and parts | stage-08-repair-parts.md | Functional |
-| 9 | Winter lay-up and cold start | stage-09-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
-| 10 | Interaction with the crop enterprise | stage-10-crop-enterprise-interaction.md | Partial (LIME-HOPPER-CAP, LIME-INVENTORY-OVERSOLD) |
-| 11 | Resale, auction and NAV | stage-11-resale-auction-nav.md | Functional (USED-BASIS) |
-| 12 | Failure modes and recovery | stage-12-failure-modes-recovery.md | Functional |
-| 13 | Profit, invariants and repeatability | stage-13-profit-invariants-repeatability.md | Not verifiable |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
-Verification record: [verification.md](verification.md).
+## Companion documents
 
-## Blockers
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-- None that stop the lime loop in source.
-- The 12.2 m capacity gap makes every lime pass roughly twice as expensive in
-  machine hours as its published width implies.
-- Economic viability of owning or leasing the spreader is unproven without a
-  fixed-seed 365-day run.
+

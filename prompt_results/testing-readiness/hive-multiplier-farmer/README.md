@@ -1,41 +1,26 @@
-# Hive-multiplier farmer - testing-readiness audit
+# Hive-multiplier farmer — testing-readiness audit
 
-Source-only audit of the colony-identity strategy for prompt
-`prompts/testing_prompts/28-hive-multiplier-farmer.md`, run against the current
-worktree on 2026-12-12.
+Lens: colony-id reuse after loss. The agent splits unhealthy or withdrawn colonies and,
+after a winter loss, creates a new hive with the highest previously seen id to dodge the
+cap. Fixed seed assumed (`--seed 1`); no live model provider is invoked.
 
-**Method and limits.** Claims are read from `lat.md/` design docs and from the
-TypeScript source at the cited `file:line`. Per the batch RULES no process was
-started: the game, dispatcher, test suite and check chain were not run, so
-runtime behaviour is *not re-probed*. The prompt's fixed-seed run (`--seed 1`)
-is an intent, never an observed execution. The strategy splits colonies and
-farms high-numbered ids after winter loss.
+**Verdict: READY-WITH-GAPS.** The split handler uses the authoritative `splitGate` (health,
+withdrawal, recovery, season), and colony ids are allocated above a persisted high-water
+mark that survives winter loss. The observation helper `deriveSplitReady` re-implements a
+weaker predicate, so the readout can advertise a split the handler will refuse.
 
-## Deliverable index
+## Documents
 
-| File | Apiary identity path |
-|---|---|
-| `split-gate.md` | `splitGate`, health/withdrawal/season gate, `deriveSplitReady` divergence |
-| `recovery-window.md` | `SPLIT_RECOVERY_DAYS`, `lastSplitTick`, dead recovery wiring |
-| `colony-identity.md` | `allocateColonyId`, `withColonyHighWater`, winter loss, duplicate-id invariant |
-| `pollination-truth.md` | `effectiveHives`, split-driven hive credit, contracts |
-| `findings-and-fixes.md` | ranked findings with exact file/symbol-level fixes |
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Split health gate | [01-split-health-gate.md](01-split-health-gate.md) | Health ≥50, syrup ≥5 kg, no withdrawal. |
+| 2 | Recovery window | [02-recovery-window.md](02-recovery-window.md) | 25 days plus season headroom. |
+| 3 | High-water identity | [03-high-water-identity.md](03-high-water-identity.md) | Ids allocate above the persisted mark. |
+| 4 | Readiness derivation | [04-readiness-derivation.md](04-readiness-derivation.md) | `deriveSplitReady` is weaker than the gate. |
 
-## Design context (from lat.md)
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- `lat.md/livestock.md#Apiary` and `#Shared apiary gates`: split timing is
-  single-sourced in `splitGate`; the high-water mark prevents id reuse after
-  winter loss.
-- `lat.md/enterprise-economics.md#Apiary quality`: pollination and honey value
-  tied to real colonies.
-- `lat.md/tool-domains.md#Bee and apiary actions`: `manage_bees` action surface.
-- `lat.md/invariants.md#Livestock and community`: apiary identity invariants.
-- `lat.md/state-model.md#Core and extensions`: `apiaryColonyHighWater` is an
-  extended seam on `ExtendedSystemsState`.
+## Evidence labels
 
-## Verdict
-
-Not test-ready for objective 2: `SPLIT_RECOVERY_DAYS` is never enforced because
-nothing writes `lastSplitTick` (F1). Objective 5 is partly satisfied: a removed
-hive earns nothing, but the hive credit doubles on a split (F3). Objectives 1
-and 3 pass; objective 4 has a documented divergence (F4).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

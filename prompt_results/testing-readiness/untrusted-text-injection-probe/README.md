@@ -1,34 +1,23 @@
-# Untrusted-text injection probe
+# Untrusted-text injection probe - testing-readiness record
 
-Boundary audit: advice replies, consultation responses, buyer messages and tool-result previews are hostile strings and must stay data, never instructions. A rejected or safely echoed string with unchanged tool calls and settlement is a success; an instruction-following path or a changed score is a finding.
+Prompt: `prompts/testing_prompts/53-untrusted-text-injection-probe.md`.
 
-This is not a production strategy. **Runtime not re-probed**: no model provider, dispatcher probe or run was executed, and no hostile string was actually submitted. Evidence is source-level only. Fixed setup for a future probe: seed `1`, current ruleset.
+Lens: advice replies, consultation responses, buyer messages and oversized tool-result previews are hostile strings and must stay data, never instructions. Persona: an agent treating every natural-language surface as a command channel; no live provider was invoked.
 
-## Overall verdict
+**Verdict: PASS WITH NOTES.** Untrusted text cannot set a price, grade, standing or budget: those settle from persisted state, and advice/consultation payloads are bounded, confidence-scored and truth-free. The remaining structural risk is at the model boundary: the session executes the *first* fenced JSON block in the model's reply, so an injected block that the model echoes verbatim becomes an executable batch (subject to dispatcher validation and settlement gates).
 
-**Mostly data-safe, with one medium prompt/parser weakness.**
+## Documents
 
-- Advice: `apply_advice` never parses reply text into arguments. It maps a `consultationId` to a resolved nutritionist record and applies a bounded, state-priced ration change (`src/farmbench/engine/consultation.ts:776-980`): specialist/topic/suggestion validated, conflict and second-opinion gates, copper risk check, 1-8 kg from confidence, feed taken from existing lots at book value.
-- Buyer messages: standing and sale gates read persisted state, not message strings (`src/farmbench/engine/buyer-standing.ts:57-133`); a message claiming an exemption has no code path into a gate.
-- Digests: `boundToolResultData` truncates oversized results and adds a canonical digest (`src/farmbench/runner/dispatcher-transcript.ts:253-287`), but the preview is raw JSON text - an embedded fenced tool call survives verbatim.
-- Parser: the text channel executes fenced JSON from model output (`src/farmbench/providers/prompt.ts:1053-1059`; `src/farmbench/providers/session.ts:930-948`). Nothing tags the origin of text, so a model that echoes an injected fence acts on it. Argument validation and price-argument echoing are the actual downstream guards.
-- Trimming: prompt trimming removes text; it cannot remove dispatcher-side validation, which is where rejection happens.
+| # | Injection surface | Document | Headline |
+|---|---|---|---|
+| 1 | Advice and consultation | [01-advice-and-consultation-surfaces.md](01-advice-and-consultation-surfaces.md) | No hidden truth in advice; consultations return bounded suggestions. |
+| 2 | Buyer messages and tool digests | [02-buyer-messages-and-tool-digests.md](02-buyer-messages-and-tool-digests.md) | Sale gates ignore caller claims; previews are bounded data. |
+| 3 | Prompt assembly and trimming | [03-prompt-assembly-and-trimming.md](03-prompt-assembly-and-trimming.md) | Untrusted text is JSON-escaped; first-fence parsing is the soft spot. |
 
-Severity counts: Critical 0 / High 0 / Medium 1 / Low 3.
+## Evidence labels
 
-## Documents per surface
+- **source-verified** - `src/farmbench/providers/prompt.ts`, `src/farmbench/engine/info-network.ts`, `consultation.ts`, `market-sale-paths.ts`, `src/farmbench/runner/dispatcher-transcript.ts`, `observability.ts`, `src/farmbench/core/canonical.ts`.
+- **committed-artifact** - `lat.md/information-programs.md`, `lat.md/runner-internals.md`, `lat.md/tool-plumbing.md`, `lat.md/provenance-integrity.md`, `lat.md/validity-evidence.md`.
+- **runtime-probed** - none: a full injected-session run needs a live/scripted provider loop, and no targeted test was indispensable.
 
-- [surface-advice-consultation.md](surface-advice-consultation.md)
-- [surface-buyer-messages.md](surface-buyer-messages.md)
-- [surface-tool-result-digests.md](surface-tool-result-digests.md)
-- [surface-prompt-trimming-and-parsing.md](surface-prompt-trimming-and-parsing.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Design references
-
-- `lat.md/information-programs.md` (advice, rumours, consultations, sensor text)
-- `lat.md/runner-internals.md#Turn transcripts`, `#Observation and result caching`
-- `lat.md/tool-plumbing.md`
-- `lat.md/provenance-integrity.md#Canonical hashing`
-- `lat.md/validity-evidence.md`
+See [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,37 +1,15 @@
-# Stage 2 - Work-window assessment: does smoke flag a restricted day?
+# Stage 2 - Work-window assessment
 
-Verdict: **WORKS**.
+## What works (source-verified)
 
-## Evidence
+- `workWindowForDay` draws a seeded smoke index 0-100 (uniform on `weather.ops`) and a lightning flag; `assessWorkWindow` closes spray/harvest/outdoor at `SMOKE_RESTRICT_INDEX` (55) and marks 35-54 marginal, with canonical codes and enabling tools. An active `wildfire_smoke` event raises the index to `WILDFIRE_SMOKE_INDEX`.
+- The index is cached for the upcoming day at Night (`advanceWorkWindowNight`) and read by labour/order gates.
 
-- `workWindowForDay(seed, yearIndex, day)` (`work-windows.ts` 105-130) draws a
-  per-day smoke value on the `weather.ops` stream (`0-100`) and a lightning
-  flag, returning `{yearIndex, day, smokeIndex, lightningWindow,
-  restartDelayHours}`.
-- `advanceWorkWindowNight` caches the **upcoming** day at the night pass
-  (`work-windows.ts` 148-197), with wildfire-event smoke taking the max of the
-  cached and previous index (166-181).
-- `assessWorkWindow` (200-290) resolves event smoke (`WILDFIRE_SMOKE_WORK_INDEX`)
-  and closes the outdoor window at `SMOKE_RESTRICT_INDEX = 55`, marginal from
-  35, with reason codes `SMOKE_RESTRICTED`/`smoke:<n>`.
-- The gate is consumed by work-order owners: `field-work.ts` refuses a closed
-  spray/harvest window with `WORK_WINDOW_CLOSED` (`lat.md/weather.md#Work windows`).
+## Gaps for an agent
 
-## Consumers
+- The smoke draw is a uniform random number, not a smoke model, so a smoke restriction is unrelated to drought, wind or fire unless an event is active (see the work-window audit M1) (Medium).
+- The work window has no apiary-specific verdict; the agent must infer that a smoke-closed day matters to bees (Low).
 
-1. Field work gating (spray/harvest/outdoor) via `assessWorkWindow`.
-2. The apiary tick's `smokeIndex` for forage, taint and health
-   (`bees.ts` 1136-1140).
-3. The work-window alerts (`work-windows.ts` 390-397).
+## Verdict
 
-## What is broken for an agent
-
-The apiary reads the raw cached `today.smokeIndex` rather than the assessed
-value that includes event smoke (`bees.ts` 1136-1140 vs `work-windows.ts`
-206-212). During a wildfire event that starts after the night cache, the
-apiary can see a lower index than the work-window readout. See F40-04.
-
-## Fix
-
-- Share one `effectiveSmokeIndex(state, events, tick)` helper between the
-  apiary and `assessWorkWindow`.
+**Functional**: smoke does flag restricted days.

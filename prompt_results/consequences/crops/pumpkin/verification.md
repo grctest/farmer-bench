@@ -1,66 +1,25 @@
 # Verification — pumpkin
 
-## Verified (source-verified)
+## Evidence identity
 
-- Catalog values (`pumpkin.json`): 25,000 lb/ac, 4¢/lb, 1.5 lb/ac, water peak `fruit set`,
-  `pollination_dependent`, pollination `strong`.
-- `pumpkinFrostInjuryPct` (cap 40) and `pumpkinFrostGradeCeiling` (`crop-quality.ts:2122`, `:2132`),
-  consumed at `crop-quality.ts:1072`, `crop-completion-harvest.ts:684`, `observe-alerts.ts:1422`.
-- Hive requirement/sensitivity (`bees.ts:627`, `:650`).
-- Produce handling profile (`grain-handling.json:248`).
-- Pumpkin absent from `WATER_STRESS_KY` (`yield.ts:195`) and `waterStressCropIdFor` returns
-  `undefined` (`yield.ts:236`–`245`).
-- `clearWetClockIfDry` excludes produce (`drying.ts:126`).
-- Settlement gate (`market-sale-paths.ts:474`).
+Seed `1`, `standard`, observability `full`, livestock `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 year-boundary), `realism_v1` only for frost/humidity seams. Runtime **not re-probed**: no tests, lint, typecheck, `lat check`, probe or provider.
 
-## Not verified
+## Source-derived checks
 
-- Runtime behaviour is **not re-probed**.
-- Chilling-injury clock, holding-life consumer, specialty contract outlets, harvest horizon and
-  365-day rollover.
+1. Catalog [committed-artifact]: `pumpkin.json` → 1100 GDD at 10/32 C, plant May 10–Jun 10 (opt May 15–30), hand-pick Oct 1–20, 25,000 lb/ac, 4¢/lb, 1.5 lb/ac seed, 0.85 stand, N ref 100, `strong` pollination, flag `pollination_dependent`; produce holding 168–336 h (`grain-handling.json`).
+2. Unharvested carry-over [source-verified]: `UNHARVESTED_HISTORY_MARKERS.pumpkin = 'unharvested_pumpkin'` (`src/farmbench/engine/field-history.ts:691`); penalty 0.06/marker, floor 0.82 (733-736); consumed by `unharvestedCarryoverFitnessFactor` (745) via `applyPlantCompletion`.
+3. Frost/chill/holding [source-verified]: `pumpkinFrostInjuryPct` (`src/farmbench/engine/crop-quality.ts:2166`); `PUMPKIN_CHILLING_INJURY_MAX_C = 10` (789); chilling stamp (832-840); `produceHoldingLoss` callers (`src/farmbench/tools/registry/storage.ts:3145`, overlay at `crop-quality.ts:1415`); `postharvestProduceGrade` (`src/farmbench/engine/postharvest.ts:651`).
+4. Contract gate [source-verified]: `pumpkin` in `CONTRACT_DISCOUNTED_CROPS` (`src/farmbench/engine/timing-curves.ts:1042-1064`) and `CONTRACT_SALE_STRICT_CROPS` (1069-1072); `contractSaleRefusal` refusal at `src/farmbench/engine/market-sale-paths.ts:118-132` with `sign_forward_contract`.
+5. Persistence [source-verified]: no rollover clear of `cropStand`; replant guard `src/farmbench/tools/registry-work-order-planting.ts:793`.
 
-## Queries used
+## Replay and year-boundary assertions (to run when authorized)
 
-`rg` over `src/farmbench` for: `pumpkin`, `pumpkinFrost`, `pollinationSensitivity`,
-`clearWetClockIfDry`, `settledLotPriceCents`, `WATER_STRESS_KY`.
+- Omit hand-pick, roll to year 2: assert `unharvested_pumpkin` marker and successor fitness `< 1`.
+- Hold a lot below 10 °C for 7 days: assert chilling share > 0 and grade drops at every outlet.
+- No contract: assert the sale is refused with `NO_CONTRACT` and the enabling tool, not silently discounted.
 
-## Evidence-class summary
+## Explicit non-re-probed statements
 
-source-verified (code + catalog); committed-artifact (catalog thresholds); runtime-probed: none;
-historical: none relied upon.
-
-## Fixed identity
-
-seed 1, ruleset `standard`, opening scenario "standard diversified farm", observability `full`,
-livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`,
-horizon 365 days (730 for year-boundary claims), `realism_v1` for zone/grid frost or humidity seams.
-
-## Enhancement pass
-
-What was re-verified in current source (runtime not re-probed):
-
-- PK1 confirmed: no pumpkin key in `WATER_STRESS_KY` (`yield.ts:195-217`), no Ky crop mapping
-  (`yield.ts:222-246`), legacy fallback at `agronomy.ts:1939-1947`; catalog peak `pumpkin.json:70`.
-- PK2 **invalidated**: `wetHoldingClockAtHarvest` needs a numeric safe-storage moisture
-  (`drying.ts:1275-1283`) and the produce profile is null (`grain-handling.json:247-268`); produce
-  holding is instead priced by `produceHoldingLoss` (`crop-quality.ts:753-801`).
-- PK3 confirmed: cap at `crop-quality.ts:2128`, ceiling at `:2132-2137`, documented at `:2116-2121`.
-- NEW-01: `withPlantingHistoryQuality` has no caller in `src/` (`field-history.ts:669-685`) and
-  harvest history always carries a yield (`crop-completion-harvest.ts:150-170`), so the marker
-  consumers (`carry-over.ts:47-61`, `observe-alerts.ts:1063-1066`) have no producer.
-- NEW-02: contract fallback at harvest (`crop-completion-harvest.ts:734-747`) vs the strict sale
-  gate (`timing-curves.ts:1069-1090`, `market-sale-paths.ts:566-593`).
-
-What could not be re-verified: dispatcher behaviour, the holding-life consumer, specialty contract
-outlets and the 365-day rollover - unchanged from the original pass.
-
-Queries used: grep for `pumpkinFrostInjuryPct`, `pumpkinFrostGradeCeiling`, `WATER_STRESS_KY`,
-`waterStressCropIdFor`, `clearWetClockIfDry`, `wetHoldingHours`, `wetHoldingClockAtHarvest`,
-`withPlantingHistoryQuality`, `unharvested_pumpkin`, `CONTRACT_SALE_STRICT_CROPS`, `contractSaleMode`;
-reads of `crop-quality.ts:720-819,1040-1099,2100-2159`, `yield.ts:180-299`,
-`drying.ts:100-179,1240-1419`, `field-history.ts:1-120,640-799`, `crop-completion-harvest.ts:120-179,650-769`,
-`market-sale-paths.ts:100-229,540-619`, `timing-curves.ts:1041-1111`, `grain-handling.json:185-314`,
-`carry-over.ts`, `observe-alerts.ts:1055-1075`.
-
-Evidence classes: source-verified for all re-checked claims; committed-artifact for catalog values;
-no runtime-probed or historical claims added.
+- No dispatcher success is asserted.
+- Economic figures are catalog inputs, not realized outcomes.
+- Seeds 2/3 and 730-day runs were not executed.

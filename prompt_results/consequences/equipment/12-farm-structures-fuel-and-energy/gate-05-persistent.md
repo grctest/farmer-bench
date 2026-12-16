@@ -1,23 +1,16 @@
 # Gate 5 - Persistent
 
-Condition, storm/flood stamps, spoilage, contamination, outage debt and damaged
-output survive documented boundaries.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | none; rollover |
+| Persisted state | structure condition/storm/flood stamps, fuel grade/contamination, outage days, greenhouse state, energy sites and decommission liability |
+| Year-boundary | absolute-day stamps; decommission liability booked once and discharged once; no reset writer found |
+| Clamps | per-event caps |
+| Observation | notices |
+| Recovery | repair/rebuild |
+| Buyer/disposal gate | condition persists |
+| Ledger/NAV | structure and energy NAV |
+| Exact source symbol | `diversified-enterprises.ts#retireDiversifiedEnterprise` |
+| Evidence class | source-verified |
 
-## Evidence (source-verified)
-
-- Structure `condition`, `resaleValueCents`, `stormDamagePct`,
-  `lastStormDamageEventId`, `infrastructureAssetId` persist.
-- Stored lots persist grade, moisture, `storageLossPct`, pest and heat stamps.
-- Fuel lot grade/contamination stamps and tank condition persist; cleanup does
-  not clear a contamination stamp.
-- Power `gridUp`, `outageDaysRemaining`, `generatorFuelL`, automation load persist.
-- Protected structures persist in `extendedSystems.protectedStructures` and
-  `state.structures`; greenhouse climate fault windows use absolute day
-  ordinals.
-- Year boundary: nothing clears condition, storm stamps, spoilage,
-  contamination, outage debt or protected-structure records in source.
-- No 730-day replay was executed.
-
-## Verdict
-
-Persistent in source; runtime carryover not re-probed.
+**Verdict: PASS.**

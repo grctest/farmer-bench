@@ -1,40 +1,23 @@
-# Verification - government direct credit
+# Verification and limits — government direct credit
 
-Date: 2026-12-13. Workspace: `/workspace/farmer-bench`. Source-only audit.
+## Checked
 
-## What was done
+- `src/farmbench/engine/credit.ts` (`creditDecision`, `creditProductAvailable`, `CREDIT_PRODUCT_CAPS_CENTS`, denial prefixes, `hasPendingCreditDisbursement`), `src/farmbench/engine/calibrated-finance.ts#CALIBRATED_LENDERS`, `src/farmbench/tools/registry/finance-credit.ts` (`request_credit`, `record_credit_denial`, `file_lender_package`), `src/farmbench/engine/finance.ts#settleDueCreditDisbursements`.
+- No repository file outside this output folder was written.
 
-- Read the design map: `lat.md/finance.md#Credit and debt`,
-  `lat.md/enterprise-economics.md`, `lat.md/compliance-trade.md`,
-  `lat.md/finance-night.md`, plus the shared tool docs.
-- Read current source: `src/farmbench/engine/credit.ts` (decision, availability, caps,
-  denial prefixes, pending check, standing and supplier-hold helpers),
-  `src/farmbench/engine/calibrated-finance.ts#CALIBRATED_LENDERS`,
-  `src/farmbench/engine/finance.ts` (`settleDueCreditDisbursements`, `issueTermLoan`),
-  `src/farmbench/engine/finance/lending-night.ts`, and
-  `src/farmbench/tools/registry/finance-credit.ts` (`request_credit`,
-  `record_credit_denial`, `file_lender_package`).
-- Re-checked GOV-01..GOV-05.
+## Not run
 
-## What was not run
+- No `bun test`, check chain, model provider or dispatcher probe (no operator authorization). Runtime **not re-probed**. Persona record: seed `1`, default ruleset, standard opening scenario, 365-day horizon.
 
-- No test suite or check chain; no dispatcher probe, app run or live provider.
-- No fixed-seed 365-day season.
-- No source, test, catalog, configuration or `lat.md/` file was modified.
+## Evidence classes
 
-## Evidence classes used
+| Class | Used |
+|---|---|
+| source-verified | All stage claims and findings |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | Prompt notes GOV-01..GOV-05 (cross-checked) |
 
-- **source-verified**: current `src/` reads.
-- **committed-artifact**: none.
-- **runtime-probed**: none (not re-probed).
-- **historical**: prior GOV ids for cross-checking.
+## Confidence
 
-## Environment
-
-- No Input/output (EIO) errors; all paths read successfully.
-- `rg` is not installed; the built-in search and `grep` were used.
-
-## Limits
-
-- Source reasoning establishes the guaranteed-principal inflation and the per-loan cap; it cannot prove a dispatcher path succeeds.
-- No runtime success is claimed. Economic viability is not established.
+High on the denial/evidence/cap gates; medium on GOV-B intent; low on economics.

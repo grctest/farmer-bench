@@ -1,48 +1,17 @@
 # Stage 4 - Bounded recovery
 
-Is the indemnity capped by the priced event magnitude rather than a caller loss figure?
+- Status: **works**.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `non-crop-insurance.ts#resolveNonCropLoss` (697), `#deriveNonCropLossCents`, `src/farmbench/engine/events-breadth.ts#eventMagnitude`, `src/farmbench/engine/events-breadth.ts#eventLossCents`.
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, claim an active event on
-  the insured machine with `lossCents: 999999999`, and claim with an incident id from a
-  different asset.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (source-only).
+## What works
 
-## Source symbols inspected
+The loss is resolved from state: an incident or event record (priced through `eventMagnitude`/`eventLossCents`) or the insured asset's own value. A caller `lossCents` hint is validated (positive safe integer, at most sum insured) and then only used as `min(hint, evidence.lossCents)` - it can lower, never raise, the recovery, and is echoed as clamped. Payout is further bounded by carried sum insured, the coinsurance share and the deductible. No caller figure can inflate the indemnity.
 
-- `src/farmbench/engine/non-crop-insurance.ts#deriveNonCropLossCents` :632-700,
-  `#resolveNonCropLoss` :703-732.
-- `src/farmbench/engine/events-breadth.ts#eventMagnitude` :56-74,
-  `#eventLossCents` :128-149, `#EVENT_MAGNITUDE_CEILING` :77.
-- `src/farmbench/tools/registry/insurance.ts#nonCropObservedLoss` :134-173.
-- `src/farmbench/engine/emergency-response.ts#IncidentState` :306-322,
-  `#INCIDENT_PLAYBOOKS` :40+.
+## What is broken
 
-## Verdict: works with an asset-binding gap
+No defect: recovery is bounded by the priced event, not a caller loss.
 
-Works:
+## Fix
 
-- A caller `lossCents` is only a hint: `resolveNonCropLoss` takes
-  `min(hint, evidence.lossCents)` and reports `clamped`. The evidence is derived from
-  state (`eventLossCents` for an event, the incident playbook for an incident) and capped
-  by the insured asset value and the sum insured.
-- Event magnitude is table-driven and ceilinged (`EVENT_MAGNITUDE_CEILING` 1.5;
-  `eventLossCents` applies `min(1, magnitude)`), so a caller severity cannot inflate the
-  recovery above the priced band.
-- The event branch requires the event to be active, in the current year and targeted at
-  the insured asset (`candidate.targetMachineId === policy.policyId`).
-- An `asset`-source loss (the whole asset value with no damage record) is refused at both
-  call sites because `nonCropObservedLoss` returns null for it (`NO_LOSS_RECORD`).
-
-Gap (F68-01):
-
-- The incident branch looks up the incident by id only. `IncidentState` carries no asset
-  or machine id (`emergency-response.ts:306-322`), so an incident of any kind (e.g. a
-  field flood) can back a claim on an unrelated structure or machine policy. Recovery is
-  still bounded, but the evidence is not "on the insured asset" as the tool description
-  promises.
-
-Fix: stamp the affected premises/asset id on the incident at creation and require it to
-match the policy's asset; otherwise refuse.
-
-Findings: F68-01.
+None.

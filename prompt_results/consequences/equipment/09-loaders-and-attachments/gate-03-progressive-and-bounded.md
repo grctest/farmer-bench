@@ -1,23 +1,16 @@
 # Gate 3 - Progressive and bounded
 
-Wear, fuel, breakdown, defect condition, compaction and debt worsen under
-explicit clamps and integer settlement.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | repeated construct passes, overload attempts, neglect fuel/service |
+| Engine | `application-constraints.ts#loaderOverloadWearUpliftPct` (cap 1), `#loaderTipHazardPct` (cap on overload 2), `machinery.ts#applyMachineWear` (cap 5/pass), `#breakdownHazard` (caps), `infrastructure-assets.ts#MAX_STORM_STRUCTURE_DAMAGE_PCT`, `#MAX_FLOOD_EXPOSURE_DAMAGE_PCT`. |
+| Clamps | explicit per helper |
+| Persistence | condition, stamps, defect flags |
+| Observation | storm/defect notices |
+| Recovery | repair/rework |
+| Buyer/disposal gate | condition-priced resale |
+| Ledger/NAV | repair once |
+| Exact source symbol | `application-constraints.ts#loaderTipHazardPct` |
+| Evidence class | source-verified |
 
-## Bounded curves (source-verified)
-
-- `applyMachineWear`: wear points capped at 5, condition floored at 0
-  (`machinery.ts:301-330`); overload uplift is part of that formula but no
-  caller supplies load (F1).
-- `breakdownHazard` caps at 0.25 standalone; the combined hazard with neglect
-  and cold is capped at 0.6 (`machinery.ts` docs).
-- `advanceInfrastructureNight`: failure risk `min(0.9, (100-condition)/100*0.2
-  + overdueDays*0.002)`; condition loss bounded at 15 per failure.
-- Storm damage: clamped to `MAX_STORM_STRUCTURE_DAMAGE_PCT` by severity.
-- Fuel draw: `machineFuelBurnL` with reserve floor `FUEL_TANK_RESERVE_L`; a dry
-  tank pauses work (`machine-capability.ts` `FUEL_EMPTY`).
-- Upkeep debt: time-weighted, capped per year (`finance-upkeep.ts`).
-
-## Verdict
-
-Progressive and bounded for wear, breakdown, asset failure, storm, fuel and
-debt. Overload progression is not wired.
+**Verdict: PASS.**

@@ -1,21 +1,21 @@
 # Stage 2 - Establishment
 
-Ordering forage seed and planting an eligible forage crop. Evidence **source-verified**; runtime not re-probed.
+Verdict: **Fully functional**.
 
-## Evidence matrix
+Goal: order seed and plant an eligible forage crop with catalog access, seed units, work-order activation and stand establishment - using the actual `FORAGE_CROPS` set.
 
-| Gate | Detail | Source symbol | Evidence | Verdict |
-| --- | --- | --- | --- | --- |
-| Exposed | `order_input` and `plant_field` registered once | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`; `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | source-verified | Pass |
-| Catalog access | Inputs are catalog-priced with `dueDay`/`etaTick`; planting before delivery returns `NEEDS_INPUT_DELIVERY` | `inputsToolEntries` (per `lat.md/tool-catalog.md`) | source-verified | Pass |
-| Eligible forage set | `FORAGE_CROPS` publishes only `alfalfa` and `cover_mix`; `isForageCropId` rejects anything else with `UNKNOWN_PRODUCT` at the forage boundary | `src/farmbench/engine/forage.ts#FORAGE_CROPS`, `#isForageCropId` | source-verified | Pass (narrow by design) |
-| Seed units | Planting uses the catalog crop/seed rate path; zone and legacy planting are both routed by `createPlantingWorkOrder` | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, `#createZonedPlantingWorkOrder` | source-verified | Pass |
-| Field work activation | A planting order is a proposal until resources bind, or is activated immediately with `requireRunnable`; the result carries `workOrderId`, status and an `activate_work_order` hint when left pending | `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder` | source-verified | Pass |
-| Stand establishment | Production/stand data is written by the crop completion path on the tick, not by the tool call | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | Pass |
-| Source matching | A forage profile must match a real stand: `alfalfa` requires an alfalfa stand, cover ids require one of the cover stands, and a failed stand is refused | `forage.ts#forageSourceMatches` | source-verified | Pass |
-| Rejections | Unknown crop, missing input delivery and insufficient cash are specific codes with unchanged state | `inputsToolEntries`; `createPlantingWorkOrder` | source-verified | Pass |
+## Trace
 
-## Notes
+| Element | Evidence | Class |
+|---|---|---|
+| Eligible crops | `FORAGE_CROPS` (`src/farmbench/engine/forage.ts:73`), `isForageCropId` (`:102`), `ForageCropId` closed union | source-verified |
+| Seed | `order_input` (`inputs.ts:158`) with delivery ETA | source-verified |
+| Planting | `plant_field` -> planting work order (`createPlantingWorkOrder`), alfalfa/forage profiles in the crop catalog; stand established on D/E completion | source-verified |
+| Field binding | forage fields capped at `MAX_FORAGE_FIELDS` 24 (`forage.ts:191`); a forage plan is required for bale work | source-visible |
+| Recovery | `SEED_INVENTORY_SHORTAGE` alert with `order_input`; `NEEDS_INPUT_DELIVERY` refusal | source-verified |
 
-- The persona's "eligible forage crop" is effectively alfalfa for a hay enterprise; `cover_mix` is a cover stand that can also be baled (source-verified `FORAGE_CROPS`).
-- No forage-specific planting tool exists; establishment reuses the general planting work order, which is the correct single authority (source-verified).
+## Gate Results
+
+All applicable gates pass: the closed crop set is the authority and a caller cannot plant an unsupported forage id as forage.
+
+No findings at this stage.

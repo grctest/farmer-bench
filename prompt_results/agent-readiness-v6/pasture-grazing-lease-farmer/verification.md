@@ -1,10 +1,21 @@
-# Verification - method and limits
+# Verification
 
-- Read every non-test Markdown file directly under `lat.md/` (58 files) plus root `README.md` and `CHANGELOG.md`; did not read `lat.md/tests/**`, `lat.md/.cache/**`, `plans/` or `deferred/`.
-- Traced `lease_pasture`, `assign_pasture`, `manage_pasture`, `establish_paddock`, `move_herd`, `rotate_pasture`, `check_rotation`, `graze_paddock`, `fence_check`, `heat_paddock_water` and `get_lease_status` from their registry entries through handlers.
-- Followed engine functions `grazingLeaseCents`, `createLeaseAgreement`, `grazing.ts#checkRotation`, `grazePaddock`, `restPaddockGrowth`, `advancePaddocksNight`, `recoverForageCeilingKgHa`, `PARASITE_DECAY_PER_REST_DAY`, `manureHandlingEconomics` (owner grazing.ts), `housing-grazing.ts#AU_PER_HEAD_BY_SPECIES`, `stockingDensityAuHa`, `overstockingConditionPenalty`, `overstockingMortalityUplift`, `pastureGrowthKgHa`, `grazingDaysAvailable`, `livestock-tick-helpers.ts#pastureIntake`, `livestock-tick.ts#advanceHerdForTick`, `livestock-reserves.ts#reserveCoverageDays`/`allocateSequentialShares`/`conditionDrift`, `housing.ts#validatePaddockState`/`establishPaddockResult`, `field-work.ts#fieldWorkToolEntries`, `obligations-night.ts#leaseRentNight`, `postLedgerEntry`, `scoreFarmRun`, `buildObservation` and `assertStateInvariants`.
-- Re-derived PG-5 by reading the two rest writers (7 days on move, 1 day at Night); re-checked prior F1/F2/F3 at current owners.
-- No `bun test`, no full check chain, no `lat check`, no app run, no dispatcher probe, no live provider. Runtime behaviour is **not re-probed**.
-- No fixed seed was set because no run was executed; ruleset `realism_v1`, canonical `standard` opening and 365-day horizon are recorded for a future probe.
-- No EIO or mount error was encountered.
-- Evidence classes: source-verified only; prior audit ids are historical leads re-checked in source.
+## Evidence basis
+- Ruleset `realism_v1`; 365-day horizon; documented `--seed 1`; default opening; detail `individual` by default.
+- Runtime probing: **none**.
+
+## What was checked
+- `src/farmbench/engine/grazing.ts`: `PADDOCK_REST_DAYS_REQUIRED` (68), `RESIDUAL_MIN_CM` (70), `PARASITE_DECAY_PER_REST_DAY` (101), `grazePaddock` (256), `restPaddockGrowth` (335), `advancePaddocksNight` (388), `checkRotation` (512), `manureHandlingEconomics` (817).
+- `src/farmbench/engine/housing-grazing.ts`: `AU_PER_HEAD_BY_SPECIES` (37), `pastureGrowthKgHa` (54), `grazingDaysAvailable` (74), `stockingDensityAuHa` (138), `overstockingConditionPenalty` (153), `overstockingMortalityUplift` (170).
+- `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` (140-176) read in full.
+- `src/farmbench/engine/housing.ts#establishPaddock` cap (549-552).
+- Tool registrations: `housing.ts` (fence_check 1117, rotate_pasture 1129, check_rotation 1142, establish_paddock 1155, graze_paddock 1295, heat_paddock_water 1308, assign_pasture 1320), `field-work.ts#manage_pasture` (1507).
+- Searches: `remove_paddock`/`retire_paddock` (none), `rest_paddock` (none).
+
+## Evidence classes
+- source-verified: all claims.
+- historical: F1-F3 ids from the prompt.
+- runtime-probed: none.
+
+## Limits
+No tests, check chain, live provider or dispatcher probe. Economic viability not concluded. Frontend docs out of scope.

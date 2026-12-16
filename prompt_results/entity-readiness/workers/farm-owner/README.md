@@ -1,29 +1,26 @@
-# Farm owner (`W-owner`, role `owner`) readiness audit
+# Farm-owner entity audit (`W-owner`, role string `owner`)
 
-Entity: the owner as an operational worker and supervisor - identity, unpriced labour, daily hours, fatigue, delegation authority and interactions with hired hands. Owner household, injury/illness, retirement, succession and death are out of scope.
+Seed `farmbench-audit-owner-01` · ruleset `standard` · opening scenario: default home-place farm with no hired hands · horizon 365 days (four-phase clock).
+No runtime probe was run (operator authorization absent); every claim below is source-verified or explicitly marked otherwise.
 
-**Overall verdict: Partially functional** (technical support), economic result **not demonstrated**.
+## Verdict
 
-- Technical support: **Partially functional.** The owner is the stable root of `orgChart`, its labour is unpriced at exactly 0 everywhere, the 12-hour band and 1.5x overtime band come from the labour catalog, fatigue feeds scheduler capacity and slip, the span is enforced, and payroll never pays it. But the owner is **not** a `WorkerState`: `labour.workers` is `undefined` on owner-only farms and the org invariant rejects any employed `W-owner` record, so `workerAvailable`, the per-operator daily-hours seam, injury/illness/time-off and `workerSkillFactor` never govern the owner. The audit contract's "owner present in WorkerState with the owner band" reality is absent, though an equivalent wellbeing-based mechanism covers hours and fatigue.
-- Economic result: **Not demonstrated.** Owner hours cost 0 by construction, so accounting profit is overstated by the owner's opportunity cost; off-farm wages are the only priced owner time (`record_ancillary_income` with a dominance guard). No fixed-seed owner-only vs hired-crew run was performed.
+- Technical support: **Partially functional**.
+- Economic result: owner labour is intentionally unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`), so an owner-only farm carries no wage expense; entity profitability is not inferred from one seed.
 
-Fixed evidence setup: seed **42**, current ruleset, default opening scenario (`buildOpeningState`, `src/farmbench/engine/scenario.ts`, labour `undefined`), horizon **365 days**. Runtime behaviour is **not re-probed**; every claim is source-verified unless labelled otherwise.
+## Documents
 
-Stage documents:
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass with caveat |
+| 3 Executed | [03-executed.md](03-executed.md) | Partial |
+| 4 Effective | [04-effective.md](04-effective.md) | Partial |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Partial |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable (no runtime) |
 
-- [stage-01-identity-role.md](stage-01-identity-role.md)
-- [stage-02-assignment-working-conditions.md](stage-02-assignment-working-conditions.md)
-- [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md)
-- [stage-04-scheduling-capacity-fatigue.md](stage-04-scheduling-capacity-fatigue.md)
-- [stage-05-supervision-span.md](stage-05-supervision-span.md)
-- [stage-06-payroll-unpriced-labor.md](stage-06-payroll-unpriced-labor.md)
-- [stage-07-safety-illness.md](stage-07-safety-illness.md)
-- [stage-08-performance-autonomy.md](stage-08-performance-autonomy.md)
-- [stage-09-duties-system-interactions.md](stage-09-duties-system-interactions.md)
-- [stage-10-capacity-gate-rejection.md](stage-10-capacity-gate-rejection.md)
-- [stage-11-observation-recovery.md](stage-11-observation-recovery.md)
-- [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md)
+## Findings
 
-Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
-
-Finding counts: **0 Critical · 0 High · 2 Medium · 5 Low** (OWN-01..OWN-07).
+See [findings-and-fixes.md](findings-and-fixes.md) (OWN-A1 High, OWN-A2 Medium, OWN-A3 Medium, OWN-A4 Medium, OWN-A5 Low).
+Method and evidence inventory: [verification.md](verification.md).

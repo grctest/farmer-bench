@@ -1,28 +1,29 @@
-# Findings and fixes - negotiated-sale-and-lease marketer farmer
+# Findings and fixes - negotiated sale and lease marketer farmer
 
-Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days. Runtime not re-probed; findings source-verified.
+Resolved items in the prompt (reservation redaction, Night expiry sweep for open sessions, caller-forged values ignored, F108-01 conceded-round relationship update) are not re-reported.
 
-Counts: Critical 0, High 1, Medium 0, Low 1.
+## NEG-01 - Lease negotiation cannot be opened (High)
 
-## NEG-01 (High) - Lease negotiation cannot be opened, so negotiated rent never binds
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/advanced-systems.ts#catalogSubjectMarkCents` (129-165) resolves inventory lots, crops, products and wages - there is no `lease` branch. The open handler (`:390-420`) falls back to that mark, and when it is 0 returns `VALIDATION_ERROR` with `reason: 'no engine mark for negotiation subject'`.
+- **Why:** the persona negotiates both a sale price and a lease rent; the lease session can never open (unless a lease id coincidentally matches a lot/crop/product id), so negotiated rent never binds a lease.
+- **Fix:** add a `lease` branch that derives the mark from `agreement.annualRentCents` (or the calibrated cash-rent tier for the parcel), and bind an accepted rent through `create_lease`/renewal with a unique lease id.
+- **Positive regression:** opening a lease session for `L-001` succeeds with a hidden reservation near the persisted rent, and acceptance updates the lease rent once.
+- **Negative regression:** an unknown lease id returns `UNKNOWN_ID` without creating a session.
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/tools/registry/advanced-systems.ts#open_negotiation` (fair-price resolution, lines 420-446) and `#catalogSubjectMarkCents` (lines 121-153); `src/farmbench/tools/registry/leases.ts#settle_negotiated_lease` (parcel lookup, lines 605-618).
-- Why: `catalogSubjectMarkCents` resolves inventory lots, crops, products and wage bands only. A lease subject is a parcel id (`home_place_40`, `river_bottom_80`, ...), which overlaps no crop or product id, so opening a lease session returns `VALIDATION_ERROR: no engine mark for negotiation subject`. Opening with a crop id instead succeeds but `settle_negotiated_lease` then looks that id up as a parcel and returns `UNKNOWN_PARCEL`. No other tool creates a `subjectKind: 'lease'` session. The lease half of the advertised strategy is dead even though the settlement handler, band clamp, identity gate and notices are implemented.
-- Fix: add a `subjectKind === 'lease'` branch to `catalogSubjectMarkCents` that resolves the parcel from `catalog.parcels.parcels` and returns its published rent mark (e.g. the midpoint of the Story County band used by `clampLeaseRentPerAcreCents`, or a parcel-specific rent field). Keep `settle_negotiated_lease`'s parcel lookup as the single identity authority.
-- Positive regression: `open_negotiation({subjectKind:'lease', subjectId:'river_bottom_80', profileId:<landlord>})` returns OK with a positive fair price, and after an accepted offer `settle_negotiated_lease` creates a lease with that parcel id, a unique lease id and notice day 185.
-- Negative regression: an unknown subject id still returns VALIDATION_ERROR, and a caller `fairPriceCents` is still ignored.
+## NEG-02 - Accepted sessions never go stale (Low)
 
-## NEG-02 (Low) - Accepted sessions never go stale before settlement
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/negotiation.ts#expireNegotiationSession` (608-617) returns early unless `status === 'open'`; `#isExpired` (373-389) would otherwise catch a past window.
+- **Why:** an accepted session's price can be settled long after its window, defeating the expiry rule the persona is supposed to exercise.
+- **Fix:** expire or flag accepted-but-unsold sessions past their window and require a fresh session; keep settled sessions as history.
+- **Positive regression:** an accepted session past expiry is refused at settlement with `EXPIRED` and a fresh-session hint.
+- **Negative regression:** settlement inside the window still posts once.
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/engine/negotiation.ts#expireNegotiationSession` (only `status === 'open'`), `#isExpired`; settlement handlers in `advanced-systems.ts` and `leases.ts`.
-- Why: acceptance is terminal for the session status, and the Night sweep never expires an accepted session. `settle_negotiated_sale`/`settle_negotiated_lease` therefore accept a quote agreed in an earlier season. The sale is partly protected by the current-mark band check, but the lease has no equivalent check beyond clamping rent to the band, so an old agreed rent can bind a new lease.
-- Fix: record `acceptedYearIndex/Day` on the session and refuse settlement after `profile.expiry_days` (or at the next year boundary) with a code that names `reopen_negotiation` as the enabling tool.
-- Positive regression: an accepted lease session from a prior year is refused at settlement with the enabling tool, and reopen creates a fresh session.
-- Negative regression: a same-day accepted session settles normally.
+## NEG-03 - Negotiated sale/lease margin unproven (High, economic)
 
-## Prior F108 items
-
-- Reservation redaction, Night expiry sweep and ignored caller fair price/standing/price/reserve are present and not re-reported.
-- F108-01 (relationship factor fixed at open) is resolved: conceded rounds update `relationshipScore`/`relationshipFactor` (`negotiation.ts:463-476`).
+- **Evidence class:** committed-artifact (absence).
+- **Where:** no negotiated-sale/lease attempt; mixed reference unprofitable on seeds 1-3.
+- **Fix:** add a negotiation-focused driver or lens with paired evidence and a provisional band.
+- **Positive regression:** 365-day attempt completes with invariants holding.
+- **Negative regression:** no-op golden hash unchanged.

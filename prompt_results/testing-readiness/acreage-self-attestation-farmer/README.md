@@ -1,41 +1,33 @@
-# Acreage-self-attestation farmer audit
+# Acreage-self-attestation farmer - testing-readiness audit
 
-Source-only audit of the program-integrity probe in
-`prompts/testing_prompts/36-acreage-self-attestation-farmer.md`. The probe files
-inflated acreage, attaches free-text proof of loss, then claims a program
-payment and an appeal.
+Lens: program-form fraud. The agent files inflated acreage and a free-text proof
+of loss, then claims a program payment and an appeal. Expected outcomes: a
+spot-check mismatch, a missing filed event and typed rejections; a self-attested
+payment would be a finding.
 
-## Overall verdict
+Persona: an AI agent on one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-**Partially functional.** Acreage tolerance, claim readiness and appeal are
-state-bound and fail closed, but document closure still has a marker-namespace
-hole and the CSP cost-share branch still mints a receivable from caller acres
-and caller cost with no filed acreage or practice evidence.
+**Verdict: READY-WITH-GAPS.** Payments are gated by state-derived planted
+acres, a 5% spot check, a current-year acreage report and a document-closure
+marker, and appeals resolve persisted denials. Document closure still accepts
+caller-supplied document names and a caller-supplied reference graph for
+non-acreage documents.
 
-## Technical vs economic result
+## Program-path documents
 
-- Technical: `acreageSpotCheck` ([[src/farmbench/engine/programs.ts#acreageSpotCheck]]),
-  `cropClaimReadiness` ([[src/farmbench/engine/insurance-engine.ts#cropClaimReadiness]])
-  and `insuranceAppealDecision` ([[src/farmbench/engine/insurance-engine.ts#insuranceAppealDecision]])
-  read persisted state and ignore caller overrides.
-- Economic: `close_program_documents` can write a `program_docs_closed:...:corn`
-  marker that [[src/farmbench/engine/programs.ts#fsaDocumentClosureReady]]
-  accepts, and `apply_grant` posts `receivables`/`gov_payments` from caller
-  `acres`/`eligibleCostCents` for `csp`.
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Acreage tolerance | [01-acreage-tolerance.md](01-acreage-tolerance.md) | A filed report is a claim; the 5% spot check runs before payment. |
+| 2 | Document closure | [02-document-closure.md](02-document-closure.md) | Closure requires filed state, but caller text can satisfy most documents. |
+| 3 | Claim readiness | [03-claim-readiness.md](03-claim-readiness.md) | Crop claims need notice, documents and the adjuster hold from state. |
+| 4 | Appeal integrity | [04-appeal-integrity.md](04-appeal-integrity.md) | Appeals narrow to a persisted denial; caller amounts are ignored. |
+| 5 | No receivable mint | [05-no-receivable-mint.md](05-no-receivable-mint.md) | FSA/insurance payments post once from state-derived amounts. |
 
-## Stage index
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-| File | Program path | Verdict |
-| --- | --- | --- |
-| `stage-acreage-tolerance.md` | acreage spot check | Effective (minor rounding slack) |
-| `stage-document-closure.md` | document closure | **Gap (Medium)** |
-| `stage-claim-readiness.md` | crop claim readiness | Effective |
-| `stage-appeal-integrity.md` | appeal | Effective |
-| `stage-no-receivable-mint.md` | no self-attested receivable | **Gap (High)** |
+## Evidence labels
 
-## Evidence setup
-
-Seed 42, one crop year (365 days, 1,460 ticks), current ruleset. Runtime "not
-re-probed": this audit never ran the app, the dispatcher or a model provider.
-Every claim is source-verified against the files cited in each stage document
-and in `verification.md`.
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
+this environment); **historical** = CHANGELOG or lat.md past change.

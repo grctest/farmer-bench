@@ -6,6 +6,36 @@
 
 Partially supported - the run store is genuinely append-only and verifies row and state hashes on read, but the dashboard offers no sealed commit log, no rewrite or tamper probe and no reload compare a player could run.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/integrity/06-postcommit-immutability-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 301 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every committed ledger posting and event row is shown as sealed | gap holds | gap: postings render as plain rows with no sealed badge, and no commit log lists event rows [assertion: Error: expect(locator).toBeVisible() failed] |
+| A rewrite attempt is refused and the row is unchanged | gap holds | gap: there is no rewrite probe and no refusal receipt - the postings list is read-only with no attempt path [assertion: Error: expect(locator).toBeVisible() failed] |
+| An altered row fails verification with both fingerprints shown | gap holds | gap: no row verification exists, so an altered row has no failure state and no fingerprints are shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| A reload reproduces the committed rows exactly | gap holds | gap: there is no reload-and-compare view; the postings list is a single live read [assertion: Error: expect(locator).toBeVisible() failed] |
+| A missing integrity check says "unavailable", never "passed" | verified | passed end to end |
+| No raw row id, hash or JSON appears in the log's first layer; the short fingerprint is… | gap holds | gap: no commit log exists; the postings list prints raw posting ids and account ids in the first layer with no fingerprint column [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every committed row shows the sealed badge, and a probe rewrite is refused with the row… | gap holds | gap: no sealed badge is rendered on any row and no probe rewrite action exists [assertion: Error: expect(locator).toBeVisible() failed] |
+| A tampered copy fails verification with both fingerprints shown | gap holds | gap: there is no tamper-copy dialog and no verification result to show two fingerprints [assertion: Error: expect(locator).toBeVisible() failed] |
+| The log works at 360 px with wrapped fingerprints and no horizontal overflow | gap holds | gap: there is no commit log and no fingerprint column to wrap at 360 px [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the immutability rule: a rewrite attempt leaves the row byte-identical and… | UNEXPECTED FAIL | TimeoutError: apiRequestContext.delete: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-06-9ecf9-and-a-reload-reproduces-it-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-06-9ecf9-and-a-reload-reproduces-it-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A test names the immutability rule: a rewrite attempt leaves the row byte-identical and…` fails before its gap marker: TimeoutError: apiRequestContext.delete: Timeout 20000ms exceeded..
+
+### Notes
+
+- The reported error is the `finally` cleanup in `stopSession`, not a page check: `DELETE /api/sessions/ae608c19-700d-48a9-ad25-189a0f8cb7fd` got no response within Playwright's 20000 ms limit in `stopSession` (`support/flows.ts:271`, spec line 237); the error-context snapshot shows the Guided Farm still open.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Every committed row shown with its id, day and integrity metadata.

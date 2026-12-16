@@ -1,24 +1,25 @@
 # Stage 4 - Harvest
 
-Harvesting root crops into graded lots with blight/cure/sugar-beet quality, damage, tare and root units attached to the exact lot. Evidence **source-verified**; runtime not re-probed.
+Verdict: **Fully functional**.
 
-## Evidence matrix
+Goal: harvest attaches blight/cure/sugar-beet quality, damage/rock ingestion, tare shrink, root units, grade and `storageQuality` to the exact harvested lot.
 
-| Gate | Detail | Source symbol | Evidence | Verdict |
-| --- | --- | --- | --- | --- |
-| Exposed | `harvest_field` registered once in the field-work group | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` | source-verified | Pass |
-| Reachable | Harvest order binds qualified machine/operator resources or returns an activation hint | `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder` | source-verified | Pass |
-| Executed | Harvest completion routes through `applyCropWorkOrderCompletion` into lot creation | `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified | Pass |
-| Lot creation | `harvestToInventory` builds the inventory lot (product, unit, quantity, value, grade, quality) from the harvest input | `src/farmbench/engine/harvest.ts#harvestToInventory` | source-verified | Pass |
-| Potato quality | Blight quality from pressure, cure outcome from temperature/humidity/duration, and the harvest quality overlay are applied at harvest | `crop-quality.ts#potatoBlightQuality`, `#potatoCureOutcome`, `#harvestQualityOverlay`; `src/farmbench/engine/crop-completion-harvest.ts:668` | source-verified | Pass |
-| Sugar-beet quality | Sucrose/tare-derived grade and value factor; measured bands, no caller labels | `crop-quality.ts#sugarBeetQuality`, `#sugarBeetGradeForMeasuredQuality`, `#sugarBeetValueFactorForMeasuredQuality` | source-verified | Pass |
-| Grade | Harvest grade resolves worst-of across quality sources through `harvestGradeForCrop` | `crop-quality.ts#harvestGradeForCrop`; `crop-completion-harvest.ts:1344` | source-verified | Pass |
-| Storage record | Harvest stamps `storageQuality` (crop id, handling class, stored date, storability, curing days) onto the lot at `crop-completion-harvest.ts:1488` | `src/farmbench/engine/state/storage-state.ts` (storage quality shape) | source-verified | Pass |
-| Root units | Lot unit stays a root weight unit (`cwt`, `t`, `short_ton`); conversions use 60 lb/bu equivalent only for overflow display | `src/farmbench/engine/storage-logistics.ts#rootQuantityCwt`; `#rootCwtToBuEquivalent` | source-verified | Pass |
-| Damage/rock | Stone damage and rock ingestion post repair costs stamped to the field; machine condition is reduced through the canonical condition seam | `crop-completion-harvest.ts:265-360` | source-verified | Pass |
-| Settled | Harvest summary invariants keep the year recap unique, ordered and money-reconciled | `src/farmbench/engine/harvest-summary.ts#assertHarvestSummaryState` | source-verified | Pass |
+## Trace
 
-## Notes
+| Element | Evidence | Class |
+|---|---|---|
+| Harvest | `harvest_field` -> harvest work order; `applyHarvestCompletion` (`src/farmbench/engine/crop-completion-harvest.ts`) mints the lot through `harvestToInventory` (`src/farmbench/engine/harvest.ts`) | source-verified |
+| Potato quality | `potatoBlightQuality` and `potatoCureOutcome` (`crop-quality.ts`) - storability 0.45-0.95 and 5/8/14/21 curing days from soil temperature | source-verified |
+| Sugar beet | `sugarBeetQuality` with `SUGAR_BEET_QUALITY_BANDS`, value factor 0.75-1.2 | source-verified |
+| Damage/rock | `rockIngestionOutcome` (`harvest.ts`) posts damage and downtime; `harvestQualityOverlay` adds bounded bruise | source-verified |
+| Tare shrink | sugar-beet tare band reduces payable; root clamp loss multiplier per condition | source-verified |
+| Root units | cwt / short ton lots; `rootQuantityCwt` conversion | source-verified |
+| Grade | `harvestGradeForCrop` / `harvestGrade` | source-verified |
+| storageQuality | stamped on the lot at intake (storedYearIndex/storedDay added on store) | source-verified |
+| Label gate | `harvestAllowed` refuses PHI/REI breach | source-verified |
 
-- Quality is attached to the lot the harvest actually created, not to a separate advisory object (source-verified).
-- Root lots carry weight units throughout harvest; no bushel conversion is written to the lot (source-verified).
+## Gate Results
+
+All applicable gates pass: quality is attached to the lot that settlement later reads, not to a parallel record.
+
+No findings at this stage.

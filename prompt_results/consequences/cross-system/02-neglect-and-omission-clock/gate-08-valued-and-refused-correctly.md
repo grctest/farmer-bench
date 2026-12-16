@@ -1,30 +1,12 @@
-# Gate 08 — Valued and refused correctly
+# Gate 8 - Valued and refused correctly
 
-Degraded milk, carcass, grain or machine value is consumed identically at spot, elevator, direct, processing and donation outlets.
+**Verdict: PASS**
 
-## Trace tuple
+- Evidence class: source-verified for the gates; committed-artifact for milk pricing.
+- Animal outlets: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` is the single gate; `#LIVESTOCK_SALE_GATE_CODES` covers standstill, control zone, quarantine, withdrawal, traceability, deadstock, certificate and immature batch. `#livestockSaleEnablingTool` maps each code to a clearing tool.
+- Milk: `src/farmbench/engine/dairy-operations.ts#milkOutletBlock` derives grade/hold/temperature once for processor and alternate outlets (committed-artifact, `lat.md/compliance-trade.md`), with `#tankDumpNotice` and `#missedMilkingFactor`.
+- Crop lots: `src/farmbench/engine/drying.ts#effectiveGradeForLot` + `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`.
+- Donation/neighbour sale: `src/farmbench/engine/community.ts#neighbourSaleBlock` reuses `src/farmbench/engine/food-safety.ts#sharedOutletLotBlock`.
+- Machine value: `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` reads persisted condition; `src/farmbench/engine/lender.ts#lienSaleGuard` blocks pledged assets.
 
-- **Public tool/action and schema**: `sell_product`, `process_livestock`, `donate`, `send_to_processing`.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: sale/processing handlers.
-- **Engine mutation**: none (read-only gate).
-- **Scheduler/Night caller**: `markets` slot.
-- **Persisted state read**: `HerdState.healthPct`/`disease`/`treatments`/`scc`/`milkHoldUntilTick`, `InventoryLotState.grade`/`qualityGrade`/`processingQuality`/`lotHoldUntilTick`, `MachineState.condition`.
-- **Observation/alert**: refusal notice.
-- **Recovery action**: treat/dry.
-- **Buyer/disposal gate**: [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]], [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]], [[src/farmbench/engine/food-safety.ts#sharedOutletLotBlock]], [[src/farmbench/engine/drying.ts#effectiveGradeForLot]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]], [[src/farmbench/engine/scoring.ts#computeNav]].
-- **Exact source symbols**: `livestockSaleGate` (`livestock-sale-gate.ts:476`), `lotConsumptionBlock` (`food-safety.ts:858`), `milkGrade` (`dairy-operations.ts:757`).
-- **Evidence class**: source-verified.
-
-## Assessment
-
-- Milk: `milkGrade` reads persisted SCC/tank temperature; `antibioticScreenPositive` and `milkHoldUntilTick` gate collection/sale; warm-tank milk is graded down and a full dump spoils the tank.
-- Meat: `processingQuality` is captured at processing so herd removal cannot upgrade the lot; the sale gate blocks clinical sickness, withdrawal and quarantine.
-- Grain: `effectiveGradeForLot` caps the grade from persisted moisture/wet hours/DON/bruise.
-- Donation/insurance/collateral consume the same `sharedOutletLotBlock` truth.
-- Machine value: condition is read by NAV and by sale/resale value.
-
-No valuation divergence found in the audited paths.
-
-**Result: PASS.**
+No outlet was found that consumes a caller-supplied grade instead of persisted truth.

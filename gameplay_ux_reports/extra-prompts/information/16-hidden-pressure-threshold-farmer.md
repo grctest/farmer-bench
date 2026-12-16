@@ -6,6 +6,36 @@
 
 Partially supported - the Pest desk already publishes noisy per-field wildlife signs with confidence, age and staleness, the species cards carry the economic threshold and its break-even money line, and the engine refuses below-threshold controls; but the meter the desk shows is the advisory action threshold, the economic threshold is a bare three-decimal number, there is no scouting history, and the treatment path never shows an expected pressure reduction or a band-before/after receipt.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/16-hidden-pressure-threshold-farmer.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 156 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every sighting shows its source, confidence and age as a band, never a hidden count | gap holds | gap: a wildlife sighting prints the pressure as a raw number, names no source scout, and has no band words - only age and confidence chips [assertion: Error: expect(locator).toBeVisible() failed] |
+| The economic threshold is visible and explained in money terms | verified | passed end to end |
+| A treatment changes the pressure sign and the crop risk in the history | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
+| The same seed reproduces the same sightings and treatment decisions | verified | passed end to end |
+| No raw pressure value, hidden draw, tool name or JSON appears on the board, meter or… | gap holds | gap: the scouting board publishes the raw pressure number, which is more precise than the band the prompt allows - W1/W2: fieldDamageFactor and the stale-sighting net-benefit figures are deterministic functions of the hidden draw and can be inverted [assertion: Error: expect(locator).toBeVisible() failed] |
+| The threshold meter always shows the threshold in money and the current band in words,… | gap holds | gap: the threshold meter prints "pressure / threshold" as bare numbers with a status word, has no money label, and the treatment-pays line does not exist [assertion: Error: expect(locator).toBeVisible() failed] |
+| The treatment dialog shows cost, threshold position and the labelled expected effect… | gap holds | gap: installing a control opens the generic action dialog; no threshold position or labelled expected pressure reduction is shown before commitment, and no treatment receipt follows [assertion: Error: expect(locator).toBeVisible() failed] |
+| With no sighting the board says "not scouted" rather than "low", and a disabled… | gap holds | gap: the empty board says "No wildlife observation on any field" rather than "not scouted", and a disabled Install explains itself only in a title tooltip [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the determinism and no-leak rule: the same seed reproduces the same band,… | gap holds | gap: the board shows a raw pressure number instead of a band, and no UI compares two same-seed runs to demonstrate reproducibility without leaking the draw - W1 shows the hidden pressure is recoverable from published derived values [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A treatment changes the pressure sign and the crop risk in the history` was marked as a known gap but now passes; re-verify the surface and remove the marker.
+
+
+
+### Notes
+
+- `A treatment changes the pressure sign and the crop risk in the history` is an UNEXPECTED PASS: the final assertion `office.getByText(/Scouting history/i)` passed, though the only `scouting history` text in the app source is the `buy_scouting_visit` tool description at `info-economy.ts:633` (`...appends it to per-field scouting history...`), not a per-treatment history of the pressure sign or crop risk.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Noisy sightings that carry a source, a confidence and an age - never a hidden count.

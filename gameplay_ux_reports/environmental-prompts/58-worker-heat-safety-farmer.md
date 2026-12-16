@@ -6,6 +6,37 @@
 
 Partially supported - the engine computes heat, strain, PPE and certification factors and can record incidents, inspections and exposure reads, but the dashboard has no Safety desk: the crew panel shows only certification strings, fatigue and injury flags, and nothing shows a heat band, PPE coverage, a gate verdict or an incident record.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/58-worker-heat-safety-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 218 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The safety desk shows today's heat band, certifications, PPE coverage and incidents | UNEXPECTED FAIL | Error: the four certifications are published · expect(received).toBe(expected) // Object.is equality · Expected: 4 · Received: undefined (artifact: ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-58-w-83b9d-PPE-coverage-and-incidents-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-58-w-83b9d-PPE-coverage-and-incidents-/error-context.md) |
+| A hot day visibly raises the injury risk read, and the cause is stated | gap holds | gap: heatInjuryFactor above 32 °C is engine-only - the weather strip shows just tMax and there is no injury-risk readout with a cause line (safety-system.ts:70-76; weather-strip.tsx:45); the injury kind is day % 4 rather than heat-driven (S4) and a hot week is barely observable at the published rates (S6) [assertion: Error: expect(locator).toBeVisible() failed] |
+| An uncertified or unprotected assignment is refused with the missing requirement and… | gap holds | gap: the gate has no face - certification refusals come back as codes in the generic receipt, and the worker picker neither groups nor explains (safety.ts:71-116; worker-task-wizard.tsx:64-165); the spray and CDL gates do refuse with NOT_CERTIFIED, but any one certification grants the full hazard discount (S2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| An incident books a real cash, hours and workload loss and stays in the record with its… | gap holds | gap: state.safety holds only an incident count - cause, cash split, hours and prevention live in the notice text and the People desk never lists incidents (types.ts:487; safety.ts:150-228); recordSafetyIncident posts 5,000c to professional fees with AP deferral, but a Night worker injury never reaches it (S1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Forged certification or PPE flags are rejected and the verified state is shown | gap holds | gap: the desk prints raw certification strings with no verified-vs-claimed state, so a forged flag is neither rejected nor shown (workforce-panel.tsx:148-150); the engine gates only read persisted certifications and purchased PPE stock (stage 5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw worker, order or course id appears; workers are grouped pickers with their… | gap holds | gap: workers are listed as records with raw ids, and no grouped picker carries certification and PPE state (worker-task-wizard.tsx:64-107) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The heat band, strain estimate and PPE effect are labelled estimates and shown before… | gap holds | gap: there is no assignment confirm step showing a heat band, strain estimate or PPE effect - the wizard shows skill and wage only (worker-task-wizard.tsx:120-140); strain uses shift hours rather than worked hours (L1) and one PPE line protects every hazard (S5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The gate ends in an in-dialog verdict receipt with the missing requirement and the… | gap holds | gap: there is no gate dialog, so no verdict receipt with the missing requirement and enabling action exists, and the refusal is not kept in the journal [assertion: Error: expect(locator).toBeVisible() failed] |
+| An incident line carries cash, hours and owner workload together and stays in the record | gap holds | gap: incident lines are absent, so cash, hours and owner workload are never shown together; owner wellbeing has no heat, PPE or injury term (S8) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the uncertified sprayer refusal and asserts the training verb renders | gap holds | gap: the uncertified-sprayer refusal and its training verb do not exist on the People desk - the engine refusal is a NOT_CERTIFIED code in the generic receipt (stage 4) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The safety desk shows today's heat band, certifications, PPE coverage and incidents` fails before its gap marker: Error: the four certifications are published · expect(received).toBe(expected) // Object.is equality · Expected: 4 · Received: undefined.
+
+
+
+### Notes
+
+- `get_safety_status` publishes `heatFactor` but `requiredCertifications?.length` reads `undefined`, so the test stops at the four-certification assertion and never reaches `ppeStatus` or `enablingTool`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - One safety card: certifications, PPE coverage, open incidents and today's maximum temperature with the heat band.

@@ -1,19 +1,19 @@
 # Stage 4 - Economics
 
-Question: `ENERGY_ECONOMICS` - do capital and decommission terms define an actual cash obligation?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/diversified-enterprises.ts#ENERGY_ECONOMICS` (83), `ENERGY_METER_PROFILES` (94), `ENERGY_CONTRACTED_FLOOR_SHARE` (105), `DIVERSIFIED_RESALE_SHARE` (266), `DIVERSIFIED_DECOMMISSION_SHARE` (268), `ENERGY_GRID_EXPORT_SHARE` (283).
 
 ## What works
 
-- `ENERGY_ECONOMICS` (`src/farmbench/engine/diversified-enterprises.ts:86-96`) publishes per-acre capital and annual revenue: solar 900,000c / 120,000c, wind 1,400,000c / 160,000c. `energyPaybackYears` derives the payback (7.5 solar, 8.75 wind).
-- Capital is a real cash obligation at conversion: `cash` credit of `capitalCents` (`diversified-enterprises.ts:712-725`), with `INSUFFICIENT_FUNDS` otherwise.
-- Decommission is a real obligation: 10% of capital (`DIVERSIFIED_DECOMMISSION_SHARE = 0.1`, 268-270) is booked to `losses` / `accounts_payable` at conversion (`diversified-enterprises.ts:726-745`) and read by NAV through pooled obligations (`lat.md/enterprise-economics.md#Energy lifecycle`).
-- Settlement revenue is the catalog-tariff-priced metered value with a contracted floor (`ENERGY_CONTRACTED_FLOOR_SHARE = 0.4`).
+- Solar: 900,000 c/acre capital, 120,000 c/acre annual contract, 12 kW/acre, PR 0.8. Wind: 1,400,000 c/acre, 160,000 c/acre, 6 kW/acre, PR 0.35. These constants have live callers in the quote, conversion, settlement and status paths (`:181`, `:379`, `:386`, `:646`).
+- The decommission obligation is 10% of capital, booked as a real payable, and the structure carries 60% resale.
+- Export share 0.5 routes half of metered generation to the export meter instead of the contracted payment, so the same kWh is not paid twice.
 
-## What is broken or missing
+## What is broken
 
-- `energyNavDeltaCentsPerAcre` (`diversified-enterprises.ts:382-397`) mixes one year of revenue with resale, capital and decommission into a "NAV delta" that no scoring path consumes; it is a projection echoed in the conversion response, not NAV (FB-53-03).
-- The annual revenue contract has no upper cap: metered kWh x tariff can exceed `annualRevenueCents`, which is used only for the floor. This is plausible for a per-kWh contract but means `ENERGY_ECONOMICS.annualRevenueCentsPerAcre` is not the expected settlement.
+`ENERGY_ECONOMICS` is a code literal (provisional), not catalog-backed, while the power tariff is catalog-backed (`catalogPowerPrices`). Two price authorities for the same enterprise.
 
 ## Fix
 
-See FB-53-03 for the projection label; optionally cap or document the metered revenue against the contract.
+Move the per-technology capital/revenue into the enterprise catalog beside the power tariff, or document why the contract rate must differ from the market tariff.

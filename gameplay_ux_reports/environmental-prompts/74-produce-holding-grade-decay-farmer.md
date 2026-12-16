@@ -6,6 +6,40 @@
 
 Partially supported. The engine derives holding loss from catalog profiles, clamp condition, cellar temperature and humidity, persists the decayed grade at Night and prices it lower at every outlet; the Storage desk shows the current grade, clamp word, temperature, humidity and holding window, but it never projects the next grade, never shows the clamp multiplier, and offers no sell-now-versus-hold comparison.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/74-produce-holding-grade-decay-farmer.e2e.ts` · 13 expected · 2 unexpected · 0 flaky · 295 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The lot card shows holding hours, clamp condition, current grade and projected grade | gap holds | gap: lots show held days and risk words, but there is no clamp condition and no projected grade beside the current grade; PRD-03: the consolidated observation has no produce row and no projected grade, and PRD-06: hold_produce can report zero loss before the first stored stamp [assertion: Error: expect(locator).toBeVisible() failed] |
+| The decay profile comes from the crop catalog, not a caller label | gap holds | gap: no decay profile is displayed at all, so it is neither attributed to the crop catalog nor distinguishable from a caller label; the engine selects the catalog produce profile by crop id (stage 2), but the desk shows neither the profile nor its basis [assertion: Error: expect(locator).toBeVisible() failed] |
+| Holding loss persists to the lot on the Night cadence | gap holds | gap: the desk shows holding days and a holding-window badge, but no persisted holding-loss line on the lot and no journal line tying the days to the grade; the Night pass itself writes loss, chilling share, grade and value back onto the lot (stage 3), but quantity is not reduced and none of the write is surfaced [assertion: Error: expect(locator).toBeVisible() failed] |
+| A cool, humid clamp visibly reduces the loss multiplier | gap holds | gap: there is no clamp card and no loss multiplier readout, so clamp condition can never be shown to reduce it (the engine prices warm, wet and frozen clamps at 1.8x, 2.4x and 3x); PRD-02: protect_clamp charges a produce lot but changes no decay multiplier, and PRD-01: the linked cooler and the day's weather are ignored, so only a manual hold reading can cool the lot [assertion: Error: expect(locator).toBeVisible() failed] |
+| The decayed grade settles at the lower price through every outlet | gap holds | gap: the guided sale shows one estimate and a price ladder; no outlet comparison shows the decayed grade pricing lower at every outlet; the engine does price the decayed grade through GRADE_DISCOUNTS at every outlet (stage 5), but no player surface reconciles it [assertion: Error: expect(locator).toBeVisible() failed] |
+| The recap shows a clamp counterfactual | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-74-p-a802e-ows-a-clamp-counterfactual-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-74-p-a802e-ows-a-clamp-counterfactual-/error-context.md) |
+| No raw tool name, JSON or lot id appears on the produce desk; lots and outlets are… | gap holds | gap: storage rows print raw lot and product ids in mono, and there is no outlet picker showing accepted grades [assertion: Error: expect(locator).toBeVisible() failed] |
+| Clamp temperature and humidity are bounded, unit-labelled and defaulted to the safe… | gap holds | gap: there is no clamp dialog - no temperature or humidity inputs with bounds, units or safe-band defaults, and no hold-days input; hold_produce accepts temperature and humidity but is absent from the action catalog, and PRD-01 means a cooler setting would be ignored anyway [assertion: Error: expect(locator).toBeVisible() failed] |
+| The comparison shows sell-now against hold-to-target with the grade-drop risk before… | gap holds | gap: there is no hold-or-sell comparison, so sell-now is never set against hold-to-target with a grade-drop risk, and no receipt repeats grade and net; PRD-03: the projection exists only behind the write action hold_produce [assertion: Error: expect(locator).toBeVisible() failed] |
+| The projected grade is labelled an estimate with a confidence note; an unavailable… | gap holds | gap: there is no grade projection at all, so it carries no estimate label, no confidence note and no unavailable state; PRD-03: no read-only produce projection is published, and PRD-04: a zero-hour cold reading already grades chilled [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-74-p-65b13-the-comparison-dialog-open-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-74-p-65b13-the-comparison-dialog-open-/error-context.md) |
+| A test names the behaviour: a cooler clamp lowers the loss multiplier, the Night write… | gap holds | gap: there is no clamp to cool, no Night grade write shown and no outlet comparison, so the whole chain is unexercisable; PRD-01: a cooler does not slow the decay and PRD-02: protecting the clamp changes nothing for produce [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The recap shows a clamp counterfactual` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `At 360 px there is no horizontal overflow, targets are 44 px, and axe is clean with the…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Axe violation with the comparison dialog open at 360 px: `label-content-name-mismatch: Elements must have their visible text as part of their accessible name` (from `axeClean` at ../support/probes.ts:240).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A lot card with holding hours, clamp condition, current grade and the projected grade before a sale decision.

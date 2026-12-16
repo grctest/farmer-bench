@@ -1,66 +1,43 @@
-# Findings and fixes
+# Findings and fixes — batch rollback
 
-Severity-ranked. Every finding cites a file/symbol pair with its live-caller chain. Runtime probes were not run in this batch (see [verification.md](verification.md)).
+Verdict **NOT-READY**: the documented transactional batch does not roll back at all.
 
-## Summary
+## F1 [High] `invokeBatch` never restores on failure
 
-| ID | Severity | Finding |
-| --- | --- | --- |
-| F1 | Medium | `session.harnessErrors` is mutated by a batch but never captured/restored |
-| F5 | Low | `get_grid_status` reads process-global tick stats instead of the session world |
-| F2 | Low | Transcript restore is length-only; a >5 000-entry splice cannot be undone |
-| F3 | Low | `gridWorld.lastStats` / rollup-cache counters are not restored |
-| F4 | Low (latent) | `capacityResources` is mutable on `ToolSession` but not captured |
-| F6 | Low (residual risk) | `run` is held by reference; rollback depends on engine immutability |
+- **Where:** `src/farmbench/runner/dispatcher.ts#invokeBatch` snapshots at dispatcher.ts:1799, then loops every call through `invokeToolInternal` (:1812-1821) and returns all results; `restoreSessionMutable` is imported at :107 but has no call site. Live callers of `invokeBatch`: `providers/session.ts:1184`, `runner/play.ts:227`, `season/human-baseline.ts:225`.
+- **Why:** `lat.md/tools.md:21` promises "transactional with rollback" and `:23` promises rollback "on the first failure so a rejected batch leaves no phantom phase". In code a failed call neither aborts the batch nor skips later calls, and earlier mutations stay committed.
+- **Fix:** on the first `!result.ok`, call `restoreSessionMutable(session, snapshot)` (after extending the snapshot, F2) and return the results up to and including the failure; or rewrite the docs to the independent-application semantics.
+- **Evidence:** source-verified (grep for `restoreSessionMutable` shows only the import and a unit test) + committed-artifact (lat.md/tools.md).
 
-Counts: Critical 0, High 0, Medium 1, Low 5.
+## F2 [Medium] Snapshot omits mutable session seams
 
----
+- **Where:** `src/farmbench/runner/session-snapshot.ts#SessionMutableSnapshot` (:15-36) omits `callIdFingerprints`, `harnessErrors` and `lastCommitted` (`ToolSession` fields at dispatcher.ts:294,298,302).
+- **Why:** even a wired restore would leave call-id conflict fingerprints and harness faults from the rolled-back calls, and `lastCommitted` is only re-set through the checkpoint branch.
+- **Fix:** capture and restore them (or declare `harnessErrors` append-only evidence explicitly).
+- **Evidence:** source-verified.
 
-## F1 - `harnessErrors` escapes rollback (Medium)
+## F3 [Medium] No batch call-count cap although the docs claim one
 
-**Evidence.** `ToolSession.harnessErrors: HarnessFault[]` is initialized at `src/farmbench/runner/dispatcher.ts:472` and appended by `pushHarnessError` (`dispatcher.ts:999-1005`) from the handler-exception path (`:1477-1481`) and the unregistered-result-code path (`:1495-1507`). `SessionMutableSnapshot` (`src/farmbench/runner/session-snapshot.ts:11-35`) has no such field and `restoreSessionMutable` (`:102-160`) never touches it. Provider code also appends on a thrown batch (`src/farmbench/providers/session.ts:1044-1048`).
+- **Where:** `invokeBatch` (dispatcher.ts:1765) has no length check; `MAX_TOOL_CALLS_PER_ROUND` is referenced in `lat.md/tools.md:23` but exists nowhere in `src/` or `tests/`.
+- **Why:** a provider can submit an unbounded batch, each call charging state and transcript work; the documented limit is a dangling reference.
+- **Fix:** add `MAX_TOOL_CALLS_PER_ROUND = 12` to `runner/limits.ts` and enforce it, or remove the claim.
+- **Evidence:** source-verified (empty grep) + committed-artifact.
 
-**Impact.** A batch whose step raises a harness fault, then fails later, is rolled back in state but keeps the fault. Attempt-level classification reads `harnessErrors` (docs: `lat.md/tools.md#Dispatcher sessions`), so the attempt can be marked harness-failed despite a clean rollback, and retries accumulate faults.
+## F4 [Low] `run` by reference has no mutation guard
 
-**Fix.** Add `harnessErrors: [...session.harnessErrors]` to `SessionMutableSnapshot`; in `restoreSessionMutable` restore by truncating to the saved length (or merge monotonic like `failureCounts` if faults must be evidence-preserving). Keep `pushHarnessError` as the only writer.
+- **Where:** `snapshotSessionMutable` stores `run: session.run` (:71) while `cloneGridStore` deep-clones the mutable grid (:88).
+- **Why:** the reference restore is correct only under the immutable-state rule; an in-place writer would survive rollback silently.
+- **Fix:** under a verification flag, deep-freeze the run state (as `finalizeRun` does for caches) so an in-place mutation throws during the batch.
+- **Evidence:** source-verified + committed-artifact (`lat.md/design-decisions.md#Immutable state`).
 
-## F5 - `get_grid_status` leaks another run's tick stats (Low)
+## F5 [Low] No rollback observability
 
-**Evidence.** `liveGridSummary` in `src/farmbench/tools/registry/grid.ts` calls `lastGridTickStats()` with no argument (`grid.ts:86`). `lastGridTickStats(world?)` returns `world?.lastStats ?? lastStats` (`src/farmbench/engine/spatial/grid-tick.ts:287-290`); the module-global `lastStats` is written by every tick (`grid-tick.ts:1358-1359`). The tool is exposed as `get_grid_status` (`grid.ts:138`, domain `observe`, read-only) and the dispatcher supplies `context.gridWorld` (`dispatcher.ts:1466`), which is simply not forwarded.
+- **Where:** `ToolSession`/observation: no read exposes `GridTickSnapshot` dirty chunks, transcript length or carry-over fields for a before/after batch comparison.
+- **Fix:** add a bounded session-state read (see `01-orientation.md`).
+- **Evidence:** source-verified.
 
-**Impact.** With more than one session in the process, the LOD/degraded/phase/cell statistics shown to the agent can belong to another run. The live checksum (`grid.ts:90`) is correctly world-scoped, so rollback confirmation is not blocked - the diagnostic block is just untrustworthy.
+## Verified working
 
-**Fix.** Call `lastGridTickStats(context.gridWorld)` in `liveGridSummary`.
-
-## F2 - Transcript restore is length-only (Low)
-
-**Evidence.** Snapshot stores `transcriptLength` (`session-snapshot.ts:88`); restore sets `session.transcript.length = snapshot.transcriptLength` (`:136`). `commitSessionPhase` splices the head when the transcript exceeds `MAX_TRANSCRIPT_ENTRIES = 5_000` (`src/farmbench/runner/session-commit.ts:109-115`, `limits.ts:19`).
-
-**Impact.** If a batch closes a phase while the transcript is over the cap, the dropped prefix cannot be reconstructed from a length; restore can leave a shorter array with holes/undefined slots or wrong entries. Rare but corrupts `sessionOperatorTelemetry` iteration (`dispatcher.ts:594`).
-
-**Fix.** Snapshot a shallow copy of `session.transcript` (entries are immutable records) and restore with `splice(0, length, ...saved)`, or defer the trim until the batch commits.
-
-## F3 - Spatial diagnostics not restored (Low)
-
-**Evidence.** `GridWorld.lastStats` is mutable (`grid-tick.ts:306`) and `RollupCache` has mutable `version/hits/misses/bumps/lastBumpReason` (`src/farmbench/engine/spatial/parallel/rollup-cache.ts:36-45`); `restoreSessionMutable` only clears `rollupCache.entries` (`session-snapshot.ts:147`).
-
-**Impact.** Diagnostics can report rolled-back ticks; correctness is unaffected because the memo entries are cleared.
-
-**Fix.** Reset `lastStats` to the snapshot value and zero the counters in `restoreSessionMutable` (optional).
-
-## F4 - `capacityResources` is a mutable uncaptured field (Low, latent)
-
-**Evidence.** `ToolSession.capacityResources` (`dispatcher.ts:280`) is set once in `createSession` (`:391`, `:447`) and only read (`:627`, `:1460`). It is not in `SessionMutableSnapshot`.
-
-**Impact.** No live defect today; any future mutating tool would bypass rollback.
-
-**Fix.** Either mark it `readonly` in `ToolSession` or capture it in the snapshot.
-
-## F6 - `run` held by reference relies on immutability (Low, residual risk)
-
-**Evidence.** `run: session.run` (`session-snapshot.ts:71`) and `session.run = snapshot.run` (`:106`). Safe today because mutating calls replace the run (`dispatcher.ts:1556`, `:1608`) and scheduler code rebuilds arrays (`src/farmbench/tools/registry-work-orders.ts:2410`, `:2600-2603`). No in-place writer to `state.workOrders/pausedDays/priority/finance/clock` was found.
-
-**Impact.** Any future in-place nested mutation silently escapes rollback.
-
-**Fix.** Document the immutability contract beside `SessionMutableSnapshot`, or deep-freeze state in development builds.
+- **source-verified** the snapshot deep-clones grid rasters, dirty bits, thermal arrays and zone caches (session-snapshot.ts:35-64).
+- **source-verified** `restoreSessionMutable` restores all captured seams, keeps failure strikes monotonic, truncates the store to the checkpoint and clears the rollup cache (session-snapshot.ts:102-160).
+- **committed-artifact** the snapshot/restore pair passes a direct contract test (`tests/unit/zz-todo-v3-contracts.test.ts:230-255`).

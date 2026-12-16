@@ -6,6 +6,37 @@
 
 Partially supported - the engine computes heat index (THI), wind chill, heat and cold danger flags and a humidity-adjusted heat threshold, and the herd page's Grazing tab lists them as plain rows, but there is no gauge, no named bands with meanings, no danger card carrying the enabling response, no forecast strip and no season band calendar, and the THI colour uses UI-fixed 80/72 cutoffs rather than the engine's own threshold.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/31-thermal-index-early-warning-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 63 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Heat and cold indices appear on the herd card with named bands and thresholds | UNEXPECTED FAIL | Error: THI and wind chill are published · expect(received).toMatch(expected) · Expected pattern: /thi\|windChillC/ · Received string: "{\"turnId\":\"cd3e0a99-b1bb-4b87-a0d2-996f5fb755d2\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-31-t-5f046-named-bands-and-thresholds-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-31-t-5f046-named-bands-and-thresholds-/error-context.md) |
+| Each band has a one-line meaning in herd terms | gap holds | gap: no band legend exists anywhere - nothing says what caution, danger or extreme mean for intake, milk and condition [assertion: Error: expect(locator).toBeVisible() failed] |
+| A danger flag is accompanied by an enabling response or a stated reason there is none | gap holds | gap: danger appears as 'Heat danger: yes' / 'Cold danger: yes' rows with no action beside them, and the global suggestion is not attached to the flag (TIE-04: the danger booleans carry no enabling tool) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every warning records when it fired and whether it was answered | gap holds | gap: no advisory record exists - the journal alerts tab has no fired/answered state, so an unanswered warning cannot be told from an answered one [assertion: Error: expect(locator).toBeVisible() failed] |
+| The index is visually and verbally distinct from the herd's observed condition | gap holds | gap: no index is rendered beside the herd's observed condition, and the index label gives no source, so nothing distinguishes weather-derived from observed [assertion: Error: expect(locator).toBeVisible() failed] |
+| A loss after an unanswered warning is attributed to it | gap holds | gap: no loss record links back to an unanswered warning, so the attribution cannot be read [assertion: Error: expect(locator).toBeVisible() failed] |
+| Herd and response option are pickers, and a response already in place is disabled with… | gap holds | gap: there is no response form with a herd picker and an option select, and an already-housed option is not kept in the list disabled with its reason [assertion: Error: expect(locator).toBeVisible() failed] |
+| The danger card shows the index, band and expected relief before a response is chosen,… | gap holds | gap: there is no danger card, so it shows no index, band or expected relief, and no receipt records answered or declined [assertion: Error: expect(locator).toBeVisible() failed] |
+| The index is labelled weather-derived and kept visually distinct from the observed herd… | gap holds | gap: no index label says it is weather-derived, and no observed herd condition sits beside an index for contrast [assertion: Error: expect(locator).toBeVisible() failed] |
+| The thermal card at 360 px has no horizontal overflow, and the response controls are 44… | gap holds | gap: there is no thermal card and no response controls, so their 360 px fit and 44 px targets cannot be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+| Axe reports no serious or critical violations with the danger card open | gap holds | gap: there is no danger card to open, so axe cannot be run against it [assertion: Error: no serious or critical axe violations] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Heat and cold indices appear on the herd card with named bands and thresholds` fails before its gap marker: Error: THI and wind chill are published · expect(received).toMatch(expected) · Expected pattern: /thi|windChillC/ · Received string: "{\"turnId\":\"cd3e0a99-b1bb-4b87-a0d2-996f5fb755d2\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}".
+
+
+
+### Notes
+- `get_herd_status` returns no `details` - `/thi|windChillC/` does not match results `[{"ok":true,"name":"get_herd_status"}]`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Heat index and wind chill on the herd card, computed from today's weather, with danger bands and thresholds stated in words.

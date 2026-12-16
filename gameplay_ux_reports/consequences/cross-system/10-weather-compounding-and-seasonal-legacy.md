@@ -6,6 +6,45 @@
 
 Partially supported - the Weather strip already labels seeded bands as estimates, the field board shows soil water, ponding, microclimate and trafficability per field, water covers tile blowouts and winterisation, and Pests exposes seedbank, carryover and resistance; but there is no compound timeline, no forecast-versus-fact strip, no hail swath or frost exposure, no herd climate card, no season-start legacy card and no work-window planner for future days.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/10-weather-compounding-and-seasonal-legacy.e2e.ts` · 8 expected · 6 unexpected · 0 flaky · 238 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| A forecast is always labelled as a projection and never mutates the farm | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]').first() · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--8eae7-and-never-mutates-the-farm-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--8eae7-and-never-mutates-the-farm-/error-context.md) |
+| A second compound step lands on the prior damage without a reset | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]').first() · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--708da-ior-damage-without-a-reset-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--708da-ior-damage-without-a-reset-/error-context.md) |
+| Hail, frost and ponding are shown per field, not as a farm average | gap holds | gap: the board shows a frost-pocket offset and hail multiplier as static microclimate numbers - no frost exposure forecast, no hail swath, and a missing value is not labelled "not forecast" [assertion: Error: expect(locator).toBeVisible() failed] |
+| Tile and pipe repairs post once and keep their record | gap holds | gap: tile rows show blowout and condition but carry no repair action and no once-only record, and the winterisation card has no per-line repair receipt [assertion: Error: expect(locator).toBeVisible() failed] |
+| The frost harvest gate agrees between the field and weather paths | gap holds | gap: no frost harvest gate is shown on the field card or the weather strip to compare - and F10-03 shows the gate reads regime-blind weather while settlement applies the climate regime [assertion: Error: expect(locator).toBeVisible() failed] |
+| Soil, water, pest and perennial legacy persist into the next crop year | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
+| Every planner row separates the forecast band (with confidence) from settled soil state | gap holds | gap: the work window planner is display-only with no day or operation picker, and no row puts a forecast band beside the settled soil state [assertion: Error: expect(locator).toBeVisible() failed] |
+| Irrigation is bounded by the water right and the field deficit, defaults to the deficit… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByLabel('Irrigation depth in millimetres') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--8f098-icit-and-is-labelled-in-mm-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--8f098-icit-and-is-labelled-in-mm-/error-context.md) |
+| The action dialog shows cost and missed-window consequence before confirm, and the… | gap holds | gap: no action dialog states a missed-window consequence or shows settled weather against the band on its receipt [assertion: Error: expect(locator).toBeVisible() failed] |
+| The weather strip and compound timeline fit 360 px without horizontal overflow; axe… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]').first() · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--1da7a-ous-or-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--1da7a-ous-or-critical-violations-/error-context.md) |
+| No forecast changes the farm by itself; only the settled day mutates it | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]').first() · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--00f04-the-settled-day-mutates-it-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--00f04-the-settled-day-mutates-it-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A forecast is always labelled as a projection and never mutates the farm` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]').first() · Expected: visible · Received: hidden.
+- **New truth** - `A second compound step lands on the prior damage without a reset` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]').first() · Expected: visible · Received: hidden.
+- **New truth** - `Soil, water, pest and perennial legacy persist into the next crop year` was marked as a known gap but now passes; re-verify the surface and remove the marker.
+- **New truth** - `Irrigation is bounded by the water right and the field deficit, defaults to the deficit…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByLabel('Irrigation depth in millimetres') · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The weather strip and compound timeline fit 360 px without horizontal overflow; axe…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]').first() · Expected: visible · Received: hidden.
+- **New truth** - `No forecast changes the farm by itself; only the settled day mutates it` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: locator('[aria-label="Weather strip"]').first() · Expected: visible · Received: hidden.
+
+
+
+### Notes
+
+- The irrigation action dialog has no `Irrigation depth in millimetres` field.
+- One `test.fail` marker now passes (soil/water/pest/perennial legacy) and should be re-checked.
+- `[aria-label="Weather strip"]` is present but hidden this run: `locator resolved to <div class="pt-1 font-sans" aria-label="Weather strip">…</div>` with `unexpected value "hidden"` (4 tests).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Forecast is advisory: the band and its confidence are shown, and the forecast never changes the farm by itself.

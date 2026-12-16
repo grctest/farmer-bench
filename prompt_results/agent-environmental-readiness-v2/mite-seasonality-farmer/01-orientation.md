@@ -1,37 +1,20 @@
-# Stage 1 - Orientation: mite load, season, treatment windows
+# Stage 1 - Orientation
 
-Verdict: **WORKS** with a missing forecast.
+## What works (source-verified)
 
-## Evidence
+- `get_bee_treatment_guard` publishes the treatment/withdrawal state; `get_apiary_quality` publishes mite load, health, queen status and winter risk; observation alerts include low water and dearth notices.
+- Mite load is persisted 0..1 with invariants (0..1), and the treatment window is on the colony (`miteTreatment`, `honeyWithdrawalUntilTick`).
+- Daily weather and day-of-year are available for season reasoning.
 
-- `get_apiary_quality` (`foundation.ts` 757-870) returns `miteLevel`,
-  `varroaSeasonFactor` (with the day's tMax), `miteDynamics`
-  (`accumulatedMiteGrowth`, `predictedThresholdDay`, `treatmentWindowOpen`,
-  `withdrawalUntilTick`), `winterRisk` and the apiary grade.
-- The observation apiary block repeats `varroaSeasonFactor` and
-  `miteDynamics` (`observe-views.ts` 3789-3834).
-- `apiaryAlerts` (`bees.ts` 893-907) warns above the watch level with the brood
-  season percentage, the damage gate and `manage_bees action=treat` as the
-  enabling tool.
-- The mite constants live in `bees-mite-constants.ts`
-  (`MITE_HEALTH_DEBIT_THRESHOLD = 0.5`).
+## Gaps for an agent
 
-## What is broken for an agent
-
-1. `miteDynamics.predictedThresholdDay` is hardcoded `null` in both reads
-   (`foundation.ts` 860-862; `observe-views.ts` 3830-3832). The field exists
-  but never forecasts when the colony reaches the 50% damage gate, which is the
-   central seasonal-timing decision. See F39-03.
-2. `get_bee_treatment_guard` (named in the prompt) is not a current symbol;
-   the guard is only visible as `manage_bees treat` refusals
-   (`registry-livestock-bees-actions.ts` 586-609) and the `miteDynamics`
-   fields. Symbol drift.
-3. The alert's season percentage omits temperature
-   (`varroaSeasonFactor(state.clock.day)`), while the growth path includes it
-   (`bees.ts` 893 vs 1319-1323).
+- The seasonal mite factor is not shown: the agent sees `miteLevel` but not today's growth multiplier or the projected threshold day (the prompt's caveat: `predictedThresholdDay` is still null) (Medium).
+- The alert threshold is season-insensitive, so the same mite load alerts in January and July (Low).
 
 ## Fix
 
-- Fill `predictedThresholdDay` from the current growth rate and mite level, and
-  share one season-factor call (with temperature) between the alert and the
-  tick (F39-03, F39-02).
+Publish `varroaSeasonFactor`, expected daily growth and `predictedThresholdDay` in the apiary read, and scale the alert by season.
+
+## Verdict
+
+**Exposed and functional**.

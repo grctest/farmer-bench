@@ -1,61 +1,38 @@
-# Findings and fixes - grain-grade-haircut farmer
+# Findings and fixes
 
-Ranked by severity. Evidence is source-verified against the current tree; no
-dispatcher probe was run (`--seed 1` runtime not re-probed), so no runtime
-outcome is claimed.
+Severity: **High** = blocks or mints value; **Medium** = reachable but wrong or
+unobservable; **Low** = provenance/evidence debt.
 
-## GG-1 - Ticket grade line is display-only with no equality assertion (Low)
+## F1 (Low) — Two grade helpers round differently, so outlets can disagree by cents
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/logistics.ts:1860-1900`
-  (`gradeHaircutCents` derived as a residual, `canonicalGradeHaircutCents`
-  computed separately), ticket at `:1975-1990`, reconciliation at
-  `:2000-2010`; `src/farmbench/engine/elevator.ts#buildSettlementTicket`
-  (`:929-1043`), `#settlementCashReconciliation` (`:1203-1212`).
-- Why it matters: the grade haircut is embedded in the price before the
-  ticket, so the printed line is a restatement. The net-vs-cash reconciliation
-  catches an arithmetic break in the total, but nothing asserts the printed
-  haircut equals the canonical table figure; the two are only reported side by
-  side.
-- Exact fix: assert `gradeHaircutCents === canonicalGradeHaircutCents` (or
-  publish the variance and refuse when non-zero).
-- Positive regression: a deliberately stale grade makes the settlement refuse.
-- Negative regression: a sound lot settles with zero variance.
+- **Where:** `src/farmbench/engine/market-sale-paths.ts#gradeDiscountFromPriceCents`
+  (`round(price*qty*rate)`, used by `tools/registry/logistics.ts` elevator
+  ticket) versus `#qualityAdjustedPriceCents`
+  (`round(price*(1-rate))` per unit, used by `#settledLotPriceCents`,
+  `marketing-contracts.ts` and finished-good pricing).
+- **Observed:** same canonical rate, different rounding order. price 333, rate
+  0.02, qty 7 gives 47 cents of discount one way and 49 cents the other. The
+  difference is small and bounded by quantity, but a ticket reconciliation can
+  show a mismatch for the same lot.
+- **Fix:** have the ticket use `quantity * qualityAdjustedPriceCents(...)` (or
+  have both delegate to one shared function returning per-unit price and total
+  discount), and add a property test asserting
+  `gross - gradeDiscountFromPriceCents === qty * qualityAdjustedPriceCents`
+  for all integer inputs.
 
-## GG-2 - Frozen derived multiplier from an unfrozen canonical table (Low)
+## F2 (Low) — No committed grade/regrade settlement probe
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/market-sale-paths.ts:725-743`
-  (`GRADE_MULTIPLIERS` frozen at module load), `src/farmbench/engine/grade-discounts.ts:21-70`
-  (`GRADE_DISCOUNTS` is only type-level readonly).
-- Why it matters: the "every grade table agrees" property depends on nobody
-  mutating the canonical object at runtime. TypeScript's `Readonly` does not
-  prevent a cast-based mutation, and the multiplier copy would silently keep
-  the old values.
-- Exact fix: `Object.freeze(GRADE_DISCOUNTS)` (and the alias), or compute the
-  multiplier lazily.
-- Positive regression: a mutation attempt throws in strict mode.
-- Negative regression: values are unchanged.
+- **Where:** `docs/reference/scripted-year-baseline.json` lens set.
+- **Observed:** both helpers have live callers, but no artifact pins a grade
+  change to a changed settled amount.
+- **Fix:** add an integration fixture that harvests a high-moisture lot, dries
+  it, and asserts the settled price rises at both `sell_spot` and
+  `settle_elevator`.
 
-## GG-3 - Two grade-resolution seams for the same lot (Low)
+## Non-findings (checked, no defect)
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/drying.ts#effectiveGradeForLot`
-  (`:1383-1440`, "single sale-grade gate shared by every grain outlet") versus
-  the override ladder inside
-  `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
-  (`:478-521`).
-- Why it matters: spot and elevator pass the gate's grade, but other outlets
-  (specialty `markets-specialty.ts:1265-1310`, livestock, flowers, leases) pass
-  a raw or locally adjusted label and rely on the settlement helper's own
-  overrides. The table agrees, but the *grade* can differ between outlets for
-  the same lot (for example a bin-mixed or inspected grade at the elevator).
-- Exact fix: resolve the grade once through `effectiveGradeForLot` (with an
-  explicit outlet-specific adjustment parameter) and pass it to
-  `settledLotPriceCents`.
-- Positive regression: one lot sold at two grain outlets reports the same base
-  grade, differing only by the documented outlet adjustment.
-
-## Counts
-
-Critical 0, High 0, Medium 0, Low 3.
+- `GRADE_DISCOUNTS` is one identity-checked table re-exported everywhere.
+- Neither helper is dead: both have settlement callers.
+- `sell_spot` rejects caller prices.
+- The elevator ticket applies the haircut to the posted net cash.
+- Regrading via drying/processing changes the sale price.

@@ -6,6 +6,31 @@
 
 Partially supported - the harvest readiness gauge already shows the 22% severe-moisture gate and the bin strip shows heating and holding windows, but the shatter deadline, the 35 °C drying-air ceiling, the heat-damage receipt and the Sclerotinia predecessor never reach a screen, and the sale gate has no splits, foreign-material or DON row.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/10-dry-bean.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 239 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The shatter deadline is visible before pod set finishes | gap holds | gap: DB2 - the shatter deadline is absent: the harvest window is an unread catalog field, the generic work-window primitive is only rendered by the Perennial desk, and the shatter curve ignores acres and is absent from zoned settlement [assertion: Error: expect(locator).toBeVisible() failed] |
+| The 22% severe-moisture gate is shown at harvest | gap holds | gap: DB1 - the gate is repeated by harvestReadiness only when a moisture reading exists; on the field page it is not shown with the cost of waiting or a harvest-now action, and a pound dry-bean lot cannot enter a bin, dryer or haul [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dryer's 35 °C limit is enforced and heat damage is itemised | gap holds | gap: DB1 - the 35 °C ceiling and the stamped heat-damage share exist on the lot but are dropped before the player sees them; no dryer panel or receipt itemises heat damage, and pound dry-bean lots are refused by the dryer [assertion: Error: expect(locator).toBeVisible() failed] |
+| Sclerotinia pressure from the sunflower predecessor is visible | gap holds | gap: Gate 4 (Partially functional) propagates Sclerotinia between sunflower and dry bean through the shared host group, but the rotation hint names only a generic previous crop - the sunflower host chain and its pressure band are never shown before harvest [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every outlet consumes the same moisture, splits, foreign-material and DON truth | gap holds | gap: DB5 and Gate 8 (Partially functional) - splits and foreign material are settlement inputs with no player-facing row, the mycotoxin index renders only above zero so an untested DON is indistinguishable from a clean one, and a signed specialty contract does not count at harvest [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dryer temperature is bounded at 35 °C, unit-labelled, defaulted, and its… | gap holds | gap: DB1 - there is no dryer control on the desk; the curated dry-grain action exposes only target moisture, the engine ignores dryingTempC, and a pound dry-bean lot cannot enter the dryer at all. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Review is blocked with a local message above 35 °C rather than silently clamping the… | gap holds | gap: DB1 - no dryer temperature input exists, so neither a local blocking message nor a silent clamp can be observed. [assertion: Error: expect(locator).toBeVisible() failed] |
+| An untested DON value reads "not tested", never 0 | gap holds | gap: the mycotoxin index renders only when it is above zero, so "not tested" and "tested clean" look identical and an untested value can read as zero. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dryer receipt shows final moisture, shrink and heat damage together | gap holds | gap: DB1 - no drying receipt exists on the desk, and the action receipt shows only cents fields - final moisture, shrink and heat damage never appear together. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dryer panel at 360 px has no horizontal overflow and no serious or critical axe… | gap holds | gap: DB1 - there is no dryer panel or dryer dialog to open on the Crops desk. [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline: dry-bean field id, stage/GDD, preceding crop and pathogen pressure, harvest and drying work orders, bins and opening NAV.

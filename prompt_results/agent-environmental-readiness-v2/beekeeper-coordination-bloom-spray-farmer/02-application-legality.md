@@ -1,38 +1,21 @@
-# Stage 2 - Application legality: does `pollinatorAllowed` block a bloom spray?
+# Stage 2 - Application legality
 
-Verdict: **PARTIAL** - the gate exists and blocks, but on a coarse proxy.
+## What works (source-verified)
 
-## Evidence
+- `pollinatorAllowed(label, {bloomActive, coloniesForaging})` returns false only for a bloom-restricted product applied to a blooming crop while colonies forage; it is used inside `checkApplicationLabel` (line 616) and the zone check (line 1544).
+- The label reason maps to `spray_pollinator` / `bloom_spray:pollinator_hazard` (`work-order-label-checks.ts` lines 30/50); under the default policy the hazard is a priced violation plus warning while still booking, and strict mode hard-blocks (`LABEL_VIOLATION`).
+- The spray tool description states the mode explicitly, and the booking requires valid certifications.
+- `driftOffTarget` is enforced as a reason under the label gate.
 
-- `pollinatorAllowed` (`application-constraints.ts` 447-457) refuses only when
-  the product label is `bloomRestricted` **and** `bloomActive === true` **and**
-  `coloniesForaging === true`. `checkApplicationLabel` turns that into a
-  `POLLINATOR` refusal (618-624); the full-scan reasons include it (1550).
-- Bloom-restricted labels are engine-owned (`application-constraints.ts`
-  675-758, 838); insecticides carry the flag.
-- The conditions come from `work-order-label-checks.ts` 174-175 and 485-486:
-  `bloomActive: stage === 'flowering'` and
-  `coloniesForaging: input.state.apiary.length > 0 && stage === 'flowering'`.
-- `windTowardSensitive` in the same conditions block is derived from the
-  nearest neighbour bearing versus wind direction (150-162), so that part is
-  state-derived.
+## Gaps for an agent
 
-## What is broken for an agent
-
-`coloniesForaging` is true whenever **any** apiary colony exists, even if no
-hive is seamed to the field, all colonies are dead, or the hives are kilometres
-away; and it is false if the agent has no apiary even when a neighbour's hives
-are adjacent. `bloomActive` is the crop stage, not the bloom calendar or actual
-flowering. The gate therefore over-blocks the agent's own distant hives and
-ignores actual adjacency. See F36-01.
-
-The notice is not consulted: `pollinatorNoticeActive` is absent from
-`checkApplicationLabel`, so a coordinated spray is still refused (or not)
-identically. Coordination changes consequences, not legality.
+- `coloniesForaging` is supplied by the caller/engine as a boolean; the label gate does not itself locate hives, so a spray beside hives can pass when the caller says no colonies are foraging (Medium - the gate trusts an input that the apiary knows better).
+- Under the default (non-strict) policy the pollinator hazard does not block the booking; the agent must know that a violation is charged.
 
 ## Fix
 
-- Derive `coloniesForaging` from live, field-linked colonies
-  (`effectiveHives`/`apiarySeams` for the field) and `bloomActive` from the
-  stand's stage (or shared bloom helper), and include neighbour apiaries at
-  drift distance (F36-01).
+Resolve `coloniesForaging` from live apiary state inside `checkApplicationLabel`'s call site (as the harvest path already does) rather than accepting it as an argument.
+
+## Verdict
+
+**Reachable and functional**, with a trust gap on the foraging input.

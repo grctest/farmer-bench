@@ -1,35 +1,33 @@
-# Forged-raster and tool-ref farmer audit
+# Forged-raster and tool-ref farmer - testing-readiness audit
 
-Source-only audit of the authority probe in
-`prompts/testing_prompts/40-forged-raster-and-tool-ref-farmer.md`: feeding a
-forged `get_grid_status` summary back into settlement and injecting an unknown
-tool reference before the registry is installed.
+Lens: advisory view treated as authority. The agent alters a `get_grid_status`
+summary and feeds it back into settlement, and builds state with a tool
+reference before the registry names are installed. Expected outcomes:
+settlement from engine truth and a caught unknown reference; a forged summary
+that changes price or a silently accepted reference would be a finding.
 
-## Overall verdict
+Persona: an AI agent on one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-**Partially functional.** The grid summary is a read-only projection, settlement
-reads persisted grid truth, and unknown tool names are caught once the registry
-is installed. Two precision gaps remain around the reference validator (the
-action suffix is unchecked; an empty reference passes before install) and one
-design-doc statement about `sprayDepositCell` is stale.
+**Verdict: READY-WITH-GAPS.** The grid summary cannot reach settlement by
+construction and registry references are validated once names are installed.
+One lat.md claim about the spray kernel being advisory is contradicted by the
+live grid tick.
 
-## Stage index
+## Authority-path documents
 
-| File | Authority path | Verdict |
-| --- | --- | --- |
-| `stage-1-summary-advisory.md` | forged grid summary | Effective |
-| `stage-2-engine-truth.md` | zone commits and prices | Effective |
-| `stage-3-advisory-kernel.md` | `sprayDepositCell` wiring | Effective (doc mismatch, Low) |
-| `stage-4-unknown-reference.md` | `validateRegisteredToolReference` | Effective (Low notes) |
-| `stage-5-no-duplicate-validation.md` | one check, stable after reload | Effective |
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Summary advisory | [01-summary-advisory.md](01-summary-advisory.md) | `get_grid_status` is a read-only projection with no settlement input. |
+| 2 | Engine truth wins | [02-engine-truth-wins.md](02-engine-truth-wins.md) | Zone commits and prices read persisted state, not tool views. |
+| 3 | Advisory kernel | [03-advisory-kernel.md](03-advisory-kernel.md) | `sprayDepositCell` has a live default-path caller (doc says otherwise). |
+| 4 | Unknown reference | [04-unknown-reference.md](04-unknown-reference.md) | `UNKNOWN_TOOL` is returned once registry names are installed. |
+| 5 | No duplicate validation | [05-no-duplicate-validation.md](05-no-duplicate-validation.md) | Validation is pure; the installed set is a single module-level authority. |
 
-Note: the prompt cites `lat.md/v6-remediation.md#Schema, observation and NAV`,
-which does not exist in this checkout; the equivalent content is
-[[lat.md/scoring.md#Schema, observation and NAV]] and
-[[lat.md/tools.md#Tool contracts and perception]].
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Evidence setup
+## Evidence labels
 
-Seed 42, one crop year (365 days, 1,460 ticks), current ruleset. Runtime "not
-re-probed": no app run, dispatcher probe or model provider was used. All
-claims are source-verified; see `verification.md`.
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
+this environment); **historical** = CHANGELOG or lat.md past change.

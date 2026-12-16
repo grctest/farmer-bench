@@ -1,40 +1,32 @@
-# Price-forecast farmer - agent sales readiness audit
+# Price forecast — agent-readiness audit
 
 Lens: documented price forecasts with intervals and forecast-driven selling
-versus weather-only forecast variables. Fixed evidence setup: seed 1
-(`--seed 1`), current ruleset, standard opening scenario, horizon 365 days.
-Runtime is **not re-probed**; every claim is source-verified.
+versus weather-only forecast variables. Persona: an AI agent running one
+fixed-seed 365-day season through the public tool surface (no live model
+provider).
 
-## Overall verdict
+**Verdict: READY-WITH-GAPS.** The `price` variable is a first-class forecast
+variable: it validates a crop subject and interval, persists, and calibrates
+against recorded nightly closes through live tools. The gap is that a forecast is
+an intent/evidence record only: no sale path reads it, so a forecast can never
+change an executed sale price.
 
-**Partially functional.**
+## Stage documents
 
-- Technical result: the forecast subsystem is real and covers price.
-  `ForecastVariable` includes `'price'` (`src/farmbench/engine/info-state.ts:128-133`),
-  `submit_forecast` validates and persists price forecasts with intervals
-  (`src/farmbench/engine/marketing-plan.ts:331-421`,
-  `src/farmbench/tools/registry/info-economy.ts:1152-1327`), and
-  `forecastCalibrationReport` scores them against recorded evening closes
-  (`marketing-plan.ts:465-617`). `stepMarketPrices` produces the close the
-  forecast predicts (`src/farmbench/engine/markets.ts:574-647`).
-- Economic result: forecasts are advisory. No sale path reads a forecast, a
-  calibration score or a marketing-plan target; accurate forecasting changes
-  no price, fee, reward or buyer standing beyond the agent's own timing
-  decision. The persisted public forecast records also never resolve, and the
-  500-entry ring can mint duplicate ids.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | `submit_forecast`/`get_forecast_calibration` are registered reads. |
+| 2 | Forecast variables | [02-forecast-variables.md](02-forecast-variables.md) | `ForecastVariable` includes `price`; it resolves against recorded closes. |
+| 3 | Submission | [03-submission.md](03-submission.md) | `createForecastSubmission` validates and persists via a live tool. |
+| 4 | Calibration | [04-calibration.md](04-calibration.md) | `forecastCalibrationReport` scores price MAE/RMSE/bias and interval coverage. |
+| 5 | Price path link | [05-price-path-link.md](05-price-path-link.md) | `stepMarketPrices` produces the close being predicted. |
+| 6 | Forecast-driven sale | [06-forecast-driven-sale.md](06-forecast-driven-sale.md) | No sale path reads forecasts (finding). |
+| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | Forecast values cannot settle a sale. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Calibration is scored, not settled; no artifact. |
 
-Counts: Critical 0, High 1, Medium 2, Low 3 (see
-[findings-and-fixes.md](findings-and-fixes.md)).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Files
+## Evidence labels
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-forecast-variables.md](stage-2-forecast-variables.md)
-- [stage-3-submission.md](stage-3-submission.md)
-- [stage-4-calibration.md](stage-4-calibration.md)
-- [stage-5-price-path-link.md](stage-5-price-path-link.md)
-- [stage-6-forecast-driven-sale.md](stage-6-forecast-driven-sale.md)
-- [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
-- [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

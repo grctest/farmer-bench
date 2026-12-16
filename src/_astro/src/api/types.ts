@@ -78,6 +78,7 @@ export type {
   SeasonListItem,
   SeasonProgressEventView,
   SeasonReportView,
+  ServerSettingsView,
   SessionDetail,
   SessionEvent,
   SessionView,

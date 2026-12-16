@@ -1,71 +1,59 @@
-# Findings and fixes - skid loader blade
+# Findings and fixes - skid loader blade (skid_loader_blade)
 
-Fresh source audit. Ids are this run's. Severity per the prompt rubric.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## EQ-C1 - Critical - Construct condition gain is not priced by work performed
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| BLF-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| BLF-CONSTRUCT-GAIN | Critical | Historical, not re-verified | Construct condition gain is a flat 10 points, not priced by work performed |
+| BLF-CONFIGURE-BEFORE-BIND | Medium | Historical, not re-verified | Configure-before-bind is refused |
 
-- Evidence: `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
-  accepts any `acres` in `(0, field.acres]`;
-  `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`
-  grants the full `#CONSTRUCT_CONDITION_GAIN_PCT` (10) without reading acres,
-  hours or materials; `src/farmbench/tools/registry/structures.ts#sell_structure`
-  cashes the condition-scaled resale.
-- Fix: scale the gain by completed work (acres/hours) or charge proportional
-  materials in `createOperationWorkOrder`; keep NAV and the sale quote on one
-  basis.
-- Regression (positive): a full-field construct with a delivered loader raises
-  barn condition by 10 and posts the matching cost.
-- Regression (negative): a 0.1-acre construct cannot raise condition by 10 or
-  net a positive construct-then-sell cash gain.
+## BLF-USED-NAV - Used purchase mints NAV far below its price
 
-## EQ-H1 - High - Blade suitability/overload/operator gate unreachable
+**Severity:** Medium  
+**Status:** Open
 
-- Evidence: `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
-  runs the loader gate only for `constructEffect?.subTask !== undefined`
-  (line 440); `src/farmbench/engine/scheduler/work-orders.ts:365` declares
-  `subTask` with no writer, and `actualLoadT` (line 652) is never passed by a
-  `createWorkOrder` caller.
-- Fix: stamp validated `subTask`/`actualLoadT` from `start_work_order` into the
-  construct effect in `src/farmbench/tools/registry-work-orders.ts`.
-- Regression (positive): `subTask: 'grade'` with the blade records
-  `loaderDiagnostics`.
-- Regression (negative): `subTask: 'dig'` with the blade is refused
-  `WRONG_ATTACHMENT`.
+**Claim.** A used unit costs 90000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 180000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 39150c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-## EQ-H2 - High - Construct capability checked against the whole catalog
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-- Evidence: `machineCapabilityVerdict` builds `fleetCaps` from every catalog machine
-  (lines ~365-375), so any bound machine passes `construct`.
-- Fix: require the bound machine/attachment capabilities to include the operation.
-- Regression (positive): loader + blade binds.
-- Regression (negative): bare utility tractor refused `NO_CAPABLE_EQUIPMENT`.
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-## EQ-M1 - Medium - Unowned attachment label satisfies configuration/scoping
+**Regression scenarios.**
 
-- Evidence: `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`
-  stamps the id without ownership; `machineCapabilityVerdict` matches
-  `requiredAttachmentId` against the label with no fleet record. Explicit
-  `attachmentId` at activation is ownership-checked
-  (`src/farmbench/tools/registry-work-order-activation.ts#resolveMachineBinding`).
-- Fix: require an owned record or mark the stamp preview-only.
-- Regression (positive): owned blade configures.
-- Regression (negative): unowned blade + scoped order refused with `buy_machine`.
+- Positive: Buying a used unit at 90000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-## EQ-M2 - Medium - Loader attachments receive a phantom 70 L tank
+## BLF-CONSTRUCT-GAIN - Construct condition gain is a flat 10 points, not priced by work performed
 
-- Evidence: `src/farmbench/tools/registry/machinery.ts#loaderFuelStamp` +
-  `src/farmbench/engine/machinery.ts#defaultFuelCapacityL('loader') = 70`,
-  though the catalog row is `fuel_capacity_l: null`; fuel is drawn only for the
-  power unit in `src/farmbench/engine/machinery-system.ts#createMachinerySystem`.
-- Fix: stamp a tank only from a positive catalog capacity.
-- Regression (positive): loader refuels and starts in winter.
-- Regression (negative): blade `refuel` refused and no fuel-based cold-start risk.
+**Severity:** Critical  
+**Status:** Historical, not re-verified
 
-## EQ-L1 - Low - Observation omits hours, service due and attachment state
+**Claim.** Every completed construct order grants `CONSTRUCT_CONDITION_GAIN_PCT` 10 regardless of hours, damage or which attachment was used.
 
-- Evidence: `src/farmbench/engine/observe-views.ts#projectInfrastructureView`
-  projects no `engineHours`, `hoursUntilService`, `serviceDue`, `attachmentId`
-  or `configure`; `get_machinery_status` does.
-- Fix: add those fields plus `enablingTool: 'schedule_maintenance'` when overdue.
-- Regression (positive): overdue blade shows `serviceDue: true` with the tool.
-- Regression (negative): serviced blade shows none.
+**Evidence.** Prompt note records EQ-C1 as Critical; authority `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`
+
+**Regression scenarios.**
+
+- Positive: Condition gain scales with priced work and an id replay adds nothing.
+- Negative: A minimal order still restores its priced minimum once.
+
+## BLF-CONFIGURE-BEFORE-BIND - Configure-before-bind is refused
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** Configuration requires an already-bound work order.
+
+**Evidence.** Prompt note records BLF-02; `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`
+
+**Regression scenarios.**
+
+- Positive: A purchased attachment can be configured before an order and the order sees it.
+- Negative: An unowned attachment is still refused.
+
+Back to the [pack index](README.md).

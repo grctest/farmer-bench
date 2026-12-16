@@ -1,36 +1,18 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Verdict: **works**. Specialists, fees, lags, topics and the enabling request tool are surfaced.
-
-## What the stage promises
-
-`buildObservation` and the info reads should surface specialists, fees,
-confidence scopes and the enabling request tool.
-
-## What the code does
-
-- `src/farmbench/engine/observe-views.ts:4410` appends
-  `consultationAlerts(state)` to the observation alerts. Each alert carries
-  arrival day, brief quality, conflict flag, cost, used/max budget,
-  per-specialist used/max, and `enablingTool`
-  (`src/farmbench/engine/consultation.ts#consultationAlerts`, 1330-1405).
-- `manage_consultation action=status`
-  (`src/farmbench/tools/registry/consultation.ts`, 39-...): lists every
-  specialist with cost, lag, accuracy, bias, conflict and allowed topics
-  (SPECIALISTS, consultation.ts:35-84; SPECIALIST_TOPICS, 158-167), plus
-  standing readouts and each request's reply/confidence/suggestion/expiry/
-  enabling tool.
-- Enabling tools are named by `consultEnablingTool`
-  (consultation.ts:1112-1134) and include only registered tools/actions
-  (e.g. `manage_livestock action=call_vet`, verified in
-  `src/farmbench/tools/livestock/registry-livestock.ts:246`).
+Question: do `buildObservation` and the info reads surface specialists, fees, confidence scopes and the enabling request tool?
 
 ## What works
 
-- An agent can see the menu, price, lag, topic scope and remaining budget before booking.
-- The alert list separates pending, fresh advice and expired union-rep advice.
+- The `manage_consultation` `status` action returns `SPECIALISTS` (fee, lag, accuracy, bias, conflict), `SPECIALIST_TOPICS`, the per-year budget constants and each request's arrival/expiry/suggestion (source-verified, `src/farmbench/tools/registry/consultation.ts`).
+- The tool description publishes the fee/lag/accuracy/bias/topic table for every specialist and names the cap (24/year, 6/specialist/year) plus the refund rule.
+- `src/farmbench/engine/observe.ts#buildObservation` includes consultation alerts through `consultationAlerts` (`src/farmbench/engine/consultation.ts`) in the observation tail; `src/farmbench/tools/registry/consultation.ts` registers `manage_consultation` as the enabling tool.
+- `request_consultation` is accepted as an alias (`CONSULTATION_TOOL_ALIASES`) that redirects to the one registered tool.
 
-## Notes
+## What is broken or missing
 
-- `perSpecialistUsed` is lifetime, not per-year (finding PC-01).
-- Runtime: **not re-probed**.
+- Nothing at orientation; the surface is explicit and bounded.
+
+## Evidence
+
+- Source-verified: `tools/registry/consultation.ts` lines 1–160; `engine/consultation.ts` lines 36–180.

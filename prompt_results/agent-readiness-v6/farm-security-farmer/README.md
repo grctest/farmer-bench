@@ -1,30 +1,33 @@
-# Farm-security farmer - agent-readiness audit
+# Farm-security farmer — agent readiness audit (v6)
 
-Persona: a loss-prevention officer whose edge is deterrence - controls, patrols, alarms - against theft losses over a full year.
+**Persona:** loss-prevention officer. Edge is deterrence: controls, patrols, alarm response, lower theft losses.
+**Assigned prompt:** `prompts/scenario-prompts/79-farm-security-farmer.md`
 
-- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, barn/machine shed/grain bin/fuel tank, layer herd `H-001`, starting lease 40 acres).
-- Seed: none fixed - no runtime probe was run. Claims are **source-verified** unless marked; runtime behaviour **not re-probed**.
+**Verdict: Partially functional.**
+- Technical support: controls, patrols, alarms and theft settlement are registered and live. Alarm investigation changes nothing that deterrence reads, theft ignores site scope, and the control tech tree cannot plausibly pay back within 365 days at the published magnitudes.
+- Economic result: **negative within one horizon** by source arithmetic for the full control set; persona profitability not established.
 
-## Verdict
+## Audit basis
+- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening, 365 days. No runtime probe.
+- Docs: all non-test `lat.md` files (frontend out of scope), `README.md`, `CHANGELOG.md`.
+- Source: `farmSecurityToolEntries` → `farm-security.ts` → Night `theftNight` (`transfers-night.ts`) in `createFinanceSystem` → ledger/NAV → `assertSecurityState`.
 
-- Overall: **Partially functional**.
-- Technical support: install, patrol, alarm, investigate and status are all registered, validated and persisted; the theft Night path is live and reads the deterrence factor. But alarm response has **no effect on deterrence or loss** (FS-1), and per-site patrol scope is not honoured by settlement (FS-4).
-- Economic viability: **not viable** by source arithmetic (FS-2). The theft event is severity `low` (2,500 cents maximum loss) and triggers at most once a year, while one site's four controls cost 605,000 cents; even the cheapest lock (45,000) can avoid at most 300 cents/year. The persona cannot profit from deterrence within 365 days, and the theft trigger is actually guaranteed yearly (FS-3), which is the most favourable case for deterrence.
+## Stages
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Installation | fully functional | [stage-2-installation.md](stage-2-installation.md) |
+| 3 | Patrols | fully functional | [stage-3-patrols.md](stage-3-patrols.md) |
+| 4 | Alarms | partially functional | [stage-4-alarms.md](stage-4-alarms.md) |
+| 5 | Deterrence math | partially functional | [stage-5-deterrence-math.md](stage-5-deterrence-math.md) |
+| 6 | Losses | fully functional | [stage-6-losses.md](stage-6-losses.md) |
+| 7 | Profit and repeatability | not verifiable / negative (economic) | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) |
 
-## Document index
+## Findings (ranked; detail in [findings-and-fixes.md](findings-and-fixes.md))
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| FS-1 | High | Alarm investigation has no effect on deterrence or theft loss; the `investigated` flag is never read by any loss path | `src/farmbench/engine/farm-security.ts#investigateSecurityAlarm`, `src/farmbench/engine/finance/transfers-night.ts#theftNight` |
+| FS-2 | High | The security tech tree cannot pay back within 365 days at current theft magnitudes and control costs (arithmetic below) | `src/farmbench/engine/farm-security.ts#SECURITY_CONTROLS`, `#theftDeterrenceFactor` |
+| FS-4 (prior F1) | Medium | `theftNight` calls `theftDeterrenceFactor(next)` without `siteId`, so a patrol at site A protects site B | `src/farmbench/engine/finance/transfers-night.ts` (line 211) |
 
-| Document | Stages |
-| --- | --- |
-| `01-orientation-installation.md` | 1-2 |
-| `02-patrols-alarms.md` | 3-4 |
-| `03-deterrence-math.md` | 5 |
-| `04-losses.md` | 6 |
-| `05-profit-repeatability.md` | 7 |
-| `findings-and-fixes.md` | all |
-| `verification.md` | all |
-
-## Re-audit guard
-
-- F4 (High, prior: alarm cap never frees) - **resolved**: `raiseSecurityAlarm` prunes investigated alarms above `MAX_SECURITY_ALARMS` and ids come from `nextSequenceAfter('ALARM', ...)` (`src/farmbench/engine/farm-security.ts`, alarm section).
-- F1 (Medium, prior: `theftNight` calls `theftDeterrenceFactor(next)` without `siteId`) - **still open**: confirmed at `src/farmbench/engine/finance/transfers-night.ts:211`.
-- F3 (Medium, prior: theft loss cash-capped with no receivable) - **not reproduced**: the uncovered remainder is now booked to accounts payable through `postUncoveredObligation` (`transfers-night.ts:245-254`), and AP is in NAV obligations (`scoring.ts#outstandingObligationsCents`).
+Resolved: F4 - `raiseSecurityAlarm` prunes investigated records above `MAX_SECURITY_ALARMS` and ids use `nextSequenceAfter('ALARM', ...)`, so the 12-alarm cap frees. Not reproduced: prior F3 - the uncovered theft remainder posts to accounts payable and is counted in NAV obligations. See [verification.md](verification.md).

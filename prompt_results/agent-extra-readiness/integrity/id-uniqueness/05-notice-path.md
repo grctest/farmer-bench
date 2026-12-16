@@ -1,19 +1,17 @@
-# Stage 5 - Notice path
+# Stage 5 — Notice path
 
-Does each notice still mint a fresh id through `uniqueNoticeId` after the pivot?
+Question: confirm each notice still mints a fresh id through `uniqueNoticeId` after the pivot.
 
 ## What works
 
-- `uniqueNoticeId(base, notices)` delegates to `uniqueId` (`ids.ts:136-145,198-204`) and checks against the **entire current notice list**, not just this tick's notices. There are 222 call sites across `engine/`, `tools/` and `runner/` (e.g. `automation.ts:142`, `animal-enterprises.ts:1157`, `bees.ts:1050`).
-- Notices accumulate in `state.notices` and are not pruned in the paths audited (no `MAX_NOTICES` cap or removal slice found), so a base that collided once keeps its suffixed twin and a later emission gets a further suffix instead of reusing an id.
-- `stableNoticeId(eventKey)` (`ids.ts:186-196`) returns the event key verbatim for the validity boundary, and `assertNoticeStableIdReemission` (`invariants-notice-dedup.ts:63-86`) pins the convention that re-emission resolves to the same id, never a `-2` twin.
-- The full hub checks raw notice-id uniqueness (`invariants.ts:1298-1301`).
+- `src/farmbench/core/ids.ts#uniqueNoticeId` delegates to `uniqueId(base, notices)`, suffixing `-2`, `-3`, … against the current notice list; `stableNoticeId(eventKey)` returns the event key verbatim for re-emission dedupe (source-verified, lines 315–340).
+- `recordNightNotice` in value-added processing and the market-rhythm notice writer update by stable id instead of appending twins, and the hub's notice-dedup module can assert stable re-emission under `FARMBENCH_VALIDATE_SUMMARY`.
 
-## What is missing
+## What is broken or missing
 
-- `I-05` (Low): `assertNoticeStableIdReemission` is called only from `tick.ts:111`, inside the `FARMBENCH_VALIDATE_SUMMARY=1` block (`tick.ts:17-18,109-115`). By default only raw id uniqueness is checked, not the stable-event-key convention.
-- The prompt's distinction holds: the dedup covers **same-list collisions** (including a base reused later while its twin still exists), but it has no persisted high-water mark - if a notice is ever removed (e.g. a future archive/prune), its id can be recycled. It does not protect against a recycled notice id after removal.
+- `uniqueNoticeId` dedups only against the current notices: when retention drops an old notice, its base becomes free again. Because most bases embed year/day/event keys, cross-time reuse is unlikely but not structurally prevented (F2).
+- The same-tick collision is a separate, already-fixed issue and is not revisited here.
 
-## Verdict
+## Evidence
 
-Functional: the pivot cannot recycle a notice id while notices are retained; the stable-id check is opt-in.
+- Source-verified: `ids.ts` lines 315–340; `invariants-notice-dedup.ts`.

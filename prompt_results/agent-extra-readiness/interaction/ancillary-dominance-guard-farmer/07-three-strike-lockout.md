@@ -1,32 +1,30 @@
-# Stage 7 - Three-strike lockout: can repeated capped calls lock the agent out?
+# Stage 7 - Three-strike lockout
 
-## Design intent
-
-Repeated *capped* calls must not accumulate strikes; only genuinely failing calls should.
-
-## What the code does
-
-- Failure key is `name:hash(args)` (`src/farmbench/runner/dispatcher.ts:1066-1067`).
-- After a call: non-`ok` statuses increment the count; at 3 the key is added to `lockedCalls` (`dispatcher.ts:1612-1620`).
-- Before a call: if the count is already >= 2, the third identical call is refused with `LIMIT_REACHED` and `lockedUntilPhase: 'next phase'`
-  (`dispatcher.ts:1248-1260`).
-- Locks and counts clear when the phase advances (`dispatcher.ts:1599-1603`) and at day/reflection resets (`:1426-1427`, `:1575-1576`).
-- A capped ancillary call returns `OK` -> `ok` true -> `failureCounts.delete(failureKey)` (`:1619-1620`).
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-The prompt's suspected seam does not hold for caps: a capped call cannot contribute a strike, and any prior strikes for the same args are cleared by a successful capped call. Lockout is phase-scoped and recoverable.
+- The three-strike lock lives in `src/farmbench/runner/dispatcher.ts#invokeToolCore`:
+  identical failing calls are hashed into a failure key and locked after three
+  strikes (`LIMIT_REACHED`, `lockedUntilPhase: 'next phase'`), as documented in
+  `lat.md/tools.md#Dispatcher sessions` and `lat.md/runner-internals.md#Guards, limits, and validation`.
+- Capped ancillary calls return `OK` (stage 6), so they do not increment the
+  failure strike counter; the persona's core worry - "cap classified as
+  rejection, lockout" - does not reproduce for the cap itself.
+- Phase locks are exposed through `sessionOperatorTelemetry` (active and
+  impending `phaseLocks`).
 
 ## What is broken or missing
 
-- Locks are keyed by exact args, so an agent is never locked out of the tool generally - only of repeating the byte-identical failing call. That is a weaker lockout than "locked out of ancillary tools", which is good, but means the risk described in the prompt is largely theoretical.
-- Strike status is not visible before the lock (stage 1, F5).
-- The capacity-bound rejections noted in stage 6 do count.
+- The lockout is per identical call (tool + arguments + phase + round hash), so
+  varying an irrelevant argument on a genuinely failing call dodges the lock,
+  while a legitimate identical retry after a transient refusal (for example
+  `CAPACITY_EXCEEDED` after the owner rests) shares the same key within a phase.
+- The agent is not told the strikes remaining before a call.
 
-## How to fix
+## Fix
 
-Expose strike counts in observation, and decide explicitly whether capacity-bound codes should count (stage 6).
-
-## Runtime status
-
-Not re-probed.
+- Publish `strikesRemaining` for the current failure key in the tool envelope
+  advisory, and clear strikes when the underlying refusal condition changes
+  (for example phase advance already does).

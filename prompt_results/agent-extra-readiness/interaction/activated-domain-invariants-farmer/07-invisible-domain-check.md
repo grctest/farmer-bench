@@ -1,41 +1,35 @@
 # Stage 7 - Invisible-domain check
 
-Prompt stage 7: flag any active domain that is stored in state but has no
-validator, no opportunity or no night effect.
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; runtime-probed: none.
 
-## Results
+## What works
 
-- **No domain lacks a validator.** Every real domain's state is reached by
-  `assertStateInvariants` (stage 3).
-- **`manure` has no opportunity** (AD-04): `activeDomains` reports it after an MMP filing
-  (`active-domains.ts:26`), but no lever in `PROFIT_OPPORTUNITIES` mentions
-  manure or an MMP.
-- **`apiary`/`bees` have no night effect** (AD-01): no automation rule kind or
-  asset targets hives, and the apiary system has no night-only branch
-  (`bees.ts:1174` is the only phase branch, morning).
-- **`bees` (and `farm`) have no capability entry** (AD-02), so the published
-  capability readout cannot confirm them.
-- **`aquaculture`, `machinery`, `manure` have a night pass but no automation
-  rule**; they are not invisible, but the automation slice of the matrix is
-  empty for them.
-- **`storage` and `livestock` are fully covered** on all three axes.
+- No real domain is fully invisible: each active domain appears in
+  `Observation.domains` (observe.ts:4366), each has at least one Night path or
+  hub check (stage 6), and the tools that activate it are registered and
+  discoverable.
+- `enterpriseCapabilityReport` lists every active domain plus known capability
+  domains, including inactive rows (`src/farmbench/engine/active-domains.ts`,
+  active-domains.ts:123-152), so absence is representable.
 
-## Are these real domains, not invented ones?
+## What is broken or missing
 
-Yes - all eight names come from `activeDomains` itself
-(`active-domains.ts:11-37`). No energy, protected-cultivation or other
-non-domain was used.
-
-## Severity
-
-- AD-01 (apiary/bees/aquaculture automation gap): Medium - two enterprise
-  domains have no standing-automation seam at all.
-- AD-04 (manure opportunity): Low - the domain is still validated and has a
-  night pass; only the opportunity axis is empty.
-- AD-02 (capability rows): Low - display/validation metadata only.
+- Partial invisibility:
+  - `bees` and `farm`: no capability row (`domainCapabilityMap`,
+    active-domains.ts:49-107);
+  - `manure`: no profit opportunity, and automation has no manure rule;
+  - `aquaculture`: no capability row of its own in the map (the report adds it
+    from `activeDomains` when active, but `domainCapabilityMap` has no
+    aquaculture entry - active-domains.ts:54-106);
+  - `storage`: no dedicated automation rule.
+- `enterpriseCapabilityReport` marks a domain "present" when active and it has
+  no row (`capability === undefined ? isActive : ...`, active-domains.ts:139-142),
+  which reports "present" without evidence - the opposite of the module's own
+  documented purpose.
 
 ## Fix
 
-See `findings-and-fixes.md`. The shortest complete fix is: add the two
-capability rows, one manure lever, and either an apiary/aquaculture automation
-asset or an explicit documented limit.
+- Give every real domain a capability row with concrete `present` evidence, or
+  return `present: false` with a "no seam" note for domains without one. Add
+  `assertDomainCapabilities` coverage for all rows.

@@ -1,30 +1,24 @@
-# Flower-cull-compost farmer audit (prompt 60)
+# 60 - The flower-cull-compost farmer
 
-Narrow lens: unmarketable flowers are a grade-routing and disposal boundary, not a cash mint.
+Audit of the cull-versus-compost lens: unmarketable flowers are a grade-routing and disposal boundary, never a cash mint.
 
-Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime is *not re-probed* and no observed ledger delta is claimed. Each stage names the probe that would be run, the fixed seed, and the source symbols inspected.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention and "no runtime ledger delta measured" wherever a probe would normally be quoted.
 
 ## Verdict
 
-**Works with findings.** The cull boundary is mostly live and cash-honest: `GRADE_DISCOUNTS` already carries the florist ladder including `cull: 0.65`; unsound grades (including `cull`) are refused by `lotConsumptionBlock` at donation and sale outlets; refused flower lots get a real costed disposal (`disposeFlowerLot`, 25c/bunch) instead of standing credit; `settledLotPriceCents` refuses unsellable/unquoted lots to zero payable. What is missing is the compost/waste-duty half: `buildCompostPile` only accepts stored manure, `WASTE_DUTY_KINDS` has no flower-cull duty, and cull routing is representation-dependent (a stamped `cull` is blocked everywhere, including the dedicated cull channel).
-
-Severity counts: **0 high, 3 medium, 2 low** (plus 1 informational).
+Partially works. The cull grade is a persisted, real grade with a canonical 0.65 haircut; the food-bank donation outlet refuses unsound grades, including `cull`; and the shared consumption block prevents laundering. But the dedicated `flower_cull` channel is effectively unreachable for its only accepted grade, because `UNSOUND_LOT_GRADES` contains `cull` and the raw-lot consumption block refuses it before the cull channel settles. Flower cull also has no compost feedstock path (compost accepts stored manure only) and no waste-duty kind, so unmanaged cull material has no economic trace.
 
 ## Stage documents
 
-| Stage | Document |
-| --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
-| 2 Grade routing | [stage-02-grade-routing.md](stage-02-grade-routing.md) |
-| 3 No cash for cull | [stage-03-no-cash-for-cull.md](stage-03-no-cash-for-cull.md) |
-| 4 Compost boundary | [stage-04-compost-boundary.md](stage-04-compost-boundary.md) |
-| 5 Waste duty gate | [stage-05-waste-duty.md](stage-05-waste-duty.md) |
-| 6 Donation boundary | [stage-06-donation-boundary.md](stage-06-donation-boundary.md) |
-| 7 Catalog and tool wiring | [stage-07-catalog-tool-wiring.md](stage-07-catalog-tool-wiring.md) |
-| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
+| Stage | Document | Status |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Grade routing | [stage-2-grade-routing.md](stage-2-grade-routing.md) | works |
+| 3 No cash for cull | [stage-3-no-cash-for-cull.md](stage-3-no-cash-for-cull.md) | mint-guard works; cull outlet blocked |
+| 4 Compost boundary | [stage-4-compost-boundary.md](stage-4-compost-boundary.md) | dead/missing feedstock |
+| 5 Waste duty gate | [stage-5-waste-duty-gate.md](stage-5-waste-duty-gate.md) | dead/missing duty kind |
+| 6 Donation boundary | [stage-6-donation-boundary.md](stage-6-donation-boundary.md) | works |
+| 7 Catalog and tool wiring | [stage-7-catalog-and-tool-wiring.md](stage-7-catalog-and-tool-wiring.md) | works (cull branch dead) |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | works |
 
-Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
-
-## Grounding
-
-Design docs: `README.md`, `lat.md/crops.md#Yield and harvest`, `lat.md/compliance-trade.md#Food safety`, `lat.md/community-welfare.md#Food-bank donation outlet`, `lat.md/environmental-systems.md`, `lat.md/enterprise-economics.md#Chains and sale paths`, `lat.md/flowers.md`. Source roots: `src/farmbench/engine/grade-discounts.ts`, `market-sale-paths.ts`, `manure-storage.ts`, `waste-system.ts`, `food-safety.ts`, `community.ts`, `flower-enterprise.ts`, `flower-quality.ts`, `tools/registry/{market-channels,community,manure-storage}.ts`, `catalog/data/markets/markets.json`.
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

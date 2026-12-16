@@ -1,26 +1,25 @@
-# Stage 3 - Reserves
+# Stage 3 — Reserves
 
-Trace `manage_livestock action=reserves`, feed and water top-ups, quality reports, freeze effects, and nominal stored-feed valuation.
+Verdict: **fully functional**
+Evidence: source-verified.
 
-Verdict: **Functional** (source-verified).
-
-## Evidence matrix
-
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `manage_livestock` registered in `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`; the `reserves` action is handled in `src/farmbench/tools/livestock/registry-livestock-depth.ts:215-247`. |
-| Reachable | Needs a herd id; reads do not charge. |
-| Executed | `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport` (`:297-355`) computes feed quality from stored value per kg (nominal 30 c/kg when unknown), frozen water fraction, usable feed/water, cover days and alerts; daily needs come from the animal catalog (`registry-livestock-depth.ts:219-247`). |
-| Freeze effects | `waterFreezeFraction(tMinC, heated)` (`:102-124`) reduces usable water; the report's `waterQuality = 1 - frozenFraction * 0.9`. |
-| Quality discounts | `feedQualityFromValue` and the water quality factor both shrink usable reserves before cover days. |
-| Nominal valuation | `NOMINAL_FEED_VALUE_CENTS_PER_KG = 30` (`:64`) is only a fallback when the herd has no stored-feed value; real value is `feedReserveValueCents / feedReserveKg`. |
-| Effective | The same helpers feed `herdSufficiency` at the Night tick (`src/farmbench/engine/livestock-tick-helpers.ts:234-360`), so a top-up changes the next tick's sufficiency and mortality. |
-| Observable | `feedDaysRemaining`, `waterDaysRemaining`, quality, frozen fraction and string alerts (`low feed quality`, `water frozen`, `feed under one day`, `water under one day`). |
-| Recoverable | Enabling alerts point at `manage_livestock` (feed), `manage_water`, and `get_herd_status`. |
+## Question
+Do `manage_livestock action=reserves`, feed/water top-ups, quality reports, freeze effects and nominal stored-feed valuation work?
 
 ## Trace
 
-- `manage_livestock action=reserves { herdId }` -> quality report -> days remaining.
-- Feed top-up -> `feedReserveKg`/`feedReserveValueCents` rise -> sufficiency rises -> condition drift turns positive.
-- Water top-up / heater -> `waterReserveL` and heated-water status rise -> frozen fraction falls.
-- Caller `heatedWater` on this read is trusted as a label (L-66-1), while `get_herd_status` derives it from the installed heater.
+| Element | Value |
+|---|---|
+| Public tools | `manage_livestock` action `reserves`/`feed`/`water` (`src/farmbench/tools/livestock/livestock.ts#livestockToolEntries`), `manage_water` (`livestock.ts:184`) |
+| Handler | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` → `LIVESTOCK_ACTION_HANDLERS` (feed/water claimed first) |
+| Engine | `src/farmbench/engine/livestock-reserves.ts#reserveQualityReport`, `#waterFreezeFraction`, `#NOMINAL_FEED_VALUE_CENTS_PER_KG` (30), `#feedQualityFromValue` (≥90% of nominal is fully usable, floor 0.5), `#waterQualityFromTest` (nitrate >200 ppm, salinity >8 ppt discounted) |
+| Mutation | Feed/water top-ups add to `feedReserveKg`/`waterReserveL` with the reserve headroom cap; direct fills above remaining headroom are rejected; drought caps credits at current-day need via `LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER` |
+| Freeze | `waterFreezeFraction` removes up to 75% below −5 °C and all below −15 °C unless heated; usable-water calc keeps the frozen part in the physical reserve |
+| Water source | `src/farmbench/engine/water-operations.ts#waterSystemStatus` + `src/farmbench/engine/livestock-husbandry.ts#stockWaterOutage` require a working source |
+| Persisted state | `feedReserveKg`, `feedReserveValueCents`, `waterReserveL`, `waterQuality` |
+| Observation | `reserves` block in `get_herd_status`; quality alerts |
+| Ledger/NAV | feed purchases post inventory/cash; stored feed is valued at nominal in reads, not re-booked |
+| Evidence class | source-verified |
+
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled pass; Repeatable pass.

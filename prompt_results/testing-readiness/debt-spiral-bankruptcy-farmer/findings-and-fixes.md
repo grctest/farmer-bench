@@ -1,104 +1,30 @@
-# Findings and fixes (ranked by severity)
+# Findings and fixes - debt-spiral / bankruptcy farmer
 
-All findings are source-verified; none was re-probed at runtime.
+## 1. MEDIUM - Recovery path is undocumented on the agent surface
 
----
+- Evidence: `src/farmbench/engine/scoring.ts#bankruptcyReason` (1777-1795) is stateless, `finance/lending-night.ts` resets `insolventDays` to 0 when NAV >= 0 (180-181), and `finance.ts` clears `defaultedLoanId` on loan close (886-915). The tools expose `repay_operating_line`, `refinance_loan`, `pay_off_lien` and `release_lien`, but no readout says "this is what clears the terminal reason".
+- Impact: an agent that is one night from terminal cannot see the cure in `get_insolvency_status` beyond the payout/liquidation order.
+- Fix: add a `curePath` field to `get_insolvency_status` data derived from the active reason (`repay_operating_line` for the line, `refinance_loan`/`pay_off_lien` for default, sell unpledged assets for negative cash) and name the enabling tool in the observation alert.
 
-## F1 - MEDIUM: Emergency micro-credit cap is per draw, not aggregate
+## 2. LOW - Two "insolvent" definitions can mislead reports
 
-**Where:** `src/farmbench/engine/credit.ts` (`EMERGENCY_MICRO_LOAN_CAP_CENTS`
-`:94`, `emergencyMicroLoanDrawCents` `:361-370`),
-`src/farmbench/engine/finance.ts#requestEmergencyMicro` (`:740-810`),
-`src/farmbench/tools/registry/finance.ts#request_emergency_micro`
-(`:517-610`).
+- Evidence: `src/farmbench/engine/fsa.ts#isInsolvent` (debt-to-asset threshold, `thresholdBps = 2000`) versus `bankruptcyReason`'s `insolvent` (three negative-NAV days, scoring.ts:1784).
+- Impact: a farm can be FSA-insolvent while the run is not bankrupt, or the reverse. A report that says "insolvent" without naming which test is ambiguous.
+- Fix: rename or qualify the readout fields (`fsaInsolvent` vs `terminalInsolventDays`), and document both in `lat.md/finance.md#Obligations, tax, and bankruptcy`.
 
-**Why:** each draw is capped at 500,000 cents, but nothing caps the sum of
-outstanding micro loans or limits draws per period. A distressed farm can
-stack them (up to 12 per batch round), each resetting
-`microInterestChargedThroughDay`, which both deepens the spiral and defers
-the next interest charge.
+## 3. INFO - Payoff-before-release ordering is intentional but easy to miss
 
-**Fix:** compute the outstanding `emergency_micro` balance from
-`finance.termLoans` (ids prefixed `EMERGENCY_MICRO_LOAN_PREFIX`) and refuse a
-draw that would exceed the aggregate cap (or one draw per 10-day period) with
-`LIMIT_REACHED` and the remaining cap in `data`.
+- Evidence: `src/farmbench/tools/registry/finance-credit.ts` `pay_off_lien` (998) and `release_lien` (898); `lender.ts#lienSaleStatusForLot` reports `enablingTool` as `pay_off_lien` until a payoff posts, then `release_lien`.
+- Impact: an agent that tries `release_lien` first gets a refusal; the two-step order is correct but only discoverable through the refusal.
+- Fix: mention both steps in the refusal message (currently one enabling tool at a time) or in `get_credit_status`.
 
-**Regression scenarios:**
-- Positive: after one 500,000-cent draw, a second draw is refused with
-  `LIMIT_REACHED` and no new loan/ledger entry.
-- Negative: the first draw still works when a distress reason exists, and
-  interest accrues once per 10-day period.
+## Checks that held
 
----
-
-## F2 - MEDIUM: Credit cap is per request; a disbursed product can be requested again
-
-**Where:** `src/farmbench/tools/registry/finance-credit.ts#request_credit`
-(`:216-245`, `:300-330`), `src/farmbench/engine/credit.ts`
-(`CREDIT_PRODUCT_CAPS_CENTS`, `hasPendingCreditDisbursement` `:887`),
-`src/farmbench/engine/finance.ts#settleDueCreditDisbursements` (`:816-905`).
-
-**Why:** the duplicate guard only sees pending `credit_disbursement` items. After a disbursement settles into a term loan the item is removed, so another request of the same product passes the guard and gets a fresh per-request cap.
-
-**Fix:** record a per-product per-year issuance marker (or sum outstanding
-term loans by product) and refuse a request that would exceed the per-product
-exposure cap, with the remaining headroom in `data`.
-
-**Regression scenarios:**
-- Positive: a second `equipment_term` request after the first disbursed is
-  refused with the remaining exposure cap.
-- Negative: the first request and requests for a different product still
-  work, and the processing-lag schedule is unchanged.
-
----
-
-## F3 - MEDIUM: A default is terminal even if the debt is repaid
-
-**Where:** `src/farmbench/engine/scoring.ts#bankruptcyReason`
-(`:1817-1835`), `src/farmbench/engine/finance.ts` (`:687-688`),
-`src/farmbench/engine/lender.ts` (`:1196`),
-`src/farmbench/tools/registry/leases.ts` (`:1261-1278`),
-`src/farmbench/runner/dispatcher.ts` (`:1207-1217`).
-
-**Why:** `defaultedLoanId`/`mandatoryPaymentFailure` are never cleared by
-repayment, and mutations are blocked once the reason is set, so the
-documented recovery path cannot be exercised. Only a land sale that pays the
-named loan clears the marker.
-
-**Fix:** if recovery is intended, allow the cure tools (`repay_loan`,
-`repay_operating_line`, a dedicated `cure_default`) through the terminated
-gate when they target the named loan, clear the marker on full payment with a
-`DEFAULT_CURED` record, and reset `insolventDays`/`negativeCashDays`;
-otherwise document terminal-only semantics in `lat.md/finance.md`.
-
-**Regression scenarios:**
-- Positive (cure): paying the defaulted loan in full clears the reason, the
-  dispatcher resumes ordinary calls, and the score uses the holding basis.
-- Negative (terminal): while the loan is unpaid the gate still returns
-  `BANKRUPT` and the forced basis is used.
-
----
-
-## F4 - LOW: Credit underwriting screens total debt from the operating-line counter only
-
-**Where:** `src/farmbench/tools/registry/finance-credit.ts` (`:300-330`),
-`src/farmbench/tools/registry/finance.ts` (`:1200-1210`, `:1326-1340`),
-`src/farmbench/engine/finance.ts#issueTermLoan` (`:434-491`).
-
-**Why:** `issueTermLoan` does not update `finance.debtCents`, which only tracks
-the operating line (draw/repay in `finance.ts:273-380`). The underwriting
-ratios (`debtToAsset`, working capital, DSCR) and `outstandingDebtCents` are
-computed from that counter, so term-loan leverage is invisible to them even
-though it is listed separately in `termLoans`.
-
-**Fix:** derive total debt for the screens from the ledger
-(`operating_loan + term_loan + accrued_interest` balances) or from
-`finance.debtCents + sum(termLoans.balanceCents)`, and label
-`outstandingDebtCents` accordingly.
-
-**Regression scenarios:**
-- Positive: after a term loan disburses, `debtToAsset` in the credit status
-  reflects it and the commercial denial screen changes consistently.
-- Negative: the operating-line available amount is unchanged, and a farm with
-  no term loans sees identical numbers.
-
+- Credit products are closed and capped; micro-credit is capped at 500,000c and interest is once per 10 days.
+- A pending disbursement blocks a duplicate request.
+- Pledged collateral cannot be sold without payoff + release; all outlets share the query.
+- Covenants evaluate on day 306 against published thresholds; review window and due day are constants.
+- Overdraft distress is once per crop year; insolvent-day counters reset on recovery.
+- Payable wall is shared by observation, `get_upcoming_obligations` and `project_cash_flow`.
+- Night composer is ordered and once-keyed; covenant pass runs last.
+- `bankruptcyReason` is one authority for dispatcher, snapshots and scoring; liquidation priority and debt discharge are explicit.

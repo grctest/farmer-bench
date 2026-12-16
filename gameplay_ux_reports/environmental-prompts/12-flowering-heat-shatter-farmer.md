@@ -6,6 +6,31 @@
 
 Partially supported. The engine knows an anthesis estimate, hot flowering days and a shatter loss, and one high-severity alert reaches the journal, but there is no flowering watch, no two-loss breakdown and no harvest reconciliation.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/12-flowering-heat-shatter-farmer.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 220 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The anthesis estimate is shown as a range labeled as an estimate, never as a single… | gap holds | gap: predictedFloweringDay is published but unread, and even the engine value is a single day - there is no anthesis range or "(estimated)" label anywhere; the projection is a fixed daily-GDD estimate with no weather input (H-4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Heat at flowering and late-dryness shatter appear as separate losses with separate… | gap holds | gap: one alert says "heat/shatter yield loss applies" and the two are never separated into their own cards with distinct causes and remedies; a single 32.1 C flowering day kills corn and small grain at the same threshold the graded loss uses (H-1), the heat alert needs 2 hot days so it fires after the stand is dead (H-2), and shatter is priced only as a harvest-delay penalty (H-5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest summary attributes each loss to its event and reconciles against final… | gap holds | gap: the harvest summary is a lot table plus alert text - it never says which bushels the heat took and which the shatter took; the harvest explain publishes a shatter-loss limiter but the desk reads only moisture, and heat at flowering is not a limiter at all (stage 6) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Irrigation and harvest priority show cost and expected effect before confirmation | gap holds | gap: the irrigation wizard previews volume, energy and cost but no heat-exposure effect, and the harvest action has no shatter-saved versus unfilled-grain trade-off; the only anthesis projection is fixed-rate, so neither effect can be estimated (H-4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Forecast heat is presented with uncertainty, and an unavailable stage projection shows… | gap holds | gap: the 7-day outlook is generic, not aligned to anthesis, and has no heat band per day; no stage projection exists to be unavailable; the declared heat extreme (35 C x 5) is aspirational while the live dome triggers at 32 C x 1 (H-3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears on the flowering card, harvest summary or… | gap holds | gap: the Crop desk identifies the field by its raw engine id F-001, and there is no flowering card to name it differently [assertion: Error: the tool name "get_nutrient_status" must not appear] |
+| Anthesis is a labelled range, temperatures °C, losses percent and bushels, and every… | gap holds | gap: there is no anthesis range, no heat or shatter loss in percent or bushels, and no estimate styling to distinguish from settled values; the one projected date is a fixed-rate estimate (H-4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Irrigation and harvest priority show cost and expected effect before Confirm, and each… | gap holds | gap: no irrigation or harvest-priority action previews a cost beside a heat or shatter effect, and neither has a receipt for it; irrigation is suggested by the heat alert without regard to water rights (H-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled action states its reason, and Escape closes each dialog back to the card | gap holds | gap: the irrigate and harvest dialogs carry no disabled-with-reason state tied to the flowering card, and there is no flowering card to return to; the heat alert can suggest irrigation when no water right exists (H-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: a hot day at flowering posts grain-set loss and late… | gap holds | gap: no heat-at-flowering or shatter loss is posted anywhere, and the harvest summary has no per-event attribution; one hot day kills rather than posting the graded grain-set loss (H-1), and shatter only bites when harvest is delayed (H-5) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The predicted anthesis date from GDD, shown as a range labelled an estimate, with the heat and dryness outlook beside it.

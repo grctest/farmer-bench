@@ -1,35 +1,54 @@
-# Dairy cow and milk consequence audit
+# Consequence audit - dairy cow and milk (`dairy_cow`)
 
-**Overall verdict: Partially functional.** Milking, SCC/mastitis, cold-chain, dry-off, HPAI hold, commingled-lot settlement and paid recovery are wired through public tools and persisted state. The notable defects are a unit error in the HPAI milk hold (`milkHoldDays` used as ticks), the absence of an explicit bulk-tank hygiene state, and shared disposal/SCC issues.
+Source-first refresh of the dairy consequence chain: missed milking / mastitis / dirty tank ->
+SCC and grade loss -> warm bulk tank and spoilage -> hold/dump -> processor refusal -> discarded
+milk, cull/replacement cost and persisted records.
+
+## Scope
+
+- Enterprise: catalog species `dairy_cow` (6-40 head, `freestall/parlor + bulk tank`,
+  22 kg feed / 80 L water per head, products `milk`, `beef-calf`, `cull-cow`, `manure`).
+- Manure anchors `facility_dairy_freestall_medium`/`_large`; `water_system`, milking parlor and
+  bulk tank are coupling structures.
+- Shared systems only as coupling paths.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | `1` (repeat `2`, `3` for determinism claims) |
-| Ruleset | `standard` as requested; single shipped mode based on the former `realism_v1` physics (`README.md` §Rulesets) |
-| Opening scenario | `buildStartingState`: one layer herd `H-001`; no dairy herd seeded (`src/farmbench/engine/scenario.ts#LIVESTOCK`) |
-| Observability / detail | `full` / `herd` as requested; shipped `resolveRunConfig` resolves `individual`, which adds per-cow rows via `dairyPerCow`/`advanceDairyCows` |
-| Perturbation | `baseline` |
-| Difficulty / stance | `standard` / `pragmatist` |
-| Horizon | 365 days (730 for SCC/hold/dry-off carry-over) |
-| Runtime | **Not re-probed**; all claims source-verified or committed-artifact. |
+| Seed | `1`; repeats `2`/`3` specified, not executed |
+| Ruleset | `standard` (prompt default). Source note: `src/farmbench/engine/run-config.ts#resolveRunConfig` resolves `realism_v1`; detail resolves `individual` |
+| Opening scenario | canonical; only layer `H-001` seeded (`src/farmbench/engine/scenario.ts#LIVESTOCK`), dairy herd bought through `buy_livestock` |
+| Observability / detail | `full` / `herd` (`dairyPerCow`/`advanceDairyCows` add per-cow rows under `individual`) |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days (one lactation + dry period); 730 for SCC/hold carry-over |
+
+No runtime probe was authorized.
 
 ## Evidence classes
 
-source-verified / committed-artifact / historical / runtime-probed (none here). A projected yield or advisory notice is not a milk-lot settlement; `survivorsAfterDays` is advisory.
+**source-verified**, **committed-artifact**, **runtime-probed: none**, **historical**.
+Projections are never treated as milk-lot settlement.
 
-## Technical support result
+## Overall verdict
 
-Supported with gaps. A dairy herd is bought through `buy_livestock`; milking needs a delivered parlor or robot and is settled by `collectLivestock` (`src/farmbench/tools/livestock/registry-livestock.ts:1194`). The Night tick owns SCC, mastitis, missed milkings, tank temperature and HPAI hold (`src/farmbench/engine/livestock-tick.ts:1002-1073`). Milk lots carry collection-time grade and are settled once by `sellLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`). `manage_dairy` provides paid cooler service, emergency cool-down, mastitis treatment and CIP (`src/farmbench/tools/registry/animal-care.ts:1903`).
+**Partially functional.** Technical support: **partial**. Economic support: **partial**.
 
-## Economic result
+Strengths (source-verified): missed sessions cut yield 15% each and cannot be repaid by a double
+session (`src/farmbench/engine/dairy-operations.ts#missedMilkingFactor`); SCC/grade/component
+pricing and discount (`#milkSccDiscountFactor`, `#deriveMilkComponents`,
+`#milkComponentPricing`); tank physics with passive heat leak and a graded dump share
+(`#nextTankTempC`, `#tankDumpShare`); the sale gate reads the unclamped head-weighted tank
+temperature (`#headWeightedTankTempC`, `#milkOutletBlock`) so a warm herd cannot be averaged away;
+HPAI adds a milk hold (`src/farmbench/engine/livestock-reportable.ts#applyDairyHpaiMilkHold`).
 
-Not verifiable from source alone. Milk pays the Class III base times component/SCC multipliers minus dump share and spoilage; a season's profitability needs a runtime run.
+Gaps: per-head manure handling wage posted only for swine
+(`src/farmbench/engine/livestock-tick.ts`); disposal compounding one-shot
+(`src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`); pen-cleaning care
+reason feedlot-only (`src/farmbench/engine/care.ts#penCleaningDueDays`) despite freestall bedding.
+No runtime lactation was executed, so gate 10 is not verified.
 
 ## Coverage caveats
 
-- Only `lat.md/*.md` (excluding tests/cache), root `README.md` and `CHANGELOG.md` were used as design evidence; `plans/`/`deferred/` were not treated as truth.
-- Prior `prompt_results/` text was used only as a historical lead.
-- The bulk tank is optional at collection; a herd can milk through a parlor without binding a tank, in which case capacity and cooler come from defaults (see Gate 1).
-- No tests, lint, typecheck, `lat check` or providers were run.
+- No runtime evidence; seeded SCC, tank temperatures and cash are not claimed.
+- Prior dairy audit findings are historical leads only.

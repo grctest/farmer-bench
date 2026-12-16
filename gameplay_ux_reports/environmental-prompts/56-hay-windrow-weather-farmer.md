@@ -6,6 +6,37 @@
 
 Partially supported - the Equipment desk's forage planner already shows curing windrows with a moisture gauge against the safe maximum, rain hits and risk days, a cure line and a bale-window estimate, plus lot heating and combustion badges, but baling is a generic work-order form with no storage capacity, provenance receipt or combustion attribution.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/56-hay-windrow-weather-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 201 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Windrow moisture and its trend are visible before cutting and baling | gap holds | gap: the card prints a static moisture percentage with no drying-trend arrow or words and no reading age (ForageWindrowView carries no trend or reading day; protocol.ts:3181-3206); the status read also crashes past day 364 because the 3-day forecast is not clamped (H1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The bale action refuses wet hay with a plain reason | gap holds | gap: the Bale button opens the generic work-order form with only field_id prefilled, so the engine's wet-hay refusal and threshold are never stated before submit (equipment-desk.tsx:2646-2659; forage.ts:1005-1045); the engine refuses at WET_BALING_SEVERE_MOISTURE_PCT 22% before any mint (stage 4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Storage capacity and lot provenance are shown in the bale dialog | UNEXPECTED FAIL | Error: a full store refuses a bale · expect(received).toBe(expected) // Object.is equality · Expected: "STORAGE_FULL" · Received: undefined (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-56-h-78ffa-e-shown-in-the-bale-dialog-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-56-h-78ffa-e-shown-in-the-bale-dialog-/error-context.md) |
+| Spoilage and combustion are attributed to a lot and its moisture | gap holds | gap: combustion is a wordless badge - there is no moisture cause, capped loss or remaining quantity, and the overnight spoilage charge is not narrated on the windrow or lot (equipment-desk.tsx:2696-2701); spoilage is integer-floored so ordinary lots never lose (M2), and combustion risk never decays (M3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A moisture label cannot be forged or overwritten | gap holds | gap: the lot row shows no storage, bale day or "recorded at bale time" note, so a player may expect to edit the moisture label - the no-overwrite rule is never shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw windrow or lot id appears; both are pickers showing moisture and free capacity | gap holds | gap: windrow rows print the raw field id in mono, and no windrow or hay-lot picker exists [assertion: Error: no snake_case engine identifiers outside the allowed set] |
+| Moisture is unit-labelled and read-only, with the reading's age and the threshold line… | gap holds | gap: no read-only moisture field is labelled with its reading age, and the threshold is a gauge target rather than a labelled line with its value [assertion: Error: expect(locator).toBeVisible() failed] |
+| The bale dialog previews capacity and expected loss, and ends in an in-dialog mint… | gap holds | gap: no bale dialog exists - the generic form has no capacity or expected-loss preview and no in-dialog mint receipt or refusal stage [assertion: Error: expect(locator).toBeVisible() failed] |
+| A refused bale keeps the windrow curing and names the next check; provenance cannot be… | gap holds | gap: there is no refused-bale stage, so the next check is not named and the windrow curing state is not shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the wet-hay refusal and asserts no lot is minted | gap holds | gap: the wet-hay refusal and the no-lot-minted outcome cannot be observed because no bale flow exists in the desk; the engine path does refuse before any mint (stage 4) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Storage capacity and lot provenance are shown in the bale dialog` fails before its gap marker: Error: a full store refuses a bale · expect(received).toBe(expected) // Object.is equality · Expected: "STORAGE_FULL" · Received: undefined.
+
+
+
+### Notes
+
+- `get_storage_status` does publish `intakeRules.baleIntake.refusalCode: 'STORAGE_FULL'` (storage.ts:224-230, exposed at observability.ts:389), but `intakeRules` is a nested object and is dropped from `details` (sessions/manager.ts:337-350), so the assertion receives `undefined`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the curing state before a cut: windrow moisture, drying trend, rain risk and the feed budget.

@@ -1,41 +1,21 @@
 # Stage 6 - Harvest and grade
 
-`manage_bees harvest`, `honeyGrade`, `harvestCapacity` - does weather-depressed
-nectar reduce extractable honey, grade and settlement to cash?
+## What works (source-verified)
 
-## What works
+- `harvestApiaryHoney` records one successful harvest per apiary day, rejects same-day retries and zero-capacity attempts, and creates a saleable lot; `harvestCapacity` and `buyerStanding` bound it.
+- `honeyGrade` grades from moisture, floral purity and crystallisation, with residue violations or >=25% smoke taint forcing `processing`; `BUYER_BAND_PREMIUM_PCT` is one band table shared by gate and sale.
+- `honeyTradeBlocked` is the shared hold every outlet calls; honey withdrawal blocks sales.
+- Extraction labour is priced from real wages or the owner rate.
 
-- Harvest is a real, phase-gated action (Evening) with withdrawal checks,
-  extraction/storage capacity booking and a honey lot mutation
-  (`harvestApiaryHoney`, `registry-apiary-harvest.ts:62-160`).
-- `harvestCapacity` (`apiary-quality.ts:913+`) bounds what can be extracted and
-  stored from booked capacity, and the tool reports unbooked hives.
-- `honeyGrade` (`apiary-quality.ts:128-...)` grades moisture, floral purity,
-  crystallization, residue violation and smoke taint into A/B/C/processing with
-  price multipliers, and `honeyGradeFromHiveState` derives the persisted hive
-  inputs.
-- Honey storage temperature follows ambient (`honeyStorageTempC`,
-  `apiary-quality.ts:304-307`), so weather has a storage-quality path.
+## Gaps for an agent
 
-## What is broken or missing
+- **Honey grade is not weather-driven**: the weather-depressed nectar reduces *quantity*, but grade depends on moisture/purity/crystallisation/taint, not on the season's forage weather (Medium - the prompt's caveat).
+- Harvest is once per apiary day with no partial-lot readout of the remaining capacity (Low).
 
-1. **Grade does not respond to foraging weather.** Rain, wind and temperature
-   change only honey quantity through `forageWeather`; grade is storage-,
-   health- and taint-driven (`honeyGrade` inputs). A run of non-flyable days
-   before harvest does not lower the grade, so weather-aware harvest timing has
-   no grade edge. Severity: Medium (F32-04).
-2. **Smoke taint is the only weather-linked grade path** (via the smoke index),
-   so some weather affects grade while flight weather does not - an unexplained
-   asymmetry for the agent.
-3. **Harvest capacity is booked, not derived from the day's nectar.** The
-   agent can book extraction capacity for more honey than the weather produced;
-   the shortfall is only discovered at harvest.
+## Fix
 
-## Fixes
+Feed weather-derived storage conditions (humidity/temperature from the season) into the moisture used by `honeyGrade`, or explicitly document that grade is post-harvest-storage-only.
 
-- Either document explicitly that grade is storage/health-driven and remove it
-  from the weather lens, or feed nectar stress into floral purity/moisture (for
-  example low nectar-flow days raise moisture through less ripening) so
-  weather-aware harvest timing has a grade edge.
-- Publish expected extractable honey from current stores before booking
-  capacity.
+## Verdict
+
+**Functional**: depressed nectar reduces extractable honey and settlement.

@@ -6,6 +6,33 @@
 
 Partially supported. Field fit is published with its reason, the work window refuses untrafficable ground, and the engine prices mud wear and fuel, but the reading's age, the job preview, the wear attribution and the stuck-risk band have no surface.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/47-mud-trafficability-machine-wear-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 220 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Trafficability shows moisture, frozen state and a reason, with the reading's age | gap holds | gap: the field card has no frozen flag with a temperature and stamps no age for the reading; frozen only appears inside the reason string when it happens to be the cause - MT-03 has several trafficability authorities and rejection vocabularies, and MT-01 lets the scheduler read a cached verdict [assertion: Error: expect(locator).toBeVisible() failed] |
+| A blocked job names the block and the next step instead of silently waiting | gap holds | gap: no work-order queue chip names a field-fit block or points at the next fit window; a blocked order is simply not shown - MT-02 has saturated ground taxed (2.5x wear, +15% fuel) rather than paused, and MT-01 lets the cached verdict differ from live soil [assertion: Error: expect(locator).toBeVisible() failed] |
+| The job receipt shows wear and fuel for muddy or frozen work | gap holds | gap: there is no per-job receipt with wear added and litres burned; machine wear and fuel live on a separate desk with no link to a pass - MT-04 books 1x weather wear in cash while condition wears 2.5x, and MT-08 publishes no per-order multipliers [assertion: Error: expect(locator).toBeVisible() failed] |
+| The work window closes when the field is unfit | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-47-m-40372-es-when-the-field-is-unfit-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-47-m-40372-es-when-the-field-is-unfit-/error-context.md) |
+| The next fit window is labeled as an estimate | gap holds | gap: no next fit window is shown anywhere, so it is neither estimated nor dated; results stage 1 notes there is no projected trafficability from the forecast, and MT-01 makes any estimate less reliable than live soil [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field/machine id appears on a player surface; the preview… | gap holds | gap: field rows print raw field ids in monospace, and there is no job preview showing estimated wear, litres and stuck risk before commitment; MT-08 also keeps mud hours and weather wear delta off the machine row [assertion: Error: expect(locator).toBeVisible() failed] |
+| Moisture, wear and fuel are unit-labelled, the reading's age is stamped, and an unknown… | gap holds | gap: no reading age is stamped, and an absent moisture or wear value is omitted rather than shown as "unavailable" - MT-08 keeps mud hours and applied multipliers unpublished, and MT-03 splits one physical condition across several codes [assertion: Error: expect(locator).toBeVisible() failed] |
+| A blocked field or machine is a disabled option with a visible reason, and no default… | gap holds | gap: there is no field or machine picker for a job, so nothing is listed disabled with a fit reason; MT-03 means the same field can answer differently by entry point [assertion: Error: expect(locator).toBeVisible() failed] |
+| The trafficability card and preview have no horizontal overflow at 360 px and pass axe… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-47-m-6d085-erious-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-47-m-6d085-erious-critical-violations-/error-context.md) |
+| A test names the behaviour: a saturated field blocks scheduling with its reason, and a… | gap holds | gap: no scheduling action reads field fit, so a saturated field cannot block a job, and no forced-job receipt posts wear or fuel - MT-02 taxes saturated ground instead of pausing it, and MT-04 posts cash wear on a different basis from condition wear [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The work window closes when the field is unfit` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
+- **New truth** - `The trafficability card and preview have no horizontal overflow at 360 px and pass axe…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The field's answer: soil moisture, frozen state, trafficability and the specific reason when blocked.

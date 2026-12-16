@@ -1,18 +1,18 @@
 # Stage 5 — Zero-row neutrality
 
-Question: squeeze one zone to a tiny share; does it contribute zero cells and stay neutral in rollups instead of crashing or skewing?
+Question: squeezed to a tiny share, does a zone contribute zero cells and stay neutral in rollups instead of crashing or skewing?
 
-## What the source shows
+## What works
 
-- `zoneStripsForField` gives a zero-allocation zone `out[zone.id] = []` (`src/farmbench/engine/spatial/grid-tick.ts:425-428`); the row cursor does not advance, so other zones lose nothing.
-- `zoneMean` returns `1` when a strip list covers zero cells (`src/farmbench/engine/spatial/layers.ts:189-211`), and `qDayRollup` returns `1` for an empty cell list (`src/farmbench/engine/spatial-nutrients-spray-health.ts:1198-1220`).
-- `closeNightChunks` maps an empty zone to an empty `cellsByZone` entry (`grid-tick.ts:1060-1068`), so `qDayRollup` sees it as neutral.
-- No crash: the loops over strips and cells are empty-safe.
+- **source-verified** a zone allocated zero rows gets `out[zone.id] = []` (`grid-tick.ts:620-623`), not an absent key.
+- **source-verified** `spatial/layers.ts#zoneMean` returns 1 when a strip has no cells (`count === 0` → neutral, :269), and `qDayRollup` treats an empty cell list as neutral 1 (`spatial-nutrients-spray-health.ts:1214-1218`).
+- **source-verified** the zone index builder initializes every zone id to `[]` and only appends cells for existing strips (`grid-tick.ts:1298-1318`), so a zero-row zone remains present and empty.
+- **source-verified** `assertFieldZones` allows 1..6 zones with acres within tolerance, so a zero-acre zone is not rejected outright, and nothing divides by `zone.rows`.
 
-## The skew caveat
+## Gaps
 
-"Neutral" is implemented as the value **1**, and 1 is still weighted by that zone's acres in the field rollup: `qDayRollup` multiplies the zone mean by `zone.acres` (`spatial-nutrients-spray-health.ts:1206-1210`), and `fieldRollup` does the same (`layers.ts:217-235`). If every other zone has quality below 1, a zero-row zone pushes the field mean **up** toward 1 in proportion to its acres. The effect is small at 1 m (a zone needs a tiny share to round to zero rows) but grows at coarser cell sizes or with very uneven acreage.
+- A zero-row zone still counts in the field rollup denominator only through `zoneAcres` (acres, not rows), so a zone with acres but zero rows (possible when `usableRows` is small relative to its share) contributes its acres with a neutral mean of 1 in `qDayRollup`, slightly inflating the field mean.
 
-## Verdict
+## Fix
 
-**PASS for crash-safety and zero cells; partial for skew.** Neutral-by-1 is a design choice that biases the field mean upward rather than excluding the zone from the weighting.
+- Weight zone means by covered cells or by `min(zoneAcres, stripArea)` rather than nominal acres, or warn when a zone gets zero rows despite positive acres.

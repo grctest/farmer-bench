@@ -1,39 +1,31 @@
-# Determinism and ruleset-equivalence auditor
+# Determinism and ruleset-equivalence auditor - testing-readiness record
 
-Source-only audit of the comparability contract: the same seed must replay
-bit-identically under varied call patterns, and legacy `standard` semantics must
-stay identical with or without realism code. These claims are what make
-benchmark scores meaningful.
+Prompt: `prompts/testing_prompts/12-determinism-and-ruleset-equivalence-auditor.md` (file 12 of 15).
 
-Fixed setup described by the prompt: seed 1, single shipped ruleset, 365-day
-horizon. **Runtime: not re-probed.** No app, dispatcher probe, test suite, check
-chain or live model provider was run; hashes and divergence were audited from
-source and committed constants only.
+## Scenario
 
-## Verdict: Contract holds in the current single-mode design; 5 Low findings
+- Fixed seed: `1`; audit replay identity under varied call patterns, ruleset-record variants, repeated processes/locales, and modified domain draws.
+- Evidence labels: **source-verified** (read this session), **runtime-probed** (core modules executed through Node 26 type stripping - FarmBench's engine core is runtime-neutral; the full Bun engine was not run), **committed-artifact**, **historical**.
 
-Stream isolation and canonical hashing are structurally sound (stateless,
-seed-addressed draws; locale-independent canonical JSON with a versioned domain
-prefix). System-order divergence throws. Season seed sets are order-sensitive and
-committed. But the prompt's ruleset-equivalence premise is stale: the
-`standard` ruleset, `parseRulesetId`, `STANDARD_SPATIAL` and `REALISM_SPATIAL` no
-longer exist, and legacy states stamped `standard` now fail verification. See
-[findings-and-fixes.md](findings-and-fixes.md): 0 High, 0 Medium, 5 Low.
+## Runtime probe (Node 26, core modules only)
 
-## Technical vs economic result
+Executed `src/farmbench/core/canonical.ts`, `rng.ts` and `money.ts` under `LC_ALL=C` and `LC_ALL=tr_TR.UTF-8`; both runs printed byte-identical output:
 
-- **Technical:** determinism rests on `src/farmbench/core/rng.ts#uniform`
-  (stateless BLAKE2b of seed/stream/day/phase/index) and
-  `src/farmbench/core/canonical.ts#canonicalHash` (sorted UTF-16 keys, domain
-  prefix). `src/farmbench/engine/tick.ts#runTick` is the single ordered choke
-  point and `#assertSameSystemSet` throws on a divergent set.
-- **Economic:** not applicable - this is a comparability audit, no score is
-  claimed. The committed 24-tick golden canary pins early-run identity.
+- `canonicalHash({'I':1,'i':2,'ı':3,'z':4,'ä':5})` = `a34820c9...a04b42` in both locales (key-order and locale independent).
+- `uniform('1','weather',10,'morning',0)` repeated = `0.27389751860584044` (stateless reproducibility); `markets` stream = `0.9228079964838791` (stream isolation).
+- `allocateMoney(100,[1,1,1])` = `[34,33,33]`, sum `100` (exact split).
+- `roundHalfEvenRatio(5n,2n)` = `2` (ties-to-even).
+- `compareCodeUnits('I','i') = -1`, `compareCodeUnits('i','ı') = -1` in both locales.
 
 ## Documents
 
-- [stage-stream-isolation-and-hashing.md](stage-stream-isolation-and-hashing.md)
-- [stage-ruleset-and-system-order.md](stage-ruleset-and-system-order.md)
-- [stage-season-seeds-and-evidence.md](stage-season-seeds-and-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Document | Covers |
+|---|---|
+| [streams-and-hashing.md](streams-and-hashing.md) | stream isolation, canonical hashing, call-pattern invariance |
+| [ruleset-and-season-contract.md](ruleset-and-season-contract.md) | sole ruleset, system order, season seed commitments, version pins |
+| [evidence-and-gates.md](evidence-and-gates.md) | metamorphic/nightly evidence and publication gates |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
+
+## Headline
+
+Core determinism is sound and independently probed: seed-addressed stateless draws, UTF-16 code-unit ordering, exact money allocation, and dual guards on the system set. The audit notes are bookkeeping-level: a stale version literal in the docs, locale-dependent telemetry ordering (not hashed), and the documented fact that a session-stamped state hashes differently from a raw `createRun` state.

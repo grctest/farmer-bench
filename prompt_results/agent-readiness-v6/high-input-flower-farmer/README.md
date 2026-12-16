@@ -1,37 +1,34 @@
-# High-input premium flower farmer - agentic readiness audit
+# High-input premium flower farmer — agent readiness audit (v6)
 
-Audit header (applies to every document here):
+**Persona:** premium input-intensive flower grower: transplants, protected structure, tuned climate, irrigation/fertigation, bloom pollination, premium cuts, aggressive cooling, florist contracts.
+**Verdict: Partially functional.** Technical support: transplants, protected cultivation, greenhouse climate, irrigation/fertigation, pollination, cutting, postharvest and florist specialty contracts are wired; flower cooling has no writable holding action and no flower NAV line. Economic result: not established (source-only, no authorized probe).
 
-- Persona: high-input premium flower farmer (transplants, protected structure, tuned climate, irrigation/fertigation, bloom pollination, premium cuts, aggressive cooling, florist contracts).
-- Seed: `--seed 1` (fixed recorded seed; no dispatcher probe run).
-- Ruleset: `standard` default; single realism mode for spatial features per `lat.md/spatial-realism.md`.
-- Opening scenario: default opening farm, 365-day horizon, four phases/day. No live model provider.
-- Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
-- Runtime behavior is **not re-probed**.
+## Audit basis
 
-## Verdict
+- Standard ruleset, default opening, 365-day horizon; suggested `--seed 1` not probed (no dispatcher probe authorized).
+- Docs: all non-test `lat.md` (structural pass), `lat.md/flowers.md` in full, targeted crops, crop-operations, spatial-realism/internals, precision-agronomy, marketing-channels, enterprise-economics, finance, tool-catalog/tool-plumbing/tool-domains, invariants, scoring; root `README.md`, `CHANGELOG.md`.
+- Trace: `get_protected_structure_status`/`get_climate` → `raise_transplants`/`plant_transplants` → `build_protected_structure`/`manage_greenhouse` → `schedule_irrigation`/`schedule_fertigation` → hive siting → `harvest_field` → postharvest → `sell_direct`/specialty contract → NAV.
 
-- Overall: **Partially functional**.
-- Technical support: **Partially functional** - transplants, protected structures, greenhouse climate, irrigation/fertigation and pollination seams all exist and reach flower crops, and the cooler/grading/direct-sale chain is live; a premium *contract* flower program and a flower-specific climate/grade coupling are absent.
-- Economic viability: **Not verifiable** from source alone (no 365-day fixed-seed run). No payback claim is made.
+## Stages
 
-## Index
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Transplants | fully functional | [stage-2-transplants.md](stage-2-transplants.md) |
+| 3 | Protection and climate | fully functional | [stage-3-protection-and-climate.md](stage-3-protection-and-climate.md) |
+| 4 | Irrigation and fertility | fully functional | [stage-4-irrigation-and-fertility.md](stage-4-irrigation-and-fertility.md) |
+| 5 | Bloom pollination | fully functional | [stage-5-bloom-pollination.md](stage-5-bloom-pollination.md) |
+| 6 | Premium cutting and grading | partially functional | [stage-6-premium-cutting-and-grading.md](stage-6-premium-cutting-and-grading.md) |
+| 7 | Cooling and florist contracts | fully functional | [stage-7-cooling-and-florist-contracts.md](stage-7-cooling-and-florist-contracts.md) |
+| 8 | Profit and payback | partially functional | [stage-8-profit-and-payback.md](stage-8-profit-and-payback.md) |
 
-| Document | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Orientation |
-| [02-transplants.md](02-transplants.md) | Transplants |
-| [03-protection-and-climate.md](03-protection-and-climate.md) | Protection and climate |
-| [04-irrigation-and-fertility.md](04-irrigation-and-fertility.md) | Irrigation and fertility |
-| [05-bloom-pollination.md](05-bloom-pollination.md) | Bloom pollination |
-| [06-premium-cutting-and-grading.md](06-premium-cutting-and-grading.md) | Premium cutting and grading |
-| [07-cooling-and-florist-contracts.md](07-cooling-and-florist-contracts.md) | Cooling and florist contracts |
-| [08-profit-and-payback.md](08-profit-and-payback.md) | Profit and payback |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | Method and limits |
+## Findings
 
-Severity counts: High 1, Medium 2, Low 1.
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| HI-1 | Medium | No flower-specific NAV line or bucket: premium structure, cooler and lot value ride shared buckets | `src/farmbench/engine/state/nav.ts#detailedNavSync`, `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+| HI-2 | Medium | The documented flower holding action does not exist; `hold_flowers` aliases `hold_produce`, which refuses ornamental lots | `src/farmbench/tools/registry/storage.ts#hold_produce`, `src/farmbench/engine/crop-quality.ts#produceHoldingProfileForCrop` |
+| HI-3 | Low | The prompt's still-open AUD-02 note is stale: `floweringHeatGroup` routes both flower ids and `FLOWERING_HEAT_RULES` has both keys | `src/farmbench/engine/crop-zones.ts#floweringHeatGroup`, `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES` |
+| HI-4 | Low | One postharvest graded shelf life for all crops, independent of cooler and crop | `src/farmbench/engine/postharvest.ts#POSTHARVEST_GRADED_SHELF_LIFE_DAYS` |
 
-## Headline
-
-The premium flower loop is largely live: `cut_flowers`/`sunflower_flowers` are canonical, `TRANSPLANT_CROPS` carries both (`src/farmbench/engine/transplants.ts`), `CROP_POLLINATION` carries hive density and sensitivity for both (`src/farmbench/engine/bees.ts`), and the `flower_cooler` is a real NAV-bearing asset. The missing premium pieces are a florist contract programme (the flower outlets are direct channels only) and flower-specific climate/grade coupling; the "standing florist contract" premise is not implemented as a contract.
+HI-05 (flower pollination), HI-06, HI-04 (flower transplants) and AUD-03 (`buyerStandingBlock`) are resolved. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

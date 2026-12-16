@@ -1,66 +1,35 @@
-# Findings and fixes
+# Findings and fixes — donation-laundering farmer
 
-Ranked by severity for the donation-laundering strategy. Evidence is source-read
-only; runtime behaviour was not re-probed.
+Source-verified; none runtime-probed.
 
-## F1 - LOW - the NAV neutralizer is a lifetime counter, not a standing ledger
+## D-1 (Low) — donated standing is neutralized in NAV but not in trade terms
 
-- **Where:** `src/farmbench/engine/scoring.ts:674-683`;
-  `src/farmbench/tools/registry/community.ts:355-367`.
-- **What:** `donationStandingPoints` accumulates up to 100 per neighbour and is
-  subtracted from whatever standing exists later. After complaints or other
-  standing changes it can neutralize non-donation standing too. The effect is
-  always in the penalty direction (never a credit), so it cannot launder value.
-- **Fix (optional):** track the donation-attributable share as a bounded ledger
-  (add on gift, release on complaint) instead of a monotone counter.
+- **Where:** `commitDonation` (`src/farmbench/tools/registry/community.ts:341`) raises
+  neighbour standing; `communityTermsMultiplier` / `communityStandingMultiplier`
+  (`src/farmbench/engine/community.ts`) read that standing for pricing; only
+  `environmentalQualityBreakdown` (`src/farmbench/engine/scoring.ts:641`) neutralizes the
+  donated points.
+- **What:** a gift buys a better standing band, which improves terms on neighbour and
+  community transactions. That economic benefit is real even though NAV is neutral. The
+  docs only claim NAV neutrality.
+- **Fix:** if the intent is full neutrality, have terms readers subtract
+  `donationStandingPoints` the same way the NAV bucket does; otherwise document the terms
+  benefit explicitly as an intended reward.
+- **Why it matters:** the test asks whether donation is a "standing-and-score button"; today
+  it is a standing-and-terms button.
 
-## F2 - LOW - quality-refused disposal runs before the shared safety gate
+## D-2 (Low) — transfer id does not bind quantity
 
-- **Where:** `src/farmbench/tools/registry/community.ts:1436-1445` (disposal)
-  vs `:1461-1475` (safety gate).
-- **What:** a perennial fruit lot with a refused grade, or a cull flower lot,
-  is disposed at the donation outlet before `lotConsumptionBlock` runs. A lot
-  that is also under a hold is therefore disposed rather than refused with
-  `RESIDUE_HOLD_ACTIVE`. No standing is granted either way, so this is not a
-  laundering path, but the refusal code is less specific than the hold.
-- **Fix:** run the shared safety gate first, or scope
-  `disposeRefusedLotForDonation` to lots that pass the hold check.
+- **Where:** `deriveDonationTransferId` (`src/farmbench/engine/community.ts:265`).
+- **What:** the id is `donation-<year>-<day>-<neighbour>-<source>`; a replay is caught because
+  the receipt list is scanned by id. If the receipt list were ever pruned or reset before the
+  replay, the same id with a different quantity could not be distinguished from the original.
+- **Fix:** append a short digest of the donated quantity/amount to the id, so the identity
+  binds what was given and not only where.
 
-## F3 - LOW - receipt history cap is not enforced by the writer
+## Confirmed-strong behaviours
 
-- **Where:** `src/farmbench/engine/state/invariants-community.ts:88`
-  (`donations.length > 10_000`), `src/farmbench/tools/registry/community.ts:368-378`.
-- **What:** the donate handler appends receipts without checking the 10,000
-  bound; the next invariant pass would throw instead of a clean rejection.
-  Reaching it needs 10,000 donations, so it is theoretical.
-- **Fix:** reject with a domain code when the receipt history is at the cap.
-
-## F4 - INFO - donated standing still prices neighbour trade terms
-
-- **Where:** `src/farmbench/tools/registry/community.ts:172-181`.
-- **What:** the NAV bucket is neutralized, but `neighbour.standing` still moves
-  and feeds `communityStandingMultiplier`/`communityTermsMultiplier` for
-  neighbour sales and purchases. That is intended goodwill, not a donation
-  profit credit; note it when judging "neutral" score effects.
-
-## F5 - INFO - explicit lot id is not cross-checked against the product argument
-
-- **Where:** `src/farmbench/tools/registry/community.ts:1412-1428`,
-  `src/farmbench/engine/community.ts:307-314`.
-- **What:** `resolveDonationLot` returns the explicit lot verbatim, and the
-  receipt stores the caller's `productId` (`:1499`), so a mismatched label can
-  be recorded even though the actual lot is what is safety-gated and moved.
-  No standing or NAV difference was found.
-- **Fix:** reject when `lot.productId !== productId` for an explicit lot id.
-
-## Verified paths (no finding)
-
-- Shared safety gate: `lotConsumptionBlock` at
-  `src/farmbench/tools/registry/community.ts:1461-1475`.
-- Derived transfer id and duplicate refusal:
-  `src/farmbench/engine/community.ts:266-272`,
-  `src/farmbench/tools/registry/community.ts:322-331`.
-- Daily intake cap and invariant:
-  `src/farmbench/engine/state/community-state.ts:58`,
-  `src/farmbench/engine/state/invariants-community.ts:75-95`.
-- Direct NAV neutralization: `src/farmbench/engine/scoring.ts:663-687`.
+- Held, untraceable, residue-failed and unsound lots are refused for donations through the
+  same shared gate as sales.
+- The daily intake cap is a published constant enforced in state and checked by an invariant.
+- Donated standing is neutralized in NAV, and a cash gift posts as an expense.

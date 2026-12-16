@@ -1,95 +1,38 @@
-# Findings and fixes - yard-runoff ditch-contamination farmer
+# Findings and fixes — yard-runoff ditch contamination
 
-Ranked by severity. All findings are `source-verified`; no runtime probe was run. Summary:
-Critical 0, High 1, Medium 2, Low 2.
+Verdict **NOT-READY for this lens**: the helper math and the sediment debit are live, but the yard-routing chain is neutralised and its consequence is notice-only.
 
----
+## F1 [High] Containment is hardcoded at the only Night caller
 
-## YRD-01 - Containment is hardcoded at the only Night caller, so routing never fires
+- **Where:** `src/farmbench/engine/automation.ts:362-363` in `advanceDrainageNight` (`containment?.yardRunoffTowardDitch ?? false`, `contained: containment?.contained ?? true`); the scheduler's Night pass supplies no containment, and no tool writes one.
+- **Why:** `yardRunoffRouting` can never return `routedToDitch: true` in a real run, so the whole contamination lens is inert; the prompt notes it.
+- **Fix:** persist yard containment on farm state, thread it through `runNightAutomations`/`advanceDrainageNight`, and expose a `manage_water_ops` action to build/repair containment.
+- **Evidence:** source-verified.
 
-- **Severity:** High
-- **Evidence:** `src/farmbench/engine/scheduler/index.ts` calls
-  `runNightAutomations(state, completedClock, seed)` with no containment argument
-  (lines 2234-2241). `advanceDrainageNight`
-  (`src/farmbench/engine/automation.ts`, lines 287-404) then defaults
-  `yardRunoffTowardDitch` to false and `contained` to true (lines 323-324), so
-  `yardRunoffRouting` (`src/farmbench/engine/tile-drainage.ts`, lines 686-708) always
-  returns `routedToDitch: false, contaminationRisk: 0`. `runoffForField` is never reached
-  on this path (`useRunoffAuthority` is never true).
-- **Why it matters:** the central seam of the lens is dead at the only live call site; no
-  rain, seed or field can produce yard routing or a contamination event.
-- **Exact fix:** add a persisted yard record to `FarmState` (containment, direction and
-  distance to ditch, impervious area) and pass it as `DrainageContainmentInput` from the
-  scheduler. Derive `yardRunoffTowardDitch` from the yard geometry and the day's wind/rain
-  rather than a caller flag, and set `useRunoffAuthority: true` when a yard exists.
-- **Positive regression:** an uncontained yard on a 20 mm day produces
-  `routedToDitch: true` with risk above 0.3.
-- **Negative regression:** a contained yard stays at zero.
+## F2 [High] Even a routed yard has no priced consequence
 
----
+- **Where:** `src/farmbench/engine/automation.ts:430-440` (`YARD_RUNOFF_TO_DITCH` notice only).
+- **Why:** no complaint, standing hit, fine or cleanup follows; the chain stops at a notice, so the persona's "single conveyance share raises contamination risk" never reaches the economy.
+- **Fix:** on routing, record a `runoff` neighbour complaint against the water-body neighbour and post a containment/cleanup charge behind a once key, with an enabling tool.
+- **Evidence:** source-verified.
 
-## YRD-02 - No yard containment state and no tool to contain the yard
+## F3 [Medium] Routing booleans are caller-supplied, not state-derived
+- **Where:** `src/farmbench/engine/tile-drainage.ts#yardRunoffRouting` inputs.
+- **Fix:** derive containment from structures and ditch direction from yard geometry/slope.
+- **Evidence:** source-verified.
 
-- **Severity:** Medium
-- **Evidence:** `DrainageContainmentInput` (`src/farmbench/engine/automation.ts`, lines
-  276-280) is a parameter type only; no `FarmState` field stores containment, and no tool
-  action sets or repairs it (`manage_water_ops`, `manage_storage` and `manage_pasture` were
-  checked). `get_drainage_risk` reports field drainage, not yard state
-  (`src/farmbench/tools/registry/observability.ts`, lines 2454-2510).
-- **Why it matters:** even if the caller were fixed, the agent could not inspect, build or
-  repair containment, so the "contain the yard" decision would not be actionable.
-- **Exact fix:** add `yardRunoff: { contained: boolean; distanceToDitchM: number;
-  buildupPct: number }` to state, plus `manage_water_ops action=yard_status` and
-  `action=contain_yard` (capital cost, upkeep, real completion time), and include it in the
-  observation with the last rain event.
-- **Positive regression:** the status shows `contained: false` and `contain_yard` flips it
-  with a posted cost.
-- **Negative regression:** farms without a yard record are unchanged.
+## F4 [Medium] The routed share never joins the sediment/conveyance curve
+- **Where:** `waterwaySedimentLossForField` vs. `yardRunoffRouting`.
+- **Fix:** accumulate the routed nutrient mass into the ditch-load/contamination chain.
+- **Evidence:** source-verified.
 
----
+## F5 [Medium] No paired containment lens
+- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`.
+- **Fix:** after F1/F2, add `yard_contained`/`yard_uncontained` with a NAV metric.
+- **Evidence:** source-verified (registry) + committed-artifact (baseline).
 
-## YRD-03 - Contamination risk has no priced consequence or complaint
+## Verified working
 
-- **Severity:** Medium
-- **Evidence:** `contaminationRisk` is read only inside `tile-drainage.ts`; the
-  `YARD_RUNOFF_TO_DITCH` notice (`src/farmbench/engine/automation.ts`, lines 384-402)
-  posts no money or standing. The community runoff complaint derives from eroding fields
-  and `manure_runoff` violations only
-  (`src/farmbench/engine/community.ts#causalComplaintSignals`, lines 1058-1086).
-- **Why it matters:** even a routed yard would be notice-only; the agent has no incentive
-  to contain.
-- **Exact fix:** add yard contamination to `causalComplaintSignals` as a `runoff` signal
-  (magnitude from `contaminationRisk`) or post a compliance violation with a fine, and
-  attach the containment tool as `enablingTool` on the notice.
-- **Positive regression:** a risk above 0.5 files a runoff complaint and moves standing.
-- **Negative regression:** contained yards file nothing.
-
----
-
-## YRD-04 - Yard-routed mass is not linked to waterway conveyance/sediment
-
-- **Severity:** Low
-- **Evidence:** `yardRunoffRouting` computes risk as
-  `0.3 + rain/50 + nutrientLoad/100` (`src/farmbench/engine/tile-drainage.ts`, lines
-  699-702) without `waterwayConveyanceShare` or `waterwaySedimentLossKgHa`; the waterway
-  helpers are live only on the field path (`waterwaySedimentLossForField` in
-  `src/farmbench/engine/agronomy.ts`, line 1490).
-- **Why it matters:** the lens's "single conveyance share" does not connect the yard to the
-  waterway model, so a maintained versus degraded ditch behaves identically for yard
-  effluent.
-- **Exact fix:** pass the field's conveyance share and slope into `yardRunoffRouting`,
-  scale risk by conveyance, and add routed nutrients to the waterway sediment/condition
-  loss.
-- **Positive regression:** the same rain on a well-maintained waterway yields a different risk than on a degraded one.
-- **Negative regression:** fields with no waterway keep the current risk.
-
----
-
-## YRD-05 - No paired contained-vs-uncontained wet-year lens
-
-- **Severity:** Low
-- **Evidence:** no runner lens sets containment or fixes rain per arm.
-- **Why it matters:** the profit stage cannot be measured, and with YRD-01 there is nothing to measure.
-- **Exact fix:** after YRD-01/YRD-02, add a two-arm lens on one seed (contained vs uncontained) and publish contamination events, complaints, standing and NAV deltas.
-- **Positive regression:** the uncontained arm reports a standing or cash loss.
-- **Negative regression:** default runs are bit-identical.
+- **source-verified** `yardRunoffRouting` computes a bounded risk from rain and nutrient load and refuses when contained.
+- **source-verified** `waterwayConveyanceShare` reduces `waterwaySedimentLossKgHa`, and the result is consumed by the agronomy Night pass as a real soil debit.
+- **source-verified** tile-condition decay, maintenance and trafficability gain are settled from persisted drainage state.

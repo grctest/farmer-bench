@@ -6,6 +6,35 @@
 
 Partially supported - the engine settles an ecosystem credit at most once through a typed marker, a shared ledger once-key and a stable notice id, but the dashboard never shows the marker, the receipt, the Night skip or a dual-path proof to the player.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/integrity/05-at-most-once-settlement-farmer.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 202 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Settling a record and then advancing to Night produces exactly one cash credit and one… | gap holds | gap: there is no ecosystem credit card or settle action, and the Night settlement card publishes no per-obligation receipt to count one cash credit and one other_income posting [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Night summary states why a settled record was skipped | gap holds | gap: the Night settlement card says per-obligation receipts are not published, so it can never state why a settled record was skipped [assertion: Error: expect(locator).toBeVisible() failed] |
+| The completion marker is visible on the receipt | gap holds | gap: no settlement receipt exists, so the "credits settled" completion marker is never shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| A record with no amount shows "unavailable", never a guessed value | gap holds | gap: an unpublished amount reads "Not published" or "not reported", never the word "unavailable" [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw record id, account code or tool name appears on the credit card; the practice… | gap holds | gap: there is no credit card; the ledger prints raw account ids and posting ids in its first layer, and no verified date is shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| The settle preview names the amount, the account in words and the Night skip before… | gap holds | gap: no settle action or preview exists; nothing states the amount, the account in words or "Night will skip this record" before commitment [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every skipped Night row states "already settled - receipt #..." and never appears as… | gap holds | gap: the Night summary has no rows at all - the card only notes that per-obligation receipts are not published [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Night summary works at 360 px without horizontal overflow | gap holds | gap: there is no Night summary table of settled and skipped rows to stack at 360 px [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the at-most-once rule: settling then advancing to Night yields exactly one… | UNEXPECTED FAIL | Error: POST /sessions/4608ef2c-ff94-4a72-99d2-a34cf4d913ab/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_7d3d167e-d947-4364-a493-a34072c9e731","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"settle_ecosystem_credits","message":"Unknown argument recordId"}]}} · expect(received).toBe(… (artifact: ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-05-52e1a-ash-credit-and-one-posting-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-032/extra-prompts-integrity-05-52e1a-ash-credit-and-one-posting-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A test names the at-most-once rule: settling then advancing to Night yields exactly one…` fails before its gap marker: Error: POST /sessions/4608ef2c-ff94-4a72-99d2-a34cf4d913ab/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_7d3d167e-d947-4364-a493-a34072c9e731","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"settle_ecosystem_credits","message":"Unknown argument recordId"}]}} · expect(received).toBe(….
+
+### Notes
+
+- The turn is rejected at the API boundary with HTTP 400 `{"code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"settle_ecosystem_credits","message":"Unknown argument recordId"}]}}` for the spec's deliberate `settle_ecosystem_credits` call with `recordId: 'ux-no-such-record'`; the spec then expects a tool-level refusal whose payload matches `UNKNOWN_RECORD`, but no turn result is returned.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See which verified records can be paid, what each pays and why.

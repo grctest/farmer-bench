@@ -1,62 +1,27 @@
-# Findings and fixes - pasture and grazing-lease farmer
+# Findings and fixes
 
-All findings **source-verified**; no runtime probe. Re-audit guard in `README.md`.
+## PG-1 (prior F1) — Medium — Sequential pasture intake vs aggregate stocking density
+- **Owner:** `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` (140-176), `src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa` (138).
+- **Evidence (source-verified):** intake walks assigned fields in order and stops when `remainingKg <= 1e-9`, debiting only the fields it reached; density divides total animal units by all grazeable `pastureAcres`.
+- **Impact:** adding a second low-forage field dilutes the overstock reading without feeding the herd - overstocking can be hidden, and the condition/mortality penalties are mispriced.
+- **Fix:** compute density over the acres that actually contributed (or allocate demand proportionally across all assigned fields, as `allocateSequentialShares` does for reserves) so both paths use the same denominator.
+- **Positive regression:** two assigned fields with 1 kg/ha each and a herd needing more than field A can supply → both fields are debited proportionally and density is unchanged by the second field.
+- **Negative regression:** one field → identical intake and density to today.
 
-## New findings
+## PG-2 (prior F2) — Low — `lease_pasture` hides clamps and overrides
+- **Owner:** `src/farmbench/tools/registry/leases.ts` `lease_pasture` handler; `src/farmbench/engine/parcel-transfers.ts#grazingLeaseCents`.
+- **Evidence (source-verified):** caller rates are clamped and caller acres are replaced by the bound field's acres, yet `ignoredArgs` is empty.
+- **Fix:** echo each clamped/ignored key with the applied value.
+- **Positive regression:** an out-of-band rate appears in `ignoredArgs` with the applied rate.
+- **Negative regression:** exact inputs echo nothing.
 
-### PG-1 - Medium - pasture intake is demand-limited and sequential while stocking density is aggregate
+## PG-3 (prior F3) — Medium — Paddock cap with no removal path
+- **Owner:** `src/farmbench/engine/housing.ts#establishPaddock` (cap check at ~549: `paddocks.length >= 64` → `RECORD_CAP_EXCEEDED`), `src/farmbench/tools/registry/housing.ts#establish_paddock` (1155).
+- **Evidence (source-verified):** the 65th paddock is refused, and no `remove_paddock`/`retire_paddock` action exists anywhere in `src/` (the only related action is establish).
+- **Impact:** one paddock per site is permanent; a long season or an experimental agent can exhaust the cap and lose rotation options.
+- **Fix:** add a `remove_paddock` action gated on the paddock being empty and unassigned (with its records archived), or raise/derive the cap from acreage.
+- **Positive regression:** establishing 64 paddocks, removing an empty one, then establishing a 65th works.
+- **Negative regression:** removing an occupied paddock is refused.
 
-`src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` walks fields in order and debits each until the quarterly need is met, while `src/farmbench/engine/livestock-tick.ts:1280-1327` divides animal units by **all** grazeable pasture acres. A herd whose need is met from the first field is never charged against the rest, yet adding acres still lowers the density (and its condition/mortality penalty). Prior F1 confirmed with this nuance (not literally "only the first field").
-
-- Fix: either allocate intake proportionally across grazeable fields (`allocateProportionalShares` already exists for reserves) so every counted acre also feeds, or measure density over the fields actually grazed.
-- Positive regression: with two fields the intake is split in proportion to standing forage and the density denominator equals the grazed acres.
-- Negative regression: one field behaves exactly as before.
-
-### PG-2 - Low - `lease_pasture` discards caller values without an echo
-
-`leases.ts:1331` clamps caller per-acre/per-AUM rates and overrides caller `acres` with the bound field's acres, but always returns `ignoredArgs: []`.
-
-- Fix: echo replaced keys with the engine value.
-- Positive regression: an out-of-band rate returns `ignoredArgs: ['rateCentsPerAcre']` plus the clamped rate.
-- Negative regression: in-band values apply unchanged.
-
-### PG-4 - Medium - a bound-field pasture lease assigns the whole field
-
-`lease_pasture` sets `const acres = boundField.acres` and `pastureAcres: Math.min(field.acres, acres)`, so a caller request of 10 acres on a 40-acre field assigns 40 acres to pasture (and prices 40). The `acres` bound only rejects values above the field.
-
-- Fix: use the validated caller acres for the field stamp and the rent, with the field as a capacity ceiling.
-- Positive regression: `fieldId=F-001, acres=10` on a 40-acre field leaves `pastureAcres: 10` and prices 10 acres.
-- Negative regression: `acres=41` still returns `CAPACITY_EXCEEDED`.
-
-### PG-5 - Medium - vacated-paddock rest is credited 7 days per rotation move
-
-`housing.ts#restHousingPaddock` calls `restPaddockGrowth(..., { days: 7, ... })` on every `rotate_pasture`, and `grazing.ts#advancePaddocksNight` adds another day each Night. With daily moves, `restDays` grows about 8 per calendar day, so the 21-day rest gate is satisfied after ~3 days and parasite load decays as if a week passed per move (0.95^7 each).
-
-- Fix: rest by elapsed calendar days only (1/day), or book the move's own day.
-- Positive regression: after a move on day 10, re-entry is refused until day 31.
-- Negative regression: a Night with no moves still adds exactly one rest day.
-
-### PG-6 - Medium - no paddock removal or disposal path
-
-`establishPaddockResult` caps paddocks at 64 (`RECORD_CAP_EXCEEDED`) and no registered tool removes or retires a paddock (registry search: only establish/rotate/graze/rest/heater). The cap is terminal, with no way to recover a slot and no salvage value.
-
-- Fix: add a `remove_paddock`/`dispose_paddock` action that returns standing forage to a field and retires the record, with an invariant for references.
-- Positive regression: establishing a 65th paddock after removal succeeds.
-- Negative regression: removing a paddock with a herd inside is refused.
-
-### PG-7 - Low - `heat_paddock_water` is a permanent one-time purchase
-
-`housing.ts#invokeHeatPaddockWater` charges 2,500 cents once (utilities/cash) and sets `waterHeated: true` forever; there is no annual upkeep, expiry, or asset condition. A heater is therefore free after year one and invisible in NAV.
-
-- Fix: model an annual upkeep or an asset with condition, or document the one-time simplification in the published band.
-- Positive regression: the heater appears in NAV or draws an annual cost.
-- Negative regression: a second call returns `alreadyHeated` and charges nothing.
-
-## Severity summary
-
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | - |
-| High | 0 | - |
-| Medium | 4 | PG-1, PG-4, PG-5, PG-6 |
-| Low | 2 | PG-2, PG-7 |
+## Confirmed at current owner
+- `manureHandlingEconomics` is in `src/farmbench/engine/grazing.ts:817` (not `housing-grazing.ts`).

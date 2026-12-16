@@ -6,6 +6,40 @@
 
 Partially supported - the engine publishes a per-hive forage index built from temperature, wind, rain, frost, bloom, smoke and drought, and the Apiary desk's Forage tab shows today's weather inputs and a per-hive gauge, but there is no flyable badge, no gate named when the window closes, no seven-day forage strip, no harvest or feed dialog tied to the window, and no season chart.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/32-bee-foraging-weather-farmer.e2e.ts` · 11 expected · 3 unexpected · 0 flaky · 235 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Each hive card shows temperature against its band, rain, wind and the forage index | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Wind') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Wind') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-32-b-33afc--wind-and-the-forage-index-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-32-b-33afc--wind-and-the-forage-index-/error-context.md) |
+| Flyable and non-flyable days are distinguished, with the deciding gate named | gap holds | gap: no flyable/grounded day state or deciding gate exists; the engine already distinguishes them (forageIndex is 0 above 5 mm rain and 0.2 outside 12-35 °C, results stage 3) but the apiary shows one forage index and no flight-window strip [assertion: Error: expect(locator).toBeVisible() failed] |
+| Honey gain visibly rises on optimal days and falls on cold, hot, wet or windy days | gap holds | gap: the Apiary desk shows only a honey total; results stage 4 says no per-day nectar-flow history is published, and F32-02 scores honey and pollination from two inconsistent weather models, so optimal and blocked days cannot be compared [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest preview uses weather-depressed nectar, and the ticket shows grade and… | gap holds | gap: the harvest action has no weather-depressed nectar estimate, no grade preview and no capacity meter; the apiary publishes no harvest ticket, and F32-04 shows grade never follows foraging weather (only smoke taint links weather to grade) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Pollination overlap shows a weather effect only when the engine publishes one;… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') resolv… (artifact: ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-32-b-ae006-n-honest-unavailable-state-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-32-b-ae006-n-honest-unavailable-state-/error-context.md) |
+| The season recap answers whether weather was consequential or cosmetic | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-32-b-87391--consequential-or-cosmetic-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-32-b-87391--consequential-or-cosmetic-/error-context.md) |
+| Hive, site and bloom source are pickers; feed amount and harvest frames are bounded by… | gap holds | gap: no feed or harvest form is reachable from the Apiary desk with a hive picker, a default feed amount or frames bounded by stores; results stage 6 notes harvest capacity is real but booked, not derived from the day nectar [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every non-flyable day names the gate that closed and the value against its limit | gap holds | gap: no grounded-day line names a gate or a value against a limit; the Forage tab publishes raw weather inputs without thresholds, though the engine gates are 12/32/35 °C, 4 m/s wind and 5 mm rain (results stage 3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest estimate is labelled weather-depressed and an estimate until the ticket… | gap holds | gap: there is no harvest estimate or settled ticket in the apiary, so the estimate label and the preview rows cannot be compared; F32-04 also leaves foraging weather out of the grade [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Apiary desk and harvest dialog at 360 px have no horizontal overflow, with 44 px… | gap holds | gap: the shared button sizes are 32 px tall (h-8), below the 44 px target the prompt promises for Feed and Harvest [assertion: Error: every action target is at least 44 px tall] |
+| Axe reports no serious or critical violations with the harvest dialog open | gap holds | gap: there is no harvest dialog to open, so axe can only run over the Apiary desk [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Each hive card shows temperature against its band, rain, wind and the forage index` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Wind') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Wind') resolved to 2 elements:.
+- **New truth** - `Pollination overlap shows a weather effect only when the engine publishes one;…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Pollination overlap') resolv….
+- **New truth** - `The season recap answers whether weather was consequential or cosmetic` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+- 2 tests fail with strict-mode violations from substring `getByText` in the Apiary desk: `Wind` matches the `<dt>` `Wind` plus the paragraph `The index is the engine value over temperature, w...`, and `Pollination overlap` matches the card title plus `No pollination overlap is published. Weather risk...` - each locator resolved to 2 elements.
+- The Season recap dialog never opens: after `advanceDay`, `getByRole('dialog', { name: 'Season recap' })` is not found within 20000 ms (`element(s) not found`).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Per hive, temperature against the min/optimal/max band, rain, wind and the forage index, so "can they fly today?" is one look.

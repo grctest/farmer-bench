@@ -1,42 +1,58 @@
-# Consequence audit — grain trucks and hauling
+# Consequence audit - grain trucks and hauling
 
-Fresh source-first audit of `grain_truck_25t` and `grain_truck_second`, following
-a load from field/bin through truck limits, travel, elevator receipt, quality
-gates, buyer refusal, ledger and NAV.
+Source-first audit of delayed, overloaded, contaminated, broken or unsafe grain
+hauling.
+
+## Scope
+
+- `grain_truck_25t` - truck, T1, `haul`/`unload_grain`/`transport_machine`,
+  25 short tons, 0.35 L/km, 300 L, 80 kph. Opening fleet, condition 60 / 6,500 h.
+- `grain_truck_second` - same capabilities/payload/fuel, 7-day lead, 4,500,000c.
+  Not opening.
+- Coupling: combine, grain bins, elevator receiving capacities, road/entrance
+  infrastructure, CDL/crew.
 
 ## Run identity
 
-| Item | Value |
+| Field | Value |
 |---|---|
-| Seed | `1` (seeds `2`/`3` declared, **not executed** — source-only) |
-| Ruleset | `standard` audit label; source forces `realism_v1` |
-| Opening scenario | [[src/farmbench/engine/scenario.ts#buildStartingState]]: `grain_truck_25t` (condition 60, 6,500 h) in the opening fleet; `grain_truck_second` not owned |
-| Observability / detail | `full` / `herd` |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 for receivables/carryover |
-| Runtime | **not re-probed**: no dispatcher probe authorized; no tests/lint/typecheck/`lat check`/providers |
+| Seed | `1`; repeats `2`, `3` specified, not executed |
+| Ruleset | `standard` declared; resolves `realism_v1` |
+| Opening scenario | canonical `standard` |
+| Observability | `full` |
+| Livestock detail | `herd` declared; `individual` resolved |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | 365 days; 730 for receivables |
 
 ## Evidence classes
 
-**source-verified**, **committed-artifact**, **runtime-probed** (none),
-**historical** (prior reports only).
+source-verified (all), committed-artifact (reference baseline), runtime-probed
+(none), historical (none).
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support:** load gate (payload/GVW/spring axle), delivery-booking requirement,
-  truck double-booking refusal, freight posting, deterministic elevator receipt
-  `L-<order.id>-ELEV` with quality provenance carried across, handling fee,
-  pest-buyer gate, truck wear/fuel/breakdown/repair and sale are wired. The
-  haul-spill and trailer-bed contamination seams have no caller.
-- **Economic result:** freight is charged at booking and is not reversed when
-  delivery later refuses or the order is cancelled; the payload check uses one
-  56 lb/bu bushel weight for every crop.
+- Technical support: strong. Load gate (payload/GVW/spring axle), booking requirement
+  for `haul_load`, per-destination receiving caps, deterministic
+  `L-<order.id>-ELEV` receipt with a no-repost guard, truck double-booking
+  refusal, road-distance fuel, wear, breakdown, fire/spill and CDL gating are
+  all live and persisted.
+- Economic result: hauling is a cost; handling fees and freight are real.
 
-## Caveats
+## Top findings
 
-- Opening day is in the spring-frost window (March-based day 1 → month 3), so the
-  15,000 lb/axle limit is active at baseline.
-- The second truck is a separate catalog id with a 7-day lead time and T1.
-- Prior run replaced; prior findings re-adjudicated in `findings-and-fixes.md`.
+1. **Medium** - the payload and spring-axle maths always use 56 lb/bu
+   (`elevator.ts#DEFAULT_BUSHEL_WEIGHT_LB`) instead of the crop's published test
+   weight (`core/units.ts#BUSHEL_WEIGHT_POUNDS`). A truck of wheat (60 lb/bu)
+   loaded to the corn-derived bushel cap is physically ~7% over payload/axle.
+2. **Low** - the "GVW" check compares the grain load alone with the 80,000 lb
+   limit; the truck's own tare is not modelled, so the label overstates what is
+   checked.
+
+## Coverage caveats
+
+Second truck is acquisition-gated (7-day lead); audited through the same seams.
+Runtime not re-probed.

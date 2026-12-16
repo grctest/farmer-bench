@@ -1,59 +1,30 @@
-# Findings and fixes
+# Findings and fixes - contagion, biosecurity and quarantine
 
 ## Resolved since prior audit
+No prior cross-system audit exists. Adjacent `animals/` audits are historical only. Nothing to mark resolved.
 
-The older run in this folder was read from git history as historical evidence and re-checked in current source:
+## F-04-01 - High - caller boolean clears a persisted honey residue violation
+- **Evidence class**: source-verified.
+- **Where**: `src/farmbench/tools/registry/food-safety-residue-lab.ts#clearHoneyResidue` (public `clear_honey_residue`, `inputSchema.properties.verified: boolean`) -> `src/farmbench/engine/food-safety.ts#clearApiaryResidueViolation(state, colonyId, verified)`.
+- **Caller chain**: `TOOL_REGISTRY` (order 63.73) -> handler reads `input['verified'] === true` -> engine clears `colony.chemicalResidueViolation` if `verified || honeyKg <= 0`.
+- **Persisted before/after**: `apiary[i].colony.chemicalResidueViolation: true -> false`. No residue test row, no sample id, no lab fee.
+- **Ledger/NAV effect**: no cash; the honey outlet's residue branch (`#apiarySaleBlocked` -> `#honeyResidueViolationActive`) stops refusing, so a held honey load becomes saleable for free. The withdrawal clock is independent and still enforced.
+- **Exact fix**: require a persisted `residueTestResult` for a honey lot from that colony (`tested === true`, `passed === true`, sample day after the violation stamp) and take `sampleId` instead of `verified`; echo/ignore caller `verified` through `callerAttestationIgnoredArgs`. Keep the disposed branch.
+- **Negative regression**: force a violation -> `clear_honey_residue {colonyId, verified:true}` must be refused (VALIDATION_ERROR) with `enablingTool` naming the paid residue screen; `apiarySaleBlocked` stays true.
+- **Positive regression**: run the paid screen -> clear by `sampleId` -> flag clears once; a replay posts no second fee.
 
-| Prior id | Status | Current evidence |
-|---|---|---|
-| F1 processor acceptance trusts caller booleans | **Still open** | [[src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance]] (`:964-1024`) still takes disease booleans; both call sites gate first (`markets.ts:1505`, `registry-livestock-depth.ts:528`) (now F2, Low). |
-| F2 control-zone/standstill distance | **Still open** | [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]] `:610`, `:641-655` (now F1, Medium). |
-| F3 honey hold covers only `honey_extracted` | **Invalidated** | `honey_extracted` is the only saleable hive product id, and every traced outlet consults [[src/farmbench/engine/food-safety.ts#apiarySaleBlocked]]; retained as a hardening note, not a finding. |
-| F4 disease countdown has no year stamp | **Still open (Low)** | `HerdDiseaseState.daysRemaining` is relative (`herd-care-state.ts:77-88`); single decrement at `livestock-disease.ts:212`, clear at `:256-258` (now F3). |
-| F5 implementation-map docs absent | **Still open (coverage caveat)** | The four documents are absent from `lat.md/`; reported in README coverage caveats. |
-| NEW-01 partial-cash evasion fine forgiven | **Resolved** | [[src/farmbench/engine/livestock-sale-gate.ts#postEvasionFine]] now posts the unpaid remainder to `accounts_payable` (`livestock-sale-gate.ts:391-411`) behind the once key, so a low-cash evasion is a real liability, not a closed marker. |
+## F-04-02 - Medium - confirmed material-vector episode does not follow herd replacement
+- **Evidence class**: source-verified.
+- **Where**: `src/farmbench/engine/livestock-movements.ts#migrateHerdHealthStamps` and `#activeMaterialVectorEpisode`; consumer `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`.
+- **Persisted before/after**: `HealthEpisodeState.herdId` keeps the retired herd id; replacement carries markers capped at 8 and fresh 14 days.
+- **Exact fix**: re-key open episodes to the replacement herd id in the replacement path (preserve ordinals and lot id), or match episodes through the herd's `MATVEC-` keys.
+- **Negative regression**: confirmed episode -> replace herd -> advance 20 days uncleared -> `QUARANTINE_BLOCK` naming the episode.
+- **Positive regression**: veterinary clearance -> replacement sells after marker expiry with no second block.
 
-One finding (F1) is carried from the shared gate; no new defect was added.
-
-## Critical
-
-None.
-
-## High
-
-None.
-
-## Medium
-
-### F1 — Control-zone/standstill distance can come from a caller and is skipped for unresolved non-avian herds
-
-- **Where**: [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]] (`livestock-sale-gate.ts:290` input, `:456` persisted resolver, `:610` precedence, `:641-655` avian-only fallback).
-- **Caller chain**: `livestockSaleGate` → distance → [[src/farmbench/engine/livestock-reportable.ts#insideStandstillRadius]]/[[src/farmbench/engine/livestock-reportable.ts#insideControlZone]].
-- **Persisted before/after**: no write; `premisesId`/`movements` give distance, but the caller value wins when supplied and the zone check is skipped when distance is unresolved and the species is not avian.
-- **Ledger/NAV effect**: an in-zone animal can be sold, understating quarantine liability and overstating NAV.
-- **Evidence class**: source-verified. No production caller supplies the distance field (tests only under `tests/unit/entity-readiness/`), so the override is latent; the skip is live.
-- **Fix**: derive distance from persisted state only; delete the caller field or use it only when persisted distance is `undefined`. Block all species with `CONTROL_ZONE_BLOCK` when a zone exists and distance is unresolved.
-- **Positive regression**: linked premises 2 mi from an HPAI herd → blocked with zone days; caller distance 30 → still blocked.
-- **Negative regression**: 30 mi away → sale proceeds; no zone → unchanged.
-
-## Low
-
-### F2 — Processor acceptance helper trusts caller booleans
-
-- **Where**: [[src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance]] (`:964-1024`).
-- **Caller chain**: delivery handlers at `markets.ts:1722` and `registry-livestock-depth.ts:676`, both after a successful `livestockSaleGate`.
-- **Persisted before/after**: no write; the helper reads only arguments.
-- **Ledger/NAV effect**: latent only. A future caller could pass stale booleans and mint processor cash.
-- **Evidence class**: source-verified (defense-in-depth drift).
-- **Fix**: require the gate result or `HerdState` and derive the booleans; refuse when the gate is absent or `allowed=false`.
-- **Positive regression**: withdrawing herd → refused, head unchanged.
-- **Negative regression**: clean herd → accepted once.
-
-### F3 — Disease countdown has no absolute until stamp
-
-- **Where**: [[src/farmbench/engine/state/herd-care-state.ts#HerdDiseaseState]] (`:77-88`).
-- **Detail**: `daysRemaining` is relative; the absolute anchor is the paired `HealthEpisodeState.startedYearIndex`. Source shows one decrement per pass (`livestock-disease.ts:212`) and clear at ≤ 0 (`:256-258`), so no double-decrement or silent clear is supported; the gap is auditability.
-- **Evidence class**: source-verified (shape); boundary behaviour reasoned, not replayed.
-- **Fix**: add `untilYearIndex`/`untilDay` or assert the episode link, plus an invariant.
-- **Positive regression**: disease across day 365 keeps a monotone countdown and quarantine.
-- **Negative regression**: cured herd clears quarantine.
+## F-04-03 - Low - treatment record id can collide for one group in one tick
+- **Evidence class**: source-verified.
+- **Where**: `src/farmbench/engine/livestock-health.ts#recordTreatment` builds `TRT-<groupId>-<startedTick>` plus an optional `idSuffix`.
+- **Effect**: two distinct courses for the same group started in the same tick without a suffix share an id; downstream code that keys by treatment id (withdrawal cause view, blocked treatment id) can conflate them.
+- **Exact fix**: always append a deterministic suffix (product slug or a persisted sequence) or assert uniqueness at the writer.
+- **Negative regression**: two treatments same group/tick -> ids distinct and withdrawal takes the longest course.
+- **Positive regression**: single treatment keeps its published id form.

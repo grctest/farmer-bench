@@ -1,40 +1,17 @@
-# Stage 7 - Per-specialist cap
+# Stage 7 — Per-specialist cap
 
-Verdict: **works** for enforcement; the published counters are misleading.
-
-## What the stage promises
-
-The agent cannot exceed the cap by spamming one specialist, and the cap blocks
-the request.
-
-## What the code does
-
-- `MAX_CONSULTS_PER_SPECIALIST` = 6 (`src/farmbench/engine/consultation.ts:101`);
-  `MAX_CONSULTATIONS` = 24 (95).
-- `requestConsultation` rejects when the total retained requests reach 24
-  (388-390) or when the current-year count for that specialist reaches 6
-  (391-399), both with `RECORD_CAP_EXCEEDED`.
-- Both tool paths (`manage_consultation action=request`, `consult_union_rep`,
-  and the alias) call this one function (registry consultation.ts:166-196,
-  356-372), so there is no bypass.
-- The identity duplicate window (90 days) and `requestKey` dedupe are additional
-  throttles (356-387).
+Question: can the agent exceed the cap by spamming one specialist, and does the cap actually block the request?
 
 ## What works
 
-- The cap is enforced in the state-mutating path, not only displayed.
-- A blocked request returns a stable code and writes nothing (no fee is charged
-  because the check precedes the ledger entry).
+- `requestConsultation` refuses at `yearRequests.length >= MAX_CONSULTATIONS` (24) and at `>= MAX_CONSULTS_PER_SPECIALIST` (6) for the same specialist in the same year, both with `RECORD_CAP_EXCEEDED` (source-verified, lines ~450–466).
+- Identical briefs are also refused for 90 days (`DUPLICATE_BRIEF_WINDOW_DAYS`), and a caller `requestKey` dedupes exactly.
+- `src/farmbench/engine/state/invariants-extra.ts#assertConsultationState` validates the retained set against the request cap.
 
-## What is missing
+## What is broken or missing
 
-- The status readout's `perSpecialistUsed` counts all retained requests, not the
-  current-year count the cap uses (registry consultation.ts:242-250 vs engine
-  391-399), and `consultationAlerts` does the same (`perSpecialist`, 1334-1338).
-  An agent can be told 6/6 while the current year still has allowance (or vice
-  versa after a year rollover). PC-01.
-- Retained requests are never pruned: after 24 lifetime requests the market
-  closes unless unreplied records are cancelled (which forfeits most fees).
-  PC-04.
+- Both annual caps are computed from *retained* records (`yearRequests = requests.filter(requestedYearIndex === clock.yearIndex)`), and `pruneResolvedForRetention` (lines ~322–365) deliberately retires resolved records to make room at the 24-record storage cap. Retiring a resolved record lowers `yearRequests`, so the same specialist can be booked again past six in one year, and the shared annual budget can exceed 24 (F1). There is no monotonic budget counter.
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `consultation.ts` lines 322–365, 450–501.

@@ -1,17 +1,10 @@
-# Gate 9 — Settled and durable
+# Gate 9 — Settled and durable (sugar_beet)
 
-Run identity: seed 1, standard, 730-day horizon for rollover. Runtime not re-probed.
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Posting | Authority | Evidence |
-|---|---|---|
-| Seed / N / fuel | Field operation completion | `engine/crop-operations.ts#applyFieldOperationCompletion` |
-| Clamp protection | `storage` debit / `cash` credit once | `storage.ts:188` |
-| Storage loss / frost | Lot quantity & value reduction in place (no double count; cumulative cap 0.95) | `crop-quality.ts:529` |
-| Sale / receivable | `postLedgerEntry` + `crop_sales` credit | `engine/ledger.ts`, `perennial-blocks.ts:1074` (fruit analogue) |
-| NAV | `computeNav` includes inventory value and liabilities | `engine/scoring.ts#computeNav` |
-| Invariants | `assertStateInvariants` | `engine/state/invariants.ts` |
+- Single-shot ledger postings: `postLedgerEntry` (`src/farmbench/engine/ledger.ts`), order-keyed completion postings (`src/farmbench/engine/crop-operations.ts`), haul receipt `L-<order.id>-ELEV` (`src/farmbench/engine/crop-haul.ts`), clamp-protection paid once (`src/farmbench/tools/registry/storage.ts#protectClampPaid`).
+- Inventory mint/consume choke points: `harvestToInventory` (`src/farmbench/engine/harvest.ts`), `consumeInventoryQuantity` (`src/farmbench/engine/storage-logistics.ts`).
+- `HarvestSummaryRecord` keyed `fieldId:cropId:yearIndex` reconciles revenue/cost/net (`src/farmbench/engine/harvest-summary.ts`), asserted by `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`).
+- NAV via `computeNav` (`src/farmbench/engine/scoring.ts`); canonical hashing (`src/farmbench/core/canonical.ts`).
 
-Duplicate completion hooks: harvest guards on existing lot id
-(`perennial-blocks.ts:884` shows the pattern; sugar-beet harvest uses
-`ALREADY_HARVESTED`/existing-lot guards in `crop-completion-harvest.ts`).
-**Verdict: pass (source-verified for the cited paths; replay not re-probed).**
+Evidence: source-verified.

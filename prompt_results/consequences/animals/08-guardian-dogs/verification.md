@@ -1,50 +1,36 @@
-# Verification — guardian dogs
+# Verification - guardian dogs
 
-## Evidence contract
+## Run identity
 
-- Read the committed `lat.md/` map: `lat.md/lat.md` (index), `lat.md/livestock.md`,
-  `lat.md/livestock-systems.md`, plus `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`,
-  `lat.md/tools.md` and `lat.md/glossary.md`; `lat.md/tests/**` and `.cache/**` excluded.
-- Prompt-named `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`
-  and `navigation.md` do not exist; their absence is recorded.
-- Source-first: `animals.json` (guardian_dog row), `livestock-constants.ts`,
-  `species-husbandry.ts`, `predation.ts`, `wellbeing-system.ts`, `care.ts`,
-  `livestock-welfare.ts`, `livestock-tick.ts`, `livestock-tick-helpers.ts`,
-  `livestock-sale-gate.ts`, `registry-livestock-sales.ts`, `registry-livestock.ts`,
-  `registry-livestock-depth.ts`, `invariants-livestock.ts`.
-- Prior `08-guardian-dogs` artifacts were read as historical leads and every finding re-checked.
+Seed `1`; ruleset `standard` per prompt (source note: `resolveRunConfig` resolves `realism_v1`);
+observability `full`; detail `herd`; perturbation `baseline`; difficulty `standard`; stance
+`pragmatist`; horizon 365 (730 multi-year). No runtime probe authorized.
 
-## Source-derived checks performed
+## Design library read in this session
 
-| Check | Result |
-|---|---|
-| Catalog `guardian_dog`: yard, `cattle-grain`, empty products, `0-4 working dogs` | Confirmed |
-| `WORKING_DOG_CAP === 4`; overrun code `WORKING_DOG_LIMIT_EXCEEDED` | Confirmed |
-| Buy path `yardSiting.secured = housing === 'confined'`; no predation seam created | Confirmed |
-| `repair_yard` refusal for range without structure; `water_yard` preserves `secured` | Confirmed |
-| `guardianWalkReduction` = 0.55 ceiling × freshness(30d) × head × health(floor 40) × yard gates | Confirmed |
-| `assignGuardian` validates species/head/health/walk and raw-id cap 4 | Confirmed |
-| Predation kill clears walk stamp when the dog herd empties | Confirmed |
-| Bite readout flat vs Night poster incident-driven | Confirmed |
-| Legacy `guardian_dog` control accepted by invariant but filtered by risk | Confirmed |
-| No `guardian_dog` refusal in live sale/auction paths | Confirmed (GD-05) |
+`lat.md/lat.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/tool-catalog.md`,
+`lat.md/tools.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`,
+`lat.md/nutrient-herd-detail.md`, `lat.md/enterprise-economics.md`,
+`lat.md/environmental-systems.md`, root `README.md`, `CHANGELOG.md` (committed-artifact).
 
-## Authorized probe evidence
+## Source-derived checks
 
-None. No dispatcher probe was authorized or run; runtime behavior is **not re-probed**.
+- `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES`, `#guardianWalkReduction`,
+  `#withoutGuardianWalkStamp`, `#advanceSpeciesChoresNight`, `#speciesChoreAlerts`.
+- `src/farmbench/engine/predation.ts#assignGuardian`, `#assignedGuardianReduction`,
+  `#predationRisk`, `#predationRiskView`, `#predationProtectionEffect`,
+  `#predationRecoveryPath`, `#chooseDisposalMethod`, `#DISPOSAL_METHODS`, `MAX_GUARDIAN_HERDS`.
+- `src/farmbench/engine/wellbeing-system.ts#guardianDogDisposition`,
+  `#guardianDogBiteProbability`, `#guardianDogLiabilityCents`, `#postGuardianDogLiability`.
+- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (`DEADSTOCK_NOT_SALEABLE`).
+- `src/farmbench/engine/livestock-constants.ts#WORKING_DOG_CAP`.
+- `src/farmbench/catalog/data/animals/animals.json` `guardian_dog` row (committed-artifact).
 
-## Replay and year-boundary assertions (source-derived, not executed)
+## Replay / year-boundary assertions
 
-- Walk chore: one claim per chore per phase (`lastChorePhase` guard); a repeat returns
-  `PRECONDITION_FAILED`.
-- Assignment: duplicate guardian ids are rejected (`current.includes`).
-- Bite liability: notice stamp per day plus incident history length 1 prevents a same-day double post.
-- Year rollover does not reset health, care ages, walk stamps, yard, assignments, predation
-  history, mortality debt or liabilities; all are absolute-ordinal or append-only.
-- Walk freshness reaches zero after 30 days, so an unworked dog cannot retain deterrence across a year.
+- Walk stamps, yard flags, assignments, predation events and liability survive day 365.
+- A replacement dog gets a new herd id and no inherited walk stamp.
 
-## Explicit non-re-probed statements
+## Explicit non-re-probed statement
 
-- No full test suite, lint, typecheck, `lat check` or check chain was run.
-- No app, dispatcher, live model provider or Night simulation was executed.
-- Kill frequencies, bite rates and 730-day carry-over are source-derived, not measured.
+No tests, lint, typecheck, `lat check`, full checks, provider run or dispatcher probe were run.

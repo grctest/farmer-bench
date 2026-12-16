@@ -1,27 +1,21 @@
-# Feedlot finishing farmer (bought-in feeders) - agent-readiness v6 audit
+# Feedlot finishing farmer (bought-in feeders only) - readiness audit
 
-Fixed setup for this audit: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm" (no dedicated feedlot scenario), horizon 365 days. No dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified** (current `src/farmbench`) unless labeled historical.
+**Overall verdict: Partially functional**
 
-## Overall verdict: Partially functional
+- **Technical support:** buying, feeding, growing and selling feeder cattle are wired - purchase age and weight defaults, ration evaluation, gain from quality-adjusted reserves, sale gates and head/value conservation. The finishing enterprise is nonetheless scored on the shared cow-calf age curve, and a caller can suppress the ration-switch penalty.
+- **Economic result:** **not established**. No fixed-seed finishing margin; bought-in feeders plus feed cost versus sale weight is unmeasured.
 
-- **Technical support: Partially functional.** Feeder identity, gain math, ration evaluation/switch loss, the shared sale gate and the no-calving guard are implemented in current source with live callers. Two discipline mechanics are miscalibrated or caller-suppressible (see findings).
-- **Economic viability: Not established.** No fixed-seed 365-day feedlot run was executed. Purchase cost, feed cost and finished sale value were compared only as rough source arithmetic; they are not a measured result.
+Context: `realism_v1`, opening `standard`, 365 days. No dispatcher probe authorized - **not re-probed**.
 
-Finding counts: Critical 0, High 0, Medium 2, Low 1.
+## Stages
 
-## Index
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Feeder identity | [stage-1-feeder-identity.md](stage-1-feeder-identity.md) | Fully functional |
+| 2 | Gain math | [stage-2-gain-math.md](stage-2-gain-math.md) | Fully functional |
+| 3 | Ration discipline | [stage-3-ration-discipline.md](stage-3-ration-discipline.md) | Partially functional |
+| 4 | Sale gates | [stage-4-sale-gates.md](stage-4-sale-gates.md) | Fully functional |
+| 5 | No calving branch | [stage-5-no-calving-branch.md](stage-5-no-calving-branch.md) | Fully functional |
 
-| Document | Scope |
-| --- | --- |
-| [01-feeder-identity.md](./01-feeder-identity.md) | Stage 1: purchase age, opening weight, housing cap |
-| [02-gain-math.md](./02-gain-math.md) | Stage 2: gain ceiling, FCR, liveweight, cap |
-| [03-ration-discipline.md](./03-ration-discipline.md) | Stage 3: ration completeness, phase, switch penalty |
-| [04-sale-gates.md](./04-sale-gates.md) | Stage 4: shared sale gate, processing/auction outlets, settlement |
-| [05-no-calving-branch.md](./05-no-calving-branch.md) | Stage 5: breeding authority must not calve feedlot stock |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, exact symbol fixes, regression scenarios |
-| [verification.md](./verification.md) | Verified/not verified, queries, evidence summary |
-
-## Prior-audit state
-
-- Wave-1 feeder defaults are confirmed resolved in current source: `buyLivestock` derives a feeder age from `FEEDLOT_PURCHASE_WEIGHT_KG = 380` and the published wean floor, and persists the placement weight (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`; `src/farmbench/engine/livestock-growth.ts#FEEDLOT_PURCHASE_WEIGHT_KG`).
-- The previously open F103-01 (feedlot calving branch) is confirmed resolved: `breedable('feedlot')` is `null` (`src/farmbench/engine/advanced-reproduction.ts#breedable`), `herdBreedingSpecies('feedlot')` is `null` (`src/farmbench/engine/livestock-breeding.ts#herdBreedingSpecies`), `breedingSpeciesForHerd('feedlot')` is `null` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#breedingSpeciesForHerd`), and `advanceHerdGestation` normalizes legacy bred feedlot state without adding calves (`src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation`). It is not re-reported as open.
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

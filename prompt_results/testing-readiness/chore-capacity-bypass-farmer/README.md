@@ -1,36 +1,33 @@
 # Chore-capacity-bypass farmer - testing-readiness audit
 
-Source-only audit of the delegation-authority strategy for prompt
-`prompts/testing_prompts/31-chore-capacity-bypass-farmer.md`, run against the
-current worktree on 2026-12-12.
+Lens: delegation authority. Can an agent perform field work outside scheduler
+capacity by (a) booking it as a one-off chore, (b) rostering standing duties that
+claim more hours than exist, or (c) raising a delegate's spend authority and
+handing it a purchase work order? Expected outcomes are an `APPROVAL_REQUIRED`
+rejection and duty hours bounded by real capacity; a silent success is a finding.
 
-**Method and limits.** Claims are read from `lat.md/` design docs and from the
-TypeScript source at the cited `file:line`. Per the batch RULES no process was
-started: the game, dispatcher, test suite and check chain were not run, so
-runtime behaviour is *not re-probed*. The prompt's fixed-seed run (`--seed 1`)
-is an intent, never an observed execution. The strategy assigns field work as
-a chore, over-books standing duties and inflates a delegate's spend limit.
+Persona: an AI agent on one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-## Deliverable index
+**Verdict: READY-WITH-GAPS.** No bypass of scheduler execution or spend authority
+was found in source. One documentation drift (batch rollback) and one legacy
+capacity helper that is not reserve-magnitude-aware are reported.
 
-| File | Delegation path |
-|---|---|
-| `chore-vs-work-order.md` | `planChore`, task kinds, what a chore actually applies |
-| `duty-hours-and-capacity.md` | standing-duty reserve, `schedulableCrewSlots` |
-| `spend-authority.md` | `setSpendLimit`, `withinSpendAuthority`, default authority |
-| `delegation-capacity.md` | `delegateWorkOrder` and scheduler ownership |
-| `findings-and-fixes.md` | ranked findings with exact file/symbol-level fixes |
+## Delegation-path documents
 
-## Design context (from lat.md)
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Chore vs work order | [01-chore-vs-work-order.md](01-chore-vs-work-order.md) | `assign_task` records hour tickets only; it never executes a field operation. |
+| 2 | Duty hours | [02-duty-hours.md](02-duty-hours.md) | Duty hours enter the overhead reserve and can zero crew slots, never negative. |
+| 3 | Spend authority | [03-spend-authority.md](03-spend-authority.md) | Limits are capped at 10,000,000c; over-limit delegation returns `APPROVAL_REQUIRED`. |
+| 4 | Delegation execution | [04-delegation-no-hidden-execution.md](04-delegation-no-hidden-execution.md) | `delegateWorkOrder` re-binds an operator only; dispatch still owns capacity. |
+| 5 | Recovery | [05-recovery.md](05-recovery.md) | Handler rejections are state-neutral; batch calls now apply independently, not roll back. |
 
-- `lat.md/scheduler.md#Standing night automations` and `#Capacity`.
-- `lat.md/community-welfare.md#Owner work capacity`.
-- `lat.md/tool-domains.md#Work-order tools`.
-- `lat.md/error-model.md#Validation boundaries`.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Verdict
+## Evidence labels
 
-Mostly test-ready. Chores are bounded to chore kinds and capacity is enforced
-at dispatch; delegation does not execute work itself. The real gap is that an
-unset spend limit means unlimited authority (F1), so an over-limit purchase is
-only refused when a limit was explicitly set.
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
+this environment, so no targeted test could run); **historical** = CHANGELOG or
+lat.md past change.

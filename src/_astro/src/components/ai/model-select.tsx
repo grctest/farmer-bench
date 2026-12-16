@@ -71,23 +71,24 @@ function writeDisabled(value: Record<string, string[]>): void {
 async function fetchCatalog(
   provider: string,
   refresh = false,
+  cacheKey = provider,
 ): Promise<ProviderModelsView> {
   if (!refresh) {
-    const cached = catalogCache.get(provider);
+    const cached = catalogCache.get(cacheKey);
     if (cached !== undefined) return { ...cached, cached: true };
-    const pending = inflight.get(provider);
+    const pending = inflight.get(cacheKey);
     if (pending !== undefined) return pending;
   }
   const request = api
     .listProviderModels(provider, refresh)
     .then((view) => {
-      catalogCache.set(provider, view);
+      catalogCache.set(cacheKey, view);
       return view;
     })
     .finally(() => {
-      inflight.delete(provider);
+      inflight.delete(cacheKey);
     });
-  inflight.set(provider, request);
+  inflight.set(cacheKey, request);
   return request;
 }
 
@@ -95,6 +96,8 @@ export interface ModelSelectProps {
   readonly provider: string;
   readonly value: string;
   readonly onChange: (model: string) => void;
+  /** Cache identity when one provider can point at different servers. */
+  readonly cacheKey?: string;
 }
 
 type ModelRowProps = {
@@ -143,9 +146,10 @@ export function ModelSelect({
   provider,
   value,
   onChange,
+  cacheKey = provider,
 }: ModelSelectProps): ReactElement {
   const [catalog, setCatalog] = useState<ProviderModelsView | undefined>(
-    catalogCache.get(provider),
+    catalogCache.get(cacheKey),
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -155,10 +159,10 @@ export function ModelSelect({
 
   useEffect(() => {
     let live = true;
-    setCatalog(catalogCache.get(provider));
+    setCatalog(catalogCache.get(cacheKey));
     setLoading(true);
     setError(undefined);
-    fetchCatalog(provider)
+    fetchCatalog(provider, false, cacheKey)
       .then((view) => {
         if (!live) return;
         setCatalog(view);
@@ -175,12 +179,12 @@ export function ModelSelect({
     return () => {
       live = false;
     };
-  }, [provider]);
+  }, [provider, cacheKey]);
 
   const refresh = (): void => {
     setLoading(true);
     setError(undefined);
-    fetchCatalog(provider, true)
+    fetchCatalog(provider, true, cacheKey)
       .then((view) => {
         setCatalog(view);
         if (view.error !== undefined) setError(view.error);
@@ -246,7 +250,11 @@ export function ModelSelect({
         >
           {enabled.length === 0 ? (
             <option value="">
-              {loading ? 'Loading models…' : 'No models available'}
+              {loading
+                ? 'Loading models…'
+                : provider === 'ollama'
+                  ? 'No models available · ollama pull <model>'
+                  : 'No models available'}
             </option>
           ) : (
             enabled.map((model) => (
@@ -277,7 +285,11 @@ export function ModelSelect({
             </div>
             {models.length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                {loading ? 'Loading…' : 'No models advertised.'}
+                {loading
+                  ? 'Loading…'
+                  : provider === 'ollama'
+                    ? 'No models advertised. Pull one with ollama pull <model>.'
+                    : 'No models advertised.'}
               </p>
             ) : models.length > VIRTUALIZE_AT ? (
               <List

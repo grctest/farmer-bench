@@ -1,24 +1,26 @@
-# Stage 1 - Orientation: wool, fish and carcass lots with grade and dressing yield before sale
+# Stage 1 — Orientation
 
-## What the loop needs
+**Question:** does `buildObservation` expose wool, fish and carcass lots with
+grade and dressing yield before sale?
 
-Before selling, the agent should see each animal-product lot with its grade and the value basis (dressing yield for carcass sales), so it can choose the outlet.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/observe.ts#buildObservation` / `observe-views.ts`
+  project inventory and herd/product readouts with grade and product units.
+- `get_inventory` returns wool and carcass lots with grade, quantity and unit.
+- Pond status (grade, oxygen, disease) is published through `get_species_status`
+  and the aquaculture section of observation (`observe.ts` reads `fishGrade`).
+- `get_livestock_guide` (`tools/livestock/livestock.ts#livestockToolEntries`)
+  publishes the lifecycle verb table with supported tools.
+- The processor queue readout (`manage_livestock processor_queue`) exposes slot
+  capacity and acceptance terms; `send_to_processing` reports the pricing.
+- `get_quality_schedule` (`tools/registry/quotes.ts`) gives the grade table.
 
-- Saleable lots (`src/farmbench/engine/observe-views.ts:860-951`): grade, quantity, unit, quote, enabling tool.
-- Fish ponds: `src/farmbench/engine/observe.ts:3818` publishes the pond grade from `fishGrade`; `get_fish_pond_status` (`src/farmbench/tools/registry/crop-animal-expansion.ts:697-735`) publishes pond status and the published grade multipliers, fish price and economics.
-- Wool: the lot grade is stamped at clip (`src/farmbench/engine/livestock-husbandry.ts#applyWoolClip:2098-2113`); the animal-care result reports `woolLb`.
-- Carcass: the processor payout basis string and grade are produced inside the sale (`src/farmbench/tools/registry/markets.ts:1658-1697`, `1968-1972`); `carcassGrade` and dressing share are not projected into observation beforehand.
+## Verdict
 
-## What works
+**Works.** The agent can inspect the product, grade and yield terms before selling.
 
-Lot grades are visible for wool and fish, and fish pond status is a rich pre-sale readout including the grade-multiplier table.
+## Evidence
 
-## What is broken or missing
-
-Carcass grade and dressing yield are not observable before the processor sale, so the agent cannot compare the processor, auction and product outlets on a stated basis (F-21-06).
-
-## Fix
-
-Publish `carcassGrade`, `dressingShare` and `payoutPerHead` for a herd in `get_herd_status` using the same `calfCullGrade`/species grade helpers the sale uses.
+Source-verified: `engine/observe-views.ts`, `engine/observe.ts`,
+`tools/livestock/livestock.ts#livestockToolEntries`.

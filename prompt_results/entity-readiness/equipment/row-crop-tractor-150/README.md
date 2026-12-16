@@ -1,51 +1,36 @@
-# Row-crop tractor (150 hp) (`row_crop_tractor_150`) - individual-entity readiness audit
+# The row-crop tractor (150 hp) (row_crop_tractor_150) - entity readiness audit
 
-Prompt: `prompts/plan-prompt/equipment-02-row-crop-tractor-150.md`
-Evidence base: **source-only**. No runtime probe, no test suite, no live model provider.
-Seed `rt150-audit-2026`, ruleset `realism_v1`, standard opening scenario, 365-day horizon.
+**Overall verdict: Partially functional**
 
-## Overall verdict
+| Result | Summary |
+|---|---|
+| Technical support | Acquisition, T2 power gate, wear, service, repair, lay-up, auction and recovery are source-wired; calibration coverage and cold-exposure bounds are partial. |
+| Economic viability | Not established: a used purchase mints NAV about 59% below its 3,675,000c price, and no fixed-seed tractor-year was executed. |
 
-**Partially functional.**
+One machine entity: `row_crop_tractor_150`, tier T2, 150 hp, 30 kph, 14 L/h, 250 L tank, `transport_machine`; opening fleet condition 55 at 5,800 h with 3,800,000c recorded resale. It powers 150-hp T1/T2 implements (chisel plow, field cultivator, 16-row planter, potato planter/harvester). No runtime probe was performed.
 
-The T2 tractor is catalogued once, gated behind a real `equipment_training` qualification, acquirable
-at three prices with a 7-day new-unit lead, bindable as a 150-hp power unit behind a real power
-gate, worn, fuelled from 250 L, serviced, repaired, laid up, auctioned and scored. The gaps are
-calibration/economic honesty: used NAV basis far below the used price, routine service inflating
-NAV beyond cost, no annual cold-exposure cap, and the catalog speed governing only switch travel.
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Low 2, Medium 2.
 
-Technical support: **partial**. Economic viability: **not established** (no fixed-seed run).
+## Stage index
 
-## Stage matrix
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-| # | Stage | Verdict | Primary findings |
-|---|---|---|---|
-| 1 | Identity, catalog, acquisition | Fully functional | RT1-01 |
-| 2 | Work enabled and compatibility | Fully functional | - |
-| 3 | Best/worst field conditions | Partially functional | RT1-02, RT1-03 |
-| 4 | Settings and calibration | Fully functional | RT1-07 |
-| 5 | Operation, capacity, refuelling | Fully functional | RT1-04 |
-| 6 | Wear, service, breakdown | Fully functional | RT1-05 |
-| 7 | Repair and parts | Fully functional | - |
-| 8 | Winter lay-up and cold start | Partially functional | RT1-03 |
-| 9 | Enterprise interaction | Fully functional | RT1-06 |
-| 10 | Resale, auction, NAV | Fully functional | RT1-01 |
-| 11 | Failure modes and recovery | Fully functional | - |
-| 12 | Profit, invariants, repeatability | Not established | RT1-04 |
+## Companion documents
 
-Findings: **0 Critical, 0 High, 4 Medium, 3 Low** - [findings-and-fixes.md](findings-and-fixes.md).
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-## Stage documents
 
-1. [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
-2. [stage-02-compatibility.md](stage-02-compatibility.md)
-3. [stage-03-field-conditions.md](stage-03-field-conditions.md)
-4. [stage-04-calibration.md](stage-04-calibration.md)
-5. [stage-05-operation-refuelling.md](stage-05-operation-refuelling.md)
-6. [stage-06-wear-service-breakdown.md](stage-06-wear-service-breakdown.md)
-7. [stage-07-repair-parts.md](stage-07-repair-parts.md)
-8. [stage-08-layup-cold-start.md](stage-08-layup-cold-start.md)
-9. [stage-09-enterprise-interaction.md](stage-09-enterprise-interaction.md)
-10. [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md)
-11. [stage-11-failure-recovery.md](stage-11-failure-recovery.md)
-12. [stage-12-profit-invariants.md](stage-12-profit-invariants.md)

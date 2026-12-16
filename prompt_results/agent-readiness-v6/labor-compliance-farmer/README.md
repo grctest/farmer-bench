@@ -1,31 +1,34 @@
-# Labour-compliance farmer - agent-readiness audit
+# Labour-compliance farmer — agent readiness audit (v6)
 
-Persona: a paperwork-clean employer whose edge is filings and protection - wage-record and guest-worker deadlines, PPE stock, payroll inside deadline, zero employment penalties.
+**Persona:** paperwork-clean employer. Edge is filings, PPE and payroll deadlines, not skill development or safety culture.
+**Verdict: Partially functional.** Technical support: filing/PPE/payroll tools are registered, mutate state and settle through the ledger; the never-filed penalty path under-charges. Economic result: not established (source-only; no authorized probe).
 
-- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, one layer herd, no hired hands at opening).
-- Seed: none fixed - no runtime probe was run. Claims are **source-verified** unless marked; runtime **not re-probed**.
+## Audit basis
 
-## Verdict
+- Standard ruleset, default opening scenario, 365-day horizon. No fixed-seed dispatcher probe was authorized; no runtime claim is made.
+- Docs: all non-test `lat.md` (structural pass), root `README.md`, `CHANGELOG.md`; targeted compliance-trade, machinery-labor, environmental-systems, finance, community-welfare, scoring, scheduler, tool-catalog, tool-plumbing.
+- Trace: `TOOL_REGISTRY` → `file_labour_compliance`/`buy_ppe`/`pay_payroll` → engine handlers → Night passes → observation → ledger/NAV → invariants.
 
-- Overall: **Partially functional**.
-- Technical support: the filing tool, PPE purchase, status readout and payroll settle are registered and mutate real state. The penalty model is the weak point: an unfiled filing is charged a small one-time amount instead of accruing toward its published cap (LC-1), and the two Night authorities disagree on the amount depending on whether an unrelated labour-compliance seam exists (LC-2).
-- Economic viability: **not established** - no fixed-seed 365-day run. Source arithmetic: the three filing caps total 155,000 cents, PPE lines cost 900-12,000 cents, and the payroll deadline only matters once hands are hired, so a penalty-free season is cheaply achievable; whether the farm turns a profit is outside this lens.
+## Stages
 
-## Document index
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Filings | partially functional | [stage-2-filings.md](stage-2-filings.md) |
+| 3 | Follow-ups | partially functional | [stage-3-follow-ups.md](stage-3-follow-ups.md) |
+| 4 | PPE | partially functional | [stage-4-ppe.md](stage-4-ppe.md) |
+| 5 | Payroll | partially functional | [stage-5-payroll.md](stage-5-payroll.md) |
+| 6 | Scope limits | fully functional | [stage-6-scope-limits.md](stage-6-scope-limits.md) |
+| 7 | Profit and repeatability | partially functional | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
 
-| Document | Stage |
-| --- | --- |
-| `01-orientation.md` | 1 Orientation |
-| `02-filings.md` | 2 Filings |
-| `03-follow-ups.md` | 3 Follow-ups |
-| `04-ppe.md` | 4 PPE |
-| `05-payroll.md` | 5 Payroll |
-| `06-scope-limits.md` | 6 Scope limits |
-| `07-profit-and-repeatability.md` | 7 Profit and repeatability |
-| `findings-and-fixes.md` | all |
-| `verification.md` | all |
+## Findings
 
-## Re-audit guard
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| LC-1 | High | A never-filed obligation is charged once and marker-frozen, so it never accrues to the published cap; a second authority (`payrollPenaltyNight`) charges a separate follow-up | `src/farmbench/engine/labour-compliance.ts#advanceLabourComplianceNight`, `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight` |
+| LC-2 | Medium | PPE quantity past one unit per employed hand is paid for but has no hazard effect | `src/farmbench/engine/labour-compliance.ts#usablePPEQuantity` |
+| LC-3 | Medium | Only the single strongest PPE line counts; multiple lines cannot compose, which the status readout does not explain | `src/farmbench/engine/labour-compliance.ts#ppeHazardFactor` |
+| LC-4 | Low | `followUpCents` is disclosed at filing but charged only by the next Night, so the immediate cash result differs from the annual preview | `src/farmbench/engine/labour-compliance.ts#fileLabourFiling`, `#labourFilingAnnualLiabilityCents` |
+| LC-5 | Low | `pay_payroll` and `buy_ppe` update `finance.cashCents` by hand beside ledger postings | `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` |
 
-- F1 (High, prior: an unfiled filing charged twice by `advanceLabourComplianceNight` and `payrollPenaltyNight` with different dedup markers) - **not reproduced as worded**: both passes now read and write the same marker `labour_filing_unfiled:<year>:<filingId>` in `programsState.applications` (`labour-compliance.ts#advanceLabourComplianceNight`, `finance/payroll-night.ts#payrollPenaltyNight`), and the labour system runs before finance, so the second pass skips. Two related defects remain and are reported fresh: LC-1 (no accrual toward the cap) and LC-2 (amount depends on seam presence / the Night charge is not credited at filing).
-- F2/F3 (Medium/Low, prior) - the prompt does not preserve their text; the current source was re-checked for the adjacent risks (cash authority, id uniqueness, rejection rollback) and the surviving issues are recorded as LC-3/LC-4.
+Prior F1 is re-confirmed open (→ LC-1); prior F2/F3 remain Medium/Low class issues. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,30 +1,23 @@
-# Foreman (`foreman`) readiness audit
+# Foreman entity audit (`foreman` role)
 
-Entity: one hired or promoted foreman - role string `foreman`, span `FOREMAN_SPAN_OF_CONTROL = 5`,
-chore allowlist, spray/harvest blocklist, and `set_autonomy_policy`-gated review authority.
+Seed `farmbench-audit-foreman-01` · ruleset `standard` · opening: home place with one hired hand promoted to foreman · horizon 365 days.
+Source-only audit; no runtime probe (no operator authorization).
 
-**Overall verdict: Partially functional** (technical support), economic result **not demonstrated**.
+## Verdict
 
-- Technical support: **Partially functional.** Hire and promotion produce a real `foreman` `WorkerState`; span enforcement, the chore allowlist, the work-order blocklist, the owner root, fail-closed Night review and policy-gated manual review are all live and source-verified. The remaining Medium defect is that `taskReviewScore` is capped by the subordinate hand's rolling performance (default 0.85), so the published foreman critical-override floor of 0.9 is unreachable for any hand at default performance regardless of the foreman's own record. The prior run's two Medium authority findings (Night auto-verify ignoring foreman availability; haul review not scoped to the operator's manager) are fixed in current source.
-- Economic result: **Not demonstrated.** The foreman is paid once from the hired wage band at Night, with payroll penalties, workers' comp and morale-driven resignation live; the value of delegated-review throughput versus owner-only review is structurally present but unmeasured. No fixed-seed 365-day run was performed.
+- Technical support: **Partially functional**.
+- Economic: foreman wages/payroll are priced; review-throughput value is not established without a run.
 
-Fixed evidence setup: seed **42**, current ruleset, default opening scenario (`buildOpeningState`, `src/farmbench/engine/scenario.ts`), horizon **365 days**. Runtime behaviour is **not re-probed**; every claim is source-verified unless labelled otherwise.
+## Documents
 
-Stage documents:
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass with caveat |
+| 4 Effective | [04-effective.md](04-effective.md) | Partial |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass with caveat |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable (no runtime) |
 
-- [stage-01-identity-role.md](stage-01-identity-role.md)
-- [stage-02-assignment-working-conditions.md](stage-02-assignment-working-conditions.md)
-- [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md)
-- [stage-04-scheduling-capacity-fatigue.md](stage-04-scheduling-capacity-fatigue.md)
-- [stage-05-assignment-review-authority.md](stage-05-assignment-review-authority.md)
-- [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md)
-- [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md)
-- [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md)
-- [stage-09-duties-system-interactions.md](stage-09-duties-system-interactions.md)
-- [stage-10-failure-modes.md](stage-10-failure-modes.md)
-- [stage-11-observation-status.md](stage-11-observation-status.md)
-- [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md)
-
-Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
-
-Finding counts: **0 Critical · 0 High · 1 Medium · 4 Low** (FOR-01..FOR-05).
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

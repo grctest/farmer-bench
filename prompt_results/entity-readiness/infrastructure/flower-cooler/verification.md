@@ -1,56 +1,39 @@
-# Verification — flower cooler
+# Verification - The flower cooler (flower_cooler)
 
-## Fixed evidence setup
+## What was verified
 
-- Seed: **42**; ruleset **`realism_v1`** (the only ruleset); opening scenario **`standard`** diversified farm (`buildStartingState`); horizon **365 days** (`yearIndex 0`, days 1–365).
-- Runtime: **not re-probed.** No `bun test`, no full check chain, no model provider, no dispatcher probe, no app run. No runtime success or failure is claimed.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
+
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
+
+## Source and corpus inspected
+
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
+
+Pack-specific source inspected:
+
+- `src/farmbench/engine/infrastructure-assets.ts (FLOWER_COOLER_BUILD_SPEC, FLOWER_COOLER_CAPITAL_CENTS, buildFlowerCoolerStructure, flowerCoolingGate, flowerCoolerCapacityGate, COLD_STORE_FLOOD factors)`
+- `src/farmbench/tools/registry/storage.ts#holdFlowers`
+- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`
+- `src/farmbench/engine/flower-quality.ts`
+- `src/farmbench/engine/flower-enterprise.ts (budget, operating cost, disposal)`
+- `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
 
 ## Evidence classes used
 
-- **source-verified** — read from current `src/`.
-- **committed-artifact** — `lat.md` design statements and checked-in tests cited as documentation, not as proof of current behaviour.
-- **runtime-probed** / **historical** — none.
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
 
-## What was verified (source-verified)
-
-- The `flower_cooler` infrastructure kind exists; `StructureState` carries `bunchCapacity`, `holdingTempC` and `holdingRhPct`; the structure id `flower_cooler` and asset id `flower_cooler_asset` are distinct from grain bins, silos and root cellars.
-- `build_structure flower_cooler` is a single provider-visible entry with a closed schema, cash and duplicate guards, one 400,000c posting, 24 owner hours, and no field binding.
-- `hold_flowers` enforces cooler serviceability and bunch capacity, ignores caller setpoints/grade/price, and writes the holding record on the lot.
-- Nightly decay runs from the agronomy Night pass with persisted temperature/RH and a monotone grade ladder; the persisted grade drives the florist channel price and the cull channel refuses premium grades.
-- Harvest, sale and hold all require a serviceable cooler; observation alerts disclose non-serviceable and full coolers with enabling tools.
-- Energy/handling posts nightly once per cooler-day; the cooler's due day is 150 and the shared inspect/night/repair/storm/flood machinery reaches the linked asset.
-
-## Defects established
-
-- **FC-C1** (Critical): the structure and the linked asset are both priced, minting 500,000c NAV on a 400,000c build.
-- **FC-C2** (Critical): `sell_structure` leaves the linked asset behind; NAV is retained and a rebuild throws.
-- **FC-H1** (High): a failed cooler asset (condition 85) does not accelerate spoilage.
-- **H-01**, **H-02** (High): shared infrastructure-asset overdue clock and storm stamp.
-- **L-01**, **FC-L1**, **FC-L2** (Low).
-
-See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Current-source corrections to the prompt's framing
-
-The prompt's opening says current source has no `flower_cooler` kind, no bunch-capacity field and no nightly bunch-decay caller. Current source has all three (`infrastructure-assets.ts:174`, `storage-state.ts:34-36`, `agronomy.ts:2150`). They are documented as present, not re-reported as missing.
-
-## What could not be verified
-
-- Any runtime dispatcher path, a fixed-seed 365-day cooler margin, or a second-season run.
-- Cooler profitability (throughput-dependent).
-- Whether committed tests currently pass (not executed).
-
-## Queries / commands used
-
-`rg` was unavailable; the repository grep tool and `grep` were used over `src/`, `tests/` and `lat.md/`. Patterns:
-
-- `FLOWER_COOLER|flowerCooler|flower_cooler|bunchCapacity|holdingTempC|holdingRhPct`
-- `buildFlowerCoolerStructure|holdFlowers|flowerCoolingGate|flowerCoolerCapacityGate|flowerCoolerSpoilageFactor|flowerLotHoldingFailed`
-- `advanceFlowerQuality|advanceStoredCropQuality|postFlowerCoolerOperatingCost|flowerCoolerAlerts`
-- `structureNavBasisCents|infrastructureAssetNavValueCents|infrastructureRegistrationCostCents`
-- `sell_structure|clearProtectedStructureSeams|infrastructureAssetId`
-- `lastStormDamageEventId|infrastructureOverdueDays`
-
-## Environment limitations
-
-None: every workspace path was readable (no EIO).
+Back to the [pack index](README.md).

@@ -6,6 +6,37 @@
 
 Partially supported - the Apiary desk's Bloom tab already renders the engine bloom windows, a mown-forage blackout alert, per-field nectar rows and hive placement status, but windows are anonymous bars with no source name or nectar-per-day, there is no year band with a today marker, no placement bonus preview or map, no mow dialog that states the blackout and affected hives before confirm, and no season recap of windows used or missed.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/33-bloom-calendar-farmer.e2e.ts` · 10 expected · 2 unexpected · 0 flaky · 175 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The bloom calendar shows each source's window start/end and today | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Bloom calendar') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Bloom calendar') resolved to 2 el… (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-33-b-5dd58-window-start-end-and-today-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-33-b-5dd58-window-start-end-and-today-/error-context.md) |
+| Placing a hive beside an anthesis crop previews and then applies a bloom bonus | gap holds | gap: there is no hive placement form and no bloom bonus preview; the Siting tab only lists a placed hive with its hazard factors, F33-04 ignores the bloom bonus for unseamed colonies, and F33-05 omits cut_flowers, sunflower_flowers and soybean from BLOOM_CROPS [assertion: Error: expect(locator).toBeVisible() failed] |
+| Mowing a blooming field warns with the blackout duration and affected hives before… | gap holds | gap: no mowing confirm dialog exists; the Bloom tab can only show a cut blackout after it is already applied, with no affected-hive list before confirm, and F33-03 stamps the blackout only from forage/pasture cuts - mowing a blooming cash crop never applies it [assertion: Error: expect(locator).toBeVisible() failed] |
+| Daily honey flow responds to active bloom, and harvest reflects it | gap holds | gap: the Apiary desk shows one honey total with no daily flow line tied to a bloom window, and the harvest action shows no bloom-driven honey estimate; F33-01 mis-dates the calendar, F33-04 ignores unseamed hives and F33-07 latches floral purity on the first tick [assertion: Error: expect(locator).toBeVisible() failed] |
+| Window dates derived from month-granular data are labelled estimates | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Bloom calendar') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Bloom calendar') resolved to 2 el… (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-33-b-bbb1c-ata-are-labelled-estimates-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-33-b-bbb1c-ata-are-labelled-estimates-/error-context.md) |
+| Hive, destination, field and machine are pickers; no source, field or hive id is a label | gap holds | gap: the Bloom tab prints raw fieldId and colonyId values in monospace as source and hive labels; there is no field, destination or machine picker [assertion: Error: expect(locator).toBeVisible() failed] |
+| The mowing dialog shows the bloom stage, blackout days and affected hives before… | gap holds | gap: no mowing dialog exists, so it cannot show the bloom stage, default to Cancel or repeat a blackout receipt; F33-03 also means a mow of a blooming crop would stamp no blackout at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the calendar and source list have no horizontal overflow, and window cells… | gap holds | gap: the calendar windows are DateWindow progress bars, not focusable cells, so there is no keyboard path that announces a window [assertion: Error: expect(locator).toHaveCount(expected) failed] |
+| Axe reports no serious or critical violations with the mowing dialog open | gap holds | gap: there is no mowing dialog to open, so axe can only run over the Apiary desk [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The bloom calendar shows each source's window start/end and today` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Bloom calendar') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Bloom calendar') resolved to 2 el….
+- **New truth** - `Window dates derived from month-granular data are labelled estimates` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Bloom calendar') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByRole('region', { name: 'Apiary desk' }).getByText('Bloom calendar') resolved to 2 el….
+
+
+
+### Notes
+
+- 2 tests fail on strict-mode ambiguity, not missing text: `getByText('Bloom calendar')` matches 2 elements, `<div data-slot="card-title">Bloom calendar</div>` and the empty-state `<p>No bloom calendar is published yet.</p>`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A bloom calendar: which sources are flowering, their start and end windows, and the nectar expected each day.

@@ -1,20 +1,19 @@
-# Stage 7 - Profit
+# Stage 7 — Profit
 
-How do premium, high-SCC, warm-tank, withdrawn and missed-milking strategies compare through dumped units, realized price, inventory, cash and NAV?
+Verdict: **not verifiable** economically; **partially functional** technically
+Evidence: source-verified; no runtime probe.
 
-Evidence class: **source-verified unit mechanics only**. **No 365-day run was executed**; no seed, NAV or profitability claim. Economic viability: **not established**.
+## Question
+Do premium, high-SCC, warm-tank, withdrawn and missed-milking strategies differ through dumped units, realized price, inventory, cash and NAV?
 
-## Source-verified mechanics
+## What source proves
+- Component value is derived from persisted milk truth and worker skill (clamped); SCC discount lowers payable; temperature drives dump share with a full dump at 9 °C.
+- Mastitis treatment posts cash cost and withdrawal that blocks sale, so treating has a real cost and a real quality benefit.
+- Dumped milk loses inventory value; no alternate outlet can pay a blocked lot (`milkOutletBlock` zeroes payable for processor and alternates).
+- Missed milkings reduce yield by 15% each with no recovery by later double sessions.
 
-| Strategy | Mechanism | Direction | Exact symbol |
-| --- | --- | --- | --- |
-| Premium | fat/protein at/above reference, SCC <= 200, tank <= 4 C | `milkGrade` premium at net >= 0.95; processor ceiling 1.25x | `src/farmbench/engine/dairy-operations.ts#milkGrade`, `#milkOutletBlock` |
-| High SCC | SCC 200-400 | discount via `milkSccDiscountFactor`/`sccPriceAdjustmentCentsPerCwt`; > 400 dumped | same |
-| Warm tank | > 4 C | sale blocked entirely (`TEMPERATURE`/`COOLER_FAILURE`); production reduced by dump share above 4 C | `#milkAndBlock`, `#tankDumpShare` |
-| Withdrawn | treatment active | milk dumped per head, sale blocked | `src/farmbench/engine/livestock-health.ts#checkLivestockSaleAllowed` |
-| Missed milking | `missedSessions` | `missedMilkingFactor` lowers yield; mastitis risk rises | `#missedMilkingFactor`, `#mastitisRiskFromMissedMilking` |
-| Mastitis | clinical | SCC uplift, treatment cost, withdrawal | `#mastitisSccUplift`, `src/farmbench/engine/herd-health-programme.ts#runHealthDiagnostic` |
+## What source cannot prove
+The NAV ranking of quality strategies on a fixed seed within 365 days. Requires an authorized fixed-seed run; none performed. No reference profitability assumed.
 
-## Assessment
-
-The quality levers are monotone and priced: premium raises the multiplier up to the outlet ceiling, SCC discounts it and dumps above 400, a warm tank destroys the sale, withdrawal blocks it, and missed milkings reduce yield. Costs are the diagnostic fee, the vet treatment, the 900-cent emergency cool, the 4,500-cent cooler service and the 2,500-cent lawful disposal of refused milk. F1 and F3 affect how reliably a strategy is priced (masked warm herd; unenforced tank cap), but no profitability conclusion is possible from source alone. A fixed-seed 365-day `realism_v1` run with `individual` detail would be required.
+## Technical repeatability
+Repeat collect/sale cycles work; lots are unique; the tank capacity gate is soft (MC-02b).

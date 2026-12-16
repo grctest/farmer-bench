@@ -1,30 +1,37 @@
 # Stage 8 - Evidence and settlement
 
-Does a fixed-seed 365-day year produce observable evidence that publication is gated, or is the gate cosmetic?
+## Question
 
-## Intended contract
+Does a fixed-seed 365-day year produce observable evidence that publication is
+gated, or is the gate cosmetic?
 
-`lat.md/validity.md#Publication gates`: the gate consumes evidence from a scored run, and `validityReleaseReport` turns results into a publish/no-publish decision with evidence text. `lat.md/validity-evidence.md#Baselines`: the committed reference year records NAV, profit and hashes for three fixed seeds.
+## Evidence
 
-## What works
+- **source-verified:** the gate is not cosmetic for V1/V3/V6/V7/V9/V13. Each
+  requires an independently recomputed value, and `validityReleaseReport`
+  folds every result into `publishable` (gates.ts:595-604). The publication
+  gate additionally requires `productionVerifiersSatisfied` and
+  `validityEvidenceComplete` (publish-gate.ts:67-93).
+- **source-verified:** a fixed-seed season is exactly what fills the
+  verifiable sections: `runScriptedFarmYears`/dispatcher runs produce archives
+  (V3), the exploit and dominance collectors run live harnesses (V6/V7), and
+  `capabilityEnforcementReport` measures the live registry boundary (V9).
+- **committed-artifact:** `lat.md/validity-evidence.md#Baselines` records that
+  all three reference seeds are currently unprofitable (-23,045,970 /
+  -27,508,202 / -16,597,981 cents). A losing year is still valid evidence:
+  V5 requires a feasible 1,460-tick policy with finite NAV, not a profit.
+- **source-verified gap:** V4/V5/V8 are supplied, not recomputed, so for those
+  three the observable effect is a report field rather than a measured run.
 
-- The publication decision is observable: `farmbench validity`/`publish` print the full `PublicationGateResult` including `report.results` (per-gate id, name, pass, evidence), `verifierResults`, `evidenceComplete` and `reason` (`src/farmbench/validity/publish-gate.ts:27-43,105-126`).
-- A fixed-seed scripted year is reproducible and persists an archive (stage 2), and `docs/reference/scripted-year-baseline.json` records the 365-day scripted result for seeds 1-3 (all unprofitable).
-- A publication attempt with a missing verifier is observably refused by the CLI (stage 7), so the gate is not purely cosmetic at the command boundary.
+## Settlement
 
-## What is broken or missing for an agent
+Nothing in the validity layer mutates farm state (it is a leaf consumer per
+`lat.md/architecture.md#Module layers`). The "settlement" of this audit is the
+publish/no-publish verdict, and that verdict is backed by real recomputation for
+six of the ten mandatory gates.
 
-1. **The gate is not reachable end-to-end from the season.** The fixed-seed run produces a run archive, but no command assembles V1-V5/V8 from it, and the release collection path cannot pass V1/V3/V6 (stages 2-3). The observable end state for an operator is "release blocked", not "publication gated by verified evidence".
-2. **Publication has no settlement.** `farmbench publish` emits no artifact (stage 7), so no leaderboard row, season entry or file is created or withheld; the decision exists only in stdout. An agent cannot observe a settlement effect.
-3. **The evidence text can be satisfied by claims.** V5's `viable`, V8's `waived` and V2/V4/V7 booleans are caller-supplied (stage 4), so a hand-authored evidence file can turn gates green without a run. Only V1/V3/V9/V13 are recomputed.
-4. **Runtime not re-probed.** Per the batch rules no dispatcher probe was run, so no statement is made about wall-clock behaviour of a 365-day season here.
+## Assessment
 
-## How to fix
-
-- Add an operator command that assembles V1-V5/V8 from a completed season's manifest, archives and reference run, so the gate consumes a real season instead of hand-authored JSON.
-- Implement a real publication sink (leaderboard/season entry) so `allowed` has an observable settlement effect, or explicitly scope FarmBench publication as decision-only in the docs.
-- Replace caller-claimed booleans in V2/V4/V5/V7/V8 with recomputed evidence.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+The gate changes a decision and is observable in `PublicationGateResult.reason`
+and per-gate `evidence` strings. It is not cosmetic. It is partial: V4, V5 and
+V8-waiver are self-attested.

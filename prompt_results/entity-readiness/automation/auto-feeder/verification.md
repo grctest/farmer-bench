@@ -1,42 +1,38 @@
-# Verification - auto feeder (`auto_feeder`)
+# Verification - auto feeder (auto_feeder)
 
-## Scope and method
+## What was verified
 
-Source-first audit of the current tree under `/workspace/farmer-bench`. No app run, no dispatcher probe, no model provider, no full test suite. Fixed setup if a probe were later authorised: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-Evidence classes used: **source-verified** (read from current source), **committed-artifact** (dated generated docs - only used where marked), **runtime-probed** (none), **historical** (none used to establish current status).
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-## Files read
+## Source and corpus inspected
 
-Engine: `src/farmbench/engine/automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `automation-profiles.ts`, `power-system.ts`, `scoring.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `tick.ts`, `clock.ts`, `ledger.ts`, `care.ts`, `livestock.ts`, `livestock-tick.ts`, `livestock-depth.ts`, `livestock-sale-gate.ts`, `livestock-movements.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `state/advanced-systems-state.ts`, `state/invariants.ts`, `state/invariants-advanced-systems.ts`, `state/invariants-extra.ts`, `direct-channels.ts`.
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-Tools/runner: `src/farmbench/tools/registry/operations.ts`, `src/farmbench/tools/registry.ts`, `src/farmbench/tools/registry-types.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/input-schema-fallbacks.json`, `src/farmbench/tools/registry/schema-extras.ts`, `src/farmbench/runner/tool-validation.ts`, `src/farmbench/runner/dispatcher.ts`.
+Pack-specific source inspected:
 
-Docs: `lat.md/scheduler.md`, `scoring.md`, `land-water.md`, `providers.md`, plus `lat search`/`lat locate` lookups; `README.md` and `CHANGELOG.md` are shared context for the batch.
+- `src/farmbench/engine/automation-profiles.ts#AUTOMATION_ASSET_PROFILES`
+- `src/farmbench/engine/automation-assets.ts`
+- `src/farmbench/engine/automation.ts#runNightAutomations`
+- `src/farmbench/engine/automation-effects.ts#applyAutomationEffect`
+- `src/farmbench/engine/power-system.ts#powerAvailable`
 
-Tests were read only for context (e.g. `tests/unit/automation-fixes-rules.test.ts`); none were run.
+## Probes
 
-## Key checks performed
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
 
-- Profile table vs the prompt's numbers (exact match).
-- Purchase gates and single ledger posting by reading every early return.
-- Night path: advisory, power gate, rule-bound execution, second asset pass, wear-once.
-- Effect: inventory/value conservation against the NAV sum of lots + herd reserve.
-- Power: profile kW -> load -> `powerAvailable` -> Night gate; outage tool schema.
-- Observation: live callers of every named helper (test-only suspicion refuted).
-- NAV: automation bucket, forced liquidation, resale, no double count with structures/power.
-- Invariants: every-tick assertion, asset cap/condition, cash-ledger equality.
+## Limits
 
-## Committed artifacts
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
 
-`docs/reference/tools/*.json` were generated on 2026-11-27, while the registry sources changed on 2026-12-10/11. They were inspected but **not** used as current evidence; schema claims come from the current source (`registry.ts`).
+## Evidence classes used
 
-## Not verified
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
 
-- Runtime execution of any path, and any 365-day profitability.
-- Second-season persistence (expected from source, not observed).
-- Exact purchase path end to end through a live dispatcher (not authorised).
-
-## Environment
-
-No I/O errors were encountered during this audit; all required paths were readable.
+Back to the [pack index](README.md).

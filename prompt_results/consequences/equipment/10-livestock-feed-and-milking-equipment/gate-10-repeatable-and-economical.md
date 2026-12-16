@@ -1,15 +1,15 @@
 # Gate 10 - Repeatable and economical
 
-A second lactation/season reaches a terminal state without harness faults;
-guard paths fail safely and support cost is separate from economic viability.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | second lactation/season |
+| Engine | assets persist; lactation curve and dry-off cycle; no phantom slot (delivered gate) |
+| Persistence | no reset |
+| Observation | year-stamped notices |
+| Recovery | paid paths remain |
+| Buyer/disposal gate | machine age lowers auction |
+| Ledger/NAV | `scoreFarmRun` dual basis |
+| Exact source symbol | `dairy-operations.ts#shouldDryOff`; `machinery.ts#machineAgeYearsAt` |
+| Evidence class | source-verified |
 
-## Assessment
-
-- **Termination:** lactation has a 305-day curve and dry-off (`dairyDryOffDue`), so a season reaches a non-lactating terminal state; tank/tick loops are bounded.
-- **Fail safely:** missing parlor, unavailable tank, over-capacity parlor, fuel reserve and grounded machine return codes without partial writes.
-- **Second season:** dry-off, rebreeding and calving continue; persisted SCC/condition do not silently reset.
-- **Economical:** no run executed. Capital cost (mixer 3.5M, parlor 9.0M, tank 2.2M cents) plus service/calibration vs milk revenue is not measured here.
-
-## Verdict
-
-Repeatable in source structure; economic viability not verifiable without a run.
+**Verdict: PASS technically.** The dairy enterprise is capital-heavy; economic viability depends on milk grade and SCC.

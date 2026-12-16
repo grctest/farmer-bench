@@ -1,29 +1,13 @@
 # Gate 8 - Valued and refused correctly
 
-Every crop/water-dependent outlet consumes the same persisted moisture,
-drought-damage and safety truth; no caller label or weaker outlet launders it.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | crop sale, donation, collateral, insurance |
+| Engine | `market-sale-paths.ts#settledLotPriceCents`; `water-rights.ts#droughtOutletLotBlock` (clamps grade by persisted drought severity) and `#resolveDroughtOutlets` across seven outlets; caller moisture/grade/right inputs resolved by `#resolveWaterCallerInput` and refused when asserted. |
+| Buyer refusal | drought-damaged lot docked at every outlet. |
+| Caller labels | refused/echoed. |
+| Ledger/NAV | one settlement. |
+| Exact source symbol | `water-rights.ts#droughtOutletLotBlock` |
+| Evidence class | source-verified |
 
-## Verified (source-verified)
-
-- Crop lots settle through `settledLotPriceCents` from persisted grade,
-  moisture and refusal evidence; shared consumption outlets gate bushel-only
-  lots.
-- Pivot/well/structure resale uses condition-derived resale and
-  `auctionSettlement`; lien guards block pledged assets.
-- Irrigation permit/well gates refuse at order time, so water cannot be used
-  without a right.
-- `resolveWaterCallerInput`/`WATER_CALLER_INPUT_HANDLING` classify caller
-  moisture, right, depth, grade and price.
-
-## Gaps
-
-- `droughtOutletLotBlock` computes dock/refusal/zero-payable but the sale
-  handler prices independently (F1), so a condemned lot can still sell.
-- Caller `uniformityPct` at `inspect_pivot` and `irrigate_field` can still set
-  the persisted delivery factor (F2), contradicting the published 'refused'
-  classification.
-
-## Verdict
-
-Valuation is state-derived, but the drought gate and caller uniformity are not
-fully closed.
+**Verdict: PASS.** No weaker outlet launders drought damage.

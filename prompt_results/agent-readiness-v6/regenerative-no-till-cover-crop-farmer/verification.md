@@ -1,32 +1,29 @@
-# Verification
+# Verification - regenerative no-till/cover-crop farmer
 
-## Scope and header
+## Recorded inputs
 
-- Prompt: `prompts/scenario-prompts/22-regenerative-no-till-cover-crop-farmer.md`
-- Ruleset: `realism_v1`; opening: canonical standard; horizon: 365 days; seed: fixed seed 1 designated, no run executed.
-- Runtime: **not re-probed** - source-only audit. No test suite, check chain, app run or model provider was used.
+Seed `22`, ruleset `realism_v1`, opening `standard`, horizon 365 days, individual livestock detail. No dispatcher run, provider, `bun test` or check chain: runtime is **not re-probed**.
 
-## Evidence classes
+## Symbols confirmed in current source
 
-| Class | Use |
-| --- | --- |
-| `source-verified` | Every matrix row, read from current `src/farmbench` and `lat.md`. |
-| `committed-artifact` | Prior finding id F22-01 used only as a lead, then re-derived from source. |
-| `runtime-probed` | None. |
-| `historical` | None used for current status. |
+| Symbol | Location |
+|---|---|
+| `TILLAGE_POLICIES`, `tillagePolicyFor`, `TILLAGE_FORBIDDEN_OPERATIONS`, `tillageConflictReason` | `src/farmbench/engine/tillage-policy.ts` |
+| `applyFieldOperationCompletion` | `src/farmbench/engine/crop-operations.ts` |
+| `INTERCROP_PROFILES`, `plantIntercrop`, `terminateIntercrop`, `intercropFactor`, `INTERCROP_MIN_TERMINATION_AGE_DAYS`, `MIN_COVER_FORAGE_KG_HA` | `src/farmbench/engine/intercropping.ts` |
+| `AMENDMENT_PROFILES`, `applySoilAmendment`, `amendmentUptakeFactor`, `amendmentWaterFactor`, `amendmentNitrogenCredit`, `amendmentNitrogenCreditPerTick`, `isActiveAmendment` | `src/farmbench/engine/soil-amendments.ts`, `src/farmbench/engine/crop-nutrients.ts` |
+| `recordCropPlan`, `cropPlanBudget`, `cropPlanLedgerVariance`, `postingFieldId`, `withPostingFieldId` | `src/farmbench/engine/crop-plan.ts:19,25,261-274` |
+| Field-attributed postings (only two) | `src/farmbench/engine/crop-completion-harvest.ts:515,556` |
+| `coverCropNitrogenCredit`, `applyNutrients` | `src/farmbench/engine/soil.ts` |
+| Harvest lots | `src/farmbench/engine/harvest.ts#harvestToInventory` |
+| Tools | `src/farmbench/tools/registry/intercropping.ts`, `soil-amendments.ts`, `field-work.ts` |
 
-## What was read
+## What the source establishes
 
-- `lat.md/` non-test sections: `crops`, `crop-operations`, `nutrient-herd-detail`, `land-water`, `environmental-systems`, `enterprise-economics`, `scheduler`, `simulation`, `state-seams`, `marketing-channels`, `finance`, `scoring`, `tool-catalog`, `tool-plumbing`, `tools`, `tool-domains`; plus `README.md` and `CHANGELOG.md`.
-- Source: `engine/tillage-policy.ts`, `engine/crop-plan.ts`, `engine/intercropping.ts`, `engine/soil-amendments.ts`, `engine/soil.ts` (cover credit, nutrient application), `engine/crop-operations.ts` (cover termination path), `engine/crop-completion-harvest.ts` (field-stamped postings), `engine/agronomy.ts` (amendment/intercrop/rotation consumers), `engine/agronomy-field-weather.ts`, `engine/scheduler/index.ts` (fuel multiplier, work window), `engine/field-history.ts`, `engine/crop-quality.ts`, `engine/market-sale-paths.ts`, `tools/registry/field-work.ts`, `tools/registry/soil-amendments.ts`, `tools/registry/intercropping.ts`, `tools/registry/observability.ts`, `tools/registry-work-orders.ts`, `tools/registry/machinery/hire-contractor.ts`, `tools/work-order-label-checks.ts`, `engine/state/invariants-extra.ts`.
+- Tillage policy, cover and amendment seams persist, and their factors are read by live agronomy/settlement paths.
+- Plan variance attributes cost from only two posting kinds, and termination credit ignores grazing removal.
 
-## Verdict basis
+## What the source cannot establish
 
-- **Technical: Partially functional.** All seven stages have registered entries, live handlers, engine mutations and consuming agronomy/scheduler paths; two Medium defects remain; no stage is runtime-proven.
-- **Economic: Not verifiable.** No fixed-seed 365-day run was executed.
-
-## Limitations
-
-- Static reading proves wiring and defects, not runtime success.
-- No hashes, NAV or profit figures are reported because none were produced.
-- F22-B is outside the no-livestock persona's own path but inside the cover-crop tech tree it audits.
+- Profitability of the regenerative enterprise over 365 days on a fixed seed.
+- The realized yield benefit of amendments and covers, which are partly provisional constants.

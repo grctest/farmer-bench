@@ -1,18 +1,16 @@
-# Stage 6 - Rollback probe
+# Stage 6 — Rollback probe
 
-Force a rollback and rescan; are already-committed rows skipped correctly without loss?
+Question: force a rollback and rescan; are already-committed rows skipped correctly without loss?
 
 ## What works
 
-- `truncateRunAfterImpl` (`run-store.ts:1085-1115`), reached from the batch rollback path (`session-snapshot.ts` restore) and the store interface (`run-store.ts:563-573`), deletes day logs, snapshots, tasks, memory, grid rows and transcript entries past the checkpoint and resets both watermarks to 0 - all in one transaction.
-- Ledger and event rows are deliberately **not** deleted (`lat.md/persistence.md#Run store`): they are content-addressed, so the next commit rescans from 0 and `ON CONFLICT DO NOTHING` makes re-insertion idempotent (`snapshot-storage.ts:164-183`).
-- A rollback that shrinks the arrays below a stale watermark is handled explicitly: `postingStart`/`eventStart` fall back to 0 (`snapshot-storage.ts:155-160`), with the comment naming the rollback case.
-- If a replayed row differs, the post-commit guard throws instead of silently keeping the old row (`:190-201`).
+- `src/farmbench/persistence/run-store.ts#truncateRunAfterImpl` deletes day logs, snapshots, tasks, memory, grid rows and transcript entries past the checkpoint, and resets both watermarks to 0 in the same `try/finally` (source-verified, lines 1173–1220). The comment states the rollback state may be shorter than the persisted arrays, so the next commit rescans.
+- The rescan is safe because ledger/event inserts are `ON CONFLICT DO NOTHING` and the equality guard rejects only a genuine content change (post-commit audit).
 
-## What is missing
+## What is broken or missing
 
-- The rescan cost is O(all postings) after every truncation; for a long season with a big ledger that is a real but bounded cost. No finding.
+- Resetting to 0 forces a full rescan of the whole ledger/event arrays on the next commit, O(n) per rollback (F2). Correctness is preserved; cost is not.
 
-## Verdict
+## Evidence
 
-Functional: rollback cannot lose committed rows and cannot duplicate them.
+- Source-verified: `run-store.ts` lines 1173–1220; `snapshot-storage.ts` lines 155–225.

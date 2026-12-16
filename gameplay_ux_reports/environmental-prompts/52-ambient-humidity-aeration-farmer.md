@@ -6,6 +6,37 @@
 
 Partially supported - the storage desk's lot passport shows moisture, holding temperature, RH, wet hours, mycotoxin risk and silo heating, and the engine computes aeration equilibrium, prices fan hours and dryer fuel, and settles moisture and damage at sale, but the equilibrium comparison, the 7-day aeration window, the fan-hours control and the dryer preview never reach the player.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/52-ambient-humidity-aeration-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 200 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The bin card shows moisture, target, ambient temperature and humidity, and the… | UNEXPECTED FAIL | Error: the farm holds grain lots · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0 (artifact: ux_playwright/.campaign/artifacts/chunk-023/environmental-prompts-52-a-0e8a9-d-the-equilibrium-estimate-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-023/environmental-prompts-52-a-0e8a9-d-the-equilibrium-estimate-/error-context.md) |
+| Aeration on a humid night is warned against, and the moisture effect is shown | gap holds | gap: there is no aeration window card, no humid-night warning and no moisture-direction readout (down or up) before the fan starts - aeration on a wetting night raises moisture, charges the fan and gives no warning or refusal (AHA-02) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dryer previews fuel, final moisture and heat-damage risk | gap holds | gap: the dryer is a generic manage_storage verb - there is no batch dialog previewing fuel, final moisture and heat-damage risk (action-catalog.ts:830-838; drying.ts:754-850); the heat share is always 0 because nothing can set the dryer above the 60 C ceiling (AHA-01) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The settlement ticket attributes moisture and heat dockage | gap holds | gap: no grain settlement ticket separates moisture dockage from heat dockage and attributes each to the lot or batch that caused it (settlement-preview.ts:358-366); heat dockage cannot occur at all (AHA-01) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Forecast windows show uncertainty, and unpublished values show unavailable | gap holds | gap: there is no 7-day aeration window strip with an uncertainty note, and unpublished forecast values are not marked unavailable (weather-strip.tsx:161-173); humidity is a provisional daily mean with no hourly window (AHA-06) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw bin or lot id appears; bins and lots are pickers and the night is chosen from… | gap holds | gap: there is no bin/lot picker and no rated 7-day night strip; storage records are listed by raw id [assertion: Error: no snake_case engine identifiers outside the allowed set] |
+| Fan hours are bounded and defaulted, and the cost updates before the fan starts | gap holds | gap: the manage_storage form exposes no fan-hours stepper (the engine defaults to 24 h and caps it at AERATION_MAX_AIRFLOW_HOURS_PER_CALL) and no live fan cost line (action-fields.ts:715-728) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The equilibrium target and moisture direction are shown next to the current moisture… | gap holds | gap: there is no pre-start summary pairing current moisture with the equilibrium target and the moisture direction [assertion: Error: expect(locator).toBeVisible() failed] |
+| The fan and dryer end in an in-card receipt reconciling the estimate with the settled… | gap holds | gap: no in-card fan or dryer receipt exists to reconcile estimated moisture with settled values and the power or fuel cost, and the dryer estimate can use a different capacity than the live batch (AHA-07) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the humid-night warning and asserts the fan start is not silent | gap holds | gap: the fan cannot be started from the desk, so a humid night produces no warning before the start control - the engine charges the fan even when equilibrium is above the lot moisture (AHA-02) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The bin card shows moisture, target, ambient temperature and humidity, and the…` fails before its gap marker: Error: the farm holds grain lots · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0.
+
+
+
+### Notes
+
+- 1 test fails on an empty grain-lot list: `air.lots.length` is `0` ("the farm holds grain lots", `Expected: > 0`, `Received: 0`), so the per-lot moisture and equilibrium assertions never run.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A bin read: grain moisture, target moisture, ambient temperature and RH, and whether the fan is running.

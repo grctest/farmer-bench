@@ -1,103 +1,69 @@
 # Findings and fixes - soil texture water physics
 
-Ranked Critical / High / Medium / Low. Every finding is source-verified at file:line.
-No runtime probe was authorized, so no finding is runtime-probed.
+Severity-ranked, source-verified unless labelled otherwise. No runtime probe.
 
-Counts: Critical 0, High 1, Medium 2, Low 4.
+## Medium
 
-## TEX-01 - Water above field capacity is silently discarded after partial drainage
+### M1. Texture-derived observation fields carry no evidence flag
 
-- Severity: High
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/soil.ts:518`-`566` (`gravityDrainage` at `:546`, clamp at
-  `:563`-`566`), leaching at `:605`-`610`.
-- Why: `excessWaterMm = water + infiltrated - fieldCapacity`, but only
-  `excess * (1 - retention) * hoursScale` is drained. With the production `hours: 6`
-  (`hoursScale` 0.25, retention 0) and the final clamp to field capacity, 75% of the excess
-  disappears per quarter-day tick: it is not runoff, not ponded water and not drainage. The
-  water balance fails to close, nitrate leaching/denitrification read an understated drainage
-  and WFPS, and the ponded estimate is understated. Texture sets the capacity, so the defect
-  is largest on fine textures.
-- Exact fix: after `gravityDrainage`, compute
-  `const unreported = Math.max(0, soil.waterMm + infiltrated - gravityDrainage - tileDrainage - soil.fieldCapacityMm)`
-  and add it to `drainage` (or route it to the ponded term) before building `waterFlux`.
-  Keep the saturation/WFPS inputs unchanged.
-- Regression, positive: 20 mm infiltrated at capacity reports ~20 mm drainage over the day,
-  a higher leaching flux, and a closing balance
-  `waterIn = drainage + ET + waterDelta + runoff + ponding`.
-- Regression, negative: a field below capacity drains zero and keeps its current ET/water
-  result; tile drainage is unchanged.
+- Evidence: `get_field_status` (`src/farmbench/tools/registry/observability.ts#getFieldStatus`)
+  publishes field capacity, wilting point and derived values without a
+  provisional/evidence label, although `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER`
+  contains `soil-silt-loam-field-capacity-mm` (200 mm, +-15%) and other
+  low-confidence soil rows. The prompt's Medium caveat records this.
+- Impact: an agent cannot tell calibrated physics from a provisional estimate.
+- Fix: attach `evidenceStatus` and `provisionalConstantId` to texture-derived
+  fields in the field water projection (`src/farmbench/engine/observe-views.ts`),
+  sourced from `PROVISIONAL_REGISTER`, and mark them advisory where no band
+  exists.
 
-## TEX-02 - Profile drainage is texture-blind
+### M2. Opening texture is always loam regardless of parcel soil class
 
-- Severity: Medium
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/soil.ts:542`-`546`, `:583`-`586`; `drainageRateMmPerHour`
-  (`:302`) has no caller other than the ponded readout.
-- Why: gravity drainage of water above field capacity is an unconditional share of excess;
-  clay (2 mm/h) drains as readily as sand (90 mm/h). Hydraulic conductivity is published and
-  agent-visible but does not govern profile drainage.
-- Exact fix: cap gravity drainage at
-  `drainageRateMmPerHour(soil.texture) * hoursScale / 24` (plus tile drainage), or document
-  that above-field-capacity drainage is intentionally texture-independent.
-- Regression, positive: fine textures hold water longer after a heavy rain.
-- Regression, negative: dry fields and existing RNG draws are unchanged.
+- Evidence: `src/farmbench/engine/scenario.ts` line 99 `createSoil('loam')`;
+  parcel soil classes in `src/farmbench/catalog/data/parcels.json` range A+ to C.
+- Impact: texture and class are independent axes, so the opening farm exercises
+  one texture; a C-class parcel still gets loam water physics. The texture lens
+  is not reachable across textures without other seams.
+- Fix: derive the opening texture from the parcel's soil class (e.g. a
+  published class-to-texture table) or stamp a `textureSource` and document the
+  fixed choice.
 
-## TEX-03 - Infiltration-excess runoff is effectively unreachable
+### M3. Two coexisting stress notions with one ambiguous name
 
-- Severity: Medium
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/soil.ts:294`-`299`, `:528`-`537`;
-  `src/farmbench/engine/agronomy-field-weather.ts:325`; `src/farmbench/engine/weather.ts:224`.
-- Why: at `hours: 6`, capacity per quarter-day is `2*K*6` - 180 mm for silt loam, 36 mm for
-  clay - while daily precipitation is capped at 150 mm (37.5 mm per quarter-day). For every
-  texture except clay near the extreme cap, infiltration always equals precipitation, so the
-  "excess runs off" leg of the persona is inert and texture never limits rain entry.
-- Exact fix: recalibrate the infiltration table so realistic burst intensities can exceed it,
-  or change the window math (e.g. use intensity over the event, not 6 h of capacity).
-- Regression, positive: a heavy burst produces texture-dependent runoff on fine textures.
-- Regression, negative: light rain still fully infiltrates on all textures.
+- Evidence: `src/farmbench/engine/soil.ts#waterStress` (available-fraction
+  index, live callers in agronomy/automation/observability) versus the
+  settlement path `src/farmbench/engine/yield.ts#etDeficitYieldFactor` /
+  `#WATER_STRESS_KY`; `lat.md/crops.md` separately calls
+  `yield.ts#waterStressFactor` advisory.
+- Impact: an agent reading "water stress" cannot know which authority a number
+  comes from, and the two can disagree.
+- Fix: rename the soil helper (e.g. `availableWaterDeficitIndex`) and label each
+  observation field with its authority (`settlement` vs `advisory`), pointing
+  the stress chip at `waterStressKyDiagnostics`.
 
-## TEX-04 - Six textures collapse to three field-capacity/wilting-point pairs
+## Low
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/soil.ts:159`-`175`.
-- Why: sand = sandy_loam (120/40), loam = silt_loam (200/80), clay_loam = clay (260/110), so
-  the named texture resolution is not reflected in water holding even though hydraulic
-  conductivity differs.
-- Exact fix: give each texture its own calibrated band, or state the pairing as intentional
-  in `lat.md/crops.md#Soil`.
-- Regression, positive: a silt loam holds more water than a loam if that is intended.
-- Regression, negative: existing textures keep their values if the table is documented instead.
+### L1. Infiltration ignores surface seal/crust and residue
 
-## TEX-05 - Texture-derived observation fields lack an evidence flag
+- Evidence: `infiltrationCapacityMm` depends only on texture and organic
+  matter, while crusting (`timing-curves.ts#crustingEmergenceLossFraction`) and
+  residue exist elsewhere.
+- Fix: multiply infiltration capacity by a persisted crust/residue factor when
+  available, or document the omission.
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/observe-views.ts:3045`-`3049`; `observability.ts:2692`-`2693`.
-- Why: field capacity, wilting point and hydraulic conductivity are texture lookups published
-  as plain numbers; the agent cannot tell them from measured values.
-- Exact fix: attach `evidenceStatusFor(...)` (or the existing provisional label) beside those
-  values.
+### L2. No ex-ante infiltration/runoff readout
 
-## TEX-06 - No general stress-onset readout for most crops
+- Evidence: the field observation publishes water state but not
+  `infiltrationCapacityMmPerHour` or expected runoff for the forecast rain.
+- Fix: add both to the field water outlook with a clearly labelled estimate.
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `src/farmbench/tools/registry/observability.ts:914` (sorghum only);
-  `src/farmbench/engine/agronomy.ts:179`-`213`.
-- Why: `waterStress`/`etDeficitFactor` are published only for sorghum; other crops expose raw
-  water values, so the agent must re-derive onset.
-- Exact fix: publish `availableWaterFraction` and `etDeficitFactor` per crop on
-  `get_field_status`, reusing the existing helpers.
+## Checked and working
 
-## TEX-07 - The persona's lens is a generic soil proxy
-
-- Severity: Low
-- Evidence class: source-verified
-- Where: `src/farmbench/runner/lifecycle-drivers-environmental.ts:811`-`816`.
-- Why: `soil-texture-water-physics-farmer` is a `soilLens` over `soil.waterMm + N` with arms
-  `loam`/`compacted-clay`; it does not vary texture-driven physics or irrigation timing, so no
-  published artifact measures the persona's edge.
-- Exact fix: add a paired texture/irrigation counterfactual or document the proxy explicitly.
+- `createSoil`, `fieldCapacityMmForTexture` and `wiltingPointMmForTexture` are
+  real per-texture authorities used across the engine.
+- Infiltration is texture- and OM-limited and, with `hours: 6`, reaches live
+  soil water (resolved F1).
+- `waterStress` has real consumers (automation irrigation, ET channel input,
+  status readout).
+- `soilClassYieldMultiplier` is applied at harvest settlement and in reads.
+- Irrigation feasibility, well capacity and energy cost gate real orders.

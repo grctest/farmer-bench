@@ -1,38 +1,30 @@
-# Zone-rollup farmer audit
+# Zone-rollup farmer — agent-readiness audit
 
-Lens: cell quality rolls into zone means, field quality and NAV.
+Lens: cell quality rolls into zone means, field quality and NAV. Persona: an AI agent managing
+uneven zones through a season on a fixed seed (no live model provider).
 
-**Verdict: PARTIAL** (0 High, 3 Medium, 2 Low)
+**Verdict: READY-WITH-GAPS.** The live rollup is acreage-weighted at the field level and zone
+crop value really feeds NAV, but `qDayForCell` is a test-only helper with a different default
+weighting than the live close, and the zone cell geometry differs between grid truth (rows) and
+coverage (columns).
 
-Premise correction: the suspected seam "acreage weighting may be replaced by arithmetic means" does not hold for the cross-zone rollup. `qDayRollup` averages cells inside a zone (equal-area cells, so this is effectively area-weighted) and then weights zone means by zone acres. `rollupZoneScalars` is also acres-weighted. The real weaknesses are the within-zone denominator (all cells, not worked cells) and a dead per-cell close helper.
+## Stage documents
 
-Evidence policy: source-only audit. No dispatcher probe, app run, full test suite or live model provider, per `_rerun/RULES.md`. Runtime behavior is **not re-probed**.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Zone/field/NAV views exist; cell quality partial. |
+| 2 | Cell quality | [02-cell-quality.md](02-cell-quality.md) | `qDayForCell` bounded geometric blend, test-only. |
+| 3 | Zone means | [03-zone-means.md](03-zone-means.md) | Cell mean per zone, then acreage-weighted field. |
+| 4 | Uneven zones | [04-uneven-zones.md](04-uneven-zones.md) | `rollupZoneScalars` weights every scalar by acres. |
+| 5 | Zone value | [05-zone-value.md](05-zone-value.md) | `zoneCropValues` consumed by scoring. |
+| 6 | Field quality and NAV | [06-field-quality-and-nav.md](06-field-quality-and-nav.md) | Zone quality scales zone stand value. |
+| 7 | Live callers | [07-live-callers.md](07-live-callers.md) | Rollup and zone value live; qDayForCell not. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Tests cover helpers; no tool-driven rollup test. |
 
-## Documents
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: per-zone state, acreage, quality, NAV |
-| [stage-2-cell-quality.md](stage-2-cell-quality.md) | `qDayForCell` and the live close |
-| [stage-3-zone-means.md](stage-3-zone-means.md) | `qDayRollup` weighting |
-| [stage-4-uneven-zones.md](stage-4-uneven-zones.md) | `rollupZoneScalars` with very different acreage |
-| [stage-5-zone-value.md](stage-5-zone-value.md) | `zoneCropValues` consumed by scoring |
-| [stage-6-field-quality-and-nav.md](stage-6-field-quality-and-nav.md) | One zone's quality to field quality and NAV |
-| [stage-7-live-callers.md](stage-7-live-callers.md) | Live callers of the rollup helpers |
-| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fixed-seed evidence |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
-| [verification.md](verification.md) | Method and coverage limits |
+## Evidence labels
 
-## Core reading
-
-- `lat.md/spatial-internals.md#Cell nutrient and spray health`
-- `lat.md/engine-support.md#Zones and spatial readers`
-- `lat.md/spatial-realism.md#Field zones`
-- `lat.md/scoring.md`
-- `lat.md/simulation.md`
-- `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayRollup`
-- `src/farmbench/engine/realism/zone-nav.ts#zoneCropValues`
-
-## Headline
-
-The cell → zone → field → NAV chain is live and acre-weighted. It is not worked-area weighted: unworked cells sit at quality 1 and dilute any damage in a partially worked zone. The documented `qDayForCell` is not the live close (`closeDayCell` is).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

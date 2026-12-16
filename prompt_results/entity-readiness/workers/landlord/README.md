@@ -1,31 +1,22 @@
-# Landlord stakeholder readiness audit
+# Landlord counterparty entity audit (abstract `landlord` and named `landlord-hansen`)
 
-Entity: the landlord counterparty behind leased land - the `landlord` reputation key and the named
-lessor `landlord-hansen`, the `neg-landlord-standard` negotiation profile, the fixed/flex/
-crop-share/grazing lease forms, notice and renewal dates, conservation restrictions and clawbacks,
-rent renegotiation, standing in NAV, and year-boundary continuity. No home-life dimension.
+Seed `farmbench-audit-landlord-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-**Overall verdict: Partially functional** (technical support). Economic result **not
-demonstrated**.
+## Verdict
 
-- Technical support: **Partially functional.** The reputation key, named lessor, negotiation
-  profile, notice/renewal deadline, missed-notice uplift, conservation clawback, rent
-  renegotiation expiry and NAV standing are real and persisted. But the lease forms partially
-  collapse (grazing is fixed rent on a crop field; crop-share has no persisted share), and the
-  landlord's "decision" is made by the agent itself rather than simulated.
-- Economic result: **Not demonstrated.** No fixed-seed 365-day lease cycle was run.
+- Technical support: **Partially functional**.
+- Economic: rent is catalog/auction-derived, not caller-supplied; standing moves terms, and the landlord key reaches NAV - profitability not inferred.
 
-Fixed evidence setup: seed **42**, current ruleset, canonical `standard` opening, horizon
-**365 days**. No runtime probe; every claim source-verified unless labelled otherwise.
+## Documents
 
-Stages: [01](stage-01-identity-reachability.md) · [02](stage-02-relations-lease-assignment.md) ·
-[03](stage-03-standing-credential-reputation.md) · [04](stage-04-negotiation-profile-rounds.md) ·
-[05](stage-05-task-assignment-delegation.md) · [06](stage-06-rent-settlement-nav.md) ·
-[07](stage-07-conservation-clawbacks.md) · [08](stage-08-performance-autonomy.md) ·
-[09](stage-09-lease-forms.md) · [10](stage-10-land-finance-events.md) ·
-[11](stage-11-failure-modes.md) · [12](stage-12-economics-invariants-repeatability.md) ·
-[13](stage-13-deadline-observability-recovery.md) · [14](stage-14-year-boundary-continuity.md)
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Pass |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Not verifiable |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Pass |
 
-Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
-
-Finding counts: **0 Critical · 0 High · 2 Medium · 3 Low** (LL-01..LL-05).
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

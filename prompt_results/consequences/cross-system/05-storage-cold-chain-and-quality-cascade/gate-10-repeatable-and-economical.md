@@ -1,24 +1,10 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 - Repeatable and economical
 
-A second cycle or 730-day run terminates without harness faults; support cost is separate from viability.
+**Verdict: PASS (source-derived)**
 
-## Trace tuple
-
-- **Public tool/action and schema**: full tool surface of a replay.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: deterministic systems.
-- **Engine mutation**: deterministic ordering only.
-- **Scheduler/Night caller**: [[src/farmbench/engine/tick.ts#runTick]], [[src/farmbench/engine/tick.ts#assertSameSystemSet]].
-- **Persisted state**: canonical hash.
-- **Observation/alert**: n/a.
-- **Recovery action**: n/a.
-- **Buyer/disposal gate**: n/a.
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#scoreFarmRun]].
-- **Exact source symbols**: `runTick` (`tick.ts:87`), `CANONICAL_SYSTEM_ORDER` (`tick.ts:33`).
-- **Evidence class**: source-verified; not replayed.
-
-## Assessment
-
-Storage damage uses persisted stamps and ordinals, the storage Night passes are idempotent per ordinal (e.g. `lastFlowerDecayOrdinal`), and system order is validated. A 730-day long-storage cascade is source-reasoned to terminate under the same invariants, but **no replay was executed**.
-
-**Result: PASS (source); replay not executed.**
+- Evidence class: source-verified structure; runtime not re-probed.
+- Determinism: `src/farmbench/core/rng.ts#uniform` seed/stream/day/phase/index; canonical hash `src/farmbench/core/canonical.ts#canonicalHash`.
+- Fixed order: `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#assertSameSystemSet`.
+- Bounded: lot caps, dryer cap, storage capacity (`src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`), pest population bounds.
+- Guard paths: registered refusals (`src/farmbench/tools/tool-codes.ts#DOMAIN_REJECTION_CODES`); provider errors end the day (`src/farmbench/providers/session.ts#runProviderDay`).
+- Technical support is sound; the economic result is positive (degraded lots discounted, not relabelled).

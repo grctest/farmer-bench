@@ -26,6 +26,7 @@ import type {
   SeasonListItem,
   SeasonProgressEventView,
   SeasonReportView,
+  ServerSettingsView,
   SessionDetail,
   SessionView,
   TimelineView,
@@ -152,6 +153,16 @@ export const api = {
       `/config/provider-keys/${encodeURIComponent(provider)}`,
       { method: 'DELETE' },
     ),
+  setOllamaSettings: (body: {
+    baseUrl?: string;
+    contextTokens?: number | null;
+  }) =>
+    request<ServerSettingsView>('/config/ollama', {
+      method: 'PUT',
+      body: jsonBody(body),
+    }),
+  resetOllamaSettings: () =>
+    request<ServerSettingsView>('/config/ollama', { method: 'DELETE' }),
   getCatalog: () => request<CatalogView>('/catalog'),
   listProviderModels: (provider: string, refresh = false) =>
     request<ProviderModelsView>(

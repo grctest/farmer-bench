@@ -1,24 +1,19 @@
-# Stage 7 - Profit
+# Stage 7 — Profit
 
-Compare timely, missed, poisoned, and unassisted births through surviving productive head, treatment cost, withdrawals, cash, and NAV.
+Verdict: **not verifiable** economically; **partially functional** technically
+Evidence: source-verified; no runtime probe.
 
-Verdict: **Not established** (source-verified economics only; no run).
+## Question
+Do timely, missed, poisoned and unassisted births differ through surviving productive head, treatment cost, withdrawals, cash and NAV?
 
-## Evidence matrix
+## What source proves
+- Colostrum coverage reduces neonatal mortality through live `colostrumMortalityInputs`, so missed windows raise deaths and write off head value.
+- Copper poisoning from `mineral-mix` on sheep raises health penalties, deaths, infection, a 28-day withdrawal and a vet bill, and blocks sale until the withdrawal lapses.
+- Dystocia risk is shared between assisted and automatic calving; assistance costs cash but can preserve dam/calf.
+- Every head/value removal settles through `removeHeadAndValue`/write-off entries, so NAV falls once per death.
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Timely colostrum | Lower neonatal mortality (`src/farmbench/engine/livestock-tick-helpers.ts:332-345`); no cash cost (CN-D). |
-| Missed colostrum | Mortality share unchanged by the intervention; the herd still pays feed. |
-| Poisoned | Vet cost ledger plus head losses plus a 28-day withdrawal (`src/farmbench/tools/livestock/registry-livestock-followups.ts:735-810`). |
-| Unassisted | Night `dystociaAtCalving` can lose the calf and damage the dam (`src/farmbench/engine/livestock-husbandry.ts:634-677`). |
-| Cash/NAV | Vet fees, mineral lots and sheltered structures post through the ledger; NAV sums herds plus inventory. |
-| Terminal 365-day state | No run executed. |
+## What source cannot prove
+The net profit ranking of timely vs missed vs poisoned vs unassisted strategies on a fixed seed within 365 days. No authorized fixed-seed run was performed; no reference profitability is assumed.
 
-## Sketch (source-derived, not a run)
-
-Timely colostrum reduces an at-most 2% neonatal mortality share at zero cost, so it weakly dominates missing it. Copper poisoning on sheep from the cattle bag costs a vet fee, kills head, and blocks sales for 28 days - the dominant downside. Assisted birth costs 1,500-6,000 c but can save a calf worth much more. These are model constants, not validated returns.
-
-## What a run would need
-
-Seed 1, current ruleset, "standard diversified farm", 365 days, four treatment arms (timely colostrum, missed window, copper-poisoned sheep, unassisted calving); metrics: surviving head at weaning, treatment cash, withdrawal days, sale proceeds, NAV.
+## Technical repeatability
+Second birth cycles reset the colostrum window; treatment and withdrawal records are bounded; guard paths (no window, no reserve) return unchanged herds.

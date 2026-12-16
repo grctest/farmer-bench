@@ -1,30 +1,45 @@
-# Potato PVY / blackleg (provisional) entity-readiness audit
+# potato_pvy / potato_blackleg (provisional) - FarmBench individual-entity readiness audit
 
-- **Entity:** `potato_pvy` and `potato_blackleg` provisional disease profiles at `src/farmbench/engine/pests.ts:442` and `:457`, host crop potato.
-- **Profile values (source-verified):** PVY 10/30 °C, 420 degree-days, no wetness threshold, 3,800¢/acre, 0.55 efficacy, 0.3 max loss, stages emergence/vegetative; blackleg 7.2/27 °C, 360 degree-days, 14 h wetness, 3,200¢/acre, 0.5 efficacy, 0.28 max loss, stages emergence/vegetative; both `provisional: true`.
-- **Fixed evidence setup:** seed `42`, ruleset `realism_v1` (`src/farmbench/engine/run-config.ts:241`), opening scenario "standard diversified farm", 365-day horizon. **Runtime behaviour: not re-probed** (source-only; no dispatcher probe authorised).
-- **Docs read:** non-test Markdown directly under `lat.md/`, plus `README.md` and `CHANGELOG.md`.
+Entity group: `potato_pvy` and `potato_blackleg` provisional diseases.
+Prompt: `prompts/plan-prompt/pest-07-potato-provisional-diseases.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-## Overall verdict: **Partially functional**
+## Verdict
 
-Both profiles exist as distinct, typed, bounded entries and are exposed through the advisory scouting and forecast-alert surface. Neither has a persisted pressure channel or any harvest/sale settlement: potato settlement is owned by `potato_late_blight`. The gap is documented in source (`pests.ts:437-441`) and in `lat.md/precision-agronomy.md`, but provisional provenance is not shown on the scout card.
+- Overall: **Partially functional**
+- Technical support: both keys resolve as separate profiles with their own bands,
+  costs, efficacies and max losses; their own source comment states their grade
+  effects need a dedicated persisted pressure channel and are not claimed. Late
+  blight wins the first-match potato path for settlement, and provisional profiles
+  are excluded unless a caller opts in.
+- Economic viability: **not established**; no settlement consequence is claimed.
 
-## Results separated
+## Stage index (section 3)
 
-- **Technical support:** Partial. Identity, bounded pressure math and advisory reads work; no live pressure path reaches potato state for either profile.
-- **Economic support:** **Not functional** for these profiles. The 3,800/3,200¢ per-acre costs are advisory constants; no path charges them from state and no PVY/blackleg yield or grade loss is booked at any outlet.
+All stages with matrices are in [stages.md](stages.md).
 
-## Finding counts (fresh audit)
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity and profile | fully functional |
+| 2 | Pressure and infection model | partially functional |
+| 3 | Advisory-only separation | fully functional |
+| 4 | Live settlement path | partially functional |
+| 5 | Economic threshold and treatment | fully functional |
+| 6 | Crop loss and quality | partially functional |
+| 7 | Resistance across seasons | fully functional |
+| 8 | Beneficial and wildlife interaction | fully functional |
+| 9 | Observation and alerts | fully functional |
+| 10 | Failure modes and recovery | fully functional |
+| 11 | Profit and repeatability | not verifiable |
 
-| Critical | High | Medium | Low |
-|---|---|---|---|
-| 0 | 0 | 2 | 3 |
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Files
+## Entity anchors (source-verified)
 
-- [stage-01-02-identity-and-pressure.md](stage-01-02-identity-and-pressure.md) - stages 1-2.
-- [stage-03-04-advisory-vs-live-settlement.md](stage-03-04-advisory-vs-live-settlement.md) - stages 3-4.
-- [stage-05-08-economics-treatment-resistance-beneficials.md](stage-05-08-economics-treatment-resistance-beneficials.md) - stages 5-8.
-- [stage-09-11-observation-failure-profit.md](stage-09-11-observation-failure-profit.md) - stages 9-11.
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- `src/farmbench/engine/pests.ts#PEST_PROFILES.potato_pvy` (10/30 C, 420 DD,
+  3,800c/ac, 0.55, 0.3) and `.potato_blackleg` (7.2/27 C, 360 DD, 14 h, 3,200c/ac,
+  0.5, 0.28), both `provisional: true`.
+- Source comment: appended after late blight so potato's first-match infection
+  path keeps blight; "their grade effects need a dedicated persisted pressure
+  channel and are not claimed."

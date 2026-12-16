@@ -1,24 +1,20 @@
-# Stage 7 - Profit
+# Stage 7 — Profit
 
-Compare watched, neglected, frozen, and under-fed herds through survival, production, cull/sale condition, inventory, cash, and NAV.
+Verdict: **not verifiable** economically; **partially functional** technically
+Evidence: source-verified; no runtime probe.
 
-Verdict: **Not established** (source-verified economics only; no run).
+## Question
+Do watched, neglected, frozen and under-fed herds differ through survival, production, cull/sale condition, inventory, cash and NAV?
 
-## Evidence matrix
+## What source proves
+- Watched herds get a persisted 14-entry BCS history and a trend read; neglected herds do not, so the falling-trend alert only fires for watched herds.
+- Water freeze reduces usable water while preserving the physical reserve, cutting sufficiency and raising mortality terms; heated water avoids it.
+- Feed quality (value/kg below 90% of 30c nominal) lowers usable feed and raises mortality; nominal stored-feed value is a read, not a cash mark.
+- Cull value scales with condition (`cullValueCents` condition factor 0.6..1.0), so condition losses hit sale proceeds as well as mortality.
+- Mortality writes off head and book value once through the ledger; NAV therefore falls once per death.
 
-| Gate | Evidence | Class |
-|---|---|---|
-| Survival | Mortality from sufficiency, condition and health (`src/farmbench/engine/livestock-reserves.ts:196-270`; `src/farmbench/engine/livestock-tick-helpers.ts:363-470`). |
-| Production | Health and condition feed lactation/egg/gain factors in the livestock tick; a shortfall reduces them. |
-| Cull value | `cullValueCents` applies `0.6 + ((condition-1)/4)*0.4`, and `cull_livestock` passes the herd condition (`src/farmbench/engine/livestock-breeding.ts:90-110`; `src/farmbench/tools/registry/animal-care.ts:1040-1080`). BC-03 from the prior audit is **not reproduced** - the factor is live. |
-| Inventory/cash | Feed purchases are real ledger debits; reserves are inventory value. |
-| NAV | Herd value plus inventory plus structures (`src/farmbench/engine/scoring.ts:805-856`). |
-| Terminal 365-day state | No run executed. |
+## What source cannot prove
+The actual NAV spread between watched and neglected herds on a fixed seed within 365 days. That requires an authorized fixed-seed run; none was performed, and no generic reference profitability is assumed.
 
-## Sketch (source-derived, not a run)
-
-A watched herd that keeps reserves at one day avoids the largest mortality terms (water shortfall 0.035 x head/day); the cost is feed bought earlier. A neglected herd pays with head loss and lower cull value, but its feed bill is smaller. Which wins depends on the seeded weather and reserve prices, so no conclusion is drawn without a run.
-
-## What a run would need
-
-Seed 1, current ruleset, "standard diversified farm", 365 days, four herds matched by species: (a) watched with pre-freeze top-ups, (b) neglected, (c) frozen water without a heater, (d) under-fed. Metrics: head surviving, production kg/eggs/milk, condition at cull, feed and heater cash, inventory, NAV, and mortality movements.
+## Technical repeatability
+Shortage → mortality → recovery cycles repeat; state is bounded and validated nightly.

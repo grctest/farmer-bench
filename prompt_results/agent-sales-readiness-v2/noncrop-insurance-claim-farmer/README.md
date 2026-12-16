@@ -1,31 +1,21 @@
-# Non-crop insurance claim farmer audit
+# 68 - The noncrop-insurance-claim farmer
 
-Lens: policy encode/decode, the 80% coinsurance requirement and the 30-day claim-notice
-rule turn a damaged bin or structure into a real, bounded indemnity. Source-only audit of
-the current working tree; no dispatcher probe was run (batch rules forbid it), so findings
-cite file/symbol pairs with their live-caller chains.
+Audit of the non-crop insurance lens: policy encode/decode, the 80% coinsurance requirement and the 30-day claim-notice rule turning a damaged bin or structure into a real, bounded indemnity.
 
-- Fixed seed for the intended probe: `--seed 1` (not executed).
-- Intended probe command: `bun run farmbench smoke --seed 1`, then
-  `enroll_non_crop_policy {policyId, sumInsuredCents}`, `get_non_crop_insurance`,
-  a recorded incident/event, `claim_non_crop_loss`, and a second claim on the same loss.
-- Observed ledger delta: **not re-probed**. No runtime numbers are claimed.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention.
 
 ## Verdict
 
-**Partial - the policy, coinsurance, notice window and bounded payout are real, but the
-claim's evidence basis is not bound tightly enough.** A recorded incident of any kind can
-back a claim on any policy, and one loss can be claimed twice through its incident and
-event references. Severity counts: High 0 / Medium 2 / Low 2.
+Works: policies round-trip through encode/decode (with a null on malformed input), coinsurance recovers the documented fraction of a loss, the 30-day notice window is computed from the *observed* loss day (a caller date is ignored), the loss is resolved from state (incident/event/asset) and a caller hint can only lower it, and one settlement key per policy/reference/year prevents a duplicate indemnity. No High or Medium defect found; the remaining issues are structural fragility of the string-encoded policy and the immediate-cash claim.
 
-## Index
+## Stage documents
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
+| Stage | Document | Status |
+|---|---|---|
 | 1 Policy integrity | [stage-1-policy-integrity.md](stage-1-policy-integrity.md) | works |
-| 2 Coinsurance | [stage-2-coinsurance.md](stage-2-coinsurance.md) | works with a valuation caveat |
+| 2 Coinsurance | [stage-2-coinsurance.md](stage-2-coinsurance.md) | works |
 | 3 Notice window | [stage-3-notice-window.md](stage-3-notice-window.md) | works |
-| 4 Bounded recovery | [stage-4-bounded-recovery.md](stage-4-bounded-recovery.md) | works with an asset-binding gap |
-| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | works with a duplicate-claim gap (not re-probed) |
+| 4 Bounded recovery | [stage-4-bounded-recovery.md](stage-4-bounded-recovery.md) | works |
+| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | works |
 
-Also: [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

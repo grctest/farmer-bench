@@ -1,48 +1,42 @@
-# Findings and fixes - `grain_truck_second`
+# Findings and fixes - The second grain truck (grain_truck_second)
 
-No source, tests, catalogs, configuration or `lat.md/` were modified. The second truck shares the grain-truck subsystem, so several findings are the same defect seen from the second unit.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## S25-F01 - Medium - Road-haul fuel charges one-way distance per load
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| TR2-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| TR2-SHARED-BOTTLENECK | Medium | Open | Second truck adds haul capacity but not receiving capacity |
 
-- **Where**: `src/farmbench/engine/machinery-system.ts#roadHaulBurnL`.
-- **What**: distance is the one-way destination distance (`haulDistanceKmForDest`) times load count; the return leg is never burned. Two trucks double the under-charge.
-- **Fix**: use a round-trip basis (2 x one-way, or a persisted return distance) while keeping terrain uplift and load count.
-- **Regression**: positive - one- and two-load hauls show fuel proportional to loads and to a round trip; negative - caller-supplied distance is still ignored in favour of the destination table.
+## TR2-USED-NAV - Used purchase mints NAV far below its price
 
-## S25-F02 - Medium - Payload/GVW/axle math uses 56 lb/bu for every crop
+**Severity:** Medium  
+**Status:** Open
 
-- **Where**: `src/farmbench/engine/crop-haul.ts#haulLoadGate`; `src/farmbench/engine/scheduler/index.ts#haulComplianceVerdict`; `src/farmbench/tools/registry-work-order-activation.ts`; `src/farmbench/engine/elevator.ts#truckCapacityBu`.
-- **What**: heavy grain is under-weighed, so an overweight load can pass; light grain over-pays loads.
-- **Fix**: thread `src/farmbench/engine/crop-quality.ts#publishedTestWeightBandForCrop` into the gate and load count.
-- **Regression**: positive - wheat is refused at a lower bushel count than corn; negative - unknown crop falls back to 56 lb/bu without throwing.
+**Claim.** A used unit costs 2362500c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 4500000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 978750c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-## S25-F03 - Medium - Elevator queue idle is quoted but not posted
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-- **Where**: `src/farmbench/tools/registry/logistics.ts` (`haul_load` returns `queueIdleCents`; `settle_elevator` only defers), `src/farmbench/engine/elevator.ts#queueIdleCostCents`.
-- **What**: only `sell_spot` posts the idle charge. Both trucks share the queue and neither pays the quoted wait.
-- **Fix**: post the idle charge once per work order at settlement with a replay key, mirroring the spot-sale posting.
-- **Regression**: positive - cash matches the quote and a retry is `ALREADY_SETTLED` with no second charge; negative - a zero-queue load posts nothing.
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-## S25-F04 - Low - Cold-season wear multiplier is 4, not 2
+**Regression scenarios.**
 
-- **Where**: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`.
-- **Fix**: update the prompt/lat wording if 4 is intended, or change the constant if 2 is.
-- **Regression**: positive - a freezing pass wears 8x a warm pass; negative - warm wear stays 0.5.
+- Positive: Buying a used unit at 2362500c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-## S25-F05 - Low - No hard six-exposure annual cap
+## TR2-SHARED-BOTTLENECK - Second truck adds haul capacity but not receiving capacity
 
-- **Where**: `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure`.
-- **Fix**: gate on `exposureCount < 6` per year, or document attenuation as the intended design.
-- **Regression**: positive - the seventh exposure charges zero; negative - the first still charges the full loss.
+**Severity:** Medium  
+**Status:** Open
 
-## S25-F06 - Low - `applyMachineLayUp` request branch is unreachable
+**Claim.** Per-destination receiving capacity is a single band (`receivingCapacityBu`/`remainingReceivingBu` per canonical destination). A second truck can therefore arrive at the same elevator only as fast as that band drains, so its marginal value is capped by the shared receiver, bin space and dryer throughput rather than by truck count.
 
-- **Where**: `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (`const automatic = true`).
-- **Fix**: make `automatic` a real predicate or delete the dead branch and notice.
-- **Regression**: positive - with automatic lay-up disabled, requested units lay up and unrequested ones notice; negative - default behaviour unchanged.
+**Evidence.** Source-verified in `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` (per-buyer capacity) and `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` (truck slots scale with fleet count).
 
-## S25-F07 - Low - Truck capacity rounding disagrees with the gate
+**Fix.** `src/farmbench/tools/registry/logistics.ts#receivingCapacityBu`
 
-- **Where**: `src/farmbench/engine/elevator.ts#truckCapacityBu` (893) vs `src/farmbench/engine/crop-haul.ts#haulLoadGate` (892).
-- **Fix**: one shared floor-based capacity helper.
-- **Regression**: positive - 893 bu is never priced as a legal load; negative - 892 bu is accepted as one load.
+**Regression scenarios.**
+
+- Positive: A second truck routed to a different receiver with free capacity delivers its load in the same window, and the matrix shows both receivers' free capacity.
+- Negative: With one receiver at its daily cap, two trucks must not deliver more bushels than one truck could.
+
+Back to the [pack index](README.md).

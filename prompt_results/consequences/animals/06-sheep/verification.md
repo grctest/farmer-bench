@@ -1,60 +1,38 @@
-# Verification — sheep
+# Verification - sheep
 
-## Evidence contract
+## Run identity
 
-- Read the committed `lat.md/` map files relevant to sheep: `lat.md/lat.md` (index),
-  `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/nutrient-herd-detail.md`,
-  plus `lat.md/tool-catalog.md`, `lat.md/tools.md`, `lat.md/tool-plumbing.md` and
-  `lat.md/glossary.md` as the current implementation map. `lat.md/tests/**` and
-  `lat.md/.cache/**` were excluded.
-- Prompt-named files `agent-readiness.md`, `remediation-state.md`,
-  `code-quality-improvements.md` and `navigation.md` do not exist in `lat.md/`; their
-  absence is recorded rather than substituted.
-- Root `README.md` and `CHANGELOG.md` were consulted as project-level context only;
-  `plans/`, `deferred/` and old prompt text were not used as current truth.
-- Source read first: the animal catalog (`catalog/data/animals/animals.json`), herd state,
-  constants, the live tick and helpers, care, grazing, species husbandry, livestock
-  husbandry, nutrition, disease, predation, processing, sale gate, market sale paths,
-  animal enterprises, and the sheep-relevant tool registries.
-- Prior `prompt_results/consequences/animals/06-sheep/` was treated as historical; each of
-  its findings was re-checked against current source (see `findings-and-fixes.md`).
+Seed `1`; ruleset `standard` per prompt (source note: `resolveRunConfig` resolves `realism_v1`);
+observability `full`; detail `herd`; perturbation `baseline`; difficulty `standard`; stance
+`pragmatist`; horizon 365 (730 multi-year). No runtime probe authorized.
 
-## Source-derived checks performed
+## Design library read in this session
 
-| Check | Result |
-|---|---|
-| Catalog sheep row: id `sheep`, housing `pasture`, feed includes `sheep-mineral`, products `lamb/wool/manure`, units `8-80` | Confirmed |
-| `HERD_HOUSING_CAPS.sheep === 80`, `WORKING_DOG_CAP === 4` | Confirmed |
-| Grazing gain/decay constants and parasite → herd coupling | Confirmed (`grazing.ts`, `livestock-husbandry.ts#parasiteLoadForHerd`, `livestock-tick.ts`:840) |
-| Copper constants and dose-dependent assessment | Confirmed (`livestock-nutrition.ts`) |
-| Wool clip single authority and bucket consumption | Confirmed (`applyWoolClip` :2037) |
-| Sheep carcass grade consumed by auction, processor and cull quote | Confirmed (`registry-livestock-depth.ts`:402, :650; `markets.ts`:1642-1686) |
-| Sale gate ordering (clinical → standstill → quarantine → material vector → zone → withdrawal → deadstock → certificate → maturity) | Confirmed (`livestock-sale-gate.ts#livestockSaleGate`) |
-| Night callers: paddocks (`livestock.ts`:428), predation/species chores/incidents/herd work (`labor-system.ts`:552-562) | Confirmed |
-| Copper tool-path write-off gap | Confirmed (F-01) |
-| Wool storage/re-grade absent | Confirmed (F-02) |
+`lat.md/lat.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/tool-catalog.md`,
+`lat.md/tools.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`,
+`lat.md/nutrient-herd-detail.md`, `lat.md/enterprise-economics.md`,
+`lat.md/environmental-systems.md`, root `README.md`, `CHANGELOG.md` (committed-artifact).
 
-## Authorized probe evidence
+## Source-derived checks
 
-None. No dispatcher probe was authorized, and none was run. All runtime behavior is
-**not re-probed**.
+- `src/farmbench/engine/grazing.ts#grazePaddock`, `#restPaddockGrowth`, `#checkRotation`,
+  `PARASITE_GAIN_PER_GRAZE_DAY`, `PARASITE_DECAY_PER_REST_DAY`.
+- `src/farmbench/engine/livestock-nutrition.ts#applyMineralTick`, `#applyCopperPoisoning`,
+  `#copperWithdrawalUntilDay`, `COPPER_TOXICITY_WITHDRAWAL_DAYS`, `COPPER_DOSING_PER_HEAD_CAP`.
+- `src/farmbench/engine/livestock-husbandry.ts#applyWoolClip`, `#fleeceConditionGrade`,
+  `#lamenessScoreForHerd`.
+- `src/farmbench/engine/animal-enterprises.ts#woolGradeForHerd`.
+- `src/farmbench/engine/livestock-processing.ts#sheepCarcassGrade`, `#sheepCarcassGradeForHerd`.
+- `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` and its callers.
+- `src/farmbench/engine/predation.ts#predationRisk`, `#assignedGuardianReduction`.
+- `src/farmbench/catalog/data/animals/animals.json` `sheep` row (committed-artifact).
 
-## Replay and year-boundary assertions (source-derived, not executed)
+## Replay / year-boundary assertions
 
-- A repeated shear in the same crop year returns `ALREADY_SHEARED`; a replay with the herd
-  stamp missing is caught by the deterministic wool lot id (`applyWoolClip`).
-- A repeated copper dose on `(lotId, yearIndex, day)` is skipped by the dose stamp
-  (`copperDoseStampKey`, `MAX_COPPER_DOSE_STAMPS` 16).
-- A repeated chore in the same phase returns `PRECONDITION_FAILED`; a same-day care task
-  stamps but grants no second health credit (`careTaskClaimedThisDay`).
-- Care ages, copper withdrawal, quarantine, parasite programme, shear year and mortality
-  debt are compared by absolute ordinals and are not reset at year rollover.
-- Ledger once-keys (`postOnceKeyedLedgerEntry`) guard the evasion fine; lot-id and
-  treatment records guard sales and doses.
+- Shear year, parasite load, copper stamps/withdrawal, quarantine and mortality debt persist
+  across day 365.
+- Wool lot ids are year-scoped, so a new year cannot overwrite an old clip.
 
-## Explicit non-re-probed statements
+## Explicit non-re-probed statement
 
-- No full test suite, lint, typecheck, `lat check` or check chain was run.
-- No app, dispatcher, live model provider or Night simulation was executed.
-- Mortality rates, price outcomes, welfare scores and 365/730-day trajectories in this
-  audit are source-derived and not measured.
+No tests, lint, typecheck, `lat check`, full checks, provider run or dispatcher probe were run.

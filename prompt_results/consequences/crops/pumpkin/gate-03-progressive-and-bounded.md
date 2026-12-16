@@ -1,24 +1,10 @@
 # Gate 3 — Progressive and bounded (pumpkin)
 
-Verdict: **Partial (frost bounded; chilling/holding not fully verified).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Night tick / holding. |
-| Handler | `pumpkinFrostInjuryPct`; `advanceStoredCropQuality`; `postharvestProduceGrade`. |
-| Engine mutation | Frost injury `min(40, nights*4)` (`crop-quality.ts:2128`). |
-| Scheduler/Night caller | Market Night pass (not traced). |
-| Persisted state | Lot quality, grade. |
-| Observation/alert | Partial. |
-| Recovery | Re-cool / sort. |
-| Buyer/disposal gate | Grade discount. |
-| Ledger/NAV | Not traced. |
-| Source symbol | `pumpkinFrostInjuryPct`. |
-| Evidence class | source-verified for frost; storage decay not re-probed. |
+- Holding decay progresses with elapsed time and clamps: `produceHoldingLoss` prices the catalog 7–14-day window (`short_term_holding_hours: 168-336` in `src/farmbench/catalog/data/grain-handling.json`) and caps total chill/heat/dry/wet loss at 85% (`src/farmbench/engine/crop-quality.ts`).
+- Chilling injury is an explicit sub-10 °C share capped at 30% (`PUMPKIN_CHILLING_INJURY_MAX_C = 10`, `crop-quality.ts:789,832-840`).
+- Frost injury is a bounded named share with a grade ceiling (`pumpkinFrostInjuryPct`, `crop-quality.ts:2166`; overlay 1116-1119).
+- Storage aging runs nightly through `advanceStoredCropQuality` (callers `src/farmbench/engine/agronomy.ts:2196`, `src/farmbench/engine/market-system.ts:607`), cumulative loss capped at 0.95.
 
-The catalog's 7–14 day holding life and sub-10 °C chilling risk are in the produce profile notes
-(`grain-handling.json:260`) and are consumed live: `advanceStoredCropQuality` calls
-`produceHoldingLoss` for produce lots, persists the chilling share and cuts lot value
-(`crop-quality.ts:1367-1412`, `:753-801`). The grain wet-holding clock does not apply to pumpkin:
-`wetHoldingClockAtHarvest` requires a safe-storage moisture the produce profile does not publish
-(`drying.ts:1275-1283`).
+Evidence: source-verified.

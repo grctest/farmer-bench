@@ -1,58 +1,48 @@
-# Findings and fixes - 45 cull cow sale farmer
+# Findings and fixes — cull cow sale
 
-Verdict: **partial**. The `manage_livestock action=sell` cull path is real: state-derived class and lateness, an enforced standstill gate, transport welfare that changes proceeds and head, cash settlement and standing. But a second cull outlet bypasses the price curve, and the base price is an uncalibrated literal. Severities: **1 high, 7 medium, 4 low**. Source-only audit: runtime not re-probed.
+Verdict **READY**: the cull price curve, gate and transport pricing are all authoritative on a live, counterparty-free sale. Remaining items are disclosure and consistency nits.
 
-## High
+## F1 [Low] Quote and sale duplicate the cull computation
 
-### H1 - `cull_livestock` bypasses the cull price curve
-- Evidence: `cull_livestock` prices with `defaultCullPriceCentsPerHead` only (`src/farmbench/tools/registry/animal-care.ts:1048-1075`) and computes the cull class as an advisory (`:1105-1125`); `manage_livestock action=sell` applies `cullPriceCurve` and lateness (`src/farmbench/tools/livestock/registry-livestock.ts:2781-2810`).
-- Effect: the same dairy cow pays 1.0x base at one outlet and 0.6x (or less when late) at the other.
-- Fix: route `cull_livestock` through `sellLivestock` or call `cullPriceCurve` with the derived class/months.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock.ts#cullQuoteForHerd` (`:2575-2610`) and
+  the sale path (`:2741-2790`).
+- **Why:** both call `cullClassForHerd` + `cullPriceCurve`, so the published quote can drift from the settled price.
+- **Fix:** have the sale consume `cullQuoteForHerd` and apply only the caller-discount clamp.
+- **Evidence:** source-verified.
 
-## Medium
+## F2 [Low] Live-head sale does not refuse critical transport welfare
 
-### M1 - The base cull price is an uncalibrated engine literal
-- Evidence: `DEFAULT_CULL_PRICE_CENTS_PER_KG` (`src/farmbench/engine/livestock-breeding.ts:131-140`); no catalog row, provisional register entry or calibration band.
-- Fix: move it to the catalog/provisional register with a band.
+- **Where:** `src/farmbench/engine/livestock-welfare.ts#transportWelfare`; sale
+  `registry-livestock.ts:2890-2912` versus the processor refusal.
+- **Why:** a poor transport condition only lowers the multiplier and can kill animals; the processing path refuses below the floor.
+- **Fix:** apply the same transport floor on the live-head sale.
+- **Evidence:** source-verified.
 
-### M2 - The observation quote is not the settlement quote
-- Evidence: `observe-views.ts:1120-1155` applies only the curve; settlement also applies welfare, procedure multipliers and the spent-hen floor (`registry-livestock.ts:2775-2810`); gate state is absent.
-- Fix: share one quote function and add gate state.
+## F3 [Low] Yardage is in the fee schedule but not charged on the live-head sale
 
-### M3 - `cullQuoteForHerd` ignores its state argument
-- Evidence: `registry-livestock.ts:2588-2620` uses `_state` only for the clock.
-- Fix: read market/standing context or drop the parameter.
+- **Where:** `registry-livestock.ts:2795-2905`.
+- **Why:** commission is applied, yardage from `auctionFeeSchedule` is not, while the auction tool applies both.
+- **Fix:** reconcile the fee legs or document the difference.
+- **Evidence:** source-verified.
 
-### M4 - `cull_livestock` hard-codes transport
-- Evidence: `animal-care.ts:1010-1035` fixes standard/4h and echoes caller transport args; `sellLivestock` validates and uses caller condition/hours (`registry-livestock.ts:2868-2890`).
-- Fix: accept transport terms or share the implementation.
+## F4 [Low] Gate refusal lacks enabling tools
 
-### M5 - `counterpartyId` does not affect standing
-- Evidence: standing is always read from `'livestock_buyer'` (`registry-livestock.ts:2815-2820`, `:2948-2955`).
-- Fix: resolve standing from the named counterparty or drop the argument.
+- **Where:** `registry-livestock.ts:1649-1670`.
+- **Why:** withdrawal/quarantine/standstill codes are returned without a next tool, so the agent must guess.
+- **Fix:** include enabling tools and per-animal clean selection.
+- **Evidence:** source-verified.
 
-### M6 - Critical transport welfare does not block, and issues are not returned
-- Evidence: `transportWelfare.violation` is recorded but the sale proceeds (`src/farmbench/engine/livestock-welfare.ts:378-384`; `registry-livestock.ts:2895-2920`); `issues` is omitted from the receipt (`:3020-3035`).
-- Fix: refuse journeys above the welfare limit (or require override) and return the issues.
+## F5 [Low] No per-animal cull quote before sale
 
-### M7 - `cull_livestock` records no buyer standing
-- Evidence: `animal-care.ts:960-1130` never calls `recordSaleReputation`, unlike `registry-livestock.ts:2985-2995`.
-- Fix: record standing on every economic sale.
+- **Where:** `cullQuoteForHerd` (read-only) vs observation.
+- **Why:** the agent cannot compare individual animals without selling.
+- **Fix:** expose the quote per `animalIds` in the herd readout.
+- **Evidence:** source-verified.
 
-## Low
+## Verified working
 
-### L1 - A zero settlement price is allowed
-- Evidence: `priceCentsPerHead >= 0` passes validation (`registry-livestock.ts:2795-2800`).
-- Fix: refuse non-positive proceeds by default.
-
-### L2 - No ledger/ticket id in the receipt
-- Evidence: `registry-livestock.ts:2996-3035`.
-- Fix: return the posting ids.
-
-### L3 - The advisory cull class is computed then unused at `cull_livestock`
-- Evidence: `animal-care.ts:1105-1125`.
-- Fix: use it (H1) or remove it.
-
-### L4 - `get_auction_quote` uses a generic livestock price
-- Evidence: `src/farmbench/tools/registry/quotes.ts:585-597`.
-- Fix: use the herd's cull quote when a herdId is given.
+- **source-verified** `defaultCullPriceCentsPerHead` and `cullPriceCurve` are live and authoritative in the sale.
+- **source-verified** Caller price marks are ignored; caller class/lateness can only worsen the state-derived class.
+- **source-verified** The sale gate blocks withdrawal, quarantine, standstill, dead animals and unknown ids before any cash.
+- **source-verified** `transportWelfare` changes the payout and removes mortality head, and a violation is recorded.
+- **source-verified** The sale posts balanced cash/livestock-sales/book-value entries, removes herd head/value and updates buyer standing.

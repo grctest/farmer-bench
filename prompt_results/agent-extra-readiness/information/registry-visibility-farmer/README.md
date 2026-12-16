@@ -1,63 +1,24 @@
-# Registry-visibility farmer — audit report
+# Registry-visibility farmer — agent-readiness audit
 
-Entity: phase/state gating hides unusable information tools from the provider while the
-registry still declares them.
+Lens: phase/state gating hides unusable information tools from the provider while the registry still declares them. Persona: an AI agent running one fixed-seed 365-day season through the public tool surface (no live model provider).
 
-- Prompt: `prompts/extra-prompts/information/13-registry-visibility-farmer.md`
-- Lens: discovery and gating stay consistent, observable and correct.
-- Source root: `/workspace/farmer-bench/src/farmbench` (read-only audit).
-- Fixed setup: `--seed 1`; 365-day horizon. **Runtime not re-probed** (source-only audit
-  per `prompt_results/_rerun/RULES.md`); no dispatcher probe or model provider was run.
+**Verdict: READY-WITH-GAPS.** Discovery and dispatch share one authority (`availableToolsForState`), info reads return real envelopes, and name aliases resolve through `findTool`. But the advertised list is phase-filtered only, not night-filtered, so mutation tools declared phase `*` (`get_advice`, `attend_event`, `scout_field_visit`) stay advertised while the night gate (and zero round budget) refuses them.
 
-## Overall verdict
+## Stage documents
 
-**ready-with-findings.** For registered tools the visibility chain is consistent: the
-prompt's tool list, native schemas and dispatcher admission all derive from
-`availableTools(session)`, which is `availableToolsForState` plus the reflection filter.
-The two named information tools (`get_info_network`, `scout_field_visit`) are phase `'*'`,
-ungated by state, and have real handlers.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Registry declaration | [01-registry-declaration.md](01-registry-declaration.md) | Info tools are registered once with explicit phases. |
+| 2 | State gating | [02-state-gating.md](02-state-gating.md) | Phase + `available` + prerequisite + livestock + external-labour filters. |
+| 3 | Provider view | [03-provider-view.md](03-provider-view.md) | `providerVisibleTools` hides only placeholders/unsafe tools. |
+| 4 | Discovery | [04-discovery.md](04-discovery.md) | Prompt list and native schemas derive from the session's available set. |
+| 5 | Invocation | [05-invocation.md](05-invocation.md) | Listed tools reach `invokeTool`; `get_info_network` returns `OK` in every phase. |
+| 6 | Canonical alias | [06-canonical-alias.md](06-canonical-alias.md) | `canonicalToolCode` normalizes error codes; `resolveToolName` normalizes names. |
+| 7 | Phase transition | [07-phase-transition.md](07-phase-transition.md) | Phase key is part of the tool-name cache; night still advertises mutations. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Info reads are useful; no committed discovery-parity artifact. |
 
-The registry has a real visibility inconsistency around **alias tools**:
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-1. `exportToolSchemas()` publishes seven alias names (`request_consultation` plus six
-   `ENV_TOOL_NAME_ALIASES`) that are absent from `TOOL_REGISTRY`. They are not in
-   `availableToolsForState`, so the provider view filters them out and the dispatcher
-   rejects them at the admission check. `findTool` still resolves them, so the alias layer
-   is half-wired.
-2. Because `capabilityEnforcementReport` compares `providerVisibleTools()` (declared)
-   with `exportToolSchemas()` (exposed) for exact set equality, that mismatch yields
-   `declaredToolsOnly: false` and `security.pass: false` - the V9 verifier's own evidence
-   is inconsistent with the registry.
-3. `PLACEHOLDER_TOOL_NAMES` is empty and `agentSafe` is never enforced, so two
-   visibility filters are currently no-ops; the dispatcher does not filter placeholders,
-   so a future placeholder would be hidden from the prompt but callable if guessed.
+## Evidence labels
 
-## What works
-
-- `availableToolsForState` applies phase, `available(state)`, prerequisite domains,
-  external-labour and livestock gating (`tools/registry.ts:955-978`); the dispatcher checks
-  the same set before a handler runs (`runner/dispatcher.ts:523-540`, `1220-1248`).
-- `providerToolsForSession` filters the exported schemas to exactly that set
-  (`providers/prompt.ts:1062-1081`), and `visibleToolNames` prioritizes actionable and
-  expansion tools before slicing to 200 (`providers/prompt.ts:324-368`).
-- `get_info_network` and `scout_field_visit` are declared phase `'*'` with no state gate
-  (`tools/registry/observe.ts:1516-1531`, `tools/registry/info-economy.ts:591-...`).
-- Every `ToolEnvelope` carries the live `availableTools` list
-  (`runner/dispatcher.ts:321-344`, `722`), so the agent can rediscover tools from any result.
-
-## Documents
-
-| File | Stage |
-|---|---|
-| [01-registry-declaration.md](01-registry-declaration.md) | Registry declares info tools for all phases |
-| [02-state-gating.md](02-state-gating.md) | Phase/state filtering |
-| [03-provider-view.md](03-provider-view.md) | What the provider is shown |
-| [04-discovery.md](04-discovery.md) | Prompt line and native schemas |
-| [05-invocation.md](05-invocation.md) | Listed tool reaches `invokeTool` |
-| [06-canonical-alias.md](06-canonical-alias.md) | Alias resolution |
-| [07-phase-transition.md](07-phase-transition.md) | No stale locks across phases |
-| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Info changes a decision |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
-| [verification.md](verification.md) | What was and was not verified |
-
-Verdict scale: `ready` / `ready-with-findings` / `not-ready`.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact; **runtime-probed** = executed here (none; no targeted test was indispensable); **historical** = CHANGELOG/lat.md past change.

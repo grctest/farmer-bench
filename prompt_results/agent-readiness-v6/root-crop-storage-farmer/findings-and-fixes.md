@@ -1,15 +1,11 @@
-# Findings and fixes
+# Findings and fixes - root-crop storage farmer
 
-Counts: Critical 0, High 1, Medium 0, Low 0.
+Source-only audit; no runtime probe. F24-01 is retained because current source still supports it.
 
-## F24-01 - High - `store_root_crop` persists a free caller clamp condition, bypassing paid protection
+## F24-01 (High) - `store_root_crop` grants a caller-chosen protected clamp for free
 
-- **Evidence (source-verified):**
-  - `src/farmbench/tools/registry/storage.ts:2841-2858` - `clampCondition` is taken from the caller (or `frostProtection:true`), defaults to `protected` when omitted, is only checked against the enum, and is persisted at `:3043` with no cost and no structural prerequisite.
-  - `src/farmbench/engine/crop-quality.ts#ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (`:266-273`) - `protected: 1`, `warm: 1.8`, `wet: 2.4`, `frozen: 3`; consumed at `:1444-1446`.
-  - `src/farmbench/tools/registry/storage.ts#protectClampPaid` (`:283-365`) - the intended paid path charges `PROTECT_CLAMP_COST_CENTS` (1,200), refuses an already-protected clamp, and raises storability by 0.1 to a 0.95 cap.
-  - The structure half of the prior finding is fixed: `findOrCreateRootStructure` (`:444-...`) builds a real costed store with cash and owner-hour gates, called at `:2957-2969`.
-- **Impact:** an agent gets the best-case decay multiplier for free by omitting the argument, and can also declare `warm`/`wet`/`frozen` with no physical basis. This makes the paid protection path dead in practice and makes storage economics optimistic.
-- **Exact fix:** in `store_root_crop`, do not accept `clampCondition`/`frostProtection` as free labels. Derive the condition from persisted facts (structure condition, `holdingTempC`, `holdingRhPct`, `ventilationOn`) and require `manage_storage` protect-clamp (paid) to set `protected`; echo any caller value in `ignoredArgs`.
-- **Positive regression:** Store a lot with `temperatureC: 15` and no prior protection -> persisted `clampCondition` is `warm` (multiplier 1.8), not `protected`.
-- **Negative regression:** Store with `clampCondition: 'protected'` without a paid protect-clamp -> the label is ignored (or refused) and no 1,200c is bypassed; after `manage_storage` protect-clamp the lot is `protected` and exactly 1,200c is posted once.
+- Claim (source-verified): `store_root_crop` (`src/farmbench/tools/registry/storage.ts:2784`) reads `clampCondition` from the caller and maps `frostProtection: true` to `'protected'` (`:2832-2838`), then persists it into the lot's `storageQuality` (`:3034,3063`) without any ledger charge. The engine's priced protection path is the separate `manage_storage action=protect_clamp` (`:2381`) which charges for `protectClampLot` (`src/farmbench/engine/crop-quality.ts:2557`, +0.1 storability to the 0.95 cap). A structure is required (`activeStructure`), so the defect is the free protection regime, not free storage.
+- Effect: an agent can skip the paid clamp-protection order and still get the lowest rot multiplier (`ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` protected = 1), an economic exploit that understates storage loss and inflates NAV.
+- Fix: in the `store_root_crop` handler, ignore a caller `clampCondition`/`frostProtection` (echo via `ignoredArgs`) and admit only `'frozen' | 'wet' | 'warm'` as observed cellar states; require `protect_clamp` to set `'protected'` and raise storability. Alternatively charge the same protection fee at admission when `'protected'` is requested.
+- Positive regression: passing `frostProtection: true` to `store_root_crop` no longer yields a protected clamp; only the paid action does, and the fee posts once.
+- Negative regression: a lot stored without protection decays at the warm/wet multiplier and recomputes NAV lower.

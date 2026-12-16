@@ -1,48 +1,29 @@
-# Findings and fixes
+# Findings and fixes - cross-enterprise rollback probe
 
-Ranked by severity. Evidence class for every finding: **source-verified** (direct file reads). Runtime not re-probed; no failure was injected at runtime. No finding changes NAV or the score formula by itself.
+Severity-ranked. No guard weakened, no fixture edited.
 
-Summary: Critical 0 / High 0 / Medium 1 / Low 3.
+## F1 - HIGH (contract/documentation): batch rollback is documented but not implemented
 
-## F-54-1 - Medium - `harnessErrors` survives batch rollback and enters scored attempt evidence
+- Where: `src/farmbench/runner/dispatcher.ts#invokeBatch` (1799 snapshot, 1812-1822 independent loop, no restore); stale claims in `lat.md/tools.md#Dispatcher sessions` and `lat.md/runner-internals#Session snapshots and perturbation`; current semantics in `CHANGELOG.md` ("Batched tool calls now apply independently in order").
+- Why it matters: a batch that mints a lot in call 1 and fails in call 2 leaves the mint committed. An operator or agent trusting the docs will assume the opposite, and the prompt's atomic-undo criterion cannot pass.
+- Fix: update both `lat.md` sections to the independent-application contract (stating that the snapshot in `invokeBatch` is only for idempotency/round bookkeeping), and point at the CHANGELOG comparability note. If atomic batches are still wanted, restore rollback behind an explicit option and call `restoreSessionMutable(session, snapshot)` on failure; otherwise drop the unused re-export.
 
-- Files/symbols: `src/farmbench/runner/dispatcher.ts` `ToolSession.harnessErrors` (299), `pushHarnessError` (999-1005), call sites (1475-1493, 1495-1505), `invokeBatch` restore (1718, 1748); `src/farmbench/runner/session-snapshot.ts` `SessionMutableSnapshot` (11-35), `snapshotSessionMutable` (67-99), `restoreSessionMutable` (101-160); `src/farmbench/season/manifests.ts` `SCORED_ATTEMPT_FIELDS` (30-69); `src/farmbench/runner/failure-classification.ts:38-50`; `src/farmbench/season/attempt.ts:611-613`.
-- Why: a handler that throws a harness-class fault appends to `session.harnessErrors`, which is neither captured nor restored by the batch snapshot. The batch's farm state and store rows are undone, but the fault remains, is copied into the attempt manifest, participates in `attemptContentHash`/`archiveSeal`, and can force `failureClass: 'harness_error'` - so a fully rolled-back batch still changes the attempt's evidence and classification. This directly contradicts "atomic undo ... all roll back together".
-- Exact fix: add `harnessErrorsLength` (or a slice copy) to `SessionMutableSnapshot`, capture it in `snapshotSessionMutable`, and truncate in `restoreSessionMutable` exactly like the transcript; alternatively record the fault only after the batch outcome is known to be final. Add a regression test that injects a throwing handler in a two-call batch and asserts `session.harnessErrors` is empty after rollback.
-- Positive scenario: a rolled-back batch leaves no harness fault in the attempt manifest.
-- Negative scenario: a harness fault outside a batch (single failing call) is still recorded.
+## F2 - LOW: module-level side effects are outside any rollback
 
-## F-54-2 - Low - Normalized ledger/event rows from a failed batch are retained
+- Where: `src/farmbench/engine/spatial/grid-tick.ts` (`gridStore`, `pendingZoneCommitDeltas`), `src/farmbench/runner/scenario-library.ts` (`lensSeedProfitability`).
+- Why it matters: even if batch rollback were restored, `SessionMutableSnapshot` covers the session's grid store and idempotency map, but not other process-global maps. A handler that queues a zone delta before throwing could leak it into the next tick or session.
+- Fix: move process-global mutable state into the session/world object, or add explicit cleanup keys to the snapshot.
 
-- Files/symbols: `src/farmbench/persistence/run-store.ts#truncateRunAfter` (1085-1123), `src/farmbench/persistence/snapshot-storage.ts#persistLedgerAndEvents` (142-230), `#readLedgerRows` (267-274).
-- Why: rollback deletes snapshot/day-log/transcript rows after the checkpoint and resets watermarks, but ledger and event rows are content-addressed and deliberately kept (`lat.md/persistence.md:17`). If the retry takes a different path and never recreates a posting id from the failed attempt, `readLedgerEvidence` returns a row that is not in the restored state - an evidence/state divergence, though not a stranded asset.
-- Exact fix: tag normalized rows with the snapshot/commit generation and filter evidence reads by the live generation, or delete rows above the checkpoint on rollback while keeping `ON CONFLICT` convergence for the retry. Document the chosen semantics in `lat.md/persistence.md`.
-- Positive scenario: ledger evidence after a retry matches the retried state.
-- Negative scenario: a same-path retry still converges without duplicate rows.
+## F3 - LOW: failed calls are cached on the single-call path but not in batches
 
-## F-54-3 - Low - `gridWorld.lastStats` is not restored
+- Where: `invokeToolInternal` (1069 caches every final envelope) vs `invokeBatch` (1842-1855 caches only `ok`).
+- Why it matters: retry semantics differ by entry point; a cached failure on the single path never re-evaluates, while a batch failure retries cleanly.
+- Fix: unify: cache only successes (or key failures with the round).
 
-- Files/symbols: `src/farmbench/engine/spatial/grid-tick.ts#GridWorld` (301-318), stats assignment (1358-1359); `src/farmbench/runner/session-snapshot.ts:141-147` restores only `store` and clears the rollup cache.
-- Why: a failed batch that advanced a grid tick leaves the failed run's per-field stats in the world; they are diagnostics only, but they are read by telemetry after a rollback.
-- Exact fix: capture `lastStats` in the session snapshot and restore it alongside the store, or document that telemetry is best-effort.
-- Positive scenario: telemetry after rollback matches the restored grid.
-- Negative scenario: no gameplay value changes.
+## Checks that held
 
-## F-54-4 - Low - Rollback restores state by reference and cannot detect an in-place mutation
-
-- Files/symbols: `src/farmbench/runner/session-snapshot.ts:71, 106` (run captured and restored by reference); `src/farmbench/engine/facade.ts#stateHash` (447-449); `src/farmbench/core/canonical.ts:120-131` (opt-in cache verification only).
-- Why: the engine contract is immutable updates, so sharing is safe by design. But a single handler that mutates a nested object in place would poison both the snapshot and the restored state, and `invokeBatch` never compares a pre/post canonical hash. Under `FARMBENCH_VERIFY_CACHE=1` the next NAV/canonical cache hit can throw, but the batch itself reports success/rollback without noticing.
-- Exact fix: under the verify flag (or always, cheaply at batch boundaries), compute `canonicalHash(session.run.state)` before the batch and after restore, and reject/record a `CANONICAL_CACHE_MUTATION`-style harness fault when they differ; keep the snapshot's run reference but assert hash equality.
-- Positive scenario: an in-place mutation is caught at the batch boundary.
-- Negative scenario: no hash change for immutable updates.
-
-## Summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 3 |
-
-Fix collisions: F-54-1 and F-54-4 both extend `SessionMutableSnapshot`/`restoreSessionMutable` and should land together; F-54-2 is a persistence-semantics change; F-54-3 is a one-line capture/restore.
+- A single handler is atomic: a throw or a failed invariant check commits no state, ledger or catalog references.
+- Batch calls apply in order and later calls see earlier reservations.
+- Only one round is charged per batch; phase closure happens at the round limit.
+- Failed calls are not cached in a batch, so a retry with the same id either completes once or rejects with a specific code.
+- NAV and the canonical state hash are pure folds of committed state; a rejected call leaves both unchanged.

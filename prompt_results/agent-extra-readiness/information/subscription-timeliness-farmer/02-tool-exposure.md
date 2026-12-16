@@ -1,31 +1,16 @@
-# Stage 2 - Tool exposure
+# Stage 2 — Tool exposure
 
-Verdict: **works**. The subscribe action is registered, routed and callable.
-
-## What the stage promises
-
-The subscribe action is registered, routed and callable from a fixed-seed run.
-
-## What the code does
-
-- `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`
-  declares `subscribe` (order 80, lines 452-550), `get_subscriptions` (80.5),
-  `scout_field_visit` (81) and the sensor/strip-trial tools around them.
-- Registration: `src/farmbench/tools/registry.ts:145` spreads
-  `infoEconomyToolEntries` into the ordered registry, so the dispatcher routes
-  by tool name.
-- Phase `*` on `subscribe`: callable in every phase.
-- The handler reads `subscriptionId`/`subscription`/`subscription_id`
-  (461), validates against the catalog (462-478), and returns
-  `UNKNOWN_ID` with the available list on failure.
+Question: is the subscribe action registered, routed and callable from a fixed-seed `--seed 1` run?
 
 ## What works
 
-- No missing route, no dead alias: the catalog id is the only authority.
-- `get_subscriptions` gives the agent a read-only way to inspect the effect
-  before paying.
+- `subscribe` is registered by `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` at order 80, domain `observe`, phase `'*'` (source-verified).
+- The dispatcher routes it through `src/farmbench/runner/dispatcher.ts#invokeTool`; the handler validates the catalog id (`UNKNOWN_ID` with the published list), refuses a caller-supplied `noiseMultiplier` (`VALIDATION_ERROR`: "subscription fidelity is catalog-owned, not caller-set"), refuses duplicates (`ALREADY_ACTIVE`), the catalog cap (`LIMIT_REACHED`), insufficient cash and owner-hour overflow (lines ~469–590).
 
-## Notes
+## What is broken or missing
 
-- Runtime callability is **not re-probed**; the registry wiring is the static
-  evidence.
+- Nothing at this stage.
+
+## Evidence
+
+- Source-verified: `info-economy.ts` lines 469–590.

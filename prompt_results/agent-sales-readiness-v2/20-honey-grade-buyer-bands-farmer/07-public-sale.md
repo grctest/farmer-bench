@@ -1,26 +1,23 @@
-# Stage 7 - Public sale: engine-derived quote and caller-price rejection
+# Stage 7 — Public sale
 
-## What the loop needs
+**Question:** call the honey sale tool; confirm the engine-derived quote is used
+and caller prices rejected.
 
-The honey sale must be reachable, price from engine state, and ignore caller price/grade/band claims.
+## What the source shows
 
-## Source trace
+- `sell_product` → `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`.
+- `honeyTradeBlocked` (`registry-apiary-harvest.ts`) and `apiarySaleBlocked`
+  (`food-safety.ts`, withdrawal hold) run before cash.
+- The base quote is the catalog honey price; grade, band multiplier and
+  certification/welfare stages are state-derived.
+- `PRODUCT_PRICE_ARGS` is ignored and echoed; a caller grade may only lower the
+  state grade (`honeyStateGrade`).
 
-- `sellLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:477`) via `sell_product` (`src/farmbench/tools/registry/markets.ts:1049`) and `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:1018`).
-- Base quote: catalog `honey_extracted` price -> `settledLotPriceCents` with `productGrade = worstGrade([settledLotGrade, apiaryHoneyGrade])` (663-693).
-- Honey stage: `honeyGate.priceMultiplier` from the state-derived band (1241).
-- Caller price keys are ignored and echoed (`193-201`, `488-490`, `1573-1575`); caller band/premium is not read at all.
-- Honey also passes the apiary residue/withdrawal block before pricing (`markets.ts:977-991`, `market-channels.ts:961-976`; `apiarySaleBlocked`).
+## Verdict
 
-## What works
+**Works.** No caller price can settle; the holding gates are authoritative.
 
-The price is fully state-derived and the caller cannot set it. Capacity and suspension are enforced. Residue violations block or suspend rather than being laundered through a direct channel.
+## Evidence
 
-## What is broken or missing
-
-- The empty-band premium bug (F-20-01) underpays new farms by the reliable-band premium.
-- The sale result does not echo the buyer band or capacity, only the gate multiplier (`1583`), making reconciliation harder.
-
-## Fix
-
-Echo `buyerBand`, `channelCapacityLb` and `premiumPct` in the result; fix F-20-01.
+Source-verified: `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`,
+`tools/livestock/registry-apiary-harvest.ts#honeyTradeBlocked`.

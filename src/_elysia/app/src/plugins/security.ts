@@ -1,4 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { jwt } from '@elysia/jwt';
 import { Elysia } from 'elysia';
 import {
@@ -18,6 +20,7 @@ export interface SecurityOptions {
   readonly dev: boolean;
   readonly sessions?: OperatorSessionStore;
   readonly secureCookies?: boolean;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
@@ -31,6 +34,81 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Cross-Origin-Resource-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
+
+export interface InlineHashes {
+  readonly scripts: readonly string[];
+  readonly styles: readonly string[];
+}
+
+const JS_TYPES = new Set([
+  'module',
+  'text/javascript',
+  'application/javascript',
+]);
+
+function hashOf(content: string): string {
+  return `sha256-${createHash('sha256').update(content).digest('base64')}`;
+}
+
+function isExecutableScript(attrs: string): boolean {
+  if (/\bsrc\s*=/.test(attrs)) return false;
+  const type = /\btype\s*=\s*["']?([^"'\s>]+)/.exec(attrs)?.[1];
+  return type === undefined || JS_TYPES.has(type);
+}
+
+/**
+ * Hashes the inline scripts and styles of one HTML document so the strict CSP
+ * can allow exactly those blocks. Astro emits its island runtime inline, so a
+ * `script-src 'self'` policy without them blocks hydration entirely.
+ */
+export function inlineContentHashes(html: string): InlineHashes {
+  const scripts: string[] = [];
+  const styles: string[] = [];
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    if (match[2]?.trim() && isExecutableScript(match[1] ?? '')) {
+      scripts.push(hashOf(match[2]));
+    }
+  }
+  for (const match of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    if (match[1]?.trim()) styles.push(hashOf(match[1]));
+  }
+  return { scripts: [...new Set(scripts)], styles: [...new Set(styles)] };
+}
+
+/** Every HTML file under the built web client, so all pages share one CSP. */
+export async function inlineHashesForDist(directory: string): Promise<InlineHashes> {
+  const entries = await readdir(directory, {
+    recursive: true,
+    withFileTypes: true,
+  });
+  const scripts = new Set<string>();
+  const styles = new Set<string>();
+  for (const entry of entries) {
+    if (!entry.isFile() || !entry.name.endsWith('.html')) continue;
+    const html = await readFile(join(entry.parentPath, entry.name), 'utf8');
+    const hashes = inlineContentHashes(html);
+    for (const hash of hashes.scripts) scripts.add(hash);
+    for (const hash of hashes.styles) styles.add(hash);
+  }
+  return { scripts: [...scripts], styles: [...styles] };
+}
+
+/**
+ * The security headers with the CSP extended by the inline hashes. Without
+ * hashes (a fresh checkout before the web client is built) the base policy is
+ * kept: pages still load, hydration is simply blocked until a build exists.
+ */
+export function securityHeaders(
+  hashes?: InlineHashes,
+): Readonly<Record<string, string>> {
+  if (hashes === undefined) return SECURITY_HEADERS;
+  const scripts = ['\'self\'', ...hashes.scripts.map((h) => `'${h}'`)].join(' ');
+  const styles = ['\'self\'', ...hashes.styles.map((h) => `'${h}'`)].join(' ');
+  return {
+    ...SECURITY_HEADERS,
+    'Content-Security-Policy': `default-src 'self'; script-src ${scripts}; style-src ${styles}; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
+  };
+}
 
 interface HostParts {
   readonly hostname: string;
@@ -182,7 +260,9 @@ export function securityPlugin(options: SecurityOptions) {
       },
     )
     .onAfterHandle({ as: 'global' }, ({ set }: { set: HttpSet }) => {
-      for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      for (const [name, value] of Object.entries(
+        options.headers ?? SECURITY_HEADERS,
+      )) {
         set.headers[name] = value;
       }
     });

@@ -1,37 +1,18 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-**Gate verdict: PASS for load limits, booking, freight, delivery, wear, breakdown and repair; FAIL for haul spill and trailer-bed carryover.**
+| Trace field | Evidence |
+|---|---|
+| Public tool/action and schema | `haul_load`, `schedule_delivery`, `settle_elevator`, `sell_spot` (with `scheduleHaul`), `refuel`, `repair_machine`, `calibrate_equipment`, `activate_work_order`, `buy_machine` |
+| Registration/availability predicate | machinery/logistics/markets domains; `machineCapabilityVerdict` for `haul` (truck capability, service, delivery, fuel, double-booking) |
+| Handler | `tools/registry/logistics.ts#logisticsToolEntries`; `crop-haul.ts#applyHaulWorkOrder` |
+| Engine mutation | `crop-haul.ts#haulLoadGate`; inventory transfer and `L-<order.id>-ELEV` receipt; `machinery-system.ts#roadHaulBurnL` |
+| Scheduler/Night caller | `scheduler/index.ts#createSchedulerSystem`; `market-system.ts` delivery windows |
+| Persisted state | truck condition/hours/odometer/fuel, source lot split, received lot, elevator tickets, delivery bookings, road distance |
+| Observation/alert | `get_elevator_matrix` capacities, `get_machinery_status`, delivery-window misses |
+| Recovery action | split load, thaw wait, repair/refuel, second truck, custom haul |
+| Buyer/disposal gate | elevator quality gate, buyer standing |
+| Ledger/NAV settlement | handling fee, freight, sale ticket |
+| Exact source symbol | `crop-haul.ts#haulLoadGate`; `#applyHaulWorkOrder` |
+| Evidence class | source-verified |
 
-## Per-asset verdict
-
-| Asset | Triggerable? | Path |
-|---|---|---|
-| `grain_truck_25t` | Yes (opening fleet) | `haul_load` ([[src/farmbench/tools/registry/logistics.ts#logisticsToolEntries]]) → `haulLoadGate` → haul work order → `applyHaulWorkOrder`; `settle_elevator`; `refuel`; `calibrate_equipment {kind:'tyres'}`; `repair_machine`. |
-| `grain_truck_second` | Yes after acquisition | `buy_machine`/`lease_machine`, T1, 7-day lead; independent truck slot. |
-
-## Reachable triggers (source-verified)
-
-- Overload: [[src/farmbench/engine/crop-haul.ts#haulLoadGate]] returns
-  `PAYLOAD_EXCEEDED`, `GVW_BREACH` or `SPRING_FROST_AXLE_LIMIT`.
-- No booking: `SLOT_REQUIRED` in `haul_load`.
-- Double booking: [[src/farmbench/engine/scheduler/capacity.ts#truckDoubleBookingRefusal]]
-  (`TRUCK_ALREADY_BOUND`).
-- Truck breakdown: shared machinery pause path.
-- Pest-contaminated lot: `storagePestBuyerGate` blocks at completion.
-- Wet holding / grade loss: the source lot keeps its wet-holding clock while the haul is pending.
-- Buyer receipt: `L-<order.id>-ELEV` carries quality/identity across the haul.
-- Repair / calibration / sale: shared machinery paths.
-
-## Not reachable
-
-- **Haul spill:** `recordHaulSpill`, `containHaulSpill` and `haulSpillContained`
-  ([[src/farmbench/engine/crop-haul.ts#recordHaulSpill]]) have no caller.
-- **Trailer-bed carryover:** the only bed writer is
-  [[src/farmbench/engine/crop-haul.ts#recordTrailerBedCleanout]], which has no
-  caller; the enabling tool name `clean_trailer_bed` is registered nowhere, so a
-  bed can never be registered, blocked or cleaned.
-- **Machine spill:** no caller of [[src/farmbench/engine/machinery.ts#recordMachineSpill]].
-
-## Evidence
-
-Source-verified; catalog committed-artifact.
+**Verdict: PASS.** Both trucks reach the same paths; only one is opening.

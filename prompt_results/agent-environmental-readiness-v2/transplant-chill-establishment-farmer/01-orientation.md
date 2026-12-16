@@ -1,48 +1,21 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Does the batch readout expose readiness, night temperature and the planting window before
-hand-off?
+Question: does the batch readout expose readiness, night temperature and the planting window before hand-off?
 
-**Verdict: PARTIAL.** Readiness, window and health are exposed; night temperature and the
-projected chill factor are not.
+## What works
 
-## What is exposed
+- **source-verified** the nursery batch record carries `readyYearIndex`/`readyDay`,
+  `readyThroughYearIndex`/`readyThroughDay`, health and crop id, and `manage_greenhouse`
+  status lists batches with their readiness window; `useTransplantBatch` refuses early
+  (`TRANSPLANT_NOT_READY`) and late (`TRANSPLANT_EXPIRED`) with enabling tools.
+- **source-verified** `TransplantEstablishmentPreview` publishes the batch health, the seeded night-cold factor and the night minimum it was read from, so the agent can compare before hand-off.
+- **source-verified** `TRANSPLANT_CROPS` publishes the per-crop establishment bonus.
 
-- The farm observation carries a `transplants` block built in
-  `src/farmbench/engine/observe-views.ts` (`transplantView`, around line 5096):
-  `batchCount`, `readyBatches`, and per batch `batchId`, `cropId`, `nurseryFieldId`,
-  `cells`, `healthPct`, `readyYearIndex`/`readyDay`, `readyThroughYearIndex`/`readyThroughDay`.
-  Alerts from `src/farmbench/engine/transplants.ts#transplantAlerts` include the deadline
-  day, freshness and an enabling tool.
-- `manage_greenhouse` status repeats the same batch rows and alerts
-  (`src/farmbench/tools/registry/greenhouse.ts`, lines 255-269).
-- `raise_transplants` returns the batch id, cost, health and ready date
-  (`src/farmbench/tools/registry/crop-animal-expansion.ts`, lines 845-877).
-- Field status publishes the persisted establishment credit split in
-  `src/farmbench/engine/observe-views.ts#populationBonusSplitReadout` (line 652):
-  `population`, `target`, `establishmentBonusPct` and a basis string.
+## Gaps
 
-## What is missing
+- The preview names the factor but not the resulting yield/grade effect, and it does not compare against a warmer day.
+- The night minimum is the regional weather, not the field's microclimate, so a frost pocket is not warned about.
 
-- No readout of the hand-off night minimum (`tMinC`) or the destination field's frost
-  adjustment, even though the planting tool computes it
-  (`src/farmbench/tools/registry-work-order-planting.ts`, lines 112-151).
-- No projected `transplantWeatherFactor`. The factor is only computed inside
-  `src/farmbench/engine/transplants.ts#useTransplantBatch` (line 390), i.e. after the batch
-  is consumed. The tool returns `establishmentFactorPct` and `establishmentBonusPct` only
-  in the success payload (lines 1016-1031).
-- No batch cost/value in the readout, so an expired batch is an invisible loss.
+## Fix
 
-## Consequence for an agent
-
-An agent can see *when* a batch is ready and *how long* the window stays open, but cannot
-see *how cold* the hand-off night will be, so it cannot decide to wait for a warmer night
-inside the window. This is finding TCE-02.
-
-## References
-
-- Design intent: `lat.md/crops.md#Tillage strategy and field plans` (nurseries and
-  greenhouses raise bounded, dated batches), `lat.md/weather.md#Daily weather`.
-- Source: `src/farmbench/engine/transplants.ts#transplantAlerts`,
-  `src/farmbench/engine/observe-views.ts` (transplant view),
-  `src/farmbench/tools/registry/greenhouse.ts` (greenhouse status).
+- `src/farmbench/engine/transplants.ts#transplantEstablishmentPreview`: add `expectedBonusPct` and `bestBonusPct` (at a warm night) plus the field frost-pocket offset.

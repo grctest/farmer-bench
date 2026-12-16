@@ -1,26 +1,28 @@
 # Stage 8 - Evidence and settlement
 
-Does a fixed-seed 365-day year produce observable evidence that ranking rules are enforced, or is the annotation advisory?
+## Does a fixed-seed 365-day year produce observable evidence that ranking rules are enforced?
 
-## What works
+**Yes for the season path, advisory elsewhere (source-verified).**
 
-- Ranking exclusion is applied by live code paths: `buildSeasonLeaderboard` filters (`src/farmbench/season/reports.ts:252-257`), `exportLeaderboard` filters (`src/farmbench/runner/results.ts:1346-1348`), and V2 checks the exclusion policy (`src/farmbench/validity/gates.ts:746-786`).
-- The five-run minimum blocks the season CLI and the publish CLI, and produces an exit-2 warning from the leaderboard command.
-- A fixed-seed scripted year persists a scored run archive (`src/farmbench/cli/commands/run.ts:92-153`), which can feed the leaderboard path.
+- A 365-day season produces attempt manifests; `buildSeasonLeaderboard` filters
+  them through `isRankable` and throws when nothing survives
+  (reports.ts:252-260). A fully failed season therefore gets no leaderboard
+  instead of fabricated ranks.
+- `attemptExcludedFromRanking` is stamped on result records from the same
+  predicate (`lat.md/scoring.md#Rankability and validity gates`), so the
+  exclusion is persisted rather than recomputed differently later.
+- V2 (`evaluateOutcomes`, gates.ts:813-853) cross-checks each outcome's
+  `excluded` flag against `shouldExcludeFromRanking` and requires
+  `forcedLiquidation` for bankrupt rows.
+- V10 text is published in the release report.
 
-## What is broken or missing for an agent
+## Where the annotation remains advisory
 
-1. **No settlement at the low-level seam.** `buildLeaderboard`/`exportLeaderboard` produce annotated or persisted small boards; the enforcement lives in the CLI wrappers, not the data layer.
-2. **The harness-failure replacement workflow is unreachable** (`replaceHarnessFailedAttempt` has no live caller; season close requires a non-declared replacement) - a fixed-seed year with a harness error cannot be settled through the CLI.
-3. **The allowlist is mutable at runtime** (`RANKABLE_OUTCOMES`), so enforcement is a convention, not a guarantee.
-4. Runtime not re-probed: no claim is made about actual ranked counts for a 365-day season.
+- The `smallSample` field on a raw leaderboard entry.
+- The leaderboard CLI warning.
 
-## How to fix
+## Settlement
 
-- Move the minimum-sample check into `buildLeaderboard` by default (and into `exportLeaderboard`), keeping an explicit diagnostic opt-out.
-- Wire the replacement workflow into the season CLI/orchestrator.
-- Freeze the outcome allowlist.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+Ranking rules post no cash and mutate no farm state. Their consequence is
+membership in a published board, and that consequence is enforced by
+`buildSeasonLeaderboard` + V10 on the publication path.

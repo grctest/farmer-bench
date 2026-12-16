@@ -1,24 +1,8 @@
-# Gate 04 — Propagating
+# Gate 4 - Propagating
 
-Legacy reaches next-year fields, herds, lots, buyers and payables through persisted ids.
+**Verdict: PARTIAL**
 
-## Trace tuple
-
-- **Public tool/action and schema**: next-year plant/sell/borrow actions.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: downstream consumers.
-- **Engine mutation**: next-year state.
-- **Scheduler/Night caller**: all systems.
-- **Persisted carrier → live reader**: `FieldState.fieldHistory`/`weedSeedbank`/`deepCompaction` → [[src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor]], [[src/farmbench/engine/yield.ts#soilMemoryYieldFactor]], [[src/farmbench/engine/scoring.ts#computeNav]]; `HealthEpisodeState`/`HerdState.disease` → [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]]; `LedgerState`/obligations → [[src/farmbench/engine/finance-system.ts#createFinanceSystem]]; standing → [[src/farmbench/engine/community.ts#communityStandingMultiplier]].
-- **Observation/alert**: next-year notices with `daysUntilYearDay`.
-- **Recovery action**: rip/prune/repay/treat.
-- **Buyer/disposal gate**: `livestockSaleGate`, [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]].
-- **Exact source symbols**: [[src/farmbench/engine/buyer-standing.ts#buyerStandingKey]], [[src/farmbench/engine/marketing-contracts.ts#settleDueCollections]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-Each legacy has a live post-boundary reader in grading, sale refusal, finance or standing. Rotation history is capped at four seasons (`field-history.ts:48`) and the largest published rotation interval is 3 years (`ROTATION_INTERVAL_YEARS`), so the window is sufficient. No missing reader was found.
-
-**Result: PASS.**
+- Evidence class: source-verified.
+- Working next-year reads: `src/farmbench/engine/yield.ts#soilMemoryYieldFactor` and `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor` read persisted soil/history; `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` reads persisted disease/withdrawal; `src/farmbench/engine/buyer-standing.ts#buyerStandingKey`/`#getBuyerStanding` carry standing; `src/farmbench/engine/marketing-contracts.ts#settleDueCollections` settles receivables; `src/farmbench/engine/finance-system.ts#createFinanceSystem` settles payables.
+- **Gap F-06-03 (Medium)**: a confirmed health episode does not reach the replacement herd because `src/farmbench/engine/livestock-movements.ts#activeMaterialVectorEpisode` matches `herdId`, which `#migrateHerdHealthStamps` does not re-key.
+- **Gap F-06-01 (High, repeat)**: the 0.9 carry is disclosed, not settled, so next-year NAV/stand do not read the claimed decay.

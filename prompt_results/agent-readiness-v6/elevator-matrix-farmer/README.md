@@ -1,67 +1,26 @@
-# Elevator-matrix farmer - agentic readiness audit (re-run)
+# Elevator-matrix farmer - readiness audit (v6)
 
-Source-only audit of the harvest-delivery-optimizer persona (rank haul
-destinations, book receiving slots, manage grade/moisture dockage) against
-current source. No runtime probe was run.
+Prompt: `prompts/scenario-prompts/30-elevator-matrix-farmer.md`
 
-## Fixed setup
+Run configuration: `seed` 1 (illustrative; no run executed), `rulesetId` `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
-- Seed: 42
-- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
-- Opening scenario: `farm-year-1y` (`src/farmbench/runner/scenario-library.ts:78`)
-- Horizon: 365 days
-- Runtime: **not re-probed** (no public-dispatcher probe authorized)
+## Verdict: Partially functional
 
-## Verdict
+- **Technical support:** the matrix, booking gate, haul order, settlement ticket, queue pricing, moisture disposition and defect reveal are wired. Receiving-capacity arithmetic is split across surfaces (`F30-01`), and `scheduleHaulBooking` is a dead helper (`F30-02`).
+- **Economic viability:** **not established**. No 365-day delivery-optimised season was executed.
 
-**Partially functional.** Technical support and economics are reported
-separately.
+Evidence classes: **SV** source-verified, **CA** committed-artifact, **RP** runtime-probed (none), **H** historical. Runtime not re-probed.
 
-- **Technical support:** the elevator loop is largely live. `get_elevator_matrix`
-  is now registered (`src/farmbench/tools/registry/logistics.ts:801`), ranking,
-  booking, hauling, settlement, misses and reputation all have real handlers,
-  and settlement marks to engine values while rejecting caller prices. The
-  remaining gaps are capacity truth split across three public readouts, a
-  booking-selection ambiguity, a preview ticket that omits settlement stages,
-  and a delivery-miss penalty fund that is cleared in the same Night pass.
-- **Economic viability:** **not established**. Net-of-haul destination choice
-  has real postings, but no fixed-seed 365-day run exists in this re-run and
-  source cannot prove the persona profitable.
+## Stage documents
 
-## Documents
+| # | Stage | Source status | Document |
+|---|---|---|---|
+| 1 | Orientation | Pass | [01-orientation.md](01-orientation.md) |
+| 2 | Destination ranking | Pass | [02-destination-ranking.md](02-destination-ranking.md) |
+| 3 | Slot booking | Partial (`F30-01`) | [03-slot-booking.md](03-slot-booking.md) |
+| 4 | Settlement | Pass | [04-settlement.md](04-settlement.md) |
+| 5 | Reputation | Pass | [05-reputation.md](05-reputation.md) |
+| 6 | Missed windows | Pass | [06-missed-windows.md](06-missed-windows.md) |
+| 7 | Profit | Not established | [07-profit.md](07-profit.md) |
 
-| Document | Covers |
-|---|---|
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation reads |
-| [stage-2-destination-ranking.md](stage-2-destination-ranking.md) | Destination ranking |
-| [stage-3-slot-booking.md](stage-3-slot-booking.md) | Slot booking and hauling |
-| [stage-4-settlement.md](stage-4-settlement.md) | Settlement and outlet parity |
-| [stage-5-reputation.md](stage-5-reputation.md) | Reputation and standing |
-| [stage-6-missed-windows.md](stage-6-missed-windows.md) | Missed delivery windows |
-| [stage-7-profit.md](stage-7-profit.md) | Profit, repeat, durability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings, fixes, regressions |
-| [verification.md](verification.md) | Verified/not verified, queries, limits |
-
-## Evidence labels
-
-`source-verified`, `committed-artifact`, `runtime-probed`, `historical`. Every
-claim here is `source-verified` unless stated otherwise.
-
-## Prior-finding status re-derived from source
-
-- V30-01 (reputation-priced settlement) - **resolved**: `getBuyerStanding`
-  (`src/farmbench/engine/buyer-standing.ts:113-165`) feeds every priced outlet,
-  and `applyReputationTermsToSettlement`
-  (`src/farmbench/engine/elevator.ts:1315-1328`) adjusts the elevator price.
-- V30-02 (no public ranking/summary tool) - **resolved**: `get_elevator_matrix`
-  is registered (`logistics.ts:801`), phase `*`, read-only, ranking plus
-  capacity/dockage preview.
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 3 |
+Supporting: [findings-and-fixes.md](findings-and-fixes.md) - [verification.md](verification.md)

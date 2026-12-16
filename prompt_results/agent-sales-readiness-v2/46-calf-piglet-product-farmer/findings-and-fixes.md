@@ -1,40 +1,51 @@
-# Findings and fixes - 46 calf-piglet-product farmer
+# Findings and fixes — calf / piglet product
 
-| id | Severity | Title |
-|---|---|---|
-| FB-46-01 | Medium | Beef-calf reverse species mapping excludes dairy_cow |
-| FB-46-02 | Low | Observation lacks per-herd weaned head and young-stock product id |
-| FB-46-03 | Low | Weaned-lot `head` argument accepted but silently ignored |
+Verdict **READY-WITH-GAPS**: both young-stock products exist and settle, but herd selection and the species map are fragile.
 
----
+## F1 [Medium] Silent head-removal zeroing
 
-## FB-46-01 - Medium - Beef-calf reverse species mapping excludes dairy_cow
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts:1355-1380`.
+- **Why:** if no herd of the mapped species has enough head, `headRemoved` is set to 0 and the sale proceeds as a product-only sale, so the agent believes animals were removed when none were.
+- **Fix:** refuse with `INSUFFICIENT_INVENTORY` when a positive head was requested but cannot be removed.
+- **Evidence:** source-verified.
 
-- **Evidence class:** source-verified (file/symbol and live-caller chain).
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#speciesForLivestockProduct` (128-155), `#speciesIdsForLivestockProduct` (157-170), `sellLivestockProduct` herd lookup (1391-1408); forward map `src/farmbench/engine/livestock-growth.ts#weanedSaleProductId` (242-254).
-- **Why:** `weanedSaleProductId('dairy_cow')` returns `beef-calf`, so a dairy herd can produce a beef-calf lot, but `speciesIdsForLivestockProduct('beef-calf')` returns only `beef_cow_calf`. Welfare pricing and the pickup herd lookup then resolve against the wrong herd (or none), and a processor pickup can be scheduled against a different beef herd than the lot's origin.
-- **Exact fix:** in `speciesIdsForLivestockProduct`, return every species whose `weanedSaleProductId` equals the product (so `beef-calf -> ['beef_cow_calf', 'dairy_cow']`), and in `sellLivestockProduct` prefer the lot's persisted `origin.herdId` when resolving the pickup herd.
-- **Positive regression scenario:** a beef-calf lot processed from a dairy herd uses the dairy herd's welfare score and stamps the pickup with the dairy source herd id.
-- **Negative regression scenario:** beef-calf from a beef herd and piglet from a swine herd resolve exactly as today.
+## F2 [Medium] First-matching-herd selection
 
----
+- **Where:** `registry-livestock-sales.ts:1365-1375`.
+- **Why:** with multiple herds of one species, the first with enough head is used; the agent cannot name the herd (unlike `send_to_processing`).
+- **Fix:** accept `herdId` and validate it.
+- **Evidence:** source-verified.
 
-## FB-46-02 - Low - Observation lacks per-herd weaned head and young-stock product id
+## F3 [Low] Hard-coded species switch
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/observe.ts:605-637` (aggregate `weanedHeadPremiumCents` only); `src/farmbench/engine/observe-views.ts#herdDetailView` (no weaned fields); `src/farmbench/tools/livestock/registry-livestock-followups.ts#weanFollowup` (product id only in the tool response).
-- **Why:** an agent cannot see which herd has recorded weaned head, whether it is wean-eligible, or which product id applies without calling `wean` and interpreting a `WEAN_NOT_READY` error. Orientation is weaker than the information the engine already holds.
-- **Exact fix:** add `weanedHead`, `weanedCalfProductId` (`weanedSaleProductId(herd.speciesId)`) and a `weanEligibility` summary (age, weight, min age/weight) to `HerdDetailView`; they are pure reads.
-- **Positive regression scenario:** `get_observation` shows a swine herd with 4 weaned head and `weanedCalfProductId: "piglet"` before any tool call.
-- **Negative regression scenario:** herds without weaned head keep the current payload shape.
+- **Where:** `registry-livestock-sales.ts#speciesForLivestockProduct` (`:128-155`),
+  `#speciesIdsForLivestockProduct` (`:157-170`).
+- **Why:** the map is code, not catalog data; a new catalog product is refused until code changes (safe, but a trap).
+- **Fix:** derive from the catalog or assert coverage at load.
+- **Evidence:** source-verified.
 
----
+## F4 [Low] Grade multiplier is a readout for honey
 
-## FB-46-03 - Low - Weaned-lot `head` argument accepted but silently ignored
+- **Where:** `registry-livestock-sales.ts:230`, `:1560`; `market-sale-paths.ts#gradeMultiplier`
+  (`:744-748`).
+- **Why:** the honey grade multiplier is reported while the price haircut happens inside
+  `settledLotPriceCents`; the two can look inconsistent.
+- **Fix:** expose the applied grade discount in the sale result.
+- **Evidence:** source-verified.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (1350-1391).
-- **Why:** when a lot carries `headAlreadyRemoved` or a weaned premium, `head`/`headCount` are put in `ignoredHeadArgs` and the sale still returns `OK`. A caller that passes head to select animals gets no error and may believe it selected head; only the data echo signals otherwise.
-- **Exact fix:** return a typed `IGNORED_ARGUMENT` warning (or reject with `INVALID_ARGUMENT`) when `head` is supplied for an already-removed lot.
-- **Positive regression scenario:** `sell_product {product: "piglet", head: 3}` on a weaned lot returns the warning and settles the full lot.
-- **Negative regression scenario:** omitting `head` keeps the current payload.
+## F5 [Low] No young-stock grade band or alias resolution
+
+- **Where:** generic `settledLotPriceCents` path.
+- **Why:** calf and piglet lots use the generic grade table and exact product ids only.
+- **Fix:** add species-specific bands and catalog aliases.
+- **Evidence:** source-verified.
+
+## Verified working
+
+- **source-verified** `beef-calf` and `piglet` are both catalog rows, and the species map resolves
+  piglet→swine, beef-calf→beef_cow_calf; unknown ids are refused, never misrouted to beef-calf.
+- **source-verified** Caller price arguments are rejected before mutation (`PRODUCT_PRICE_ARGS`).
+- **source-verified** The sale posts cash or a pickup receivable, credits inventory, books gain/loss
+  and records processor standing.
+- **source-verified** Head removal (when it happens) draws from the matching species herd and writes a
+  sale movement.

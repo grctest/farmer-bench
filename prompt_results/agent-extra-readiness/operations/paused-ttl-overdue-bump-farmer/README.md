@@ -1,24 +1,32 @@
-# Paused-TTL / overdue-bump farmer - agentic readiness audit
+# Paused-TTL-overdue-bump farmer — agent-readiness audit
 
-Narrow lens: **paused orders cancel at the bounded TTL while overdue orders get only a bounded nightly priority bump** across the public tool surface and the 365-day season.
+Lens: paused orders cancel at the bounded TTL while overdue orders get only a bounded nightly
+priority bump. Persona: an AI agent pausing orders through breakdowns and operator gaps and
+watching the Night pass on a fixed-seed run through the public tool surface (no live model
+provider).
 
-- **Verdict:** both bounds are live and observable. The Night pass cancels paused orders at 21 days and bumps overdue orders at most 7 times using a persisted `overdueBumps` counter; `autoResumeDecision` is the shared resume/refusal state machine, and `carryoverObservation` publishes paused days, machine-hold remaining, overdue days, bumps and caps to the agent. One medium and five low-severity defects were found; no unbounded bump or premature cancel path exists, but the repair-downtime resume skips the bounded resume gates.
-- **Severity counts:** Critical 0, High 0, Medium 1, Low 5. See [findings-and-fixes.md](findings-and-fixes.md).
-- **Evidence style:** source-only (symbol + live-caller chain). No dispatcher or `--seed 1` runtime probe was executed in this batch; runtime behaviour is **not re-probed** (see [verification.md](verification.md)).
+**Verdict: READY-WITH-GAPS.** The 21-day pause TTL, the 7-bump overdue cap and the 21-day overdue
+horizon are all enforced in the Night pass and persisted on the order. The two 21-day caps use
+different boundary comparisons, the TTL path bypasses the documented shared comparator, and the
+agent has no countdown to the cancellation.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md) - paused/overdue status, counters, resume rules.
-2. [Pause creation](stage-2-pause-creation.md) - breakdown/operator-gap pauses with a running clock.
-3. [TTL boundary](stage-3-ttl-boundary.md) - `AUTO_CANCEL_PAUSED_DAYS`.
-4. [Overdue bump](stage-4-overdue-bump.md) - `OVERDUE_BUMP_CAP`.
-5. [Overdue cancel](stage-5-overdue-cancel.md) - `OVERDUE_AUTO_CANCEL_DAYS`.
-6. [Resume decision](stage-6-resume-decision.md) - `autoResumeDecision`.
-7. [Resume probe](stage-7-resume-probe.md) - repair + reactivate inside the TTL.
-8. [Evidence and settlement](stage-8-evidence-settlement.md) - settled state or advisory.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Status/reason/bumps visible; no days-to-cancel. |
+| 2 | Pause creation | [02-pause-creation.md](02-pause-creation.md) | Every pause stamps day and year. |
+| 3 | TTL boundary | [03-ttl-boundary.md](03-ttl-boundary.md) | Cancels at exactly 21 paused days (`>=`). |
+| 4 | Overdue bump | [04-overdue-bump.md](04-overdue-bump.md) | +1/night, capped at 7, persisted. |
+| 5 | Overdue cancel | [05-overdue-cancel.md](05-overdue-cancel.md) | Cancels after 21 days (`>`, i.e. day 22). |
+| 6 | Resume decision | [06-resume-decision.md](06-resume-decision.md) | Bounded hold/cancel/resume rules. |
+| 7 | Resume probe | [07-resume-probe.md](07-resume-probe.md) | Rebind after stale release, then resume. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Enforced in settled state; boundaries untested. |
 
-## Design sources
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- `lat.md/scheduler.md#Carry-over and resume`
-- `lat.md/scheduler.md#Scheduling loop`
-- `README.md` (root)
+## Evidence labels
+
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

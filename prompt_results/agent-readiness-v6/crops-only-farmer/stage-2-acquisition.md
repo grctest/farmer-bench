@@ -1,40 +1,26 @@
 # Stage 2 - Acquisition
 
-Question: can the agent order seed/fertilizer/lime/crop protection at catalog prices, see supplier shocks, bulk rules, deposits and pending inputs, with delivery dates and units, and never plant undelivered seed?
+Goal: seed/fertilizer/lime/crop-protection orders with catalog pricing, delivery ETA, inventory units, and no planting on undelivered seed.
 
 ## Evidence matrix
 
-| Item | Surface | Source symbol | Evidence |
-| --- | --- | --- | --- |
-| Order input | `order_input` | catalog product, supplier policy, quantity | `src/farmbench/tools/registry/inputs.ts:158-260` | source-verified |
-| Variety ordering | `order_input variety` | seed only, crop match, availability/premium | `inputs.ts:190-260` | source-verified |
-| Delivery | order result | `dueDay`, `dueYearIndex`, `etaTick`; arrives on morning tick | `inputs.ts:160-170` | source-verified |
-| Input market read | `get_input_market` | markets registry | `src/farmbench/tools/registry/markets.ts:1995` | source-verified (registration) |
-| Pending inputs | `get_observation.pendingInputs` | scheduled input deliveries | `src/farmbench/engine/observe.ts:301`, `:2457`, `:3787`; `observe-views.ts:3943` | source-verified |
-| Seed inventory | planting consumes lots | seed lot resolution | `src/farmbench/engine/crop-completion.ts` (seed establishment) | source-verified (symbol) |
-| Supplier shocks | catalog/market | input supplier policy and price index | `inputs.ts:170-190` | source-verified (read) |
+| Gate | Verdict | Evidence | Class |
+|---|---|---|---|
+| Exposed | pass | `order_input`, `get_input_market` in `inputsToolEntries`; `marketInputQuote`/`scheduledInputEta` read helpers | committed-artifact |
+| Reachable | pass | supplier resolved by `product.supplier_id`; stock caps and cash gate; seed refuge check at order time | committed-artifact |
+| Executed | pass | order books cash and a scheduled `input_delivery`; delivery at morning tick of `dueDay` via `inputDeliveryEtaTick` | committed-artifact |
+| Effective | pass | planting before delivery is a `NEEDS_INPUT_DELIVERY` rejection, not a silent no-op | committed-artifact |
+| Observable / recoverable | pass | `pendingInputs` and `etaDay/etaYearIndex/etaTick` publish arrivals; `SEED_INVENTORY_SHORTAGE` names the plant order and `order_input` | committed-artifact |
+| Settled / durable | pass | prepaid cash and inventory post once; supplier standing credited once per settled order | committed-artifact |
 
-## What works
+## Trace
 
-- `order_input` resolves the product and supplier from the catalog, applies variety premiums/discounts for seed, and schedules delivery for the next morning with an explicit due day and ETA, so an agent can plan around delivery.
-- Pending deliveries are visible in the observation (`pendingInputs`), and undelivered seed is not inventory, so a planting order cannot consume it - the agent must wait for the delivery tick.
-- Caller quantity is validated and the order is priced from the catalog, not from a caller price.
+- Tools: `order_input`, `get_input_market`.
+- Owner symbols: `src/farmbench/engine/input-market.ts#placeInputOrder`, `#inputAvailability`, `#inputDeliveryEtaTick`; `src/farmbench/tools/registry/market-input-quote.ts#scheduledInputEta`.
+- Night caller: delivery resolution on the tick.
+- Invariants: input stock caps, non-negative quantities.
+- Ledger/NAV: cash -> inventory.
 
-## What is broken or missing
+## Findings
 
-- Bulk rules, deposits and supplier-shock pricing were not traced; `get_input_market` is registered but its shock fields were not opened.
-- The cash check happens at order time; a cancelled or late delivery (not modeled here) would leave the agent without seed but with cash spent - the delivery path was not audited.
-- Variety availability (`STOCK_OUT`) is day-windowed; the window constants were read only at the call site.
-
-## Verdict for this stage
-
-Partially verified: ordering, delivery scheduling and pending visibility are real; bulk/deposit/shock behavior is unverified.
-
-## Fixes
-
-- Add a `pendingInputs` row per order with product, quantity, unit, due day and ETA in `get_field_status`, and test that planting before delivery returns a specific code rather than silently failing.
-
-## Regression scenarios
-
-- Positive: order 100 bu of seed corn, see it pending, and plant only after the delivery tick consumes the lot.
-- Negative: a caller-supplied price cannot change the purchase cost; ordering an unavailable variety returns `STOCK_OUT`.
+None. Source: `scheduledInputEta` returns null for a malformed due date instead of inventing a tick (lat.md marketing-channels#Scheduled input ETA).

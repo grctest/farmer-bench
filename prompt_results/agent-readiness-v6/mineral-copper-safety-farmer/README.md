@@ -1,45 +1,31 @@
-# Mineral-and-copper-safety farmer - agent-readiness v6 audit
+# Mineral-and-copper-safety farmer — agent readiness audit (v6)
 
-Target: `prompt_results/agent-readiness-v6/mineral-copper-safety-farmer/`
-Prompt: `prompts/scenario-prompts/75-mineral-copper-safety-farmer.md`
-Mode: unattended source-only audit. No test suite, no live model provider, no dispatcher probe.
-Ruleset/scenario/horizon: sole ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`), livestock detail defaults to `individual`, horizon 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`). No run was executed; no seed, opening herd or NAV is claimed.
+**Persona:** trace-mineral balancer. Edge is precision dosing with copper limits and withdrawal days.
+**Assigned prompt:** `prompts/scenario-prompts/75-mineral-copper-safety-farmer.md`
 
-## Overall verdict
+**Verdict: Partially functional.**
+- Technical support: deficiency flags, mineral dosing, hazard screening, copper poisoning and withdrawal are wired into the live tick and sale gate. Above 100 head the copper attribution is capped and the documented group withdrawal is not persisted as a group treatment.
+- Economic result: **not established** (source-only).
 
-**Partially functional** (technical support). **Economic viability: not established** (source-only; no 365-day run).
+## Audit basis
+- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening, 365 days; detail `individual` by default. No runtime probe.
+- Docs: all non-test `lat.md` files (frontend out of scope), `README.md`, `CHANGELOG.md`.
+- Source: `livestockToolEntries`, `manageLivestockFollowups`, `manageLivestock`, `w3ReadToolEntries`, `animalCareToolEntries` → `livestock-nutrition.ts` / `livestock-depth.ts` / `livestock-health.ts` → Night `advanceHerdForTick` → sale gate → ledger/NAV → invariants.
 
-Mineral purchase, dosing, state-derived deficiencies, Night reserve consumption and copper withdrawal are live. One Medium inconsistency remains around capped per-head attribution: the disclosure promises a group withdrawal for the whole dosed flock, but the individual-detail branch applies none to the head above the cap.
+## Stages
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Balancing | fully functional | [stage-2-balancing.md](stage-2-balancing.md) |
+| 3 | Deficiency evidence | fully functional | [stage-3-deficiency-evidence.md](stage-3-deficiency-evidence.md) |
+| 4 | Copper assessment and consequence | partially functional | [stage-4-copper-assessment.md](stage-4-copper-assessment.md) |
+| 5 | Withdrawal and sale gates | partially functional | [stage-5-withdrawal-and-sale-gates.md](stage-5-withdrawal-and-sale-gates.md) |
+| 6 | Hazard and condition interplay | fully functional | [stage-6-hazard-condition.md](stage-6-hazard-condition.md) |
+| 7 | Cost, profit and repeatability | not verifiable (economic) | [stage-7-cost-profit-repeatability.md](stage-7-cost-profit-repeatability.md) |
 
-## Severity counts
+## Findings (ranked; detail in [findings-and-fixes.md](findings-and-fixes.md))
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| MN-01 | Medium | Copper attribution above the 100-head cap yields different sale-gate outcomes by detail tier, and the documented group withdrawal is not backed by a persisted group treatment record when individuals exist | `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning`, `#COPPER_DOSING_PER_HEAD_CAP`, `#copperAttributionDisclosure` |
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 1 |
-| Low | 1 |
-
-## Documents
-
-| Document | Stage | Findings |
-| --- | --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | - |
-| [stage-2-balancing.md](stage-2-balancing.md) | Balancing | - |
-| [stage-3-deficiency-evidence.md](stage-3-deficiency-evidence.md) | Deficiency evidence | - |
-| [stage-4-copper-consequence.md](stage-4-copper-consequence.md) | Copper assessment and consequence | F1 |
-| [stage-5-withdrawal-gates.md](stage-5-withdrawal-gates.md) | Withdrawal and sale gates | F1 |
-| [stage-6-hazard-interplay.md](stage-6-hazard-interplay.md) | Hazard and condition interplay | - |
-| [stage-7-cost-profit-repeatability.md](stage-7-cost-profit-repeatability.md) | Cost, profit, repeatability | F1 |
-| [findings-and-fixes.md](findings-and-fixes.md) | all findings with fixes and regression scenarios | all |
-| [verification.md](verification.md) | method, evidence classes, limits | - |
-
-## Prior-finding status
-
-| Prior id | Claim | Status |
-| --- | --- | --- |
-| MN-01 | 100-head attribution cap yields different sale-gate outcomes by detail tier; `applyCopperPoisoning` returns `capped` but the gate has no `attributionCapped` field | **Partially resolved**: the gate now publishes `attributionCapped`/`attributionCapHead` (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`), but the tier-dependent outcome remains and the disclosed group withdrawal is not applied (F1). |
-
-## Evidence classes
-
-**source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Source-only audit: runtime behaviour **not re-probed**.
+Resolved / not reproduced: caller-forged deficiency flags (validated against a published set; `mineralStatus`/`mineralBalanceReport` derive from persisted flags) and the claim that hazard helpers have no live tick caller (`feedHazardTrigger` via `feedHazard`, `assessFeedHazard` and `feedHazardHealthFactor` are live). See [verification.md](verification.md).

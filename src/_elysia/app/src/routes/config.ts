@@ -9,6 +9,7 @@ import {
   type CatalogDomainView,
   type CatalogToolView,
   type HealthView,
+  OllamaSettingsSetSchema,
   ProviderKeySetSchema,
   ProviderParamsSchema,
 } from '../protocol.ts';
@@ -68,9 +69,53 @@ export function createConfigRoutes(context: ServerContext) {
           context.settings,
           context.version,
           context.providerKeys.views(),
+          context.serverSettings?.view(),
         ),
       ),
     )
+    .put(
+      '/api/config/ollama',
+      async ({
+        request,
+        body,
+      }: RouteContext & {
+        body: {
+          readonly baseUrl?: string;
+          readonly contextTokens?: number | null;
+        };
+      }) => {
+        if (context.serverSettings === undefined) {
+          throw notFound('Server settings are unavailable');
+        }
+        try {
+          await context.serverSettings.setOllama({
+            ...(body.baseUrl === undefined ? {} : { baseUrl: body.baseUrl }),
+            ...(body.contextTokens === undefined
+              ? {}
+              : { contextTokens: body.contextTokens }),
+          });
+        } catch (error) {
+          throw badRequest(
+            error instanceof Error ? error.message : 'Invalid Ollama settings',
+          );
+        }
+        return ok(request, context.serverSettings.view());
+      },
+      {
+        body: OllamaSettingsSetSchema,
+        transform: jsonBodyTransform(
+          OllamaSettingsSetSchema,
+          'ollama settings request',
+        ),
+      },
+    )
+    .delete('/api/config/ollama', async ({ request }: RequestContext) => {
+      if (context.serverSettings === undefined) {
+        throw notFound('Server settings are unavailable');
+      }
+      await context.serverSettings.resetOllama();
+      return ok(request, context.serverSettings.view());
+    })
     .put(
       '/api/config/provider-keys/:provider',
       async ({

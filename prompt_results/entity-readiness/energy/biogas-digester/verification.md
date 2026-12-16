@@ -1,51 +1,36 @@
-# Verification - biogas digester
+# Verification - biogas digester (digester)
 
-## Batch rules observed
+## What was verified
 
-- Only `/workspace/farmer-bench` was read; only the target folder and `_rerun/completed.log` were written.
-- No permission request; no interactive input.
-- No test suite, check chain, `lat check`, dispatcher probe or model provider was run. Runtime behaviour is **not re-probed**.
-- Source, tests, catalogs, configuration and `lat.md/` were not modified.
-- The older run in the target was replaced by this fresh audit.
-- No EIO occurred on the paths read.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## What was read
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-- Design docs: `lat.md/enterprise-economics.md`, `weather.md`, `land-water.md`, `scoring.md`, `finance-night.md`, `environmental-systems.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`; `CHANGELOG.md`.
-- Source: `engine/diversified-enterprises.ts`, `power-system.ts`, `weather.ts`, `calibrated-weather.ts`, `scoring.ts`, `tick.ts`, `observe.ts`, `observe-views.ts`, `state/invariants-extra.ts`, `soil-amendments.ts`, `manure-storage.ts`, `tools/registry/diversification.ts`, `tools/registry/operations.ts`, `tools/registry/structures.ts`, `tools/input-schema-fallbacks.ts`, `tools/tool-codes.ts`.
-- Tests as artifacts only: `tests/unit/engine/enh-energy-lifecycle.test.ts`, `tests/unit/energy-fixes-export.test.ts`, `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts`.
+## Source and corpus inspected
 
-## Prompt statement vs current source (drift notes, not source defects)
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-| Prompt statement | Current source |
+Pack-specific source inspected:
+
+- `src/farmbench/engine/diversified-enterprises.ts (buildDigester, settleBiogasRevenue, digesterNavDeltaCents, applyDigestate, DIGESTATE constants)`
+- `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries`
+- `src/farmbench/engine/scoring.ts#computeNav`
+
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
 |---|---|
-| `src/farmbench/engine/observe-views.ts#solarMjToday` as a symbol | Object property of the field observation (`observe-views.ts:3043`), typed at `observe.ts:1115`; no exported symbol. |
-| "the internal floor/price are private constants" (shared boilerplate) | `ENERGY_CONTRACTED_FLOOR_SHARE` and the power prices are exported. |
-| Power-continuity NAV bucket "neutral with no producer" | An opt-in producer exists (`applyPowerAvailabilityBucket`); default runs stay neutral and it was not credited to the digester. |
-| `DIGESTATE_HANDLING_COST_CENTS_PER_KG` newly exported | Present at `diversified-enterprises.ts:294` and used in settlement. |
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
 
-## Evidence classes
-
-- **source-verified:** all stage content.
-- **committed-artifact:** test files, cited only as dated evidence.
-- **runtime-probed:** none.
-- **historical:** prior ids used only to mark resolved items.
-
-## Stage verification
-
-| Stage | Verdict | Basis |
-|---|---|---|
-| 1 Identity and profile | Fully functional | constants used, state-derived status |
-| 2 Build and head-count gate | Partially functional | gates and once postings verified; NAV quote and ongoing feedstock gaps |
-| 3 Flat revenue and settlement | Partially functional | once-per-year verified; flat-after-herd, report, ledger gaps |
-| 4 Digestate byproduct | Partially functional | real lot and soil mutation; missing manure gates |
-| 5 NAV and decommission | Partially functional | priced once and discharged once; advertised delta wrong |
-| 6 Observation and alerts | Partially functional | status complete; observation slice dead; no deadline alert |
-| 7 Failure modes and recovery | Fully functional | every enumerated refusal specific and non-destructive |
-| 8 Profit, invariants and repeatability | Partially functional | arithmetic reconciles; repeat-year persistence reasoned; economics not established |
-
-## Limitations
-
-- No executed run: no claim about dispatcher success, actual NAV/cash, or a specific seed's digestate. All figures are arithmetic on source constants.
-- Provider key lists for schema-less tools are derived from `registry.ts` logic, not observed.
-- The digestate gate comparison is a source-reading claim: `applyFinishedCompost` calls `applySoilAmendment` + `manureSetbackCheck` + winter assessment; `applyDigestate` calls `applyNutrients` only.
+Back to the [pack index](README.md).

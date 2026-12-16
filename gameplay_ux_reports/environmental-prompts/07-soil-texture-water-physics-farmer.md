@@ -6,6 +6,38 @@
 
 Partially supported. The texture badge, the capacity band and an irrigation preview with volume, energy and cost already exist; the infiltration split, the stress-onset line, a right-aware refill default and the recap water balance do not, so the player cannot yet see the soil as a sponge.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/07-soil-texture-water-physics-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 275 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Each field shows its texture and the water properties derived from it | gap holds | gap: the texture and capacity/wilting point show, but infiltration is parsed and dropped at render and hydraulic conductivity is never read - no mm/h rate appears; the observation publishes all four properties as plain numbers with no evidence flag (TEX-05), and six texture names collapse to three capacity/wilting-point pairs (TEX-04) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A rain event shows infiltrated and runoff mm at the texture's rate | gap holds | gap: no rain-event history reaches the client and no surface splits a storm into infiltrated and runoff mm at the texture rate (the engine computes both per event); at the production six-hour window the texture cap almost never binds, so infiltration-excess runoff is effectively inert (TEX-03), and profile drainage ignores texture entirely (TEX-02) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The water band marks the stress onset line and the crossing day is attributed | gap holds | gap: the water band is a plain progress element with min and target only - no stress marker, no crossing day, no stage or yield attribution; only sorghum publishes a waterStress index (TEX-06), and water above field capacity is silently discarded after partial drainage, so leaching, ponding and stress read an understated drainage depth (TEX-01) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Irrigation previews volume, cost, right and the expected band change | gap holds | gap: the irrigation preview names volume, energy and cost, but the water right appears only in ML and the expected band change is never previewed; the need is also computed on a water budget that loses the undrained excess (TEX-01) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The texture's yield effect is reconciled at harvest, not only described | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-014/environmental-prompts-07-s-93007-harvest-not-only-described-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-014/environmental-prompts-07-s-93007-harvest-not-only-described-/error-context.md) |
+| Any property, band or rate the engine does not publish shows an honest unavailable state | gap holds | gap: conductivity is never read, infiltration is dropped, and there is no dedicated empty state for a field with no water events; the published texture-derived numbers carry no evidence flag, so a provisional lookup looks measured (TEX-05) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears on the texture card or irrigation planner;… | gap holds | gap: the Field desk lists the field as the raw engine id F-001, and there is no texture card or irrigation planner that names it with its texture [assertion: Error: the tool name "get_grid_status" must not appear] |
+| Every water figure is mm or mm/h with a unit, the volume is bounded by the water right,… | gap holds | gap: no mm/h rate is rendered, the irrigation depth is a fixed 12 mm default on a 0-100 slider that is not capped by the water right, and it does not default to the gap to field capacity; conductivity is published in mm/h by the observation but never read by the client (stage 1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The planner previews mm, cost, right and band before Confirm, and the receipt repeats… | gap holds | gap: the irrigation preview omits the right remaining in mm and the expected band, so the receipt cannot repeat them either; the band it would project is built on the water budget that discards undrained excess (TEX-01) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The stress line is text plus marker, and an unpublished property says so instead of… | gap holds | gap: there is no stress marker with a text label, and a missing conductivity or infiltration is simply absent rather than stated; MetricGauge supports only min and target anchors, and most crops publish no stress-onset value at all (TEX-06) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: the same storm splits differently on two textures and the… | gap holds | gap: one texture is farmed, no event split is shown, and the band cannot be shown following infiltration rather than rainfall; the infiltration cap almost never binds (TEX-03) and profile drainage is texture-blind (TEX-02), so the two textures would not actually diverge [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The texture's yield effect is reconciled at harvest, not only described` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The `Season recap` dialog never opened, so the texture-to-harvest reconciliation could not be read.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Read each field's texture and the water properties it implies - field capacity, wilting point, infiltration rate, hydraulic conductivity - before deciding anything.

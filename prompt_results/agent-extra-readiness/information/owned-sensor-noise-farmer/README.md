@@ -1,49 +1,24 @@
-# Owned-sensor-noise farmer - fresh audit
+# Owned-sensor-noise farmer — agent-readiness audit
 
-Lens: buying a sensor tightens live noise and the advice that depends on it,
-and the capital is scored.
+Lens: buying a sensor tightens live noise and the advice that depends on it, and the capital is scored. Persona: an AI agent running one fixed-seed 365-day season through the public tool surface (no live model provider).
 
-Method: source-only audit against `lat.md` (non-test docs) and the current
-source tree. No app run, no dispatcher probe, no live provider: every claim is
-file/symbol-verified with a live-caller chain, and runtime behavior (including
-the fixed-seed A/B) is marked **not re-probed** because the batch rules forbid
-running the suite or the game. Persona: an AI agent on a fixed seed that buys a
-sensor, reads tightened measurements, drives irrigation advice and inspects NAV.
-
-Target: `prompt_results/agent-extra-readiness/information/owned-sensor-noise-farmer/`
-
-## Verdict
-
-Buying a sensor is a real cash debit that tightens several live multipliers, and
-the capital is bucketed into NAV. But the sensor-service seam is partly dead:
-the drift notice points at a non-existent `recalibrate_sensor` tool, drift and
-accuracy never reach irrigation advice, and expired sensors keep tightening that
-advice forever. The exact "hidden" moisture is also published by `get_fields`,
-so the irrigation noise conceals nothing.
+**Verdict: READY-WITH-GAPS.** `buy_sensor` really debits cash, persists the device in two stores, and the sensor multiplier reaches irrigation advice, weather-forecast bands and paid advice. NAV carries the sensor capital while it is in lifetime. The gaps are split sensor stores with no mirrored invariant, an abrupt full write-off at expiry with a stale ledger asset, and no sensor noise line in the main observation.
 
 ## Stage documents
 
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [01-orientation.md](01-orientation.md) | works |
-| 2 Purchase | [02-purchase.md](02-purchase.md) | works |
-| 3 Ownership state | [03-ownership-state.md](03-ownership-state.md) | works, mirror has no expiry |
-| 4 Noise tightening | [04-noise-tightening.md](04-noise-tightening.md) | works for info reads |
-| 5 Advice fidelity | [05-advice-fidelity.md](05-advice-fidelity.md) | partial - drift/expiry ignored, truth public |
-| 6 Forecast confidence | [06-forecast-confidence.md](06-forecast-confidence.md) | works at tool level |
-| 7 NAV scoring | [07-nav-scoring.md](07-nav-scoring.md) | works, cliff at expiry |
-| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | partial - A/B not re-probed |
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Catalog and `buy_sensor` are visible; the active sensor noise factor is not in the observation. |
+| 2 | Purchase | [02-purchase.md](02-purchase.md) | Real cash debit to `equipment`, owner hours charged, 40-unit cap. |
+| 3 | Ownership state | [03-ownership-state.md](03-ownership-state.md) | Written to `infoNetwork.sensors` and `state.sensors`; only the mirror is invariant-checked. |
+| 4 | Noise tightening | [04-noise-tightening.md](04-noise-tightening.md) | `sensorNoiseMultiplier` multiplies active catalog multipliers with a 0.15 floor. |
+| 5 | Advice fidelity | [05-advice-fidelity.md](05-advice-fidelity.md) | `sensorIrrigationAdvice` reads the mirror and changes the advised mm. |
+| 6 | Forecast confidence | [06-forecast-confidence.md](06-forecast-confidence.md) | `forecastWeatherWithConfidence` has no sensor input; callers tighten the bands. |
+| 7 | NAV scoring | [07-nav-scoring.md](07-nav-scoring.md) | `sensorCapitalCents` buckets active in-lifetime cost into NAV. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | No committed A/B artifact prices sensors; deterministic math is reproducible. |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Shared context
+## Evidence labels
 
-- Sensor catalog / multipliers: `src/farmbench/engine/info-sensors.ts`
-- Purchase tool: `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`
-- Irrigation advice / drift / recalibration:
-  `src/farmbench/engine/sensor-irrigation.ts`
-- NAV: `src/farmbench/engine/scoring.ts#sensorCapitalCents`
-- Forecast: `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence`
-- Design docs: `lat.md/information-programs.md#Sensors and subscriptions`,
-  `lat.md/land-water.md#Farm utilities`, `lat.md/scoring.md#NAV and outcomes`,
-  `lat.md/weather.md#Forecasts`
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact; **runtime-probed** = executed here (none; no targeted test was indispensable); **historical** = CHANGELOG/lat.md past change.

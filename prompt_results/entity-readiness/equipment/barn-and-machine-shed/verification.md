@@ -1,42 +1,38 @@
-# Verification - Barn / machine shed
+# Verification - The barn-and-machine-shed manager (barn / machine_shed)
 
-## Method
+## What was verified
 
-- Source-only audit: no app run, no dispatcher probe, no live model provider, no full test suite, no full check chain (batch re-run rules).
-- Design docs read: all non-test Markdown directly under `lat.md/`, focused on `land-water` (Farm utilities), `livestock`, `nutrient-herd-detail`, `machinery-labor`, `weather`, `catalog`, `scheduler`, `finance`, `marketing-channels`, `tool-catalog`, `tool-domains`, `tool-plumbing`; plus `AGENTS.md`.
-- Recorded context: seed `bs-audit-2026`, ruleset `standard`, standard opening scenario, 365-day horizon. **No run executed.**
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## Evidence classes
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-| Class | Meaning |
+## Source and corpus inspected
+
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
+
+Pack-specific source inspected:
+
+- `src/farmbench/engine/scenario.ts#STRUCTURES`
+- `src/farmbench/engine/infrastructure-assets.ts (applyStructureWeatherDamage, protectAssetsFromFlood, FAILED_BARN_CAPACITY_LOSS_HEAD)`
+- `src/farmbench/tools/registry/structures.ts#structuresToolEntries`
+- `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries`
+- `src/farmbench/engine/machinery-system.ts#layUpCoverActive`
+
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
 |---|---|
-| source-verified | Read from current `src/` with file:line. |
-| source-derived arithmetic | Computed from current constants/formulas. |
-| committed-artifact | Not used. |
-| runtime-probed | Not used. |
-| historical | Prior reports only; never used for current status. |
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
 
-## Where verified
-
-- Opening structures: `src/farmbench/engine/scenario.ts` 119-160; `src/farmbench/engine/state/storage-state.ts` 11-37.
-- Infrastructure: `src/farmbench/engine/infrastructure-assets.ts` 122-130 (caps), 1163-1233 (barn/storage failure), 1320-1445 (storm), 1458-1545 (shelter/machine storm), 1680-1835 (flood); `src/farmbench/engine/events.ts` 1190-1230.
-- Machinery: `src/farmbench/engine/machinery.ts#applyMachineWear` 301, `#breakdownHazard` 342, `#machineGrounded` 758, `#resaleValueAtCondition` 541, `#auctionRealisedGrossCents` 2032; `src/farmbench/engine/machinery-system.ts` 2442+ cold cover.
-- Housing: `src/farmbench/tools/registry/housing.ts` 262-380, 440-510, 685, 737-810, 1095+.
-- Tools: `src/farmbench/tools/registry/structures.ts` (sale 100-340, build 345+), `machinery-repair.ts` 646-657, `machinery-logistics.ts` 1550-1990, `infrastructure.ts` 818+.
-- Observation/scoring/invariants: `observe.ts` 3336; `scoring.ts` 454-490, 1320; `state/invariants.ts` 121, 722-737; `tick.ts` 87; `ledger.ts` 147.
-
-## Environment limitations
-
-None observed (no EIO on any path read).
-
-## What could not be verified
-
-- Runtime success of any tool path (not probed).
-- Profitability or repeatability of a played year (no run).
-- Whether the opening `housings` list is populated by any non-standard scenario (standard scenario has none).
-
-## Reproducing the arithmetic
-
-- Opening sale: barn `2500000 - 75000 - 15000 = 2,410,000c`; shed `2000000 - 60000 - 15000 = 1,925,000c`; NAV carries 2,500,000c / 2,000,000c.
-- Barn head capacity at 50 sq ft/head: `2000 / 50 = 40` head; one failed barn removes 20.
-- Storm damage: `severity * 40`, capped at 40% per event.
+Back to the [pack index](README.md).

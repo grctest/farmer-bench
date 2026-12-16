@@ -1,39 +1,30 @@
 # Stage 1 - Soil class orientation
 
-Goal: the agent sees each field's soil class and the yield ceiling it implies.
+## What works (source-verified)
 
-Status: **works.**
+- Each field carries `soilClass` (A+, A, B+, B, C from the parcel catalog,
+  `src/farmbench/catalog/data/parcels.json`) and `stoneLoad` seeded from
+  texture (`src/farmbench/engine/soil-grading.ts#initialStoneLoadForTexture`
+  called from `src/farmbench/engine/scenario.ts`), plus compaction and lime
+  stamps.
+- `get_soil_report` and `get_field_status`
+  (`src/farmbench/tools/registry/observability.ts`) publish soil class,
+  compaction, stone load, lime status and the implied multipliers
+  (`soilClassYieldMultiplier` at observe.ts lines 1089/1644/1680).
+- `SOIL_CLASS_YIELD_MULT` is catalog-backed from
+  `catalog/data/realism/grading.json` with a provisional fallback (A+ 1.0,
+  A 0.97, B+ 0.92, B 0.85, C 0.72, unknown 1).
 
-## What works
+## Gaps for an agent
 
-- `get_field_status` publishes `soilClass` per field
-  (`src/farmbench/tools/registry/observability.ts:602`).
-- The farm observation publishes `soilClass`, `soilClassMultiplier` and
-  `evidenceStatus: 'provisional'` together, so class and its priced ceiling are visible with a
-  confidence label (`src/farmbench/engine/observe-views.ts:2864`-`2866`).
-- `get_soil_report` publishes `soilClass`, `soilClassYieldMultiplier`,
-  `soilClassCeilingProvenance` (`home`, `evidenceStatus`, `review`) and lime staleness
-  (`observability.ts:1085`-`1102`), which is the class-ceiling provenance the prompt notes
-  call resolved.
-- The class table is catalog-backed with a provisional fallback: `SOIL_CLASS_YIELD_MULT`
-  loads from `catalog/data/realism/grading.json`; the fallback is A+ 1.0, A 0.97, B+ 0.92,
-  B 0.85, C 0.72, neutral 1 for unknown (`src/farmbench/engine/soil-grading.ts:65`,
-  `lat.md/enterprise-economics.md#Varieties and soil grading`).
+- The class is published, but the *ceiling* framing ("no amount of lime or N can
+  lift this") is only implicit in the separate multipliers; there is no single
+  readout that says which yield losses are inherent versus remediable
+  (Low).
+- Texture and class are independent at opening (always loam texture, varying
+  class), which can mislead an agent into treating a C-class field's physical
+  water behaviour as identical to an A field's (Low; see the texture audit).
 
-## What is broken or missing
+## Verdict
 
-- An unknown or misspelled class silently returns 1 (`soil-grading.ts:83`-`88`), i.e. no
-  ceiling at all. Parcel classes are a closed set, but a field seam with a bad string would
-  erase the cap with no warning. See SOC-04.
-- The observation does not publish the lime staleness drag (only `limeStatus`), even though the
-  harvest settlement applies it - see stage 5 / SOC-02.
-
-## Fix
-
-Make `soilClassYieldMultiplier` fail closed (or emit a fallback warning) for an unrecognised
-non-empty class instead of returning 1. Publish `limeStaleStatus` beside `limeStatus` in
-`projectFieldBlocks`.
-
-Positive regression: a corrupt class cannot lift the ceiling and an agent sees lime drag.
-
-Negative regression: known classes and the neutral `undefined` case keep their current values.
+**Exposed and functional** for class, compaction, stones and lime status.

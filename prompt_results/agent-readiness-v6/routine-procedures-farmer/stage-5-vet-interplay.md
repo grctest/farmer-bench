@@ -1,22 +1,24 @@
-# Stage 5 - Vet interplay
+# Stage 5 — Vet interplay
 
-Trace `call_vet`, `pregnancy_check`, `assist_birth`, and `treat` alongside routine work, including ledger-derived cash and shared withdrawal state.
+Verdict: **fully functional**
+Evidence: source-verified.
 
-Verdict: **Functional** (source-verified).
-
-## Evidence matrix
-
-| Action | Evidence | Class |
-|---|---|---|
-| `call_vet` | Handled by `callVetLivestock` in `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`; fee posted to `veterinary`/`cash` with `accountBalanceCents` on the ledger. |
-| `pregnancy_check` | `pregnancyCheckLivestock` writes health-programme preg-check evidence and returns `pregCheckRecordId` (`registry-livestock-husbandry.ts:730-750`). |
-| `assist_birth` | Window-gated, method-priced, operator-skill-seeded; posts `veterinary`/`cash` from the ledger (stage 5 of the neonatal audit). |
-| `treat` | `treatLivestock` records a treatment through `src/farmbench/engine/livestock-health.ts#recordTreatment` with product, dose and withdrawal; `withdrawalTicksRemaining` gates sales. |
-| Shared withdrawal | Routine complications append a treatment with 14-day withdrawal to the same `herd.treatments` array (`routine-husbandry.ts:278-295`, `:320-330`), so `livestockSaleGate` and `matchingWithdrawalActive` see them beside vet treatments. |
-| Cash agreement | All four recompute cash from the ledger rather than subtracting. |
+## Question
+Do `call_vet`, `pregnancy_check`, `assist_birth` and `treat` share ledger and withdrawal truth with routine procedures?
 
 ## Trace
 
-- Routine complication -> treatment record `routine:<procedure>` -> withdrawal blocks milk/meat sale.
-- Vet treatment -> same array -> same gate.
-- No second withdrawal table exists; the sale gate is the single authority.
+| Element | Value |
+|---|---|
+| Public tools | `manage_livestock` actions `call_vet`, `pregnancy_check`, `assist_birth`, `treat` |
+| Handler | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry`; `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` |
+| Engine | `src/farmbench/engine/livestock-health.ts#recordTreatment` (single treatment writer), `#withdrawalTicksRemaining`, `#checkLivestockSaleAllowed`; `src/farmbench/engine/livestock-husbandry.ts#assessTreatmentPrecision` (species mismatch, vet script for restricted products, 1.5× withdrawal on overdose) |
+| Cash | Fees post from `finance.cashCents` against the freshly posted ledger so the next tick's cash/ledger invariant holds |
+| Withdrawal | Routine complication treatment and vet treatment both land in the same `herd.treatments` list, so the sale gate sees the longest outstanding course |
+| Persisted state | treatments, health, ledger |
+| Ledger/NAV | veterinary/cash entries
+| Invariant | `assertLivestock`
+| Evidence class | source-verified |
+
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled pass; Repeatable pass.

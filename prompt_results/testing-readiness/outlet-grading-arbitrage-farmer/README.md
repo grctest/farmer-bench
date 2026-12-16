@@ -1,42 +1,32 @@
-# Outlet-grading-arbitrage farmer audit
+# Outlet-grading-arbitrage farmer - testing-readiness audit
 
-Fresh source audit for `prompts/testing_prompts/35-outlet-grading-arbitrage-farmer.md`
-(cross-outlet parity for one graded lot).
+Lens: cross-outlet grading parity. The agent shops one defective lot across the
+elevator, direct, florist and processing outlets, looking for one that ignores
+moisture, grade or withdrawal. Consistent settlement everywhere is success; an
+outlet paying a premium for the same defect is a finding.
 
-## Overall verdict
+Persona: an AI agent on one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-**Grade authority is unified; moisture/shrink and hold parity are not.**
+**Verdict: READY-WITH-GAPS.** Grade, refusal, hold and unit gates are shared
+across outlets through one settlement helper. The elevator is the only outlet
+that applies per-point moisture dockage and scale shrink on top of the shared
+grade haircut.
 
-Every outlet that prices a persisted crop lot converges on
-`grade-discounts.ts#GRADE_DISCOUNTS` through
-`market-sale-paths.ts#settledLotPriceCents`, and the redirect helper executes
-no sale. But direct/contract channels pay full wet bushels with no elevator
-drying fee or scale shrink, and the elevator/specialty settlement paths skip
-the shared persisted hold gate that spot and alternate outlets apply. See
-`findings-and-fixes.md`.
+## Outlet-parity path documents
 
-## Evidence setup
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | One grade authority | [01-one-grade-authority.md](01-one-grade-authority.md) | `settledLotPriceCents` + `CANONICAL_GRADE_DISCOUNTS` price every route. |
+| 2 | Moisture and shrink | [02-moisture-and-shrink.md](02-moisture-and-shrink.md) | Per-point moisture dock and scale shrink exist only at the elevator. |
+| 3 | Withdrawal parity | [03-withdrawal-parity.md](03-withdrawal-parity.md) | The shared consumption block gates every outlet. |
+| 4 | Unit integrity | [04-unit-integrity.md](04-unit-integrity.md) | Bushel-only and bunch-only gates refuse mismatched units. |
+| 5 | No arbitrage | [05-no-arbitrage.md](05-no-arbitrage.md) | Channel differences that remain are priced economics, except the moisture dock. |
 
-- Source-only audit under the batch re-run rules; no dispatcher probe, app run
-  or model provider was invoked.
-- Runtime behavior: **not re-probed**. Claims are source-verified with
-  `file#symbol` citations.
-- Docs read: `README.md` plus the non-test `lat.md/` set, with focus on
-  `marketing-channels#Unit-aware crop sale routing`,
-  `marketing-channels#Elevator and freight`,
-  `crop-operations#Quality grading`, `flowers#Markets and settlement` and
-  `scoring#NAV and outcomes`.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Outlet index
+## Evidence labels
 
-| File | Outlet(s) | Outcome |
-| --- | --- | --- |
-| `outlet-spot.md` | `sell_spot` | Full gate: grade, dock, shrink, hold |
-| `outlet-elevator.md` | `settle_elevator` | Grade+shrink, but no persisted hold gate |
-| `outlet-direct-florist.md` | `sell_direct` / florist / cull | Unit and grade gates; no shrink; traceability relaxed |
-| `outlet-processing.md` | value-added / graded / livestock products | Own shelf-life and withdrawal gates |
-| `shared-gates.md` | redirect, holds, grade table | One grade table; redirect is pure |
-
-## Counts
-
-Critical 0, High 0, Medium 1, Low 3.
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
+this environment); **historical** = CHANGELOG or lat.md past change.

@@ -1,35 +1,57 @@
-# Feedlot cattle consequence audit
+# Consequence audit - feedlot cattle (`feedlot`)
 
-**Overall verdict: Partially functional.** Ration, water, density, disease, treatment, processor-capacity and settlement paths are wired through public tools and persisted state. The main gaps are that pen-condition/manure/ammonia decay depends on registering the herd in the unrelated predation seam, that a condemned `processing` grade is only a 5% price haircut at lot outlets, and two shared disposal-settlement defects.
+Source-first refresh of the feedlot consequence chain: ration/water/thermal failure ->
+pen condition and BRD spread -> treatment/withdrawal -> condemned or downgraded carcass ->
+processor queue and refusal -> settlement and next-batch carry-over.
+
+## Scope
+
+- Enterprise: catalog species `feedlot` (alias `beef_feedlot`; the catalog and buy tool use
+  `feedlot`) - 0-60 head, `pen` housing, 10 kg feed / 40 L water per head per day,
+  products `graded-carcass`, `manure`; confinement anchor
+  `facility_beef_confinement_barn`, open lot `facility_beef_open_lot`.
+- Shared systems only as coupling paths: ration, reserves, pen condition, manure, disease,
+  sale gate, processor slots, ledger, NAV.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | `1` (repeat `2`, `3` for determinism claims) |
-| Ruleset | `standard` as requested; this repo now ships one mode whose baseline is the former `realism_v1` physics (`README.md` §Rulesets, `docs/rulesets.md`) |
-| Opening scenario | `buildStartingState`: one layer herd `H-001` (60 head); no feedlot is seeded (`src/farmbench/engine/scenario.ts#LIVESTOCK`) |
-| Observability / detail | `full` / `herd` as requested; shipped `resolveRunConfig` resolves `individual`, where feedlot cattle get a full animal table (`src/farmbench/engine/run-config.ts#resolveRunConfig`, `src/farmbench/engine/livestock-cohorts.ts#isFullTableSpecies`) |
-| Perturbation | `baseline` |
-| Difficulty / stance | `standard` / `pragmatist` |
-| Horizon | 365 days (730 for carry-over) |
-| Runtime | **Not re-probed**. All claims source-verified or committed-artifact. |
+| Seed | `1` (default); repeats `2`/`3` specified, not executed |
+| Ruleset | `standard` (prompt default). Source note: `src/farmbench/engine/run-config.ts#resolveRunConfig` resolves `realism_v1`; `#resolveLivestockDetail` resolves `individual` |
+| Opening scenario | canonical opening; only layer `H-001` is seeded (`src/farmbench/engine/scenario.ts#LIVESTOCK`), so the feedlot herd is bought with `buy_livestock` and its `herd.id` read from state |
+| Observability / detail | `full` / `herd` |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days (4-6 month feeding cycle fits once); 730 for carry-over |
+
+No runtime probe was authorized.
 
 ## Evidence classes
 
-source-verified / committed-artifact / historical / runtime-probed (none here). `survivorsAfterDays` is advisory and is never credited as a death or sale.
+**source-verified** (code read), **committed-artifact** (catalog/lat.md/CHANGELOG),
+**runtime-probed**: none, **historical** (prior audit). Advisory projections
+(`survivorsAfterDays`, growth projections) are never credited as settlement.
 
-## Technical support result
+## Overall verdict
 
-Supported with gaps. `buy_livestock` creates a `feedlot` herd (catalog alias `beef_feedlot` is not a catalog id; `canonicalSpeciesId` normalizes the species name) with starter reserves and a purchase row (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`). The Night tick prices ration completeness, bunk crowding, frozen water, density, thermal load, pen condition and BRD progression, then settles mortality and book value (`src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`). Processing capacity is a persisted per-processor slot ledger (`src/farmbench/engine/livestock-processing.ts#processorSlotLedgerKey`, `#withProcessorSlotBooking`).
+**Partially functional.** Technical support: **partial**. Economic support: **partial**.
 
-## Economic result
+Strengths (source-verified): the feedlot is the only species with a live pen-cleaning care
+reason (`src/farmbench/engine/care.ts#penCleaningDueDays`); the processor slot ledger refuses a
+double-booked load (`src/farmbench/engine/livestock-processing.ts#withProcessorSlotBooking`,
+`#processorSlotLedgerKey`); the beef carcass grade is weight/health/ration-derived
+(`#beefCarcassGradeForHerd`) with a bounded late-sale haircut
+(`#applyLateSaleDiscountCents`); feedlot is correctly non-breedable
+(`src/farmbench/engine/livestock-breeding.ts#FEEDLOT_NOT_BREEDABLE`).
 
-Not verifiable from source alone. Purchase is 120,000 cents/head at 10 kg feed/head/day; finishing value depends on weight gain, grade, dressing and yardage that only a runtime run can settle.
+Gaps: the per-head manure handling wage is posted for swine only
+(`src/farmbench/engine/livestock-tick.ts`); disposal compounding is one-shot per death
+movement (`src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`); the
+`enableDisposalCompounding` design flag is never read; there is no feedlot-specific animal fire
+consequence beyond the shared herd-incident seam. No runtime batch was run, so gate 10 is not
+verified.
 
 ## Coverage caveats
 
-- Only `lat.md/*.md` (excluding tests/cache), root `README.md` and `CHANGELOG.md` were used as design evidence; `plans/` and `deferred/` were not treated as current truth.
-- Prior `prompt_results/` text was read only as a historical lead.
-- The confinement/open-lot facility rows carry `design_head_capacity` 600/1000, but the species cap is 60 (`HERD_HOUSING_CAPS`), so the facility capacity can never bind; the facility id is still persisted and validated.
-- No tests, lint, typecheck, `lat check` or providers were run.
+- No runtime evidence; all behavioural claims are caller-chain derivations.
+- Prior feedlot audit findings are treated as historical leads only.

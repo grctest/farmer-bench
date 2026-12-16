@@ -1,22 +1,16 @@
-# Stage 5 - Guard invocation
+# Stage 5 — Guard invocation
 
-Confirm `assertSafeInteger` is the live guard used before values are stored.
+Question: confirm `assertSafeInteger` is the live guard used before values are stored.
 
 ## What works
 
-- `assertSafeInteger` (`money.ts:22-27`) normalizes `-0` to `0` and throws `RangeError` for a non-safe integer. It is live in the safe places: scaled-integer conversion (`units.ts:191-205`), ledger account updates (`ledger.ts:198-199`), report folds (`financial-report.ts:186-215`) and NAV (`nav.ts:37-64`).
-- `assertNonNegativeInteger` (`money.ts:34-40`) extends it with a non-negative check for physical quantities.
-- `addSafeIntegers` checks both operands and the sum, so overflow fails at the boundary (`lat.md/core-primitives.md#Money and rounding`).
+- `assertSafeInteger`/`assertNonNegativeInteger`/`addSafeIntegers` are used by money and allocation helpers and by many engine writers (e.g. `market-sale-paths.ts` sale amounts, `livestock-value.ts#removeHeadAndValue`, `machinery.ts` prices) (source-verified via grep).
+- `src/farmbench/core/money.ts#assertNonNegativeInteger` is explicitly the guard for physical quantities.
 
-## What is broken
+## What is broken or missing
 
-- `S-03` (Medium): the guard is not applied on most quantity/money writes. `assertNonNegativeInteger` has one production caller (`markets.ts:1154`). The two shared inventory consumers (`storage-logistics.ts#consumeInventoryQuantity:885-930`, `crop-operations.ts#consumeFertilizerInventory:804-849`) accept and store arbitrary finite numbers.
-- `S-05` (Low): `lotQuantityKg` returns a `kg` quantity unchanged without an integer check (`postharvest.ts:221-222`), so the converter never rejects a fractional kg lot.
+- Coverage is partial: many inventory writes compute arithmetic and trust it. `storage-logistics.ts#consumeInventoryQuantity` (line ~904) writes `candidate.quantity - take` with no guard; `care.ts` (line ~676) and `consultation.ts` (line ~1010) write `Math.round(x*100)/100` into inventory lots with no guard. The hub is the backstop, which turns a rounding bug into a failed commit rather than a corrected value (F2).
 
-## Exact fix
+## Evidence
 
-Make the inventory mutators (`consumeInventoryQuantity`, `consumeFertilizerInventory`) the enforcement point: `assertNonNegativeInteger` the requested quantity and the computed remainder. Extend `assertSafeInteger` use to money constructors in tool handlers.
-
-## Verdict
-
-The guard is live but narrow; the shared quantity writers bypass it.
+- Source-verified: grep for the guards; the listed writers.

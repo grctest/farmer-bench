@@ -6,6 +6,37 @@
 
 Partially supported - the crop card already shows the 2.5 bu/ac seed rate in bushels, the companion ribbon names a standing nurse crop, the harvest card labels its moisture estimate, and the lot passport shows test weight, ventilation and mycotoxin risk; but the 32 lb/bu basis never appears beside the seed, the nurse-crop termination outcome is not stated, high-airflow storage is a bare field, the feed-versus-milling outlet is not shown for grain, and the oats harvest window is unread.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/05-oats.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 199 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Seed is shown and charged in bushels at the 32 lb/bu basis on plant and replant | gap holds | gap: the engine uses the 32 lb/bu basis consistently for seed conversion, handling and grade, but the basis never appears beside the seed, and the plant dialog shows a generic seed-units field rather than a bushel preview with stock after and cost [assertion: Error: expect(locator).toBeVisible() failed] |
+| A terminated nurse crop mints no grain or straw | gap holds | gap: the engine keeps the nurse companion as a separate intercrop record that cannot mint a grain lot, but the ribbon only names it and the N-credit timing - it never states that termination yields no grain or straw, and shows no light or water cost [assertion: Error: expect(locator).toBeVisible() failed] |
+| Test weight and mould grade are visible before the sale | gap holds | gap: OO-M2/OO-L2 - test weight is a sale-lot gauge only and the bin strip carries no mould grade, so neither is visible before the sale; field Fusarium/DON truth never reaches an oats lot and the spot base 350 c/bu disagrees with the catalog 400 c/bu [assertion: Error: expect(locator).toBeVisible() failed] |
+| High-airflow storage shows its effect on grade over time | gap holds | gap: Gate 6 (Partial) - airflow is on/off in the lot passport and a dropdown inside the storage form; no card shows the mould-risk estimate at a chosen airflow over time [assertion: Error: expect(locator).toBeVisible() failed] |
+| Grain and straw settle once each | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
+| Seed is bounded to available bushels, defaults to acres x 2.5 bu/ac and shows the 32… | gap holds | gap: the seed field is a generic whole-number input, not bounded to available bushels, with no acres x 2.5 bu/ac default and no 32 lb/bu basis beside the field [assertion: Error: expect(locator).toBeVisible() failed] |
+| Companion choices are a picker; an ineligible companion is disabled with its reason in… | gap holds | gap: no companion picker exists on the Crops desk, and the catalog declares oats interseed_allowed: false with no reason shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest dialog ends in a receipt with grain and straw lines and does not vanish… | gap holds | gap: OO-M3 - the harvest dialog is a generic tool form: no grain or straw receipt lines exist on it, and the zoned harvest omits the generic shatter curve [assertion: Error: expect(locator).toBeVisible() failed] |
+| The bin dialog shows airflow's effect on the mould-risk estimate before drying is… | gap holds | gap: there is no bin dialog on the Crops desk and no mould-risk estimate as a function of airflow and moisture in the storage projection [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the nurse-crop card and bin page do not overflow horizontally and axe is… | gap holds | gap: neither a nurse-crop card nor a bin dialog exists, so their 360 px reflow and axe state cannot be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Grain and straw settle once each` was marked as a known gap but now passes; re-verify the surface and remove the marker.
+
+
+
+### Notes
+
+- `Grain and straw settle once each` is an unexpected pass: the `test.fail()` marker at `05-oats.e2e.ts:125` no longer reproduces - both `/straw/i` and `/settle/i` assertions passed, so the result status is `passed` while the test status is `unexpected`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline: field id, stand stage and GDD on the 4.4 °C base, seed debited in bushels, soil moisture and compaction, weed seedbank, N sufficiency, nurse-crop choice and opening NAV.

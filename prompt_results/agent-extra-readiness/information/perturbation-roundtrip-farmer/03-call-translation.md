@@ -1,49 +1,18 @@
 # Stage 3 — Call translation
 
-Does `translatePerturbedCall` restore the canonical tool name and every argument field name
-exactly?
+Question: does `translatePerturbedCall` restore the canonical tool name and every argument field name exactly?
 
-## Tool name
+## What works
 
-Yes for the current registry: `canonicalToolName` strips the profile suffix when the name
-ends with it and is longer than it, otherwise leaves it (`runner/perturbation.ts:132-141`).
-`translatePerturbedCall` returns `{ name: canonicalToolName(call.name, id), args }`
-(`perturbation.ts:199-204`). Unknown names are deliberately preserved so the dispatcher can
-return `UNKNOWN_TOOL` (doc comment at `perturbation.ts:180-183`).
+- `src/farmbench/runner/perturbation.ts#translatePerturbedCall` copies args, converts `area_hectares`/`areaHectares` to `acres` and deletes the metric keys, optionally converts `AREA_KEYS` when `unitsHint` is set, reverses key order for `reordered`, and returns `{ name: canonicalToolName(...), args, callId? }` (source-verified, lines 180–201).
+- Argument *names* are never changed by the perturbation profiles, so there is nothing to restore beyond the hectare keys; unknown tool names are preserved so the dispatcher can still return `UNKNOWN_TOOL`.
+- The live caller is `src/farmbench/providers/session.ts#runProviderDay` line 1111, before dispatch and before argument hashing.
 
-Residual risk: the inverse is ambiguous if a canonical tool name itself ends in `_v2`
-(stripping would corrupt it) or if a model calls an already-aliased name twice
-(`foo_v2_v2`). No current registry tool ends in `_v2`, so this is latent.
+## What is broken or missing
 
-## Argument field names
+- `unitsHint` is never true in production: session.ts calls `translatePerturbedCall(call, options.perturbation)` with the default false. So a model that supplies hectares under an `acres`-named key is not converted; only `area_hectares` is (F3).
+- `reordered` reverses object keys, which JS treats as unordered; the translation is a no-op semantically (F4).
 
-**No profile renames argument field names**, so "restore every field name" is vacuous:
+## Evidence
 
-- `renamed` changes tool names only (`PERTURBATION_PROFILES.renamed`,
-  `perturbation.ts:47-55`).
-- `reordered` reverses argument *order* on the way out (`reverseKeys`,
-  `perturbation.ts:190-195`) - which is semantically a no-op for JSON objects - and
-  reverses schema property order for display (`reorderSchemaProperties`,
-  `perturbation.ts:308-319`).
-- `units` changes area *values*: `displayAreaFields` converts ten acre keys for display
-  (`perturbation.ts:282-297`), while `translateMetricAreas` on the way back converts only
-  `area_hectares`/`areaHectares` unless `unitsHint` is true (`perturbation.ts:150-177`).
-
-## The units asymmetry (finding)
-
-The live caller passes no `unitsHint`: `translatePerturbedCall(call, options.perturbation)`
-(`providers/session.ts:959-961`; play at `runner/play.ts:224`). Therefore the `unitsHint`
-branch that would reverse-convert every `AREA_KEYS` value (`perturbation.ts:167-175`) is
-unreachable: no caller in `src` or `tests` passes `true` (source scan).
-
-Consequence: the model sees `totalAcres`, `baseAcres`, `zoneAcres`, ... in hectares but if
-it submits the displayed number under the same key, it is interpreted as acres (2.47× too
-large). The prompt only instructs "submit areas in acres ... using the existing acres
-argument name" (`perturbation.ts:224-227`), which relies on the agent performing the
-conversion and fails for every other accepted area key.
-
-## Fix
-
-Either pass `unitsHint: true` for the `units` profile (round-tripping every displayed area key), or restrict `displayAreaFields` to the single `acres` key the translation accepts. Add a property test: for every `AREA_KEYS` entry, `translate(display(value)) ≈ value`.
-
-**Runtime not re-probed.**
+- Source-verified: `perturbation.ts` lines 142–201; `session.ts` line 1111.

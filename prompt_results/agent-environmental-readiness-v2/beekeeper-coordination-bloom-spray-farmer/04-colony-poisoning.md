@@ -1,30 +1,17 @@
-# Stage 4 - Colony poisoning: is `spray_adjacent` exposure applied?
+# Stage 4 - Colony poisoning
 
-Verdict: **WORKS** - drift really damages colonies, with bounded magnitude.
+## What works (source-verified)
 
-## Evidence
+- In `updateColony` (bees.ts lines 1205-1257) a fresh, uncoordinated drift exposure during an active spray order rolls the catalog `spray_drift_exposure_probability`; on exposure the colony takes `spray_drift_health_loss_points` and the apiary records `lastDriftExposureOrdinal`.
+- Placement `spray_adjacent` adds a siting hazard (`0.15 * driftExposure`), and siting quality `assessHiveSiting` can add more.
+- The exposure is deduped per colony per day, and coherent hives (no active order) take none.
+- Honey gain falls with colony health, so poisoning reaches honey.
 
-`createApiarySystem` (`bees.ts` 1066-2010) each tick:
+## Gaps for an agent
 
-- finds an active spray order (or one completed this tick) -
-  `sprayOrder` at 1096-1103;
-- computes per-colony `driftExposure` from wind, field and placement
-  (1210-1222);
-- if exposure > 0, the spray is active, it has not already hit this colony
-  today, it is **not coordinated**, and a seeded roll is below 0.1, applies
-  5 health points of loss and accumulates `beekeeperHit` from
-  `beekeeperFallout` (1226-1255);
-- siting hazard from `assessHiveSiting` for `spray_adjacent` also reduces honey
-  and value (`apiary-quality.ts` 780-791; `bees.ts` 1256-1259, 1528, 1543-1549).
+- The exposure roll and health loss are not explained per colony after the fact beyond a summary notice (Low).
+- Colony death from spray is possible through health, but the apiary does not mark a cause (Low).
 
-So `spray_adjacent` is not a label: it changes colony health, siting hazard,
-honey value and (via `forageWeather * (1 - sitingHazard)`) daily gain.
+## Verdict
 
-## What is broken for an agent
-
-- The 10% daily roll means a bloom spray beside hives usually does **no** damage on a given day; the expected loss is small compared with the 0.25 hazard share. That is a calibration choice, not a wiring bug.
-- The `beekeeperFallout` call here uses `bloomSpray: field-or-nectar-season`, which is broader than the contract path's flowering-only evidence (`bees.ts` 1246-1254 vs 1714-1727): an apiary-side fallout can fire for a spray in the nectar season on a non-flowering field.
-
-## Fix
-
-- Use the same persisted spray evidence (`contractBloomSpray`-style applied tick plus flowering stage) in the tick path so the two fallout paths agree.
+**Functional**: bloom-adjacent spray really damages colonies and honey gain.

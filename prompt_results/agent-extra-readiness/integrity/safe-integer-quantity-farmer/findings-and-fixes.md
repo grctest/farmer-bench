@@ -1,50 +1,30 @@
-# Findings and fixes (ranked)
+# Findings and fixes
 
-Counts: **Critical 0, High 1, Medium 3, Low 1.** All findings are source-verified (file:line + live-caller chain); runtime was **not re-probed**.
+Severity-ranked. All source-verified; no runtime probe was possible because the Bun runtime is not installed in this environment.
 
-## S-01 (High) Post-harvest processing stores fractional lot quantities, so a legal tool call always trips the hub
+## F1 — HIGH: the hub forbids fractional inventory quantities while engine mass-lot writers store them
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/postharvest.ts#kgToLotUnit` (251-286), `#lotQuantityKg` (215-248), `#processHarvestLot` (433-660; `consumedUnits` 503-510, `keptUnits` 539-541, `gradedLot.quantity` 584, `rawLot.quantity` 603-606); tool caller `src/farmbench/tools/registry/crop-animal-expansion.ts#process_harvest_lot` (105-130); rejection `src/farmbench/engine/state/invariants.ts#assertNonNegative` (1459-1462, 1519-1525), dispatcher commit `runner/dispatcher.ts:1538-1554`.
-- Why: `kgToLotUnit` returns unrounded floats for `lb`, `cwt`, `t`, `tonne` (`postharvest.ts:258-269`) and `targetKeptKg` is fractional for every non-flower line because `trimLossPct` is non-zero (`POSTHARVEST_LINES`, `:45-101`). The graded lot and the raw remainder are written with those floats. The hub requires `inventory.<id>.quantity` to be a non-negative safe integer, so the dispatcher rejects `process_harvest_lot` with `VALIDATION_ERROR`/`INVARIANT_VIOLATION` for typical inputs (100 lb → 97.00000000000001). The action is exposed, reachable and legal, but cannot commit.
-- Exact fix: make `kgToLotUnit` integer-valued for every unit (floor like the bushel/flower branches), or round `consumedUnits`/`keptUnits` once at the storage boundary and recompute kg from the rounded units; assert `assertNonNegativeInteger` on every quantity written to `InventoryLotState.quantity`.
-- Regression: positive - for each unit (`kg`, `lb`, `cwt`, `t`, `bu`) and a non-multiple quantity, `processHarvestLot` returns `ok: true` with integer graded and raw quantities summing to the input; negative - the hub still accepts the resulting state.
+- Where: `src/farmbench/engine/state/invariants.ts#assertNonNegative` (lines 1468–1474 and the predicate at 1545–1556) requires `inventory.<id>.quantity` to be a safe integer for every unit; `fractionalLabels` only exempts `workOrders.<id>.acres` (line 1531).
+- Contradicting writers: `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` (line 904: `quantity: candidate.quantity - take`, where `take` may be fractional for kg/lb/L sales accepted by `src/farmbench/engine/markets.ts#assertSaleAmounts` line 1148–1158); `src/farmbench/engine/care.ts` (line 676: `Math.round((lot.quantity - takenKg) * 100) / 100`); `src/farmbench/engine/consultation.ts` (line 1010: same two-decimal rounding).
+- Why it matters: either a legitimate feed/consultation/mass sale fails its commit with `state contains a negative or unsafe quantity: inventory.L-x.quantity=87.5` (an agent-visible dead end), or those paths are unreachable. `lat.md/crop-operations.md#Value-added processing` explicitly says "Continuous mass units may be fractional", so the hub is the outlier.
+- Fix: decide the contract. If mass lots are fractional, add every inventory label whose lot unit is `kg`/`lb`/`L` to `fractionalLabels` and require finite non-negative; if all lots are integer, route every mass write through one rounding helper (largest-remainder, valueCents exact) and add `assertNonNegativeInteger` before storage in `consumeInventoryQuantity`, `care.ts` and `consultation.ts`.
 
-## S-02 (Medium) Per-acre application stores an unrounded inventory remainder
+## F2 — MEDIUM: the safe-integer guards are not applied at all inventory writes
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/crop-operations.ts#consumeFertilizerInventory` (804-849), caller at `:557`; contrast `src/farmbench/engine/compliance.ts:65-77`.
-- Why: `quantityLb = rateLbPerAcre * order.acres` is not rounded, and the remainder `lot.quantity - quantityTaken` is written without an integer check (`:833-838`). Fractional rates or zone acreage (work-order acres are exempt from the safe-integer sweep) leave fractional inventory; the hub rejects at commit, failing the work-order completion. The compliance projection rounds the same product with `toScaledInteger`, so the two views disagree.
-- Exact fix: round the product once with `toScaledInteger(raw, 1, ...)` and use the same number for reservation, consumption and the compliance view; guard the remainder with `assertNonNegativeInteger`.
-- Regression: positive - a fractional rate/acre application leaves integer quantities and reconciles with the compliance view; negative - a whole-number application is unchanged.
+- Where: `src/farmbench/core/money.ts#assertNonNegativeInteger` has few engine callers (e.g. `markets.ts` line 1155, `market-sale-paths.ts` via docs); `consumeInventoryQuantity` and the care/consultation writers perform arithmetic and store without a guard.
+- Fix: guard at the single write choke points in `storage-logistics.ts`/inventory helpers, so a bad computation throws at its origin with a domain error rather than at the hub with a generic `INVARIANT_VIOLATION`.
 
-## S-03 (Medium) The shared inventory consumers accept and store non-integer quantities; the quantity guard is nearly unused
+## F3 — LOW: "non-negative money" is not the real contract
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` (885-930); `src/farmbench/core/money.ts#assertNonNegativeInteger` (34-40) and `#assertSafeInteger` (22-27); sole production caller `markets.ts:1154`; public re-export `public/core.ts:76`.
-- Why: the settlement helper checks only finite-positive, not integer, and stores `candidate.quantity - take`. Callers (sales, forage, flower, perennial, value-added, specialty markets) can pass fractional quantities from kg/lb conversions. The documented "validates a non-negative integer physical quantity before it is written into farm state" guard is used in one place.
-- Exact fix: call `assertNonNegativeInteger(quantity, 'settlement quantity')` and the same on the remainder inside `consumeInventoryQuantity`; fix callers to pass integers.
-- Regression: positive - a fractional settlement quantity throws `RangeError` at the helper, not a later hub `TypeError`; negative - integer sales settle unchanged.
+- Where: `invariants.ts` lines 207–240 require `finance.cashCents` to be a safe integer (signed) while debt/line/loan balances must be non-negative; `money.ts#assertSafeInteger` accepts negatives.
+- Why it matters: an auditor or agent following the prompt's premise could wrongly treat negative cash as a bug; the engine models overdraft deliberately (`credit.ts#applyOverdraftDistress`).
+- Fix: state the signed-cash contract in the glossary/invariants doc and keep `assertNonNegativeInteger` for physical quantities.
 
-## S-04 (Medium) The hub's money/quantity sweep is a partial allowlist
+## F4 — LOW: no single rate-to-quantity rounding authority
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/state/invariants.ts#assertNonNegative` (1419-1558).
-- Why: it scans a hand-maintained set of fields and omits many money-bearing seams (labour wages payable, contract `receivableCents`, insurance premium/settled, market/option margin and premium, herd weight/age, structure/machine condition counters, posting entry amounts). The documented guarantee "checks every quantity and money field" is therefore not met, and a new seam is silently unswept.
-- Exact fix: derive the sweep from a registry of money/quantity paths (or the state type), add the missing seams, and use finite-aware predicates in domain validators.
-- Regression: positive - each newly added seam rejects `NaN`, `-1` and `2^53`; negative - the opening state passes.
+- Where: per-acre application paths round ad hoc (`Math.round`, 2-decimal rounding, exact subtraction) across `fertilizer.ts`, `soil-variable-rate.ts`, `storage-logistics.ts`, `care.ts`, `consultation.ts`.
+- Fix: add one `applyRateToAcres(rate, acres, unit)` helper using half-even (or largest remainder) and use it everywhere a rate becomes a stored quantity.
 
-## S-05 (Low) `lotQuantityKg` accepts a fractional `kg` quantity
+## Verdict
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/postharvest.ts#lotQuantityKg` (215-248, `kg` branch 221-222).
-- Why: the `kg` branch returns the quantity unchanged; every other branch either converts or rejects, so a fractional kg lot passes the converter and fails only later at the hub.
-- Exact fix: require `Number.isSafeInteger(quantity)` in the `kg` branch (consistent with the `bu` branch's integer requirement).
-- Regression: positive - a fractional kg lot returns `undefined`; negative - an integer kg lot converts unchanged.
-
-## Verified strengths (no finding)
-
-- Inventory `quantity` and `valueCents`, cash, debt, loans, obligations and ledger totals are swept as non-negative safe integers (`invariants.ts:1419-1558`), and cash is separately required to be a safe integer (`:1533-1535`).
-- Ledger entry amounts are positive safe integers at the writer (`ledger.ts:604-623`), and account totals assert safety on update (`:198-199`).
-- `toScaledInteger` rounds half-even and asserts safety (`units.ts:191-205`).
-- The dispatcher aborts a non-conforming candidate state (`dispatcher.ts:1538-1554`).
+Money and the t/cwt conversions are safe-integer-clean. The inventory-quantity contract is internally inconsistent between the hub and the mass-lot writers, which is the material finding.

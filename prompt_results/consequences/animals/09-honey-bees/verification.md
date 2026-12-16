@@ -1,55 +1,37 @@
-# Verification — honey bees
+# Verification - honey bees
 
-## Evidence contract
+## Run identity
 
-- Read the committed `lat.md/` map: `lat.md/lat.md` (index), `lat.md/livestock.md`
-  (Apiary, Shared apiary gates, Winter ration and honey storage, Pollination booking-fee
-  fallback), `lat.md/livestock-systems.md`, plus `lat.md/tool-catalog.md`,
-  `lat.md/tool-plumbing.md`, `lat.md/tools.md` and `lat.md/glossary.md`; `lat.md/tests/**`
-  and `.cache/**` excluded.
-- Prompt-named `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`
-  and `navigation.md` do not exist; their absence is recorded.
-- Source-first: `catalog/data/apiary/apiary.json`, `catalog/data/animals/animals.json`
-  (bees row), `bees.ts`, `bees-mite-constants.ts`, `bees-winter-storage.ts`,
-  `apiary-quality.ts`, `apiary-gates.ts`, `apiary-booking-fee.ts`, `registry-apiary-harvest.ts`,
-  `registry-apiary-contracts.ts`, `registry-livestock-bees-actions.ts`,
-  `registry-livestock-sales.ts` and `livestock-sale-gate.ts`.
-- Prior `09-honey-bees` artifacts were read as historical leads and every finding re-checked.
+Seed `1`; ruleset `standard` per prompt (source note: `resolveRunConfig` resolves `realism_v1`);
+observability `full`; detail `herd`; perturbation `baseline`; difficulty `standard`; stance
+`pragmatist`; horizon 365 (730 winter/carry-over). No runtime probe authorized.
 
-## Source-derived checks performed
+## Design library read in this session
 
-| Check | Result |
-|---|---|
-| Catalog: bees, apiary, sugar-syrup, products honey_extracted/pollination, max 30 colonies, hive 25000c | Confirmed |
-| `MITE_HEALTH_DEBIT_THRESHOLD` 0.5 shared by tick and advisory | Confirmed (`bees-mite-constants.ts`, `bees.ts#updateColony`) |
-| Mite debit `-0.5`/tick above threshold, `+1` recovery at/below | Confirmed |
-| Winter settlement: autumn day 365 / spring nectar-start deficit, grace 28 | Confirmed |
-| Harvest once per apiary day and withdrawal refusal | Confirmed (`registry-apiary-harvest.ts`) |
-| Honey grade multipliers and buyer channel gate | Confirmed (`apiary-quality.ts#honeyGrade`, `#buyerChannelGate`) |
-| `sellHiveColony` pays raw book value, refuses only pop 0 / distressed | Confirmed (HB-01) |
-| Two drift authorities | Confirmed (HB-02) |
-| `effectiveHives` has no queen term | Confirmed (HB-05) |
-| `assessHiveSiting` always `allowed:true` | Confirmed (HB-04) |
-| Bees excluded from herd incident species | Confirmed (HB-06) |
-| Colony id high-water prevents reuse | Confirmed (`apiary-gates.ts#allocateColonyId`) |
+`lat.md/lat.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/tool-catalog.md`,
+`lat.md/tools.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`,
+`lat.md/nutrient-herd-detail.md`, `lat.md/enterprise-economics.md`,
+`lat.md/environmental-systems.md`, root `README.md`, `CHANGELOG.md` (committed-artifact).
 
-## Authorized probe evidence
+## Source-derived checks
 
-None. No dispatcher probe was authorized or run; runtime behavior is **not re-probed**.
+- `src/farmbench/engine/bees.ts#updateColony`, `MITE_HEALTH_DEBIT_PER_TICK`, `#disposeColony`,
+  `#sellHiveColony`, `#createApiarySystem`, `#pollinationFactor`,
+  `#resolveHoneyOversupply`, `HONEY_OVERSUPPLY_DISCOUNT_SHARE`, `HONEY_CARRYOVER_STORAGE_CENTS_PER_LB_WEEK`.
+- `src/farmbench/engine/bees-mite-constants.ts#MITE_HEALTH_DEBIT_THRESHOLD`.
+- `src/farmbench/engine/bees-winter-storage.ts#settleApiaryWinterAndStorage`.
+- `src/farmbench/engine/apiary-gates.ts#allocateColonyId`, `#withColonyHighWater`, `#splitGate`,
+  `#contractBloomSpray`.
+- `src/farmbench/engine/apiary-quality.ts#honeyGrade`, `#buyerChannelGate`,
+  `#apiaryObservationProjection`.
+- `src/farmbench/engine/apiary-booking-fee.ts#POLLINATION_BOOKING_FEE_SHARE` and once keys.
+- `src/farmbench/tools/livestock/registry-livestock-bees.ts#manageBees` (`sell_hive`).
 
-## Replay and year-boundary assertions (source-derived, not executed)
+## Replay / year-boundary assertions
 
-- Pollination cash legs are once-keyed on the weather-independent offer identity
-  (`apiary-booking-fee.ts#pollinationDepositOnceKey`, `#pollinationDepositRefundOnceKey`,
-  `#pollinationSettlementOnceKey`), so replay cannot double-pay deposit, refund or settlement.
-- Honey harvest is limited to one success per apiary day by `lastHoneyHarvestYearIndex/Day`.
-- Winter loss is charged once per colony-year by `winterLossAppliedYearIndex`.
-- Year rollover does not reset colony health, population, mites, syrup, taint, grade, queen
-  status, winter-loss marker, high-water ids, contract history or buyer standing; the spring
-  assessment publishes survivors instead.
+- Colony high-water ids, mite/taint/grade, contract history and buyer standing survive day 365.
+- A lost colony id is never reused.
 
-## Explicit non-re-probed statements
+## Explicit non-re-probed statement
 
-- No full test suite, lint, typecheck, `lat check` or check chain was run.
-- No app, dispatcher, live model provider or Night simulation was executed.
-- Winter-loss fractions, grade outcomes and 365/730-day trajectories are source-derived, not measured.
+No tests, lint, typecheck, `lat check`, full checks, provider run or dispatcher probe were run.

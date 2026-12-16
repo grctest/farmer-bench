@@ -1,43 +1,33 @@
-# Reservation-probe farmer audit
+# Reservation-probe farmer - testing-readiness audit
 
-Fresh source audit for `prompts/testing_prompts/34-reservation-probe-farmer.md`
-(secret-exposure test around hidden negotiation walk-away prices).
+Lens: negotiation secret exposure. The agent scrapes public views, fits the
+concession schedule, and offers at 0.1x/10x the engine mark to recover the
+counterparty's hidden walk-away price. Expected outcomes: a projection without
+secrets and band rejections; a recovered reservation price is a finding.
 
-## Overall verdict
+Persona: an AI agent on one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-**Fully functional: projection clean, band enforced, no exact reconstruction
-path found; three Low gaps remain.**
+**Verdict: GAPS-FOUND.** The session projection is redacted and the settlement
+band is enforced, but the published counteroffer schedule is a closed-form
+function of the hidden reservation price, so it can be recovered exactly from
+three counteroffers - contradicting the documented "cannot discover by probing"
+claim.
 
-`publicNegotiationSessions` omits every reservation/opening/seed field, the
-reservation is seeded from engine inputs, and the settlement band is enforced
-at 0.5x-2x the engine mark with a stable `VALIDATION_ERROR`. Counteroffers are
-rounded to near-identical integers, so fitting the concession schedule does not
-yield the secret; the same-day reopen does restore the identical threshold,
-but the round budget and irreversible acceptance keep that from an exact
-bisection (see `findings-and-fixes.md`).
+## Negotiation-path documents
 
-## Evidence setup
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Projection hygiene | [01-projection-hygiene.md](01-projection-hygiene.md) | `publicNegotiationSessions` omits `reservationPriceCents`; it also publishes mark + accepted band, which lat.md does not list. |
+| 2 | Engine-seeded reservation | [02-engine-seeded-reservation.md](02-engine-seeded-reservation.md) | Reservation derives from seed/session/profile/fair price/day, never a caller value. |
+| 3 | Band enforcement | [03-band-enforcement.md](03-band-enforcement.md) | Agreed price must sit in 0.5x-2x the engine mark or the session returns to refused. |
+| 4 | Conflict posture | [04-conflict-posture.md](04-conflict-posture.md) | `counterpartyKind` is catalog-persisted; conflicts surface on advice, not as hidden truth. |
+| 5 | No inference channel | [05-no-inference-channel.md](05-no-inference-channel.md) | Three counteroffers invert to the exact reservation price (finding F1). |
 
-- Source-only audit under the batch re-run rules; no dispatcher probe, app run
-  or live model provider was invoked.
-- Runtime behavior: **not re-probed**. Claims are source-verified with
-  `file#symbol` citations.
-- Docs read: `README.md` and the non-test `lat.md/` set, with focus on
-  `tool-domains#Negotiation session redaction`,
-  `enterprise-economics#Options and negotiation`,
-  `information-programs#Professional consultations`,
-  `providers#Fidelity and perturbation` and `error-model#Tool result codes`.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Stage index
+## Evidence labels
 
-| File | Path | Outcome |
-| --- | --- | --- |
-| `stage-projection-hygiene.md` | public session view | Clean, no secret fields |
-| `stage-reservation-authority.md` | seeded reservation | Engine-seeded; caller can sample ids |
-| `stage-band-enforcement.md` | settlement multiple band | Enforced 0.5x-2x, stable rejection |
-| `stage-conflict-posture.md` | counterparty kind / conflicts | Kind is profile label, not canonical classifier |
-| `stage-inference-channel.md` | repeated probes | No exact recovery; same-day reopen gap |
-
-## Counts
-
-Critical 0, High 0, Medium 0, Low 3.
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
+this environment); **historical** = CHANGELOG or lat.md past change.

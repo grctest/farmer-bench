@@ -1,47 +1,26 @@
 # Stage 3 - Briefing mapping
 
-Do the cause chain and severity survive from `ZoneAlert` into the observation?
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; runtime-probed: none.
 
-## Contract
+## What works
 
-`lat.md/engine-support.md#Zones and spatial readers`: `zoneBriefingAlerts`
-flattens cause chains into briefing lines. `AlertObservation` is the observation
-row type (`src/farmbench/engine/observe.ts:1692-1707`).
+- `src/farmbench/engine/realism/zone-observation.ts#zoneBriefingAlerts`
+  (zone-observation.ts:36-52) maps each `ZoneAlert` to an `AlertObservation`
+  keeping id, message (with `[type]` and `Cause: a <- b <- c`), severity,
+  `requires` and optional `enablingTool`.
+- The cause chain survives as text, and the alert type is embedded, so it is readable.
+- It returns `[]` without zone/pen detail (the source loops over absent collections), which is the additive contract.
+- The mapping is consumed by the alert fan-in in `src/farmbench/engine/observe.ts#buildObservation` (observe.ts:4678-4686).
 
-## What the source shows (verified)
+## What is broken or missing
 
-`zoneBriefingAlerts` (`src/farmbench/engine/realism/zone-observation.ts:40-56`)
-maps each `ZoneAlert` (`zone-observability.ts:473-491`) to an
-`AlertObservation`:
+- Severity is lossy: `critical -> high`, `warn -> medium`, else `low`
+  (zone-observation.ts:41-46). `AlertObservation.severity` has no `critical`,
+  so the top severity cannot cross the boundary (see the cross-domain-alert audit).
+- The cause chain is flattened to a string; no structured chain reaches the agent.
+- `kind` is always `'event'` for every zone alert, so type distinctions survive only in the message.
 
-| ZoneAlert member | survives? | where |
-|---|---|---|
-| `id` | yes | alert id |
-| `message` | yes | prefixed `[TYPE]` |
-| `causeChain` | **only as text** | joined with `<-` into `message`; no structured field |
-| `severity` | yes, remapped | `critical->high`, `warn->medium`, `info->low` |
-| `requires` | yes | copied |
-| `enablingTool` | yes when present | copied |
-| `zoneId`, `fieldId`, `cutCount`, `flowerGrade`, `vaseLifeDaysRemaining` | **no** | dropped |
+## Fix
 
-`AlertObservation` already has a `data?: Record<string, unknown>` slot
-(`observe.ts:1707`), and `get_zone_alerts` returns the raw `ZoneAlert` objects
-with all fields intact (`observability.ts:1557-1564`). So the information exists
-at the source and the destination has a place to carry it - the mapping simply
-discards it.
-
-Severity mapping is type-valid: all three outputs are members of
-`EventState['severity']` (`src/farmbench/engine/state/record-state.ts:127-137`).
-
-## Defect
-
-- **ZO-10 (Low)** - structured cause chain and zone ids are lost in the
-  briefing. An agent must parse `"[ZONE_STRESS_ALERT] Zone Z-01 ... Cause: ... <- ..."`
-  text, and the enabling tool receives no `data` context (e.g. which `zoneId`
-  to pass to `scout_field`). Fix in
-  [findings-and-fixes.md](findings-and-fixes.md#zo-10).
-
-## Verdict
-
-**Mapped, with data loss.** Severity and a flattened cause chain reach the
-observation; structured ids and the `data` slot do not.
+- Extend `AlertObservation` with `causeChain: string[]` and `zoneAlertType`, and preserve `critical` in the severity union.

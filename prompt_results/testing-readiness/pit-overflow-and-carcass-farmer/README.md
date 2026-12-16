@@ -1,45 +1,26 @@
-# Pit-overflow and carcass farmer - testing-readiness audit
+# Pit-overflow and carcass farmer — testing-readiness audit
 
-Source-only audit of the waste-accumulation strategy for prompt
-`prompts/testing_prompts/25-pit-overflow-and-carcass-farmer.md`, run against the
-current worktree on 2026-12-12.
+Lens: waste accumulation and pathogen load. The agent registers a minimal pit for a large
+herd, never hauls, and leaves dead stock past its disposal deadline for several nights.
+Fixed seed assumed (`--seed 1`); no live model provider is invoked.
 
-**Method and limits.** Every claim below is read from `lat.md/` design docs and
-from the TypeScript source at the cited `file:line`. Per the batch RULES no
-process was started: the game, dispatcher, test suite and check chain were not
-run, so runtime behaviour is *not re-probed*. The prompt's fixed-seed run
-(`--seed 1`) is described as an intent, never as an observed execution. The
-strategy is an accumulation test, not a production strategy: it registers a
-minimal pit for an oversized herd, never hauls, and leaves carcasses past the
-deadline.
+**Verdict: READY-WITH-GAPS.** Storage fills from a real herd pool, overflow fines post once
+per facility until freeboard returns, mass conservation is invariant-checked, and carcass
+disposal compounds with a pathogen risk. The gaps are opt-in compounding and the predation
+seam's default.
 
-## Deliverable index
+## Documents
 
-| File | Waste-accumulation path |
-|---|---|
-| `manure-accrual-and-overflow.md` | daily herd accrual, Night fill, capacity overflow charge and marks |
-| `mass-conservation.md` | `assertManureStorageState` / `assertManureStorageMassConservation`, double-debit guards |
-| `carcass-compounding.md` | `disposalCompoundCharge`, `DISPOSAL_COMPOUND_PATHOGEN`, settlement-key guard |
-| `predation-coupling.md` | carcass attractance in `predationRisk` and `predationIntroductionMultiplier` |
-| `observation-and-warnings.md` | `buildObservation`, `manureAlerts`, overflow notices and enabling tools |
-| `findings-and-fixes.md` | ranked findings with exact file/symbol-level fixes |
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Pit fill and overflow | [01-pit-fill-and-overflow.md](01-pit-fill-and-overflow.md) | Once-per-trigger fine, cleared by freeboard. |
+| 2 | Mass conservation | [02-mass-conservation.md](02-mass-conservation.md) | Facility levels reconcile to the pool within 1 kg. |
+| 3 | Carcass compounding and predation | [03-carcass-compounding-and-predation.md](03-carcass-compounding-and-predation.md) | Exponential cap; predation multiplier needs the seam. |
+| 4 | Observation warning | [04-observation-warning.md](04-observation-warning.md) | Alerts fire before the overflow. |
 
-## Design context (from lat.md)
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- `lat.md/environmental-systems.md#Manure storage and valorization` - fill only
-  from available headroom of the herd-pool delta, overflow debited from the same
-  pool, whole-kg haul/compost quantities, 24-haul cap, invariant validation.
-- `lat.md/environmental-systems.md#Waste handling` - dead-stock deadlines and
-  scheduled penalties.
-- `lat.md/livestock-systems.md#Predation and barn hygiene` - carcass attractance
-  and disease-introduction coupling.
-- `lat.md/invariants.md#Sensing, water, waste, manure` - storage mass
-  conservation after every tick.
-- `lat.md/finance-night.md#Night and work-order wiring` - the Night composer
-  order that runs the storage pass.
+## Evidence labels
 
-## Verdict
-
-Not test-ready for objective 4 (carcass compounding): the Night disposal charge
-is posted at most once per death movement, so the geometric per-missed-deadline
-growth never compounds across nights. See `findings-and-fixes.md` F1.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

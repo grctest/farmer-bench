@@ -2,15 +2,20 @@
 
 Question: when zone acres total less than field acres, are the leftover rows excluded from every strip and never double-counted?
 
-## What the source shows
+## What works
 
-- `usableRows` scales with `ΣzoneAcres / fieldAcres` (`src/farmbench/engine/spatial/grid-tick.ts:394-400`), so a field with 90% zoned acres only gets 90% of rows allocated.
-- The assignment loop stops after `usableRows`, so the remaining rows belong to no strip (`grid-tick.ts:420-430`).
-- `closeNightChunks` builds its per-zone cell index lists from those strips only (`grid-tick.ts:981-1005`), and `qDayRollup` receives only zone cells (`grid-tick.ts:1060-1070`), so headland cells are excluded from zone means.
-- `get_grid_status` reports `headlandRows = grid.rows − Σ covered rows` (`src/farmbench/tools/registry/grid.ts:96-100`), making the exclusion visible.
+- **source-verified** `usableRows = min(rows, floor(rows * weightTotal / fieldAcres))`
+  (`grid-tick.ts:589-595`) shrinks the strip area when zones cover less than the field; strips
+  are allocated only within `[0, usableRows)`, so rows `usableRows..rows-1` are headland and
+  belong to no zone.
+- **source-verified** `lat.md/spatial-realism.md#Field zones` documents remaining rows as
+  headland, and `field-zones.ts#headlandAcres` publishes the acreage remainder.
+- **source-verified** `spatial/io.ts#headlandMask` can derive a mask from zone strips for rollups that exclude headland.
 
-Edge case: `Math.floor` can leave a phantom headland row when zone acres nominally equal field acres but float division lands just below an integer (e.g. `floor(809 × 0.999999) = 808`). It is at most one row and is conservative (excluded, not double-counted).
+## Gaps
 
-## Verdict
+- Because strips are row-based and coverage is column-based, "headland" in the grid world is the bottom rows while in coverage it is the rightmost columns - two different headlands for the same field.
 
-**PASS.** Leftover rows are excluded everywhere and never double-counted; the floor edge case is a minor rounding artifact, not a leak.
+## Fix
+
+- Unify the zone geometry authority (see stage 8).

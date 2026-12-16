@@ -1,42 +1,40 @@
 # Stage 4 - Mechanical control
 
-**Verdict: Executed and Effective in source. Tool choice, stage eligibility, failed-pass seed spread, and once-only billing all resolve from persisted state.**
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-A `weed` work order binds an owned implement; completion resolves the actual tool from the fleet (`weedToolForOrder`), checks stage/crop eligibility (`weedToolDecision`), applies efficacy-scaled seedbank reduction (or a failed-pass increase), stamps injury, and posts the pass charge once via the Night charge path with a structured order tag.
+## Gates
 
-## Trace
-
-| Gate | Tool/action | Handler / engine | Evidence |
-| --- | --- | --- | --- |
-| Exposed | `start_work_order operation=weed` | `scheduler.ts:325-370` → `createOperationWorkOrder` (`registry-work-orders.ts`) | source-verified |
-| Exposed | `activate_work_order` | `scheduler.ts:372-445` | source-verified |
-| Reachable | implement and operator bound at activation | `activateOperationWorkOrder` (`registry-work-order-activation.ts`) | source-verified |
-| Executed | completion | `applyFieldOperationCompletion` → weed branch (`crop-operations.ts:1660-1820`) | source-verified |
-| Effective | tool resolved from fleet, not caller string | `weedToolForOrder` (`application-constraints.ts:988-...`) |
-| Effective | stage/crop eligibility | `weedToolDecision` (`application-constraints.ts:911-966`): hoe on non-row crop refused, large weeds refuse mechanical |
-| Effective | partial efficacy | `weeder` on medium weeds 0.55 (`:954-960`) |
-| Effective | failed pass spreads seed | `mechanicalSeedbankAfter(..., 0, true)` = `×1.05 + 0.02` (`application-constraints.ts:1087`), applied `crop-operations.ts:1786-1796` |
-| Effective | successful pass reduces seed | `mechanicalSeedbankAfter(..., efficacy×timing, false)` (`crop-operations.ts:1805-1809`) |
-| Settled | charge from resolved implement | `weedCompletionCharges` (`agronomy.ts:773-815`) posts at Night (`agronomy-charges.ts:26-107`) |
-| Effective | no duplicate billing | `ledgerRecordsWeedOrder` structured tag (`agronomy.ts:741-749`, `:786-788`), tags written `:2176-2182` |
-| Observable | notices for failed pass | `withExtraNotice` (`crop-operations.ts:1783-1798`) |
-| Repeatable | re-run after tag exists charges nothing | `:786-788` skip |
-| Runtime | a mechanical pass | not executed | not re-probed |
+| Gate | Result |
+|---|---|
+| Exposed | Pass - `start_work_order operation=weed tool=weeder|hoe` + activation |
+| Reachable | Pass - attachment, crop/stage eligibility |
+| Executed | Pass (source) - tool decision at completion |
+| Effective | Pass (source) - seedbank reduced by `mechanicalSeedbankAfter` |
+| Observable/recoverable | Pass - `HOE_NON_ROW_CROP`, `WEED_TOO_LARGE_FOR_MECHANICAL` |
+| Settled/durable | Pass (source) - charges dedupe on order ids |
+| Repeatable/economical | Not established |
 
 ## Evidence matrix
 
-| Claim | Symbol | Class |
-| --- | --- | --- |
-| Tool price/hours come from the ladder | `WEED_TOOL_ECONOMICS` (`application-constraints.ts:1627-1637`) | source-verified |
-| Charge uses the resolved implement | `weedToolForOrder` in `weedCompletionCharges` (`agronomy.ts:794-796`) | source-verified |
-| Charge is per acre | `weedPassChargeCents(tool, order.acres)` (`agronomy.ts:808-811`) | source-verified |
-| Failed pass raises seedbank and injury | `crop-operations.ts:1786-1796` | source-verified |
-| Dedup is by structured order id | `posting.orderIds?.includes(tag)` (`agronomy.ts:741-749`) | source-verified |
-| Memo-marker helper is uncalled | `weedChargeMemo`/`ledgerRecordsWeedCharge` (`application-constraints.ts:1598-1611`) have no caller | source-verified |
+| Claim | Source symbol | Class |
+|---|---|---|
+| Tool/stage/crop decision | `src/farmbench/engine/application-constraints.ts#weedToolDecision` | SV |
+| Economics: weeder 800c/0.4h, hoe 1,400c/0.6h, herbicide 2,800c/0.1h | `#WEED_TOOL_ECONOMICS` | SV |
+| Charges post through agronomy with order dedupe | `src/farmbench/engine/agronomy.ts#weedCompletionCharges`, `#weedChargeOrderTag`, `#ledgerRecordsWeedOrder` | SV |
+| Mechanical seedbank effect | `src/farmbench/engine/crop-operations.ts:1780-1797` | SV |
+| Large weeds are refused mechanically (scenic drive would spread seed) | `weedToolDecision` (`WEED_TOO_LARGE_FOR_MECHANICAL`) | SV |
 
-## Gaps
+## Trace
 
-- **WEED-01 (Low):** `weedChargeMemo`, `WEED_CHARGE_MEMO_MARKER` and `ledgerRecordsWeedCharge` are exported as new relevant symbols but nothing calls them, while the live dedupe uses the separate `weedChargeOrderTag`/`ledgerRecordsWeedOrder` pair (`agronomy.ts:737-749`). Two competing identities for one charge invite drift. Fix: delete the unused helper or make `ledgerRecordsWeedOrder` delegate to it with one tag format.
-- M-41-1 (memo-substring suppression) does not reproduce; see README.
+- Tool: `start_work_order`, `activate_work_order`.
+- Availability: attachment, eligible crop/stage.
+- Handler mutation: seedbank, charges.
+- Night: agronomy.
+- Persisted state: work order and ledger.
+- Observation: decision detail.
+- Ledger/NAV: weeder/hoe cost.
+- Rejection/recovery: choose another tool or spray.
 
-Setup: seed 42 recorded, `realism_v1`, default opening scenario, 365-day horizon. Runtime not re-probed.
+## Notes
+
+Failed-pass seed spread is represented by the refusal for large weeds and the reduced efficacy for the wrong stage.

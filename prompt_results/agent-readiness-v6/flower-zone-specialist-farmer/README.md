@@ -1,37 +1,34 @@
-# Flower-zone specialist farmer - agentic readiness audit
+# Flower-zone specialist farmer — agent readiness audit (v6)
 
-Audit header (applies to every document here):
+**Persona:** zoned flower producer. Per-zone cut counts, units, quality, lot IDs, no bushel fallback, repeat-cut parity.
+**Verdict: Partially functional.** Technical support: zone creation, per-zone planting/harvest with cut-numbered lots and bunch units, and flower-specific zone alerts work; the zoned flower harvest still bypasses the cooler holding gate and the planter-parity helper is dead. Economic result: not established (source-only, no authorized probe).
 
-- Persona: zone-based cut-flower producer tracking per-zone cut counts, units, quality and lot ids with no bushel fallback.
-- Seed: `--seed 1` (fixed recorded seed; no dispatcher probe run).
-- Ruleset: `standard` default; zones are enabled by `SPATIAL_DEFAULTS` in current source (single realism mode).
-- Opening scenario: default opening farm (opening strip zones are materialized on every field via `buildOpeningStripZonesForField`), 365-day horizon. No live model provider.
-- Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
-- Runtime behavior is **not re-probed**.
+## Audit basis
 
-## Verdict
+- Standard ruleset, default opening, 365-day horizon; suggested `--seed 1` not probed (no dispatcher probe authorized).
+- Docs: all non-test `lat.md` (structural pass), `lat.md/flowers.md` in full, targeted spatial-realism/internals, crops, crop-operations, scheduler, invariants, state-seams, scoring, tool-catalog/tool-plumbing/tool-domains, finance, validity; root `README.md`, `CHANGELOG.md`.
+- Trace: `get_management_zones`/`get_zone_detail`/`get_zone_alerts` → `createFieldZones` → `plantZone` → `harvestZone` → lot/inventory/unit gates → sale → ledger/NAV.
 
-- Overall: **Partially functional**.
-- Technical support: **Partially functional** - per-zone planting/harvest, per-zone flower lots with `cutN`, bunch units and the flower zone-observability line are real; zoned flower cuts bypass the flower cooler gate and `zoneStandPlanterParity` has no live caller.
-- Economic viability: **Not verifiable** from source alone.
+## Stages
 
-## Index
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Zone setup | fully functional | [stage-2-zone-setup.md](stage-2-zone-setup.md) |
+| 3 | Per-zone planting | fully functional | [stage-3-per-zone-planting.md](stage-3-per-zone-planting.md) |
+| 4 | Per-zone cut counts | fully functional | [stage-4-per-zone-cut-counts.md](stage-4-per-zone-cut-counts.md) |
+| 5 | Units and quality per zone | fully functional | [stage-5-units-and-quality-per-zone.md](stage-5-units-and-quality-per-zone.md) |
+| 6 | Lot IDs and no bushel fallback | fully functional | [stage-6-lot-ids-and-no-bushel-fallback.md](stage-6-lot-ids-and-no-bushel-fallback.md) |
+| 7 | Repeat-cut parity | partially functional | [stage-7-repeat-cut-parity.md](stage-7-repeat-cut-parity.md) |
+| 8 | Observation, durability, profit | partially functional | [stage-8-observation-durability-profit.md](stage-8-observation-durability-profit.md) |
 
-| Document | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Orientation |
-| [02-zone-setup.md](02-zone-setup.md) | Zone setup |
-| [03-per-zone-planting.md](03-per-zone-planting.md) | Per-zone planting |
-| [04-per-zone-cut-counts.md](04-per-zone-cut-counts.md) | Per-zone cut counts |
-| [05-units-and-quality-per-zone.md](05-units-and-quality-per-zone.md) | Units and quality per zone |
-| [06-lot-ids-and-no-bushel-fallback.md](06-lot-ids-and-no-bushel-fallback.md) | Lot ids and no bushel fallback |
-| [07-repeat-cut-parity.md](07-repeat-cut-parity.md) | Repeat-cut parity |
-| [08-observation-durability-profit.md](08-observation-durability-profit.md) | Observation, durability, profit |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | Method and limits |
+## Findings
 
-Severity counts: High 1, Medium 1, Low 1.
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| FZ-1 | High | Zoned flower harvest stamps no cooler holding record and bypasses `flowerCoolingGate`, which whole-field harvest enforces | `src/farmbench/engine/crop-zones.ts#harvestZone`, `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` |
+| FZ-2 | Medium | `zoneStandPlanterParity` has no live caller (prior ZO-04) | `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` |
+| FZ-3 | Low | The prompt's "flower heat branch missing" note is stale: `floweringHeatGroup` routes both flower ids and both rules exist | `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` |
+| FZ-4 | Low | Zoned flower lot ids use the shared `L-` prefix with the crop id embedded; only whole-field flower lots use `FL-` | `src/farmbench/engine/crop-zones.ts` (lot id at 1365) |
 
-## Headline
-
-Zone flower production is real in current source: `harvestZone` mints a `-cutN` lot per zone cut, keeps bunch units, books per-zone cut labour, and `zone-observability.ts` publishes `cutCount`/`flowerGrade`/`vaseLifeDaysRemaining` with a flower alert line (ZO-05 resolved). The gaps are that zoned cuts never pass the cooler gate that whole-field cuts must pass, and the planter-parity helper is dead code (ZO-04).
+ZO-05 (zone flower alerts with cut count/grade/vase life), ZO-06 (`flower_cull`) and AUD-03 (`buyerStandingBlock`) are resolved. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

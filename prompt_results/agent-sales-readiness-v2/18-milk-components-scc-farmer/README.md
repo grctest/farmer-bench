@@ -1,30 +1,32 @@
-# Milk components / SCC farmer readiness audit
+# Milk components and SCC — agent-readiness audit
 
-Sales-readiness audit of the milk-quality chain: do butterfat, protein, SCC tiers, grade and cold-chain breaks actually decide the milk check, and can an agent see and manage them?
+Lens: components, SCC tiers and cold-chain breaks decide saleable milk value.
+Persona: an AI agent running one fixed-seed 365-day season through the public
+tool surface (no live model provider).
 
-**Method:** source-only trace of `src/farmbench/**` and the non-test `lat.md` docs, per the rerun rules. No dispatcher or model probes; runtime outcomes are marked *not re-probed*, and findings rest on file/symbol evidence with live-caller chains.
+**Verdict: READY-WITH-GAPS.** Butterfat/protein adjustments, the SCC
+premium/penalty/rejection band, grade labels, tank-temperature dumps and
+spoilage all reach the settled milk price, and the sale tool is live. Gaps: the
+milk `grade` string is a label over an already-priced multiplier (no separate
+grade price step), and the SCC penalty is a two-band step rather than a
+continuous tier.
 
-**Verdict:** READY WITH DEFECTS. Components and SCC reach cash through a live settlement multiplier, grade is a deliberate label rather than a second price, and spoilage/cold-chain penalties are real - but two conflicting cold-chain gates make the partial tank-dump discount unreachable at sale, and the agent cannot see milk components or the settlement multiplier before selling.
+## Stage documents
 
-## Index
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Components, SCC, grade, tank status are readable. |
+| 2 | Component pricing | [02-component-pricing.md](02-component-pricing.md) | Fat/protein adjust the multiplier. |
+| 3 | SCC adjustment | [03-scc-adjustment.md](03-scc-adjustment.md) | Live in `milkSettlementMultiplier`; rejects at 750k. |
+| 4 | Milk grade | [04-milk-grade.md](04-milk-grade.md) | Grade is a label; the multiplier is the price. |
+| 5 | Spoilage | [05-spoilage.md](05-spoilage.md) | Warm tank dumps and spoils settled revenue. |
+| 6 | Product sale | [06-product-sale.md](06-product-sale.md) | `sell_product` prices from lots, rejects caller prices. |
+| 7 | Milk and block | [07-milk-and-block.md](07-milk-and-block.md) | Both outputs are saleable and settled. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Real cash; no committed price probe. |
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 | [01-orientation.md](01-orientation.md) | Partial: SCC/tank visible, components/multiplier not |
-| 2 | [02-component-pricing.md](02-component-pricing.md) | Works: fat/protein change the multiplier and cash |
-| 3 | [03-scc-adjustment.md](03-scc-adjustment.md) | Works: SCC tiers reach the multiplier |
-| 4 | [04-milk-grade.md](04-milk-grade.md) | Works as label: grade not priced twice |
-| 5 | [05-spoilage.md](05-spoilage.md) | Works with defect: cold-chain discount partly unreachable |
-| 6 | [06-product-sale.md](06-product-sale.md) | Works: engine quote, caller prices ignored |
-| 7 | [07-milk-and-block.md](07-milk-and-block.md) | Works: milk is saleable; cheese/butter separate lines |
-| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works: cash, persisted lot truth, standing |
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Severity summary
+## Evidence labels
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| High | 0 | - |
-| Medium | 2 | F-18-01, F-18-02 |
-| Low | 3 | F-18-03, F-18-04, F-18-05 |
-
-Detail and fixes: [findings-and-fixes.md](findings-and-fixes.md). Non-probe notes: [verification.md](verification.md).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

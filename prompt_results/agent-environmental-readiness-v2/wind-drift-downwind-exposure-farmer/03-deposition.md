@@ -1,29 +1,27 @@
 # Stage 3 - Deposition
 
-Question: does a continuous deposition factor decide how much product reaches the target versus moving off-target?
+## What works (source-verified)
 
-## Formula (`weather.ts#driftDepositionFactor`)
+- `src/farmbench/engine/weather.ts#driftDepositionFactor` is continuous and
+  validated: zero inside the buffer, a cos^2 directional taper to zero at
+  crosswind, linear distance decay over `max(distance, maxDistanceM)` (default
+  2,000 m), and a wind push `0.4 + 0.6 * min(1, windMs/12)`, clamped to 0..1.
+  It is the "continuous risk" the lens asks for.
+- It has real consumers: `applySprayDriftComplaints`
+  (`crop-interventions.ts` line 294 via `sprayDriftExposureFromGeometry`),
+  bee exposure (`bees.ts` line 251), spray completion (`crop-operations.ts`
+  line 1029), and the observation (`observe-views.ts` line 819).
 
-```
-distance = hypot(target - source)
-if distance <= bufferM or distance == 0 -> 0
-targetBearing = compass degrees of (target - source)
-alignment = angular difference(targetBearing, windDirectionDeg)
-directional = alignment >= 90 ? 0 : cos(alignment)^2
-maxDistance = max(distance, maxDistanceM ?? 2000)
-distanceDecay = max(0, 1 - distance / maxDistance)
-windPush = min(1, windMs / 12)
-factor = clamp(directional * distanceDecay * (0.4 + 0.6 * windPush), 0, 1)
-```
+## Gaps for an agent
 
-It is continuous in wind speed (windPush linear to 12 m/s), direction (cos^2 taper to zero at crosswind) and distance (linear decay), and returns zero inside the buffer. That is the right shape for a drift lens.
+- The factor is not exposed as a number to the agent before spraying; the
+  observation shows the resulting risk/standing, not the deposition estimate
+  (Low).
+- The default `maxDistanceM` of 2,000 m means beyond 2 km the decay is
+  `1 - d/d` = 0 for any d > 2 km (since maxDistance = max(distance, 2000) =
+  distance), so deposition is exactly zero past 2 km regardless of wind. That is
+  a hard horizon inside an otherwise smooth function (Low).
 
-## Problems
+## Verdict
 
-- **WD-01 - direction convention conflicts.** Deposition compares the target bearing directly with `windDirectionDeg`, which `DailyWeather` documents as "direction the wind blows toward". `community.ts#driftComplaintRisk` and `application-constraints.ts#windTowardSensitiveFromBearing` instead compare with `(windDirectionDeg + 180) % 360`. One leg peaks downwind, the other upwind. Whichever convention is true, the two cannot both be right, and the complaint probability multiplies deposition by `(1 + risk)`, so an upwind neighbour can still be charged.
-- **WD-03 - settlement distance decay never falls below 0.5.** `crop-interventions.ts#sprayDriftExposureFromGeometry` passes `maxDistanceM: max(2_000, distance * 2)`, so `distanceDecay = 1 - distance/(2*distance) = 0.5` for any distance >= 1 km (and 0.5-1.0 below). A neighbour at 10 km keeps half the distance term. In the observation readout no `maxDistanceM` is passed, so `maxDistance = max(distance, 2000)` and decay reaches zero at 2 km - the readout and settlement disagree.
-- **WD-05 - geometry inputs differ.** The readout uses a fixed 30 m buffer and the nearest sensitive-only neighbour; settlement uses the product/ticket buffer and every drift-exposed neighbour (including farms and towns).
-
-## Stage verdict
-
-Continuous factor: yes, and it is the better-designed leg. It is undermined by a direction-convention conflict and a distance floor at settlement.
+**Functional**: continuous, bounded, directional, and wired.

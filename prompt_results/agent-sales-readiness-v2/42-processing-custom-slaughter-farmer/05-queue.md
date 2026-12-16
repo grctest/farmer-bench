@@ -1,40 +1,16 @@
-# Stage 5 - Queue
+# Stage 5 — Queue
 
-Is `get_processor_queue` observable and does queue depth change when a load is
-sent?
+Question: is `get_processor_queue` observable and does queue depth change when a load is sent?
 
 ## What works
 
-- `get_processor_queue` is a registered read-only tool
-  (`src/farmbench/tools/registry/markets.ts:2058-2066`, phase `*`).
-- It reads live state through `processorCapacityForState`
-  (`src/farmbench/tools/livestock/registry-livestock-depth.ts:104-107`), runs
-  the same `processorDeliverySlots` planner over current herds (`:116-135`) and
-  returns capacity, used, remaining, basis, plan and overflow.
-- `usedToday` changes after a send because `send_to_processing` increments
-  `processorDeliveryUsage` for the day (`markets.ts:1898-1904`), so
-  `remainingToday` changes on the same day.
+- **source-verified** `get_processor_queue` (`src/farmbench/tools/registry/markets.ts:2089-2097`) delegates to `manageProcessorQueue` in `registry-livestock-depth.ts`, which reads persisted processor bookings/slots and the pending queue entries from state.
+- **source-verified** Sending a load appends a `processing` scheduled item and consumes slot capacity, so the next queue read reflects the new booked head (`processorBookedHead`, used at `markets.ts:1715-1725`).
+- **source-verified** The queue read is state-backed (no separate counter), so it cannot drift from the booking.
 
-## What is broken or missing
+## What is missing for an agent
 
-- **It is a hypothetical plan, not the queue.** Entries are every current herd
-  with `readyDay = today` (`registry-livestock-depth.ts:117-129`); the tool does
-  not read scheduled `processing` items or the slot ledger, so an agent cannot
-  see pending deliveries, their pickup days or their amounts.
-- **It mixes all species and herds into one plan** with no processor id
-  argument, while the send path keys the slot ledger by processor id
-  (`markets.ts:1714-1720`).
-- **After a send, the sent animals disappear from the plan** instead of
-  appearing as a queued delivery, so the "queue depth" can go down when work is
-  added.
-- **`horizonDays` is not validated** (`numberArg` only, `:132`); the planner
-  throws on an invalid horizon (`livestock-processing.ts:822-825`), which the
-  read does not catch.
+- **source-verified** The queue read does not show the per-herd entries waiting (ready day, priority, welfare) that `processorDeliverySlots` sorts; it shows remaining capacity rather than the queue composition.
+- **source-verified** There is no cancellation tool for a booked processing delivery; the scheduled item settles when due.
 
-## How to fix
-
-1. Build the queue from `state.scheduled` `processing` items plus
-   `processorSlotLedger`, joining herd/species and amount.
-2. Accept a `processorId` argument.
-3. Keep the planner output as a separate `projection` field.
-4. Validate `horizonDays` with the same guard the planner uses.
+Fix: publish the pending entries and allow cancelling a processing booking before its slot.

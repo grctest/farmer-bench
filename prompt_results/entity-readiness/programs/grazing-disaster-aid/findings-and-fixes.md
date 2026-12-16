@@ -1,100 +1,55 @@
-# Findings and fixes - `grazing_disaster`
+# Findings and fixes: grazing disaster aid
 
-Severity counts: **Critical 0 - High 1 - Medium 4 - Low 4** (9 findings).
-Every finding is source-verified. No runtime probe was performed; regression
-scenarios are proposed, not executed.
+Evidence: source-verified. No runtime probe was run.
 
----
+## F-01 (Medium) One event can pay both feed and grazing aid
 
-## GD-01 - A second filing replaces the first and can launder the 30-day notice (High)
+- Where: `src/farmbench/engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS` (`:13-20`); dedupe key `:250-255`.
+- Why it matters: the event allowlist does not distinguish kinds and the dedupe key includes `kind`, so one drought can be claimed twice from two pools.
+- Fix: map each event id to supported aid kinds (or make the dedupe key event/field/year only and share one cap).
+- Positive regression: a drought event supports the documented kind.
+- Negative regression: a second claim under the other kind returns `ALREADY_FILED`.
 
-- **Location:** `disaster-aid.ts#recordAidFiling` (`:89-114`);
-  `registry/logistics.ts#file_disaster_aid_documents` (`:2148-2246`);
-  notice check `disaster-aid.ts:394-403`.
-- **Why it matters:** the filing for an event and year is filtered out and replaced on each filing call, so `lossDay`, `filedDay`, `acres` and `documents` are caller-mutable after the fact. Moving `lossDay` later (within the event window and not into the future) shrinks the loss-to-filed gap and can make a late loss timely. The notice is also not checked at filing.
-- **Fix:** make filings append-only and refuse a second filing for the same event and year; enforce `claimNoticeMet` in `file_disaster_aid_documents`.
-- **Positive regression:** re-filing returns `ALREADY_FILED` and the stored loss day is unchanged.
-- **Negative regression:** a day-45 report of a day-1 loss is rejected at filing with the notice deadline.
+## F-02 (Medium) Document ids are self-attested
 
----
+- Where: `src/farmbench/tools/registry/logistics.ts:2188-2196`, `:2226-2234`.
+- Why it matters: `pasture_records` can be filed with no pasture or grazing record in state.
+- Fix: resolve each document id to persisted evidence (grazing records, pasture condition, loss event) before recording the filing.
+- Positive regression: a filing backed by a real grazing record succeeds.
+- Negative regression: `pasture_records` with no grazing record returns `MISSING_DOCUMENT`/`UNVERIFIED_DOCUMENT`.
 
-## GD-02 - Recovery cap can be bypassed across buckets and by later insurance (Medium)
+## F-03 (Low) Filing demands the feed document for grazing claims
 
-- **Location:** `disaster-aid.ts:161-168`, `:170-221`, `:475-499`;
-  `registry/disaster-aid.ts:71-79`, `:250-263`.
-- **Why it matters:** the recovery key includes the field id or `farm`, so a farm-wide claim and a field claim for the same event have separate caps and dedupe buckets. In addition, only *already settled* insurance is subtracted, so aid claimed before a crop-insurance indemnity settles can still be followed by the full indemnity for the same loss. The pool bounds total aid, but the per-event recovery ceiling is not a true ceiling.
-- **Fix:** key the cap on the event (across buckets) and reserve or reconcile against pending insurance claims for the event and field, or re-check the cap when insurance settles.
-- **Positive regression:** after feed aid consumes the event cap, a grazing claim is denied.
-- **Negative regression:** an insurance indemnity that settles after aid still leaves total recovery within the cap (or triggers a reconciliation notice).
+- Where: `src/farmbench/tools/registry/logistics.ts:2226-2234`.
+- Fix: require `aidRequiredDocuments(kind)` at filing.
+- Positive regression: grazing files `pasture_records` + `loss_evidence`.
+- Negative regression: a grazing filing without `pasture_records` is refused.
 
----
+## F-04 (High) Re-filing launders the 30-day notice
 
-## GD-03 - The 45-day lag is clamped to day 365 (Medium)
+- Where: `src/farmbench/engine/disaster-aid.ts#recordAidFiling` (`:91-115`); notice check `:393-402`.
+- Fix: keep the earliest `filedDay` for an event/year and refuse replacement.
+- Positive regression: an on-time filing is accepted.
+- Negative regression: re-filing after the window still returns `LATE_NOTICE`.
 
-- **Location:** `disaster-aid.ts:525`; `registry/disaster-aid.ts:281-283`.
-- **Why it matters:** `dueDay = min(365, reportedDay + 45)`, so late-season claims are paid early (25 days at day 340, 0 at day 365).
-- **Fix:** roll the due day into the next year instead of clamping.
-- **Positive regression:** a day-340 claim is due day 20 of the next year.
-- **Negative regression:** a mid-season claim is still due exactly 45 days later.
+## F-05 (Low) Lag clamped at day 365
 
----
+- Where: `src/farmbench/engine/disaster-aid.ts:524`.
+- Fix: compute the due date from the absolute day so the 45-day lag crosses the year boundary exactly.
+- Positive regression: a day-350 claim is due 45 days later in the next year.
+- Negative regression: the due date is never before the filed day.
 
-## GD-04 - Document ids are self-attested strings (Medium)
+## F-06 (High) Recovery cap bypassed across buckets and by later insurance
 
-- **Location:** `registry/logistics.ts:2176-2192`; `disaster-aid.ts:46-50`, `:404-419`.
-- **Why it matters:** `pasture_records` and `loss_evidence` are accepted as caller strings with no backing state artifact, and the claim treats the filing as verified. Nothing prevents an agent from filing them without any pasture or loss record existing.
-- **Fix:** bind the document ids to state evidence (e.g. a pasture/forage record for the field, an event-linked loss record), as the FSA document route does for acreage reports.
-- **Positive regression:** a filing with a real pasture record and event-linked loss evidence is accepted.
-- **Negative regression:** a filing naming documents with no backing state is rejected.
+- Where: `src/farmbench/engine/disaster-aid.ts#disasterRecoveryKey` (`:163-169`); `disasterAidDedupeKey` (`tools/registry/disaster-aid.ts:250-255`); `insuredRecoveryCentsForEvent` (`:171-197`).
+- Why it matters: per-field and per-kind keys give fresh caps for one event, and insurance settled after the claim is not subtracted.
+- Fix: cap on `eventId:yearIndex`, and reconcile insurance settlements against prior aid (a recovery ledger that both aid and insurance write).
+- Positive regression: feed + grazing + indemnity for one event never exceed one cap.
+- Negative regression: a second claim returns `RECOVERY_CAP_EXCEEDED`.
 
----
+## F-07 (Low) Status cap uses filed acres, claim uses verified acres
 
-## GD-05 - `get_disaster_aid_status` hides active events until a complete filing exists (Medium)
-
-- **Location:** `disaster-aid.ts#disasterAidStatus` (`:255-322`), especially `:278-284`.
-- **Why it matters:** the pre-filing status surface omits events without a complete filing, so the agent cannot discover the event that would let it start the filing or see the notice deadline in advance.
-- **Fix:** list every active eligible event with `filed: false`, required documents, the notice deadline and `enablingTool: file_disaster_aid_documents`.
-- **Positive regression:** an active drought with no filing appears with documents and deadline.
-- **Negative regression:** an event outside its window is not listed.
-
----
-
-## GD-06 - Grazing filing requires the feed document (Low)
-
-- **Location:** `registry/logistics.ts:2183-2192`; `disaster-aid.ts:56-58`, `:223-228`.
-- **Why it matters:** the filing tool requires all three documents for both kinds, so a grazing filer must supply `feed_inventory`, which the grazing claim does not use.
-- **Fix:** make the filing tool kind-aware and require `aidRequiredDocuments(kind)`.
-- **Positive regression:** grazing filing with pasture records and loss evidence is accepted.
-- **Negative regression:** a filing without `pasture_records` is still rejected.
-
----
-
-## GD-07 - The scheduled receipt records the raw caller acres (Low)
-
-- **Location:** `registry/disaster-aid.ts:302-314`.
-- **Why it matters:** `quantity` is the raw `acres` argument while the amount comes from verified filing acres, so the scheduled record disagrees with the payment.
-- **Fix:** use `verifiedAcres`.
-- **Positive regression:** scheduled quantity equals filed acres.
-- **Negative regression:** the payment amount is unchanged.
-
----
-
-## GD-08 - Aid triggers are an id allowlist that omits a catalog drought event (Low)
-
-- **Location:** `disaster-aid.ts#FORAGE_DISASTER_EVENTS` (`:12-19`) versus
-  `src/farmbench/catalog/data/events/events.json`.
-- **Why it matters:** the catalog contains `severe_drought` and other drought-like events, but only the exact ids in the allowlist qualify. A farm hit by `severe_drought` cannot use forage disaster aid, and the check is by id string rather than by the event's effect on pasture.
-- **Fix:** derive qualifying events from a catalog tag/effect (e.g. forage-impact) instead of an id allowlist, or add the missing ids deliberately.
-- **Positive regression:** a severe-drought event qualifies.
-- **Negative regression:** an unrelated event (e.g. price spike) still does not.
-
----
-
-## GD-09 - Rate and pool exist twice, and the pool key is not the definition id (Low)
-
-- **Location:** `registry/programs.ts:107-119`; `disaster-aid.ts:22-40`;
-  pool key `${kind}_disaster` at `registry/disaster-aid.ts:161-165`.
-- **Why it matters:** the definition copies the rate and pool from the aid tables, and the pool is keyed by `${kind}_disaster` while the status helper derives it from kind `grazing`. A calibration change in one table would not reach the other.
-- **Fix:** import the constants into one definition and derive the pool key with one helper.
-- **Positive regression:** a single source for rate and pool.
-- **Negative regression:** the status and claim still read the same pool after the refactor.
+- Where: `src/farmbench/engine/disaster-aid.ts:301` vs `:485`.
+- Fix: use the same verified acreage in the readout.
+- Positive regression: status cap equals the claim cap.
+- Negative regression: a smaller claim cannot report a larger cap.

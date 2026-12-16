@@ -1,37 +1,28 @@
-# Findings and fixes
+# Findings and fixes - guard-collision farmer
 
-Ranked by severity. All `source-verified`; no runtime probe.
+Severity-ranked. No guard weakened, no fixture edited.
 
-## F47-1 (Low) — Published guard precedence differs from the implemented order
+## F1 - MEDIUM: published guard precedence does not match `invokeToolCore`
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/runner/invoke-guards.ts:3-9` and `lat.md/runner-internals.md#Guards, limits, and validation` versus `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`:1100-1114`, `:1164-1184`, `:1186-1205`, `:1207-1217`).
-- **Why:** the contract publishes `... UNKNOWN_TOOL → TOOL_NOT_AVAILABLE → BANKRUPT → PHASE_NOT_ALLOWED → LIMIT_REACHED`, but both phase checks run before `TOOL_NOT_AVAILABLE` and `BANKRUPT`. On a bankrupt farm at Night a known mutation tool returns `PHASE_NOT_ALLOWED`, never `BANKRUPT`.
-- **Exact fix:** either reorder the guards to match the contract (move bankruptcy above the Night/phase checks) or correct the contract text in `invoke-guards.ts` and `lat.md/runner-internals.md` and pin the real order in a unit test. Prefer fixing the documentation if the current precedence is intentional (the Night message is more actionable than bankruptcy).
-- **Positive regression scenario:** bankrupt + Night + valid tool returns the agreed single code, asserted identically on the dispatcher and scripted paths.
-- **Negative regression scenario:** a `get_*` or `reflect` call on a bankrupt run still succeeds.
+- Where: contract in `src/farmbench/runner/invoke-guards.ts` (module docstring) and `lat.md/runner-internals.md#Guards, limits, and validation`; implementation `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1084-1524).
+- Why it matters: the documented order is `ROUND_BUDGET -> PAYLOAD_TOO_LARGE -> UNKNOWN_TOOL -> TOOL_NOT_AVAILABLE -> BANKRUPT -> PHASE_NOT_ALLOWED -> LIMIT_REACHED`. The code puts the declared-phase check (1178) and the Night non-interactive check (1242) before `BANKRUPT` (1285), puts the prerequisite check (1264) before `BANKRUPT`, turns the third identical unknown-tool call into `LIMIT_REACHED` (1151-1166), and disables the round-budget guard at Night (`maxRounds > 0`, 1093). An auditor comparing paths gets a stable code, but not the documented one.
+- Fix: either move the `BANKRUPT` check above the phase/prerequisite checks and the strike lock below the unknown-tool branch, or update the docstring and `lat.md/runner-internals.md` to the real order and state that the round-budget guard is inactive at Night (zero rounds).
 
-## F47-2 (Low) — The "four guards fire together" and "same code across paths" model does not match the architecture
+## F2 - LOW: direct path has no idempotency or transcript
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/runner/dispatcher.ts#invokeToolCore` (`:1008-1266`); `src/farmbench/runner/invoke-guards.ts:1-10`; `src/farmbench/engine/facade.ts#endPhase` (`:301-345`).
-- **Why:** each guard returns immediately on match, so there is no simultaneous evaluation. And the shared guard core is the dispatcher (`dispatcher.ts:972`) plus the scripted agent (`scripted.ts:1411`), not the engine facade: `endPhase` returns a `FarmRun` and silently no-ops on bankruptcy (`facade.ts:337-339`) with no round-budget/unknown-tool/phase-lock codes. A test expecting one identical code from the facade and the dispatcher would test an architecture that does not exist.
-- **Exact fix:** reword the test objective to "the winning code is deterministic and identical across the dispatcher and scripted tool paths for the collision state", and document the facade equivalent (silent no-op on bankruptcy). If simultaneous reporting is genuinely wanted, add a diagnostic `guardsTripped[]` array to the rejection envelope without changing which code wins.
-- **Positive regression scenario:** the collision state returns exactly one code, equal on dispatcher and scripted paths.
-- **Negative regression scenario:** non-collision calls are unchanged.
+- Where: `src/farmbench/runner/scripted.ts#invokeDirectTool` (1404-1418) vs `src/farmbench/runner/dispatcher.ts#invokeTool` (944-966).
+- Why it matters: guard parity holds, but an identical direct call re-executes and can charge another round, while the dispatcher replays the cached envelope. The docs frame both paths as one contract; replay protection is dispatcher-only.
+- Fix: state the wrapper difference in `lat.md/runner-internals.md`, or route direct calls through the same idempotency check when a call id exists.
 
-## F47-3 (Low) — Unknown-tool 3-strike returns `LIMIT_REACHED` before `UNKNOWN_TOOL`
+## F3 - LOW: failed envelopes are cached on the single-call path
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/runner/dispatcher.ts:1070-1098`.
-- **Why:** the precedence contract lists `UNKNOWN_TOOL` without noting that the third identical unknown call reports `LIMIT_REACHED` (with `lockedUntilPhase: 'next phase'`) instead. An auditor expecting `UNKNOWN_TOOL` on every unknown call sees a different code on the third.
-- **Exact fix:** annotate the precedence contract with the 3-strike transition, or return `UNKNOWN_TOOL` with lock metadata instead of a separate code.
-- **Positive regression scenario:** calls 1 and 2 return `UNKNOWN_TOOL`; call 3 returns the lock code carrying `lockedUntilPhase`.
-- **Negative regression scenario:** a different argument set is not locked.
+- Where: `src/farmbench/runner/dispatcher.ts#invokeToolInternal` (1069 `session.idempotency.set(cacheKey, final)` regardless of `ok`), contrasted with `invokeBatch` which caches only `result.ok` (1842-1855).
+- Why it matters: a repeated failing call with the same call id replays the cached failure and never increments `failureCounts`, so the three-strike lock can be bypassed by replaying one id; conversely the cached rejection never re-evaluates after the underlying condition changes within the phase.
+- Fix: cache only successful envelopes (matching `invokeBatch`), or include the failure count/round in the key.
 
-## Summary
+## Checks that held
 
-Counts: Critical 0 · High 0 · Medium 0 · Low 3. All findings source-verified; none runtime-probed.
+- Both paths return the same winning guard code because they share `invokeToolCore`.
+- A rejected call leaves `FarmState` and the ledger unchanged; only session counters advance.
+- `end_phase`/`end_day` remain callable after the round budget is spent; a new phase clears strikes, locks and idempotency.
+- Bankrupt runs still allow `reflect` and read-only tools.

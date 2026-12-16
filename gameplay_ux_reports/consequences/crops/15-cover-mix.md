@@ -6,6 +6,31 @@
 
 Partially supported - a single cover-mix credit row (biomass, projected service credit, spring termination window) and the standing-cover alert exist, and termination already posts the nitrogen and service credits, but the seed mix, GDD progress, seed-set risk, seedbank trend, follower preview and the no-sale explanation that carry the stewardship story are absent from every mode, and the interseed and graze paths live only in the raw tool index.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/15-cover-mix.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 220 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| No screen offers a sale price or Sell action for cover mix | gap holds | gap: the no-sale guard is engine truth and Gate 8 is met, but the rule is implicit in the UI - with no base price and no sell action the player cannot tell a bug from a missing unlock from the design, and no panel explains where the value lands. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The termination deadline and seed-set risk are visible before the window closes | gap holds | gap: CM-06 - the cover row shows biomass and a fixed spring window only: no GDD, seeded day, frost or seed-set flag, and the catalog seeding window is unread. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The follower preview shows the N, quality and weed effects at stake | gap holds | gap: Gate 4 is met for the documented follower effects in the engine, but no follower-effect projection exists on the desk; the rotation hint only says "legume N credit possible". [assertion: Error: expect(locator).toBeVisible() failed] |
+| The service credit posts once per field-year and never as buyer cash | gap holds | gap: CM-03 and Gate 5 (mostly met; the service watermark has no rollover reader) - the posted watermark is never projected, so earned, posted and lost credits look identical, the bare dollar figure reads like settled cash, and the intercrop path has no service credit at all. [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unterminated stand and the seedbank survive the year boundary | gap holds | gap: CM-05 and Gate 5 - the seedbank trend has no panel, and no year-boundary carry line makes an unterminated stand or the seedbank findable again; there is no seed-set weed escape, the seedbank rises generically while any stand stands. [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears on a player surface; `plant_intercrop` and… | gap holds | gap: CM-06 - the desk still prints raw tool names (get_nutrient_status, get_nitrogen_balance) and machine ids; the intercrop verbs are reachable only through the raw tool index, not a player surface, and the enabling tool is mislabelled. [assertion: Error: no snake_case engine identifiers outside the allowed set] |
+| The termination day is bounded to the window, unit-labelled, and defaulted to today;… | gap holds | gap: CM-04 - there is no termination day control on the desk, and the biomass and credit lines carry no GDD or basis label; the intercrop path has no planting-window, soil-temperature or seedbed gate. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The projected credit is labelled as an estimate until it posts, and the receipt stage… | gap holds | gap: CM-01 - the credit renders as a bare dollar figure with no projected label, no termination receipt shows the posted value or the seedbank delta, and intercrop termination banks a flat N credit regardless of biomass. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Graze control, when disabled, shows its reason in text; a test names that the… | gap holds | gap: CM-02 - grazing lives only in the Manual tool dialog: no Guided Graze control exists, so no disabled reason is rendered beside the biomass gate, and graze-then-terminate double-banks feed, manure and the full N credit with no watermark. [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the cover card and follower preview have no horizontal overflow, and axe… | gap holds | gap: neither a cover card nor a follower preview exists, and there is no terminate dialog to open on the desk. [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - One cover header per field: species mix at 70/16/7 lb/ac rye-clover-radish, biomass, GDD toward 750 at 0/25 °C, seeded day, termination deadline, frost risk and seed-set flag.

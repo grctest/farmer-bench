@@ -2,12 +2,15 @@
 
 Question: does a tick mark the correct 2D grid chunks dirty for each layer?
 
-## What the source shows
+## What works
 
-- Per-field dirty tracking is a 2-D `DirtyChunks` bitset sized by `field.grid.chunks` (`src/farmbench/engine/spatial/grid.ts:212-280`), marked by coverage (`chunkOfCell` in `src/farmbench/engine/spatial/coverage.ts`), by weather (`markAll` on rain/hail, `src/farmbench/engine/spatial/grid-tick.ts:1274-1278`) and by work coverage (`grid-tick.ts:1266-1272`).
-- The bitset is per field, not per layer: one dirty set covers all layers of that field. `dirtyList()` is ascending and unique (`grid.ts:258-264`). `encodeRecordFieldDelta` reuses the same set for every layer (`grid-tick.ts:1636-1655`).
-- `computeDirtyChunks` from the bench module (`src/farmbench/engine/spatial/parallel/snapshot-delta.ts:21`) has no live caller; the live "what changed" truth is the bitset.
+- **source-verified** `DirtyChunks` (spatial/grid.ts) is the live authority: `rasterizePasses` marks `chunkOfCell` per worked cell, the grid tick marks chunks on work, rain and hail, and `encodeFieldDelta` reads `dirty.dirtyList()` (sorted).
+- **source-verified** chunks are 2D (`chunkRows × chunkCols`, 64×64 cells) and `cellsOfChunk` enumerates short edge chunks correctly.
 
-## Verdict
+## Gaps
 
-**PASS with a caveat.** Chunks are marked correctly and deterministically, but dirtiness is field-wide rather than per layer, so a layer with no changes is still encoded as a (empty-payload) delta record. That is wasteful, not wrong.
+- `parallel/snapshot-delta.ts#computeDirtyChunks` - the generic diff helper - has no live caller (only `tests/unit/parallel-determinism.test.ts:91`), so two dirty-chunk implementations exist and only one is live.
+
+## Fix
+
+- Delete `computeDirtyChunks` or reuse it in the snapshot path so `DirtyChunks` remains the single authority.

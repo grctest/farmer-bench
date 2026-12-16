@@ -1,29 +1,22 @@
-# Equipment operator (`operator`) readiness audit
+# Equipment-operator entity audit (`operator` role)
 
-Entity: one hired equipment operator - the default hireable role - with the `machinery` wage band, skill/shift/no-show bounds, spray/haul/specialty gates, fatigue and overtime.
+Seed `farmbench-audit-operator-01` · ruleset `standard` · opening: home place, no hands · horizon 365 days. Source-only audit; runtime not re-probed.
 
-**Overall verdict: Partially functional** (technical support), economic result **not demonstrated**.
+## Verdict
 
-- Technical support: **Partially functional.** The operator is the default role (`stringArg(input,'role') || 'operator'`), wage resolution maps `operator` to the `machinery` band and validates it, skill/shift/reliability/no-show bounds are enforced by the handler, spray requires the cert pair, haul requires `HAUL_MIN_SKILL` plus CDL or the 150-mile exemption, specialty floors and the `shiftHours × 1.5` overtime band bind, and wages settle once. One Medium defect was found: `set_worker_schedule` silently resets `timeOffDays` to 0 when the argument is omitted, cancelling booked rest, while its description mentions only `escalationContact`.
-- Economic result: **Not demonstrated.** Wages, overtime, penalties, comp and no-show losses are real cash paths at the `machinery` band; the value of work completed was not measured in a fixed-seed run.
+- Technical support: **Partially functional**.
+- Economic: wage band and overtime are priced and bounded; profitability not inferred.
 
-Fixed evidence setup: seed **42**, current ruleset, default opening scenario (`buildOpeningState`, `src/farmbench/engine/scenario.ts`), horizon **365 days**. Runtime behaviour is **not re-probed**; every claim is source-verified unless labelled otherwise.
+## Documents
 
-Stage documents:
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Partial |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass with caveat |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable (no runtime) |
 
-- [stage-01-identity-hire.md](stage-01-identity-hire.md)
-- [stage-02-assignment-working-conditions.md](stage-02-assignment-working-conditions.md)
-- [stage-03-skills-certifications-training.md](stage-03-skills-certifications-training.md)
-- [stage-04-scheduling-capacity-fatigue.md](stage-04-scheduling-capacity-fatigue.md)
-- [stage-05-assignment-review-authority.md](stage-05-assignment-review-authority.md)
-- [stage-06-payroll-morale-retention.md](stage-06-payroll-morale-retention.md)
-- [stage-07-safety-ppe-health.md](stage-07-safety-ppe-health.md)
-- [stage-08-performance-coaching-autonomy.md](stage-08-performance-coaching-autonomy.md)
-- [stage-09-duties-system-interactions.md](stage-09-duties-system-interactions.md)
-- [stage-10-failure-modes.md](stage-10-failure-modes.md)
-- [stage-11-observation-status.md](stage-11-observation-status.md)
-- [stage-12-economics-invariants-repeatability.md](stage-12-economics-invariants-repeatability.md)
-
-Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
-
-Finding counts: **0 Critical · 0 High · 1 Medium · 5 Low** (OPE-01..OPE-06).
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

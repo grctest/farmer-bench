@@ -1,43 +1,61 @@
-# Consequence audit — sprayers and application
+# Consequence audit - sprayers and application
 
-Fresh source-first audit of `sprayer_self_propelled` and `sprayer_pull_60ft`,
-following application from the public tool through label/hygiene gates, crop and
-neighbour effects, recovery, refusal, ledger and NAV.
+Source-first audit of omitted, delayed, miscalibrated, contaminated,
+misconfigured, broken or unsafe spraying.
+
+## Scope
+
+- `sprayer_self_propelled` - T3, self-propelled, `spray` + `transport_machine`,
+  36.6 m, 14 ac/h, 12 L/h, 400 L tank, 35-day lead. Not opening.
+- `sprayer_pull_60ft` - T1, tractor mount, 75 hp, 18.3 m, 7 ac/h, 7-day lead.
+  Opening fleet, condition 60.
+- Coupling: `utility_tractor_75` (opening), `row_crop_tractor_150` (opening).
 
 ## Run identity
 
-| Item | Value |
+| Field | Value |
 |---|---|
-| Seed | `1` (seeds `2`/`3` declared, **not executed** — source-only) |
-| Ruleset | `standard` audit label; source forces `realism_v1` |
-| Opening scenario | [[src/farmbench/engine/scenario.ts#buildStartingState]]: `sprayer_pull_60ft` condition 60 in the opening fleet; self-propelled not owned |
-| Observability / detail | `full` / `herd` |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 for carryover/year-boundary claims |
-| Runtime | **not re-probed**: no dispatcher probe authorized; no tests/lint/typecheck/`lat check`/providers (batch RULES) |
+| Seed | `1`; repeats `2`, `3` specified, not executed |
+| Ruleset | `standard` declared; `run-config.ts#resolveRunConfig` resolves `realism_v1` |
+| Opening scenario | canonical `standard` |
+| Observability | `full` |
+| Livestock detail | `herd` declared; `individual` resolved |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | 365 days; 730 for residue carry-over |
 
 ## Evidence classes
 
-**source-verified**, **committed-artifact** (catalog/`lat.md`), **runtime-probed**
-(none), **historical** (prior reports only).
+source-verified (all), committed-artifact (reference baseline), runtime-probed
+(none), historical (none).
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support:** label checks, REI/PHI stamps, drift complaints, spray
-  efficacy, resistance, residue changeover, rinsate disposal, pollinator notice,
-  storage efficacy, calibration debits, wear/breakdown/repair and sale are wired.
-  The uniform residue refusal is not consumed by any outlet, and the boom-spill
-  seam has no writer.
-- **Economic support:** calibration and cleanout are cheap, bounded upkeep; the
-  main leak is the shared service full-heal and the unenforced residue gate at
-  sale.
+- Technical support: strong. Label legality, drift, REI/PHI, resistance,
+  hygiene changeover, residue refusal, rinsate disposal, storage efficacy,
+  calibration waste, freeze risk and boom spills all settle through persisted
+  state, and caller residue/grade/price labels are ignored and echoed.
+- Economic result: spray passes are costs; an unclean changeover is
+  cheap-to-ignore but tail-risky by design.
 
-## Caveats
+## Top findings
 
-- Hygiene is opt-in: an unregistered sprayer records no residue and skips the
-  changeover gate (prior FB-EQ03-01, still open).
-- The pull sprayer is tractor-fed (no fuel tank); the self-propelled unit has a
-  400 L tank and T3 qualification with a 35-day lead time.
-- Prior run replaced; its findings re-adjudicated in `findings-and-fixes.md`.
+1. **Medium** - pesticide storage expiry never rolls into the next crop year:
+   `inventoryPesticide` stamps `expiryYearIndex = clock.yearIndex` and
+   `expiryDay = min(365, day + shelfLifeDays)`, so stock bought on day 300 with
+   a 365-day shelf life expires on day 365.
+2. **Medium** - pollinator-notice ids are derived from `notices.length`
+   (`POLL-<year>-<day>-<field>-<n>`), so ids are reused after the bounded list
+   rolls, making a notice non-unique across time.
+3. **Low** - `sprayerWaterFreezeRisk` charges a 0.25 cold-start-equivalent risk
+   to tractor-fed sprayers on every freezing night they are not laid up,
+   including machines already out of service in the shop queue
+   (`applyMachineColdExposure` does not skip `outOfService`).
+
+## Coverage caveats
+
+The self-propelled sprayer is acquisition-gated (35-day lead); its chain was
+audited through the same seams plus its catalog row. Runtime not re-probed.

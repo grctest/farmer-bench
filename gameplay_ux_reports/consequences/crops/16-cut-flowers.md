@@ -6,6 +6,32 @@
 
 Partially supported - the field stand card already reports cuts taken, GDD to the next cut and the cut tool, and the florist bench carries grade mix, vase life, cooler readings, demand headroom, the sale gate and the grade ladder, but the four cut windows, bloom readiness, hive and pollination on the flower card, a per-shelf cooler board, a lot-level hold and settle flow, and a grade estimate before the cut are missing.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/16-cut-flowers.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 241 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| All four cut windows are gated; a cut outside the window is rejected or priced | gap holds | gap: CF-05 - the cutting windows are catalog truth enforced at harvest but never projected, so no window can be shown or refused with the next one named, and the deadline is not observable before it closes. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Pollination, water and nitrogen stress reach the grade, not just the display | gap holds | gap: Gate 4 (Partially met) - pollination is keyed to hives, never to the flower field, and no stress reading is tied to a grade decision. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The cooler temperature, capacity and vase life are visible before a sale | gap holds | gap: the cooler is an aggregate on the florist bench with no capacity against the season's cuts and no per-shelf warm-hold warning; the hold is only a storage-action option, not a lot-level Hold. [assertion: Error: expect(locator).toBeVisible() failed] |
+| A cull bunch lot is refused at every outlet and disposes once | gap holds | gap: CF-03 and Gate 8 (Met with one settlement-truth defect) - the bench has no Dispose entry for a cull lot and no outlet list repeats the refusal, and a partial settlement force-culls the untouched remainder while a zero-priced settlement still records and blocks retry. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The four-cut counter, cull grades and florist demand settlements survive the year… | gap holds | gap: CF-01 and Gate 5 (Met, with one year-boundary defect) - no year-boundary carry line shows the four-cut counter, cull grades or demand settlements, and a one-year stand is not expired while its cut allowance renews. [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears on a player surface; `hold_flowers` and… | gap holds | gap: the desk still prints raw tool names (get_nutrient_status, get_nitrogen_balance) and machine ids; hold_flowers and settle_florist_demand are only reachable inside generic storage and florist forms. [assertion: Error: no snake_case engine identifiers outside the allowed set] |
+| Plant's date is bounded to days 91-140 and defaulted inside the window; water,… | gap holds | gap: the plant form has no date control, and no water, nitrogen, temperature or vase-life readout is unit-labelled or marked an estimate. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sale gate shows demand headroom, the cooler hold and the grade next to the choice… | gap holds | gap: the florist bench has a gate, but no flower sale gate is visible on the desk - headroom, cooler hold and grade are not shown beside the choice before confirm. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The settlement ends in an in-dialog receipt with the excluded culls and the cash line | gap holds | gap: CF-03 - the settlement receipt carries money lines only, with no excluded-cull section and no in-dialog grade summary. [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled Cut or Sell names its reason in text; a test names the reason and the next… | gap holds | gap: CF-05 - no Cut or Sell control on the flower surface carries a disabled reason, and no next action is named beside it. [assertion: Error: expect(locator).toBeDisabled() failed] |
+| At 360 px the cooler board has no horizontal overflow and axe is clean of serious or… | gap holds | gap: there is no cooler board and no flower sale gate dialog on the Crops desk to open. [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A flower header: crop, stage, GDD, cuts this year out of four, pollination chip, water and nitrogen, frost risk, next window.

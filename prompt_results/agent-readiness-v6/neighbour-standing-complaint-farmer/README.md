@@ -1,41 +1,27 @@
-# Neighbour-standing complaint farmer - agent-readiness audit
+# Neighbour-standing complaint farmer - v6 readiness audit
 
-Source-only audit of FarmBench for the narrow strategy: farm beside sensitive
-neighbours, manage spray drift and complaints, community standing, a donation
-outlet and shared-equipment access. Runtime behavior was **not re-probed**; every
-claim is **source-verified** unless labelled otherwise.
+Prompt: `prompts/scenario-prompts/112-neighbour-standing-complaint-farmer.md`.
 
-## Audit frame (declared, not executed)
+## Recorded setup
 
-- Seed: `farmbench-audit-112` (fixed audit frame; no run executed)
-- Ruleset: `standard`
-- Opening scenario: standard opening farm
-- Horizon: 365 days / four phases per day
+- Seed: `112`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual`.
+- Runtime: **not re-probed** - no dispatcher run, no provider, no test suite. All verdicts are source-only.
 
-## Index
-
-| Document | Section-3 stage | Verdict |
-| --- | --- | --- |
-| [01-risk.md](01-risk.md) | Risk | Fully functional |
-| [02-complaint.md](02-complaint.md) | Complaint | Partially functional |
-| [03-sale-block.md](03-sale-block.md) | Sale block | Fully functional |
-| [04-donation.md](04-donation.md) | Donation | Partially functional |
-| [05-recovery.md](05-recovery.md) | Recovery | Partially functional |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | F112-01 (Medium); F112-02, F112-03 (Low) |
-| [verification.md](verification.md) | Method, evidence, limits | - |
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
 ## Overall verdict
 
-**Partially functional.** Drift risk, the sale block and the donation receipt
-chain are live and state-derived. The complaint record is a counter plus a
-notice rather than a durable per-complaint entity, the response path trusts a
-caller-chosen complaint kind for its restoration amount, and the risk readout
-does not price an adequate spray buffer.
+- Technical support: **Fully functional** (recovery economics are not runtime-proven).
+- Economic result: **Not established** - standing changes terms and NAV book quality, but no 365-day run was produced.
 
-## Prior finding (NSC-01)
+## Documents
 
-The prompt records NSC-01 open: `deliver_to_coop` called `neighbourSaleBlock`
-without the persisted lot. Current source at
-`src/farmbench/tools/registry/community.ts:583-588` passes
-`lot.productId, lot, context?.seed`, so the reported defect no longer
-reproduces. It is recorded as resolved, not re-reported.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Risk | [stage-1-risk.md](stage-1-risk.md) | Fully functional |
+| 2 Complaint | [stage-2-complaint.md](stage-2-complaint.md) | Fully functional |
+| 3 Sale block | [stage-3-sale-block.md](stage-3-sale-block.md) | Fully functional |
+| 4 Donation | [stage-4-donation.md](stage-4-donation.md) | Fully functional |
+| 5 Recovery | [stage-5-recovery.md](stage-5-recovery.md) | Fully functional (economics unproven) |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | 1 Low |
+| - | [verification.md](verification.md) | Symbols checked and limits |

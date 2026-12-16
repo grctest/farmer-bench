@@ -1,44 +1,37 @@
-# Verification: Mulcher (`mulcher`)
+# Verification - The mulcher (mulcher)
 
 ## What was verified
 
-- Catalog row `mulcher` in `src/farmbench/catalog/data/equipment.json`
-  (1,200,000 / 630,000 / 27,000¢, lead 0, 75 hp, 4.6 m, 8 ac/h, T1,
-  `mulch` + `terminate_cover`) and `src/farmbench/catalog/equipment.ts`.
-- Acquisition/duplicate/lease and the catalog projection:
-  `src/farmbench/tools/registry/machinery.ts`,
-  `src/farmbench/engine/equipment-acquisition.ts`,
-  `src/farmbench/engine/machinery-system.ts`.
-- Compatibility/dispatch: `src/farmbench/engine/machinery.ts`,
-  `src/farmbench/engine/scheduler/machine-capability.ts`,
-  `src/farmbench/tools/registry-work-order-activation.ts`,
-  `src/farmbench/tools/registry/scheduler.ts`.
-- Calibration seam: `src/farmbench/tools/registry/machinery-logistics.ts`,
-  `src/farmbench/engine/calibration.ts`.
-- Mulch/termination settlement: `src/farmbench/engine/crop-operations.ts`
-  (`applyFieldOperationCompletion`, `applyCoverTermination`, mulch branch),
-  `src/farmbench/engine/intercropping.ts` (`terminateIntercrop`),
-  `src/farmbench/engine/crop-completion.ts` (mulch bonus).
-- Wear/repair/lay-up/resale/NAV: `src/farmbench/engine/machinery.ts`,
-  `src/farmbench/engine/machinery-system.ts`,
-  `src/farmbench/tools/registry/machinery-repair.ts`,
-  `src/farmbench/tools/registry/machinery-auction.ts`,
-  `src/farmbench/engine/scoring.ts`.
-- Design intent: `lat.md/machinery-labor.md`, `scheduler.md`, `crops.md`,
-  `crop-operations.md`, `nutrient-herd-detail.md`, `land-water.md`,
-  `tool-plumbing.md`, plus `README.md`/`CHANGELOG.md` as directed.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## What was not run
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-- No `bun test`, full check chain, dispatcher probe or live model provider.
-- No fixed-seed 365-day run. Runtime behavior is **not re-probed**.
-- No source, test, catalog, config or `lat.md/` file was modified.
+## Source and corpus inspected
 
-## Environment
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-- Workspace `/workspace/farmer-bench` read cleanly; no EIO on any audited path.
+Pack-specific source inspected:
 
-## Declared replay identity (for a later probe)
+- `src/farmbench/catalog/data/equipment.json (mulcher)`
+- `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`
+- `src/farmbench/engine/intercropping.ts#terminateIntercrop`
+- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
 
-seed `farmer-bench-audit-mulcher`, ruleset `standard`, opening scenario
-`default` (40-acre starting lease), horizon 365 days.
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
+
+Back to the [pack index](README.md).

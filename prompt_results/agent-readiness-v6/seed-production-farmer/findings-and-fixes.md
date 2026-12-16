@@ -1,38 +1,46 @@
-# Findings and fixes - seed-production farmer
+# Findings and fixes
 
-Seed `--seed 1`, ruleset `standard`, default opening scenario, 365-day horizon. All source-verified; none runtime-probed. Counts: Critical 1, High 2, Medium 1, Low 1.
+## SP-A (Critical) — No conditioning or sale path for certified seed lots
 
-## F99-01 - Critical: no way to produce, condition or sell certified seed
+- **Where:** `src/farmbench/engine/input-market.ts` (seed lot creation at 855; `relicenseSeedLot` at 529-543); `src/farmbench/engine/state/foundation-seams.ts#SeedLotState` (192); `src/farmbench/tools/registry/markets-specialty.ts` (reads `seedLot` at 212); `src/farmbench/engine/crop-completion.ts#seedLotExitGate` (302).
+- **Why:** `SeedLotState` is written only by seed orders and the emergency replant path; no registered tool conditions a harvested lot into a certified seed SKU or sells seed as the product. The specialty outlet settles grain lots that merely carry seed provenance.
+- **Effect:** the persona's output cannot become the product. Seed identity only gates planting/consumption, so there is no revenue loop from seed production.
+- **Fix:** add a seed-conditioning/sale action (or a seed outlet in the specialty path) that consumes a harvested lot with `SeedLotState`, applies purity/germination gates, mints a certified seed SKU, and settles at a state-derived price.
+- **Positive regression:** a harvested IP lot with a licensed seed lot can be conditioned and sold as seed, posting cash once.
+- **Negative regression:** a lot failing isolation or refuge is refused with a specific code and no cash.
 
-- Evidence: `SeedLotState` (`src/farmbench/engine/state/foundation-seams.ts` line 192) is written only by a seed order (`src/farmbench/engine/input-market.ts` lines 578/917, `certified: !saved` at 585) and by an emergency replant (`src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`, line 212). Harvest completion writes ordinary grain lots and only a `germinationPct` field (`src/farmbench/engine/crop-completion-harvest.ts` lines 777/1308/1386). No registered tool sells seed (only `relicense_seed` is seed-named in `inputsToolEntries`), and `identityPreservedSettlementCents` settles bushel commodity lots.
-- Impact: the persona's entire product - a certified seed SKU that settles as inventory and cash - cannot exist. A seed-production run is indistinguishable from a grain run that buys seed.
-- Fix: add a seed-conditioning action (e.g. `condition_seed`) that converts a harvested lot into a `SeedLotState` with purity/germination/vigor from harvest tests and a certification record; add a seed sale channel or seed-grower specialty programme in `markets.json`/`specialty-contracts.ts`; carry it into NAV.
-- Regression scenarios - positive: a harvested barley lot is conditioned into a certified seed lot, sold to a seed buyer, and the cash/inventory post once. Negative: an uncertified or contaminated lot is refused; a grain sale of the same lot remains unchanged.
+## SP-B (High) — `relicense_seed` is unreachable
 
-## F99-02 - High: stewardship fine is not idempotent per lot (SP-01 reproduces)
+- **Where:** `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (541-552).
+- **Why:** the handler requires `seed_receipt:<seedLotId>` in applications; no source path writes that key (searched `src/` and `tests/`).
+- **Effect:** the advertised recovery from a saved-seed licence breach always returns `LICENCE_REQUIRED`; the fine is unavoidable and the lot is permanently unplantable.
+- **Fix:** write the receipt when a licensed seed purchase or a real relicense order occurs (e.g. in `order_input`/`placeInputOrder`), or accept an engine-derived licence record instead of a bare application string.
+- **Positive regression:** after a legitimate purchase/relicense order, `relicense_seed` posts the fine and clears the flag.
+- **Negative regression:** without the receipt it still refuses.
 
-- Evidence: `src/farmbench/engine/specialty-contracts.ts#postStewardshipFine` posts `fines`/`cash` with no once-key or lot id; callers `src/farmbench/tools/registry-work-order-activation.ts` line 664 and `src/farmbench/tools/registry-work-order-planting.ts` invoke it with `savedTraitSeed: true` whenever `lot.seedLot.traitLicensed === false`, which stays false after the refusal.
-- Impact: retrying the same blocked plant or activation can charge the 50,000-cent fine repeatedly - an economically exploitable double charge (or an unintended cash sink depending on the retry loop).
-- Fix: persist a `stewardship_fine:<lotId>` marker (or pass the lot id into `postStewardshipFine` and use `hasLedgerOnceKey`/`postOnceKeyedLedgerEntry`), and clear the marker only through relicensing.
-- Regression scenarios - positive: a second blocked attempt on the same lot posts no second fine. Negative: two different lots each post once.
+## SP-C (High) — Stewardship fine can post twice for one lot (prior SP-01)
 
-## F99-03 - High: SKU gate fails open without a programme id (SP-03 reproduces)
+- **Where:** `src/farmbench/tools/registry-work-order-planting.ts` (1104); `src/farmbench/tools/registry-work-order-activation.ts` (657); `src/farmbench/engine/specialty-contracts.ts#postStewardshipFine` (633-668).
+- **Why:** both handlers fine an unlicensed lot and `postLedgerEntry` has no once key; there is no per-lot marker.
+- **Effect:** a queued spray/plant order can be fined at creation and again at activation: 100,000c for one breach.
+- **Fix:** key the fine by lot id and year with `postOnceKeyedLedgerEntry` (`stewardship:<lotId>:<year>`), and have both callers share it.
+- **Positive regression:** two attempts on one lot post 50,000c exactly once.
+- **Negative regression:** a second unlicensed lot is fined separately.
 
-- Evidence: `src/farmbench/engine/specialty-contracts.ts#seedSkuGateMet` returns `true` immediately when `programmeId === undefined` (line 623); callers pass `programmeIdForContract(state, plantEffect?.contractId)`, which is undefined for an unlinked plant order.
-- Impact: an agent planting without a specialty contract bypasses the approved-SKU gate entirely, so the isolation/purity obligations can be dodged by not naming a programme.
-- Fix: make the gate fail closed for trait-bearing or IP-flagged seed when the programme is unknown, or require a programme id on any plant that uses an approved-SKU seed lot.
-- Regression scenarios - positive: planting an IP seed lot with no programme is refused with a specific code. Negative: non-IP seed keeps planting normally.
+## SP-D (High) — `seedSkuGateMet` fails open without a programme id (prior SP-03)
 
-## F99-04 - Medium: `relicense_seed` clears via caller lot id but relies on an application-string receipt
+- **Where:** `src/farmbench/engine/specialty-contracts.ts#seedSkuGateMet` (617-632).
+- **Why:** `programmeId === undefined` returns true; a named unknown programme fails closed.
+- **Effect:** planting outside any contract passes any SKU, so the gate cannot distinguish "no programme to check" from "approved". If a contract id is dropped or unresolved, the SKU check silently passes.
+- **Fix:** require a programme for trait/identity seed or return a distinct "unchecked" result the caller must handle.
+- **Positive regression:** a trait seed without a programme returns `UNCHECKED` and refuses at activation.
+- **Negative regression:** an approved SKU under its programme passes.
 
-- Evidence: `src/farmbench/tools/registry/inputs.ts` lines 513-552 requires `seed_receipt:<seedLotId>` in `programsState.applications`; the lot's licence is then restored by `src/farmbench/engine/input-market.ts#relicenseSeedLot`.
-- Impact: the receipt is an untyped application string; a malformed or duplicated receipt is not validated beyond string membership, so the precondition is weakly evidenced.
-- Fix: model the receipt as a typed record (lot id, payer, amount, date) validated by an invariant.
-- Regression scenarios - positive: a forged/mismatched receipt id is refused. Negative: a valid receipt clear works once.
+## SP-E (Low) — Caller saved-seed booleans at activation
 
-## F99-05 - Low: prompt-cited symbol owners have moved
-
-- Evidence: `isApprovedSeedSku` lives in `src/farmbench/engine/specialty-contracts.ts` (and `input-market.ts`), not `agronomy.ts`; `seedSkuGateMet` is in `specialty-contracts.ts`; `REPLANT_SEED_UNITS` is in `emergency-response.ts`.
-- Impact: a reader following the prompt's paths finds nothing in `agronomy.ts`.
-- Fix: update the prompt/implementation notes to current owners.
-- Regression scenarios - positive: a doc link resolves. Negative: none (documentation only).
+- **Where:** `src/farmbench/tools/registry-work-order-activation.ts` (635-645).
+- **Why:** `usedSavedTraitSeed`/`savedTraitSeed` come from the caller alongside the authoritative lot check.
+- **Effect:** safe direction only (can add a refusal), but it is caller-controlled state in a compliance gate.
+- **Fix:** drop the booleans and rely on the lot state.
+- **Positive regression:** the lot flag alone blocks.
+- **Negative regression:** a licensed lot activates.

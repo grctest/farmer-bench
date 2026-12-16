@@ -6,6 +6,41 @@
 
 Partially supported. The Town board already ranks rumours by a published reliability band with a word, dots and a percentage, names the speaker and age, and shows events and knowledge flags, but there is no measured track record, no confirm/contradict action, and a knowledge flag cannot change a field risk or a work order.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/02-rumour-reliability-farmer.e2e.ts` · 8 expected · 4 unexpected · 0 flaky · 96 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every rumour row shows its speaker, reliability tag and age | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Town board' }).first().getByText('Town board') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Town board' }).fi… (artifact: ux_playwright/.campaign/artifacts/chunk-028/extra-prompts-information--a2fe1-er-reliability-tag-and-age-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/extra-prompts-information--a2fe1-er-reliability-tag-and-age-/error-context.md) |
+| Attending an event grants a flag that is visible on the shelf and changes a risk or… | UNEXPECTED FAIL | Error: the event card names the phase it needs · expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Town board' }).first().locator('li').filter({ hasText: /Grants/ }).first().getByText(/morning\|afternoon\|evening/) · Expected: visible (artifact: ux_playwright/.campaign/artifacts/chunk-028/extra-prompts-information--6a081--work-order-recommendation-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/extra-prompts-information--6a081--work-order-recommendation-/error-context.md) |
+| A rumour's outcome (confirmed or contradicted) updates the speaker's track record | gap holds | gap: no rumour-outcome tool exists - every town-board row publishes trackRecord 'not-recorded' and the board has no confirmed/contradicted control [assertion: Error: expect(locator).toBeVisible() failed] |
+| No screen shows a hidden wildlife or pest draw behind a rumour | verified | passed end to end |
+| No speaker, rumour, flag or event id appears on a player surface; cards read by name,… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Town board' }).first().getByText(/It is a rumour, not a quote/).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-028/extra-prompts-information--83838-read-by-name-claim-and-tag-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/extra-prompts-information--83838-read-by-name-claim-and-tag-/error-context.md) |
+| The event's evening and cash cost are unit-labelled and previewed before attendance,… | UNEXPECTED FAIL | Error: the event card names the phase the hours and fee buy · expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Town board' }).first().locator('li').filter({ hasText: /Grants/ }).first().getByText(/morning\|afternoon\|evening/) · Expected: visible (artifact: ux_playwright/.campaign/artifacts/chunk-028/extra-prompts-information--3c776-rs-in-a-receipt-afterwards-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/extra-prompts-information--3c776-rs-in-a-receipt-afterwards-/error-context.md) |
+| A flag's field picker offers only fields the flag affects and says why the others are… | gap holds | gap: RR-01 - the knowledge-flag shelf is a read-only list with no field picker, and adjustedRiskRate is only read by advice fidelity, so no field can be offered or greyed with a reason [assertion: Error: expect(locator).toBeVisible() failed] |
+| A speaker without a track record, and a rumour without a truth rate, show honest states… | verified | passed end to end |
+| At 360 px the board and event dialog have no horizontal overflow, targets are 44 px,… | gap holds | gap: the board, shelf and event cards render 26-32 px controls, below the 44 px target, and no event dialog can be opened to measure [assertion: Error: every target is at least 44 px tall] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Every rumour row shows its speaker, reliability tag and age` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Town board' }).first().getByText('Town board') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Town board' }).fi….
+- **New truth** - `Attending an event grants a flag that is visible on the shelf and changes a risk or…` fails before its gap marker: Error: the event card names the phase it needs · expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Town board' }).first().locator('li').filter({ hasText: /Grants/ }).first().getByText(/morning|afternoon|evening/) · Expected: visible.
+- **New truth** - `No speaker, rumour, flag or event id appears on a player surface; cards read by name,…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Town board' }).first().getByText(/It is a rumour, not a quote/).first() · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The event's evening and cash cost are unit-labelled and previewed before attendance,…` fails before its gap marker: Error: the event card names the phase the hours and fee buy · expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Town board' }).first().locator('li').filter({ hasText: /Grants/ }).first().getByText(/morning|afternoon|evening/) · Expected: visible.
+
+
+
+### Notes
+
+- 2 tests share one strict-mode cause: `getByText(/morning|afternoon|evening/)` in the Grants event row matches both the outline badge `afternoon` (`getByText('afternoon', { exact: true })`) and the destructive badge `cannot attend: needs the afternoon phase - this session is in morning`.
+- 1 test: strict-mode ambiguity on `getByText('Town board')` - it matches the card title `<div data-slot="card-title" class="font-heading text-base font-medium">Town board</div>` and the paragraph `<p class="text-xs text-muted-foreground">The whole town board is one voice today (Neighbou…</p>`.
+- 1 test: text missing - the Town board rumour rows end in `hit rate not published` but no element matches `/It is a rumour, not a quote/` (20 s timeout, `element(s) not found`).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Every rumour row shows who said it, its reliability tag and its age.

@@ -1,33 +1,31 @@
-# 34 - Forward HTA min-price farmer
+# Forward HTA min-price — agent-readiness audit
 
-Sales/valuation audit of the forward-contract lens: **four contract variants settle at locked, spot, spread or floor price with moisture gates and shortfall buybacks**.
+Lens: four contract variants settle at locked, spot, spread or floor price with moisture gates and
+shortfall buybacks. Persona: an AI agent running one fixed-seed 365-day season through the public
+tool surface (no live model provider).
 
-## Overall verdict
-
-**Functional with material defects** - source-verified; no runtime probe was run in this batch.
-
-- The four variants are real and settle differently: `forward` pays the stored offer price, an unpriced `hta` floats at delivery spot while a priced HTA pays its locked price, `basis` pays delivery spot plus the bounded basis, and `min_price` pays the better of its floor and delivery spot (`src/farmbench/engine/marketing-contracts.ts:1120-1133`). `contractPricingType` resolves the stored variant (`src/farmbench/engine/markets.ts:248-252`), `priceHtaContract` is exposed as `price_hta` (`src/farmbench/tools/registry/markets.ts:669-686`), and settlement posts real cash or a receivable (`marketing-contracts.ts:853-1021`, `:1260-1497`).
-- The defects are that some published fee bands are never charged, the shortfall payable/lien evidence is partly cosmetic, and moisture rejection can corrupt the contract's delivered bookkeeping.
-- Totals: **0 High, 5 Medium, 4 Low, 0 Critical**. See [findings-and-fixes.md](findings-and-fixes.md).
+**Verdict: READY-WITH-GAPS.** All four variants sign through one tool, persist, and settle through
+one Night path that honours priced HTA locks, basis spreads and min-price floors; the min-price fee
+and shortfall buyback are real cash/payable. Gaps: HTA pricing is duplicated between the lock helper
+and settlement, and the deferred-pay buyer-default branch depends on an unwritten marker.
 
 ## Stage documents
 
-| Stage (prompt section 3) | Document |
-| --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
-| 2 Signing | [stage-02-signing.md](stage-02-signing.md) |
-| 3 Fees | [stage-03-fees.md](stage-03-fees.md) |
-| 4 Variant pricing | [stage-04-variant-pricing.md](stage-04-variant-pricing.md) |
-| 5 Moisture gates | [stage-05-moisture-gates.md](stage-05-moisture-gates.md) |
-| 6 Settlement | [stage-06-settlement.md](stage-06-settlement.md) |
-| 7 Shortfall | [stage-07-shortfall.md](stage-07-shortfall.md) |
-| 8 Settlement and evidence | [stage-08-settlement-and-evidence.md](stage-08-settlement-and-evidence.md) |
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Offers, variants, fee bands published. |
+| 2 | Signing | [02-signing.md](02-signing.md) | One tool signs every variant. |
+| 3 | Fees | [03-fees.md](03-fees.md) | Premium in offer; min-price fee charged. |
+| 4 | Variant pricing | [04-variant-pricing.md](04-variant-pricing.md) | Locked/spot/spread/floor resolved at settle. |
+| 5 | Moisture gates | [05-moisture-gates.md](05-moisture-gates.md) | Spec rejects excused; severe counts. |
+| 6 | Settlement | [06-settlement.md](06-settlement.md) | Cash or receivable posted per variant. |
+| 7 | Shortfall | [07-shortfall.md](07-shortfall.md) | Buyback payable and lien posted. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Value lands in cash/receivables. |
 
-## Supporting documents
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact file/symbol fixes.
-- [verification.md](verification.md) - evidence classes and batch limitations.
+## Evidence labels
 
-## Fixed evidence setup
-
-The prompt asks for a fixed seed (for example `--seed 1`) and a dispatcher probe. This batch's rules forbid running the app, dispatcher probes, tests or a live model provider, so **no probe was run and no runtime result is claimed**. Seed 1 is the intended reproduction seed (`docs/reference/scripted-year-baseline.json`, `scenarioSeed: 1`). See [verification.md](verification.md).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

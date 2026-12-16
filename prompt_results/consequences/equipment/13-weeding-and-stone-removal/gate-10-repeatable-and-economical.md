@@ -1,15 +1,15 @@
 # Gate 10 - Repeatable and economical
 
-A second season reaches terminal state without harness faults; guard paths fail
-safely and support cost is separate from economic viability.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | second season |
+| Engine | implements persist; seedbank carries. |
+| Persistence | no reset. |
+| Observation | year-stamped notices |
+| Recovery | paid paths remain |
+| Buyer/disposal gate | machine age lowers auction value |
+| Ledger/NAV | `scoreFarmRun` dual basis |
+| Exact source symbol | `machinery.ts#machineAgeYearsAt` |
+| Evidence class | source-verified |
 
-## Assessment
-
-- **Termination:** bounded field loops, seedbank clamps, one stone class per pass; no unbounded loop found.
-- **Fail safely:** wrong tool, no implement, below stone ceiling, saturated/frozen ground and broken machine return coded outcomes without partial writes.
-- **Second season:** seedbank, resistance, compaction and stone load carry; a second season terminates by the same bounds.
-- **Economical:** no run executed. Implement capital (stone picker 1.5M, weeder 0.9M, hoe 0.4M cents) plus 75 hp tractor vs dockage/injury avoided is not measured.
-
-## Verdict
-
-Repeatable in source structure; economic viability not verifiable without a run.
+**Verdict: PASS technically.** Mechanical weeding is a cost-saving alternative to herbicide at 800/1,400 cents per acre versus 2,800 (`WEED_TOOL_ECONOMICS`).

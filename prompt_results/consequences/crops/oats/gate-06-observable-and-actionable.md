@@ -1,22 +1,10 @@
-# Gate 6 — Observable and actionable (`oats`)
+# Gate 6 — Observable and actionable (oats)
 
-Gate verdict: **Partial (not exhaustively traced)**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `get_field_status`, frost/boot/drought/wet-harvest/mould alerts |
-| Registration / availability | Status tools read persisted state |
-| Handler | `buildObservation`; `observe-alerts.ts` |
-| Engine mutation | Read-only |
-| Scheduler/Night caller | Night alerts |
-| Persisted state / invariants | Reads stand, lots |
-| Observation / alert | Rejection codes specific (`COLD_SEEDBED_ZERO_YIELD`, `FROST_RISK`, `CROP_NOT_MATURE`) |
-| Recovery action | Advertised enabling tools |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | n/a |
-| Source symbol | `observe.ts#buildObservation` |
-| Evidence class | source-verified existence; partial coverage |
+- `get_field_status`/`buildObservation` disclose stage/GDD, limiters with the settlement helper, quality split and pollination where applicable (`src/farmbench/engine/observe.ts`, `harvestExplainView`).
+- Planting-window deadlines name `plant_field` and `get_replant_advice` (`src/farmbench/tools/work-order-planning.ts:306`).
+- Frost, drought stress, wet-harvest and storage-heat alerts flow through `observe-alerts.ts`, `pestObservationAlerts` and storage notices; enabling-tool hints resolve (`noticeEnablingTool`, `src/farmbench/engine/enabling-tool-integrity.ts`).
+- Advisory forecasts are labelled non-settlement (`ObservationBasis`); settlement reads persisted lot truth.
 
-## Assessment
-
-Alerts and rejection codes exist and are non-destructive. Full proof that each oats alert fires before irreversible loss was not established.
+Gap: no next-season unharvested alert (marker absent); no oats-specific crust alert (only canola has `canolaCrustAlertDeadlineRunDay`). Evidence: source-verified.

@@ -1,47 +1,17 @@
-# Stage 4 - Caller marks
+# Stage 4 — Caller marks
 
-Does `deriveIdentityRecord` rebuild identity from state, ignoring
-caller-supplied flags?
+Question: does `deriveIdentityRecord` rebuild identity from state, ignoring caller-supplied flags?
 
 ## What works
 
-- `deriveIdentityRecord` (`src/farmbench/tools/registry/markets-specialty.ts:258-364`)
-  takes only `(state, lot, programmeId)`; every field comes from persisted state:
-  seed chain (`seedChainForLot`, `:216-256`), field/lot `specialtyIdentity`,
-  sprayer hygiene records, storage bin prep and the seed lot purity.
-- Caller identity flags are explicitly echoed as ignored at settlement: the
-  loop over `passedSpec`, `ipPremiumCentsPerBu`, `cleanoutHoursLogged`,
-  `cleanoutHoursRequired`, `offTypePct`, `isolationDistanceM`, `grade`,
-  `variety`, `varietyApproved` (`markets-specialty.ts:1369-1383`).
-- Caller price marks are ignored: `priceCentsPerUnit` (`:1261`, `:1328-1330`),
-  `feedPriceCentsPerBu`/`maltingPriceCentsPerBu` (`:1524-1537`), and the
-  malting `proteinPct`/`moisturePct`/`germinationPct` fields (`:1438-1442`).
-  Settlement price is `settledLotPriceCents` from engine market state
-  (`:1275-1308`).
-- A caller `contractKind` label cannot select the malting branch: it is
-  selected only by a persisted signed contract (`:1423-1431`).
-- A caller `malting` flag is echoed, never authority (`:1331-1338`).
-- A caller programme label alone cannot open settlement: with no contract and
-  no persisted identity the tool returns `SPECIALTY_PROGRAMME_REQUIRED`
-  (`:1059-1078`).
+- **source-verified** `deriveIdentityRecord` (`markets-specialty.ts:258-360`) reads only persisted state: the seed chain from work orders, the field's specialty identity, sprayer hygiene cleanouts, bin prep, lot storage structure, seed-lot purity, refuge acres and the stewardship audit. A caller `variety` is explicitly not read (`:308-312`).
+- **source-verified** At settlement, caller keys `passedSpec`, `ipPremiumCentsPerBu`, `cleanoutHoursLogged`, `cleanoutHoursRequired`, `offTypePct`, `isolationDistanceM`, `grade`, `variety`, `varietyApproved` are appended to `ignoredArgs` when supplied (`markets-specialty.ts:1364-1377`).
+- **source-verified** `sample_lot` derives identity itself and persists it; it accepts only `lotId`, `contractId`, `programmeId`/`contractKind` as selectors (`:634-692`).
+- **source-verified** The settlement result echoes `ignoredArgs` so the agent can see its marks were dropped.
 
-## What is broken or missing
+## What is broken
 
-- **`record_isolation` is a caller-mark writer.** The tool stores the caller's
-  `distanceM` as if it were measured evidence (`:704-759`); the later sale then
-  "rebuilds from state" - but the state was written by the caller. The lens
-  "caller marks must be ignored" is only satisfied one hop later.
-- **`file_specialty_document` accepts a bare document id.** The caller chooses
-  which document to claim; nothing verifies a certificate, moisture read or
-  oil spec exists (`:566-618`).
-- **Persisted variety can default approved.** `varietyApproved` falls back to
-  `true` (`:327`), so a persisted variety without a stamp is treated as
-  approved unless something explicitly writes `false`.
+- **source-verified** `record_isolation` is the one identity writer that stores a caller number unchanged (`distanceM` >= 0, `market-specialty.ts:704-746`); the derived record then trusts it. So caller marks are ignored everywhere except isolation evidence.
+- **source-verified** `varietyApproved` defaults to true in the derived record (`:327`) and `floristVarietyRecordMet` accepts any non-empty variety when it is absent (`specialty-contracts.ts:1120-1130`), so the variety gate is weaker than the SKU gate.
 
-## How to fix
-
-1. Make `record_isolation` derive the distance from field/neighbour geometry,
-   or require a `sampleId`/evidence reference it can validate.
-2. Give `file_specialty_document` a typed evidence argument and verify it
-   against a state-derived record before appending the document.
-3. Default `varietyApproved` to false unless a state writer stamps it.
+Fix: derive isolation from field geometry (or an inspection work order), and require a persisted variety-approval record for florist programmes.

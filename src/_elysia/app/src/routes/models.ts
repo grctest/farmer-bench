@@ -73,7 +73,14 @@ export function createModelRoutes(context: ServerContext) {
         wantsRefresh &&
         now - (lastRefresh.get(provider) ?? 0) >= REFRESH_COOLDOWN_MS;
       if (refresh) lastRefresh.set(provider, now);
-      return ok(request, await catalog.load(provider, refresh));
+      const revision = context.providerKeys.revision?.() ?? 0;
+      const cacheKey =
+        provider === 'ollama'
+          ? `ollama:${context.settings.ollamaBaseUrl}:${
+              context.settings.ollamaContextTokens ?? ''
+            }`
+          : `${provider}:${revision}`;
+      return ok(request, await catalog.load(provider, refresh, cacheKey));
     },
     { query: ModelsQuerySchema },
   );

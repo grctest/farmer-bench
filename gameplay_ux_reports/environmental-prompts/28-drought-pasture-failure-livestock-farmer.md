@@ -6,6 +6,37 @@
 
 Partially supported - a drought event really exists and feeds pasture, water-source and forage maths, and the dashboard already has a drought gauge, herd reserve meters, a pasture board and a Disaster desk with recovery ledgers, but there is no drought banner, no pasture-growth card, no per-head multiplier line, and no aid application, pending or rejected state on the surface where the player feels the drought.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/28-drought-pasture-failure-livestock-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 64 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The drought banner shows event status, the per-head water multiplier and pasture state… | UNEXPECTED FAIL | Error: the herd read publishes the drought forage factor · expect(received).toContain(expected) // indexOf · Expected substring: "droughtForageFactor" · Received string: "{\"turnId\":\"0ba6665d-4797-4546-b12e-b76a35416134\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-28-d-bac5d-and-pasture-state-together-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-019/environmental-prompts-28-d-bac5d-and-pasture-state-together-/error-context.md) |
+| Pasture failure is visible as falling growth with grazing days remaining | gap holds | gap: the rotation board shows rest and forage kg/ha but no 30-day growth trend, and the pasture card publishes no grazing days remaining (LIVE-08: regrowth ignores soil water, so growth collapses on one dry day) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Feed and water cover in days are shown and update after every draw or sale | gap holds | gap: reserve meters show feed and water days, but ReservesCard on the same page says days of cover are not published - one of them is wrong - and no draw or sale updates them with a plan (LIVE-06: the published days use base need, so drought over-reports cover by 1.5x) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Aid eligibility, deadline and payout state (estimate, pending, paid, rejected) are… | gap holds | gap: aid pools show a pool balance, acre cap and documents, but no eligibility verdict, deadline or estimate/pending/paid/rejected payout states (claimed is a boolean) (LIVE-03: forage aid omits heat_dome and severe_drought; LIVE-04: status hides claims once the event ends) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A drought-driven death names feed or water shortage as its cause | gap holds | gap: herd alerts exist but no mortality line attributes a death to feed or water shortage during a drought (the engine posts HERD_HUNGER_THIRST and HERD_ATTRITION, but the surface does not name them, and the mortality record carries no drought cause) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The water-shortfall notice reflects the drought multiplier or states that it is not… | gap holds | gap: there is no water-shortfall notice, so it can neither apply the drought multiplier nor say that it is not applied (LIVE-06: the water-availability notice never mentions drought) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Feed, herd, paddock and aid program are pickers; the draw amount is bounded by the… | gap holds | gap: no reserve-draw form exists with feed and herd pickers, and no amount is bounded by the reserve or defaulted to the cover gap [assertion: Error: expect(locator).toBeVisible() failed] |
+| Cover days before → after appear in every draw, move and sale preview, and on the… | gap holds | gap: no draw, move or sale preview shows cover days before → after, and no receipt repeats them [assertion: Error: expect(locator).toBeVisible() failed] |
+| Aid shows estimate, pending, paid and rejected as distinct states with dates - never a… | gap holds | gap: no aid application state machine is rendered - estimate, pending, paid and rejected are not shown with dates, only a posted total in the recovery ledger (LIVE-09: payment is per acre, not bound to a measured loss) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Animals desk at 360 px has no horizontal overflow, and the aid, draw and sale… | gap holds | gap: the aid, draw and sale controls do not exist as drought actions, so their 44 px targets cannot be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+| Axe reports no serious or critical violations with the aid panel open | gap holds | gap: the aid panel has no dialog or named region of its own to open, so axe cannot be run against the promised surface [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The drought banner shows event status, the per-head water multiplier and pasture state…` fails before its gap marker: Error: the herd read publishes the drought forage factor · expect(received).toContain(expected) // indexOf · Expected substring: "droughtForageFactor" · Received string: "{\"turnId\":\"0ba6665d-4797-4546-b12e-b76a35416134\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}".
+
+
+
+### Notes
+- `get_herd_status` returns no `details` - `"droughtForageFactor"` is absent from results `[{"ok":true,"name":"get_herd_status"}]`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The event status, pasture growth trend, water demand and feed and water cover on one card before the herd is short.

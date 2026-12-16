@@ -1,28 +1,16 @@
-# Stage 5 - Colony impact: do uncontrolled mites hurt the colony?
+# Stage 5 - Colony impact
 
-Verdict: **WORKS**.
+## What works (source-verified)
 
-## Evidence
+- Above the 0.5 threshold, mite load debits colony health per tick and honey gain follows health; below it, health recovers +1.
+- Mite level is an explicit term in winter loss (`0.25 * miteShare`) and in the apiary observation.
+- Untreated mites raise population loss and winter risk, and a winter loss removes the colony (see the winter-survival audit).
 
-- Above the 50% damage gate, health loses 0.5 per tick; at or below it health
-  recovers 1 per tick (`bees.ts` 74-75, 442-456;
-  `bees-mite-constants.ts#MITE_HEALTH_DEBIT_THRESHOLD = 0.5`).
-- Health feeds honey gain (`updateColony` multiplies by `healthPct / 100`,
-  428-457) and hive value (`bees.ts` 1543-1549).
-- Mite load adds `0.25 * miteShare` to the winter-loss fraction
-  (`calibrated-livestock.ts` 466-469), and a colony can die over winter from
-  that roll (`bees.ts` 1575-1636).
-- A queenless colony also loses population (`bees.ts` 1191-1192), so mites and
-  queen failure compound.
+## Gaps for an agent
 
-## What is broken for an agent
+- The health debit and the honey-gain consequence are not itemised in the colony readout (Low).
+- Mite-driven winter loss is compounded with feed and queen terms but not shown as separate expected-loss contributions (Low).
 
-- The health feedback in `updateColony` uses `max(MITE_GROWTH_HEALTH_FLOOR,
-  1 - health/100)`, so mite growth accelerates as health falls - a correct
-  feedback loop - but the agent is never shown the projected health or mite
-  trajectory (`predictedThresholdDay` is null, F39-03).
+## Verdict
 
-## Fix
-
-- Publish a bounded projection (days to damage gate and days to winter-loss
-  threshold) from the current growth rate.
+**Functional**: uncontrolled mites weaken colonies, cut honey and raise winter loss.

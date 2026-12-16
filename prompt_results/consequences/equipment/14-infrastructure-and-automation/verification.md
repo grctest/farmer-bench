@@ -1,53 +1,35 @@
-# Verification
+# Verification - infrastructure and automation
 
-## Run identity
+## Source-derived checks (performed)
 
-Seed 1 (repeats 2, 3); ruleset `standard`; standard diversified farm;
-observability `full`; livestock detail `herd`; perturbation `baseline`;
-difficulty `standard`; stance `pragmatist`; 365 days (730 for year-boundary
-claims). **Runtime not re-probed.**
+- `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` has 13 kinds (ditch,
+  culvert, lane, field_entrance, fence, gate, barn, silo, grain_bin, well, pump,
+  generator, flower_cooler); `MAX_INFRASTRUCTURE_ASSETS = 100`.
+- `automation-profiles.ts#AUTOMATION_ASSET_KINDS` has nine kinds including
+  `grain_dryer_controller` and `generator_auto_transfer`.
+- `infrastructure-service.ts#infrastructureOverdueDays` uses absolute days and
+  last-inspection stamps; `infrastructureFieldGate` and
+  `infrastructureFailureCode` exist.
+- `power-system.ts`: `generatorUsable`, `generatorInfrastructureFactor`,
+  `installedAutomationLoadKw`, `powerAvailable`, `derivePowerAvailabilityFactor`,
+  `MAX_OUTAGE_DAYS = 30`, `GENERATOR_FAILED_CONDITION_PCT = 20`.
+- `sensor-irrigation.ts`: `SENSOR_DRIFT_ACCRUAL_PER_DAY`, `accrueSensorDrift`,
+  `recalibrateSensor`.
+- `shop.ts#maintenanceDue`: year-blind overdue comparison (F-14-02).
 
-## Source-derived checks
+## Positive/negative scenarios (source-derived)
 
-| Check | Result | Evidence |
-|---|---|---|
-| Infrastructure asset kinds and tools exist | pass | `infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS`; `tools/registry/infrastructure.ts` |
-| Night failure seeds from run seed | pass | `infrastructure-assets.ts:3217+`; `automation.ts:507` |
-| Failed access/drainage blocks field work | pass | `infrastructureBlocksField`; `infrastructureFieldGate` |
-| Drainage failure derates tile drainage | pass | `drainageAssetServiceFactor`; `tile-drainage.ts` |
-| Pump failure blocks dependent orders | pass | `pumpDependentOrdersGate` |
-| Runoff stamps persist and spread | pass | `stampDrainageRunoff`; `drainageRunoffStampsFor` |
-| Predation consumes fence/gate failure | **fail** | F1 |
-| Predation event cap keeps the mechanic alive | **fail** | F2 |
-| Night predation uses post-decay hygiene | **fail** | F3 |
-| Sensor drift accrues nightly | pass | `advanceSensorDriftNight` |
-| Sensor recalibration is reachable | **fail** | F4 |
-| `automationLoadWithinBackup` delegates to `powerAvailable` | pass | `automation-assets.ts:296-298` |
-| One automation load implementation | pass | `automation-assets.ts:284-286` |
-| Generator/outage path bounded | pass | `power-system.ts#advancePowerNight` |
-| Energy settlement once-keyed | pass | `diversified-enterprises.ts` |
+- N: pump failed -> dependent orders blocked. P: repair -> unblocked.
+- N: generator failed (condition <= 20) -> backup disabled; P: repair -> enabled.
+- N: drifted sensor -> wrong advice; P: recalibrate -> error shrinks.
+- N: drip irrigation blocked -> runoff stamps; P: clear outlet -> stamps stop.
 
-## Authorized probes
+## Replay / year-boundary assertions
 
-None.
+- `advanceInfrastructureNight` skips assets already inspected this crop year;
+  overdue arithmetic uses absolute days; energy settlement and decommission are once-keyed.
 
-## Replay and year-boundary assertions
+## Explicit non-re-probed statement
 
-Source persistence and once-key design are asserted. Not executed: a 730-day
-infrastructure cycle, a predation cap replay, or an outage/energy year boundary.
-Recommended before ranking.
-
-## Non-re-probed statements
-
-All runtime behavior is **not re-probed**. No tests, lint, typecheck,
-`lat check`, full checks or providers were run.
-
-## Queries used
-
-`INFRASTRUCTURE_ASSET_KINDS|advanceInfrastructureNight|infrastructureBlocksField|infrastructureFieldGate`,
-`drainageAssetServiceFactor|drainageRunoffStampsFor|setDrainageBlocked|controlledDrainageRetention`,
-`pumpDependentOrdersGate`, `predationRisk|MAX_PREDATION_EVENTS|advancePredationNight`,
-`perimeter_fence|failedInfrastructureKinds|infrastructureKindFactor`,
-`automationLoadWithinBackup|automationLoadKw|installedAutomationLoadKw|powerAvailable`,
-`advanceSensorDriftNight|recalibrateSensor|sensorRecalibrationAction|recalibrate_sensor`,
-`generatorUsable|lowGeneratorReserveAlert|POWER_LOAD_SHEDDING_MODE`.
+Runtime not re-probed; no probe authorized. No tests, lint, typecheck,
+`lat check`, full checks or providers were run. Verdicts are source-verified.

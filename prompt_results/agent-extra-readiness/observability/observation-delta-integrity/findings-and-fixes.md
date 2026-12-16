@@ -1,101 +1,75 @@
-# Findings and fixes - observation-delta-integrity farmer
+# Findings and fixes - observation delta integrity
 
-Evidence class for every finding: **source-verified** (file/symbol plus live
-caller chain). No dispatcher probe was run in this batch.
+**Verdict: READY-WITH-GAPS.** Record-level deltas are exact and the full-view
+reset is right, but notice counts and NAV can disagree with the change sets.
+Evidence: source-verified; runtime-probed: none.
 
----
+## High
 
-## OD-01 - Medium - `mode:'delta'` is not expressible in the published `get_observation` schema
+### F1 - Notice count delta does not reconcile with notice changes
 
-- Location: `src/farmbench/tools/registry/observe.ts:312-320` (tool has no
-  `inputSchema`); `src/farmbench/tools/registry.ts:1075-1084` (exported schema
-  becomes `{type:'object', additionalProperties:false}` with no properties);
-  `src/farmbench/tools/input-schema-fallbacks.json` (`get_observation` key list
-  has no `mode`).
-- Live caller chain: provider tool list
-  (`src/farmbench/providers/prompt.ts:1062-1082`) -> dispatcher
-  `observationWithSessionContext` (`src/farmbench/runner/dispatcher-transcript.ts:66-100`)
-  -> `observationModeFromArgs` (`:48-60`) -> `observationDelta` (`:97`).
-- Why: the delta path exists and is dispatched, but a schema-driven provider
-  cannot send the `mode` argument. Only the text protocol (permissive
-  validation, `src/farmbench/runner/tool-validation.ts:304-309`) can reach it.
-- Exact fix: add a hand-written `inputSchema` for `get_observation` with
-  `mode: {type:'string', enum:['full','delta']}` (plus any other supported
-  keys), and add `mode` to the fallback argument surface.
-- Regressions: positive - a provider can call `{mode:'delta'}` and receives a
-  delta; negative - the default `{}` call still returns the full view.
+- Evidence: `src/farmbench/engine/observe.ts#observationDelta` computes
+  `noticeCountDelta` from `noticeCount` (observe.ts:4790-4792), which is the
+  merged total from `src/farmbench/engine/observe-views.ts` (observe-views.ts:6015),
+  while `changes.notices` diffs the capped, id-sorted visible slice
+  (observe.ts:4764; cap at 5179-5213).
+- Impact: a phantom or suppressed notice change can make the agent act on stale
+  or invented state - exactly the risk the lens names.
+- Fix: derive the count delta from the visible list, or add a separate
+  `noticeTotalDelta`, and document the cap in the delta type.
 
-## OD-02 - Medium - Notice count delta cannot reconcile with the capped `changes.notices`
+## Medium
 
-- Location: `src/farmbench/engine/observe.ts` - `noticeCount` (`:3683-3685`),
-  `noticeCountDelta` (`:4076-4078`), `noticesDroppedDelta` (`:4082-4087`);
-  `src/farmbench/engine/observe-views.ts` - `MAX_OBSERVED_NOTICES = 100`
-  (`:31`), cap (`:4567-4576`), `noticeCount: allNotices.length` (`:5142-5143`);
-  `src/farmbench/engine/observe-alerts.ts#recordChanges` (`:2619-2640`).
-- Live caller chain: `buildObservation` -> `observationDelta` ->
-  `get_observation({mode:'delta'})` (`dispatcher-transcript.ts:97`).
-- Why: `noticeCount` is the full merged list length, while `changes.notices`
-  compares only the capped 100-item slice. The bridge
-  `noticesDroppedDelta` exists only when both observations define
-  `noticesDropped`, and it is omitted at zero (`observe.ts:3685`). A notice
-  added or removed beyond the cap changes `noticeCountDelta` with no id in
-  `changes`, and cap rotation produces changes with a zero count delta.
-- Exact fix: always publish `noticesDropped` (including 0) and either derive
-  `noticeCountDelta` from `changes.notices` + `noticesDroppedDelta` or assert
-  the identity `noticeCountDelta === added - removedIds + noticesDroppedDelta`
-  before returning. Emit `noticesDropped` as a delta, not an absolute.
-- Regressions: positive - the identity holds for every delta; negative - a day
-  with no drops produces the same envelope as today.
+### F2 - NAV change is silent when one side has no NAV
 
-## OD-03 - Medium - Delta is computed after fidelity projection, so view noise appears as changes
+- Evidence: `navCents` emitted only when both sides are numbers
+  (observe.ts:4753-4757).
+- Impact: absent is indistinguishable from unchanged.
+- Fix: emit an explicit unavailable marker, or ensure NAV is always present in
+  the baseline (observe.ts:4397-4399).
 
-- Location: `src/farmbench/runner/dispatcher-transcript.ts:91-97`;
-  `src/farmbench/runner/observability.ts:87-95` (the noise key includes the
-  tick), `:98-150` (noisy value jitter), `:152-160` (missing-record draw).
-- Live caller chain: `get_observation` -> `applyObservability` ->
-  `LAST_PROJECTED_OBSERVATION` baseline -> `observationDelta`.
-- Why: the baseline and the current view are both projected. Under `noisy`, the
-  same record gets different values each tick (the key includes `tick`), so it
-  is reported as `changed` with no state change. Under `missing`, the 20%
-  draw is keyed by the tick-bearing `baseKey`, so a record can flip
-  present/absent between two reads with no state change, producing phantom
-  `added`/`removedIds`.
-- Exact fix: keep the last **raw** observation for the delta baseline, diff raw,
-  then apply the fidelity projection to the delta (or remove `tick` from the
-  noise/missing keys so visibility is stable within a day).
-- Regressions: positive - a delta on unchanged state under `noisy`/`missing`
-  has no `changes`; negative - the full-fidelity delta is unchanged.
+### F3 - Cash delta has no posting evidence
 
-## OD-04 - Low - Finance delta is not cross-checked against postings and NAV availability is ambiguous
+- Evidence: `financeDelta` from finance fields (observe.ts:4734-4757);
+  `changes.postings` covers only the current day's postings
+  (observe-views.ts:5232-5248).
+- Fix: attach the posting ids that moved cash, or a posting diff.
 
-- Location: `src/farmbench/engine/observe.ts:4020-4044,4089`;
-  `src/farmbench/runner/observability.ts:221-225`.
-- Why: `financeDelta` is a correct subtraction, but an absent key means
-  "unchanged", so "NAV unavailable on one side" is indistinguishable from "NAV
-  unchanged". Under `delayed`, postings are emptied while finance is untouched,
-  so a cash delta can appear with no posting evidence.
-- Exact fix: emit `navAvailable: false` (or `navCents: null`) when either side
-  lacks NAV, and when `changes.postings` is present reconcile its amounts to
-  `financeDelta.cashCents`.
-- Regressions: positive - a cash movement is either evidenced by a posting or
-  explicitly flagged as unevidenced; negative - a NAV-available delta is
-  unchanged.
+### F4 - `noticesDroppedDelta` is asymmetric and `noticesDropped` is not a delta
 
-## OD-05 - Low - Deep equality uses `JSON.stringify`, so key order can fabricate "changed" records
+- Evidence: both-sides guard (observe.ts:4793-4802) while `noticesDropped` is
+  copied from current (4793-4795); `noticesDropped` is omitted at zero upstream
+  (observe.ts:4383).
+- Fix: treat absent as zero and emit only the delta.
 
-- Location: `src/farmbench/engine/observe-alerts.ts#recordChanges`
-  (`:2626-2632`).
-- Why: two records with identical values but different property insertion order
-  serialize differently and are reported as `changed`.
-- Exact fix: compare with `canonicalHash` or a sorted-key deep equal.
-- Regressions: positive - reordered identical records are not reported;
-  negative - a real value change is still reported.
+### F5 - Delta mode is undiscoverable and compares across fidelity changes
 
-## OD-06 - Info - The "no live caller" suspicion is disproven
+- Evidence: no `mode` in the `get_observation` schema
+  (`src/farmbench/tools/registry/observe.ts`, observe.ts:316-320); baseline is
+  the last projected view per session (dispatcher-transcript.ts:91-98).
+- Fix: declare `mode`; reset the baseline when the observability level changes.
 
-- Location: `src/farmbench/runner/dispatcher-transcript.ts:7,97`;
-  `src/farmbench/public/engine-core.ts:113`; `src/farmbench/public/engine.ts:652`.
-- Why: `observationDelta` is imported and called by the dispatcher for
-  `get_observation({mode:'delta'})`, and exported from the public barrels. It is
-  not a test-only helper.
-- Fix: none. Kept as evidence that the published helper is live.
+## Low
+
+### F6 - No alerts/deadlines count deltas
+
+- Evidence: `changes` has alerts/deadlines but the delta reports only work-order
+  and notice counts (observe.ts:4785-4802).
+- Fix: add counts or document why not.
+
+### F7 - No committed delta probe
+
+- Evidence: no unit test of `observationDelta` found in the tree (stage 8).
+- Fix: add the five-case unit test.
+
+## Verified working (not findings)
+
+- Record diffs are exact by id: added/changed/removedIds
+  (observe-alerts.ts:2834-2855).
+- Work-order count delta reconciles with the work-order change set by
+  construction.
+- A new day (or first call) returns the full observation
+  (observe.ts:4726-4732).
+- An unchanged pair produces no delta sections (observe.ts:4759-4805).
+- The dispatcher computes the delta on the same projected view the agent saw
+  (dispatcher-transcript.ts:91-98).

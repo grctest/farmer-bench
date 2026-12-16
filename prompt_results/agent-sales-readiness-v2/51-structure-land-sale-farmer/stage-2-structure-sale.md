@@ -1,23 +1,21 @@
 # Stage 2 - Structure sale
 
-Question: search the dispatcher for a dedicated structure sale tool; record whether none exists and what that blocks.
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/tools/registry/structures.ts#structuresToolEntries` (`sell_structure`, order 46.6), `#structureInUse`, `#structureSaleGrossCents`, `src/farmbench/engine/machinery.ts#auctionSettlement`, `#structureResaleValueAtCondition`.
 
 ## What works
 
-- A dedicated tool **does exist**: `sell_structure` (`src/farmbench/tools/registry/structures.ts:176-345`), part of `structuresToolEntries` (`structures.ts:172`) spread into the registry (`src/farmbench/tools/registry.ts:100,143`).
-- It is functional, not a stub:
-  - Requires a structure id, rejects unknown ids (`UNKNOWN_STRUCTURE`).
-  - Blocks an in-use structure (`PRECONDITION_FAILED` with `enablingTool: manage_storage`, `structureInUse`, `structures.ts:150-165,205-220`).
-  - Blocks pledged collateral (`SALE_REQUIRES_LIEN_RELEASE`, `structures.ts:221-235`).
-  - Prices `structureResaleValueAtCondition(structure)` from the stable full-condition basis (`structures.ts:158-170`; `src/farmbench/engine/machinery.ts:554-568`).
-  - Settles via `auctionSettlement` (3% commission + `AUCTION_TRANSPORT_CENTS`) and posts a balanced `cash`/`structures`/`other_income`/`losses` entry (`structures.ts:236-300`).
-  - Removes the structure and clears dependent seams: herd `housingId`, machine `layUpStructureId`, and protected-structure seams (`structures.ts:300-345`).
-- The observation structures slice has a resale value and condition to plan from.
+- Exposed and reachable: `sell_structure` is a `machinery` action in `M/A/E`, registered by `structuresToolEntries`.
+- Settles condition-scaled resale: `grossCents = structureSaleGrossCents(state, structureId)` reads the same condition-scaled basis as NAV; `auctionSettlement(gross, 15,000)` deducts 3% commission and transport, then posts cash debit / structures credit / `other_income` gain or `losses` loss (`structures.ts:253-310`).
+- Blocks: `structureInUse` returns `PRECONDITION_FAILED` with an enabling tool when inventory is stored, a herd is housed, a machine is laid up, or an active/reserved/paused work order references it; the lien guard returns `SALE_REQUIRES_LIEN_RELEASE` with `pay_off_lien`/`release_lien` and writes the covenant marker.
+- Caller price and transport args are echoed as `ignoredArgs` (`IGNORED_STRUCTURE_PRICE_ARGS`, `IGNORED_STRUCTURE_TRANSPORT_ARGS`), so a caller cannot set the gross.
+- The structure is removed and dangling `housingId`/`layUpStructureId` references are cleared.
 
-## What is broken or missing
+## What is broken
 
-- The sale's `bookValueCents` is set to the same gross quote the sale prices from (`structures.ts:242-246`), so `gainCents` is always zero and `lossCents` is always exactly the commission+transport. A structure that appreciated over its recorded cost never books a gain, and the `structures` ledger account is credited by the quote rather than by its recorded basis. See FB-51-02.
+No functional defect on the structure path itself. The sale uses gross as book value, so it always reports a non-negative gain only when proceeds exceed gross - but proceeds net commission/transport are always below gross, so the sale always books a loss equal to fees and credits `structures` by the full gross. This over-credits the structures account relative to the asset's recorded cost.
 
 ## Fix
 
-See FB-51-02.
+Credit `structures` by the asset's carrying basis (full-condition basis minus accumulated write-downs), not by the gross quote, and book the difference as the disposal gain/loss.

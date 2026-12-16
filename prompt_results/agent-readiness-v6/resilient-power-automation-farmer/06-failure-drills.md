@@ -1,41 +1,41 @@
 # Stage 6 - Failure drills
 
-**Verdict: Executed and Effective in source. A failed asset blocks the seam that depends on it and repair restores it.**
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-Failure is modelled as a persisted `failed` flag (and condition) on infrastructure assets. Consumers gate on it rather than on a caller label: irrigation orders are refused when a well or pump on the field has failed, pasture assignment is refused when any field asset failed, storage shrink is multiplied when a bin/silo has failed, and generator backup is derated when the generator asset failed. `repair_infrastructure_asset` restores condition and clears the failure through the same state.
+## Gates
 
-## Trace
-
-| Gate | Tool/action | Handler / engine | Evidence |
-| --- | --- | --- | --- |
-| Exposed | `inspect_infrastructure_asset` | `infrastructure.ts:234` | source-verified |
-| Exposed | `repair_infrastructure_asset` | `infrastructure.ts:274` | source-verified |
-| Exposed | `get_bin_safety_status` | `infrastructure.ts:481` | source-verified |
-| Exposed | irrigation/housing tools | `field-work-irrigation-gates.ts`, `housing.ts` | source-verified |
-| Reachable | asset must exist; inspection needs the run seed | `UNKNOWN_ID` (`infrastructure.ts:262-268`), `VALIDATION_ERROR` without seed (`:247-252`) | source-verified |
-| Executed | inspection rolls a seeded failure | `inspectInfrastructureAsset(state, assetId, seed)` (`infrastructure.ts:257-260`) | source-verified |
-| Effective | failed well/pump blocks irrigation | `assertIrrigationOrderGates` (`field-work-irrigation-gates.ts:30-65`), code `IRRIGATION_ASSET_FAILED` with `enablingTool: repair_infrastructure_asset` | source-verified |
-| Effective | failed barn/field asset blocks pasture assignment | `validatePastureAssignment` (`housing.ts:581-602`), code `PASTURE_ASSET_FAILED` | source-verified |
-| Effective | failed bin/silo raises Night shrink | `failedStorageSpoilageFactor` (`infrastructure-assets.ts:1205-1233`), caller `market-system.ts:642` | source-verified |
-| Effective | failed generator disables backup | `generatorInfrastructureFactor` (`power-system.ts:124-135`) | source-verified |
-| Effective | repair restores the seam | `repairInfrastructureAsset(state, assetId, clock)` (`infrastructure.ts:374-376`), or construct path with no second charge (`:300-352`) | source-verified |
-| Observable | status readout | `get_infrastructure_status` (`infrastructure.ts:391`), bin safety (`:481`) | source-verified |
-| Settled | repair cost posts once | `INSUFFICIENT_CASH` guard (`:353-364`), then repair posts | source-verified |
-| Repeatable | repair then fail again | asset remains registered with a new condition/due day | source-verified |
-| Runtime | an outage plus failure season | not executed | not re-probed |
+| Gate | Result |
+|---|---|
+| Exposed | Pass - inspect/repair infrastructure, `get_bin_safety_status`, irrigation/housing tools |
+| Reachable | Pass |
+| Executed | Pass (source) - failed assets gate services at Night |
+| Effective | Pass (source) - failed wells block water, barns cut housing, bins raise shrink |
+| Observable/recoverable | Pass - named failed ids, kinds and repair tool |
+| Settled/durable | Pass (source) - repair restores the seam |
+| Repeatable/economical | Not established |
 
 ## Evidence matrix
 
-| Claim | Symbol | Class |
-| --- | --- | --- |
-| A failed well/pump stops an irrigation order | `assertIrrigationOrderGates` (`field-work-irrigation-gates.ts:46-65`) | source-verified |
-| A failed bin increases spoilage | `FAILED_BIN_SPOILAGE_STEP` in `failedStorageSpoilageFactor` (`infrastructure-assets.ts:1227-1232`) | source-verified |
-| Repair is charged only when needed | `NO_REPAIR_NEEDED` (`infrastructure.ts:338-347`) | source-verified |
-| Construct-backed repair does not double-charge | work-order branch returns `costCents: 0` (`:300-352`) | source-verified |
-| Failed asset kinds are scoped by field | `failedInfrastructureKinds` (`infrastructure-assets.ts:1236-1247`) | source-verified |
+| Claim | Source symbol | Class |
+|---|---|---|
+| Failed kinds are derived | `src/farmbench/engine/infrastructure-assets.ts#failedInfrastructureKinds` | SV |
+| Failed storage raises spoilage | `#failedStorageSpoilageFactor` | SV |
+| Failed barn removes housing head | `#barnCapacityLossHead` | SV |
+| Pump-dependent orders are blocked | `#pumpDependentOrdersGate`, `#applyPumpDependentOrderExposure` | SV |
+| Field gate names ids and tool | `src/farmbench/engine/infrastructure-service.ts#infrastructureFieldGate` | SV |
+| Night failures are seeded and noticed | `src/farmbench/engine/infrastructure-assets.ts#advanceInfrastructureNight` | SV |
 
-## Gaps
+## Trace
 
-- None established.
+- Tools: inspect/repair, status.
+- Availability: M/A/E, cash for repair.
+- Handler mutation: condition, due day, blocked services.
+- Night: failure rolls and shrink.
+- Persisted state: infrastructure inventory validated.
+- Observation: service status and notices.
+- Ledger/NAV: repair cost.
+- Rejection/recovery: repair restores; no duplicate charge.
 
-Setup: seed 42 recorded, `realism_v1`, default opening scenario, 365-day horizon. Runtime not re-probed.
+## Notes
+
+The failure-to-service mapping is explicit per kind; a repair clears exactly the seam that failed.

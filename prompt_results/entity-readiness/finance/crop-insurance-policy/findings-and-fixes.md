@@ -1,38 +1,31 @@
-# Findings and fixes - crop insurance policy
+# Findings and fixes — crop insurance policy
 
-Fresh source audit. Ids are this run's. Severity per the prompt rubric.
+Re-derived from commit `04d291f4c`.
 
-## CI-1 - Medium - Indemnity yield denominator can double-count acres
+## CI-A — Low [source-verified] — indemnity acre basis exceeds planted acres by up to 5%
 
-- Evidence: `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy`
-  sums `entry.acres` over every current-year `harvestLog` entry for the crop and
-  then adds `field.acres` for every field whose stand still carries the crop.
-  `actualBuPerAcre = harvestedBu / plantedAcres` feeds `#indemnityCents`.
-- Impact: a field that appears both in the harvest log and as a standing crop
-  (partial harvest, multi-pass crop, or a stand not cleared after harvest) is
-  counted twice in the denominator while its bushels are counted once, lowering
-  actual yield and inflating the indemnity. Multiple harvest entries for one
-  field do the same.
-- Fix: derive planted acres once per field (field history / stand acres) and
-  attribute harvested bushels to those fields, or cap the denominator at the
-  greater of logged acres and stand acres instead of summing them.
-- Regression (positive): one harvest per field pays exactly the shortfall
-  against the field's true yield.
-- Regression (negative): adding a second harvest-log entry for the same field
-  does not increase the indemnity.
+- Where: `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` (fraud only when `insuredAcres > plantedAcres * 1.05`) and `src/farmbench/engine/insurance-engine.ts#indemnityCentsFromPolicy` (multiplies by `policy.insuredAcres`).
+- Why: at 1.049× the farm collects indemnity on unplanted acres.
+- Fix: use `Math.min(policy.insuredAcres, plantedAcres)` as the indemnity acre basis, or make the fraud test exact.
+- Positive regression: insured 100, planted 100, shortfall pays on 100.
+- Negative regression: insured 104, planted 100 → no overpay (or fraud), not 104.
 
-## CI-2 - Low - Indemnity price is a static catalog value, not the run market
+## CI-B — Low [source-verified] — planted-acre double count can inflate the indemnity
 
-- Evidence: `#indemnityCentsFromPolicy` uses `policy.harvestPriceCentsPerBu`
-  (stamped from `#rmaHarvestPriceCentsPerBu(crop)` at policy creation) or the
-  catalog RMA price, falling back to `projectedPriceCents`. The live market
-  price (`src/farmbench/engine/market-system.ts#marketPrice`) is never read.
-- Impact: the indemnity does not respond to the season's actual harvest price,
-  so a market crash or rally is not reflected; the figure is persisted truth
-  but not the market truth the prompt asks for.
-- Fix: read the live harvest-price average from persisted market state at
-  settlement, keeping the catalog value as the documented fallback.
-- Regression (positive): a higher live harvest price raises the indemnity on
-  the same shortfall.
-- Regression (negative): a caller-supplied price argument is still ignored and
-  echoed.
+- Where: `#indemnityCentsFromPolicy` sums `harvestLog` acres and current `field.cropStand` acres for the same crop.
+- Why: a partially harvested field with a surviving stand counts twice, lowering actual bu/acre and raising the shortfall.
+- Fix: count each field once (prefer harvest-log acres when present for that field, else stand acres).
+- Positive regression: fully harvested field → plantedAcres equals its physical acres.
+- Negative regression: harvest-log + surviving stand on the same acres does not double.
+
+## CI-C — Low [source-verified] — no reputation consequence for a fraudulent claim
+
+- Where: `src/farmbench/engine/insurance-engine.ts#INSURANCE_ADJUSTER_SERVICE` (`standingNeutral`), `insuranceSettlementNight` fraud branch.
+- Why: the fine is posted but no counterparty standing changes; the prompt asks for reputation consequences.
+- Fix: if intended, call `recordDefaultReputation(state, adjusterId, fine)` and add a regression; otherwise keep the documented neutrality.
+- Positive regression: a fraud finding lowers adjuster standing once.
+- Negative regression: a normal claim leaves standing unchanged.
+
+## Prompt-citation notes
+
+- CI-01 (deadlines 74/196/227) is resolved in current source via `RMA_DEADLINES`; CI-02 (fraud cash shortfall posted to payables) is visible in the current fraud branch. Both are historical notes and were re-verified, not re-reported.

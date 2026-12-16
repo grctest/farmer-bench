@@ -6,6 +6,37 @@
 
 Partially supported - the Perennial desk already shows a cherry block's age, bearing countdown, crop load against the 68% engine target, chill hours, resale value and wrap-aware prune/thin windows, but the five-year horizon is only stated after establishment (and with wrong copy), and there is no structure panel, yield-slot history, lien chip or in-dialog care receipt.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/21-cherry-orchard.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 178 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The five-year bearing horizon and no in-run sale path are stated before establishment | gap holds | gap: no horizon card exists in the establish flow; the only horizon copy is a post-hoc disabled Harvest title that hard-codes "year 4" although cherry bears at year 5 [assertion: Error: expect(locator).toBeVisible() failed] |
+| Harvest before age 5 is rejected as not bearing, with the bearing year named | gap holds | gap: the not-bearing reason lives in a title attribute on a disabled button and the copy says "year 4 or later", so neither keyboard nor touch players see the bearing year named; the engine refuses with NOT_BEARING [assertion: Error: expect(locator).toBeVisible() failed] |
+| The wrap-around prune window is reachable and readable | gap holds | gap: the window strip is a static role="img" bar (work-window-strip.tsx:42-68) that is not focusable or arrow-steppable, and the prune/thin dialogs do not restate the window or next open day [assertion: Error: expect(locator).toHaveAttribute(expected) failed] |
+| A refused or liened lot cannot be sold, and disposal posts once | UNEXPECTED FAIL | Error: POST /sessions/2b1654ef-0674-4bb2-8a1c-f8bd5d2510db/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_abcbc457-455d-42fc-a288-00d7a05e8feb","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte… (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-crops-21-cher-688b4-ld-and-disposal-posts-once-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-crops-21-cher-688b4-ld-and-disposal-posts-once-/error-context.md) |
+| Stamps, yield history and structure value survive the year boundary | gap holds | gap: the vintage table is not the four yield slots and advisory/skipped records are not marked, and no structure value is carried across the year boundary on the desk - gate 5 confirms they persist in state [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears on a player surface; block ids stay in a title | verified | passed end to end |
+| Establish states the five-year horizon and no in-run sale path before the cost is… | gap holds | gap: the establish dialog carries no horizon or no-sale-path note, and there is no bounded acre field defaulted from the field [assertion: Error: expect(locator).toBeVisible() failed] |
+| Harvest before age 5 is disabled with "juvenile - first crop year 5" in text; a test… | gap holds | gap: the disabled Harvest reason is a title attribute on a disabled button (perennial-desk.tsx:566-586), invisible to keyboard and touch, and the copy says "first fruit in year 4 or later" instead of cherry's year 5 [assertion: Error: expect(locator).toBeVisible() failed] |
+| Prune and Thin are bounded to their wrap-aware windows; each care action ends in an… | gap holds | gap: CH-01 - prune/thin days are raw numbers with no window bounds, an in-window thin at the 68% target cannot raise the factor, and the generic wizard receipt shows a code and money lines only - no posted prune/thin stamp [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px there is no horizontal overflow and axe is clean of serious or critical… | verified | passed end to end |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A refused or liened lot cannot be sold, and disposal posts once` fails before its gap marker: Error: POST /sessions/2b1654ef-0674-4bb2-8a1c-f8bd5d2510db/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_abcbc457-455d-42fc-a288-00d7a05e8feb","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte….
+
+
+
+### Notes
+
+- `sell_perennial_fruit` is called with `lotId`, which the tool rejects as an unknown argument (`TURN_INVALID`), so the refused/liened-lot test never reaches its assertions - the same call fails on the apple, grape, peach and strawberry specs.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A cherry card showing acres, training system, age, load against 68%, prune and thin stamps, four yield slots, structure resale, chill hours toward 1000, a lien chip and the next window.

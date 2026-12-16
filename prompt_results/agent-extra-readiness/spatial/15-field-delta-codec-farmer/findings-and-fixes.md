@@ -1,53 +1,45 @@
-# Findings and fixes (15 — Field-delta codec farmer)
+# Findings and fixes — field delta codec
 
-Severity counts: **0 high, 3 medium, 2 low**. Source-only audit; runtime not re-probed.
+Verdict **READY-WITH-GAPS**: persistence uses the field-level `grid-chunk-delta-v1`, but the
+persisted round-trip is untested and session resume ignores the deltas.
 
----
+## F1 [Medium] The persisted codec round-trip has no committed test
 
-## MEDIUM-1 — `encodeFieldDelta` has no live caller
+- **Where:** `tests/unit/parallel-determinism.test.ts` exercises `computeDirtyChunks` and the `grid-delta-v1` record; persistence uses `encodeRecordFieldDelta` → `grid-chunk-delta-v1` (`grid-snapshots.ts:40-83`) and replay uses `decodeFieldDelta` (`grid-snapshots.ts:228-265`).
+- **Why:** the wrapper/record layer that replay depends on is untested; the shared inner `encodeDelta` is tested, which is why the gap is easy to miss.
+- **Fix:** add encode → `persistGridSnapshots` → `readLatestGridSnapshots` → `decodeFieldDelta` equality test.
+- **Evidence:** source-verified + committed-artifact (test inventory).
 
-**Evidence.** `src/farmbench/engine/spatial/grid-tick.ts:1613` defines the live-entry encoder; `rg` finds references only in `tests/unit/engine/grid-tick-wiring.test.ts:438` and `tests/unit/engine/p1-spatial-realism.test.ts:220`. Persistence uses `encodeRecordFieldDelta` instead (`src/farmbench/persistence/grid-snapshots.ts:75-84`).
+## F2 [Medium] Session resume restores base rasters but not persisted deltas
 
-**Impact.** The documented encoder is not the one persistence exercises; its tests give false confidence about the live record path. `lat.md/spatial-internals.md#Delta encoding` names the live field delta without distinguishing the two entry points.
+- **Where:** `runner/dispatcher.ts:433` calls `restoreFieldGrid(record, seed, gridWorld)`; delta application exists only in `restoreGridSnapshotsForReplay` (`grid-snapshots.ts:228-265`, used by `cli/commands/replay.ts`).
+- **Why:** the record kind is `grid-chunk-delta-v1`, but a resumed session ignores its deltas; correct only because the base rasters are complete.
+- **Fix:** resume through the same helper, or stop persisting redundant deltas.
+- **Evidence:** source-verified.
 
-**Fix.** Either have `snapshotSessionGrid` use `encodeFieldDelta` for the live world (and keep `encodeRecordFieldDelta` for replay of persisted records), or remove `encodeFieldDelta` and update the docs/tests to target `encodeRecordFieldDelta`.
+## F3 [Low] `computeDirtyChunks` is bench/test-only
 
----
+- **Where:** `parallel/snapshot-delta.ts:14`; only `tests/unit/parallel-determinism.test.ts:91`.
+- **Fix:** delete or reuse.
+- **Evidence:** source-verified.
 
-## MEDIUM-2 — Replay codec is not used on session resume
+## F4 [Low] Replay is restore, not re-simulation
 
-**Evidence.** `createSession` restores `options.gridSnapshots` with `restoreFieldGrid` only (`src/farmbench/runner/dispatcher.ts:410-413`); the delta overlay (`decodeFieldDelta`) is only in `restoreGridSnapshotsForReplay` (`src/farmbench/persistence/grid-snapshots.ts:243-252`), reached from `src/farmbench/cli/commands/replay.ts:344`.
+- **Where:** `cli/commands/replay.ts` reads committed snapshots.
+- **Why:** final stateHash is the persisted one by construction.
+- **Fix:** document, or add transcript re-simulation.
+- **Evidence:** source-verified.
 
-**Impact.** The "live GridChunkDelta replay codec is what persistence uses" lens holds for CLI replay but not for the agent's resume path. It is currently harmless only because the base rasters are stored in full; trimming the base would silently lose dirty chunks on resume.
+## F5 [Low] Newest-snapshot-only grid read
 
-**Fix.** Route session resume through `restoreGridSnapshotsForReplay` (or a shared restore helper) so both paths exercise the same codec, and add a source-level assertion that every persisted record is restored through the delta overlay.
+- **Where:** `persistence/grid-snapshots.ts#latestGridSnapshotId` (:117-127).
+- **Why:** a later snapshot without grid rows hides earlier ones.
+- **Fix:** query the newest snapshot that has grid rows.
+- **Evidence:** source-verified.
 
----
+## Verified working
 
-## MEDIUM-3 — Deltas are redundant over a full base snapshot
-
-**Evidence.** `persistGridSnapshots` stores `{ ...record, kind: 'grid-chunk-delta-v1', deltas }`, where `record.layers` is the complete raster set (`src/farmbench/persistence/grid-snapshots.ts:57-70`); deltas are encoded from that same record (`grid-snapshots.ts:75-84`). Restore applies the base first, then overlays identical values (`grid-snapshots.ts:243-252`).
-
-**Impact.** No storage savings and no independent proof that a delta reconstructs state: the replay passes even if the delta is ignored or encodes the wrong chunk set. The `GridDeltaSnapshotRecord` comment ("base rasters retained only for clean chunks") is false.
-
-**Fix.** Persist the base only for clean chunks (or against the previous snapshot) and reconstruct dirty chunks exclusively from deltas, with a checksum of the reconstructed raster; otherwise remove the deltas and fix the comment.
-
----
-
-## LOW-1 — Delta header unauthenticated and payload length unchecked
-
-**Evidence.** `encodeDelta` checksums only payload bytes (`src/farmbench/engine/spatial/parallel/snapshot-delta.ts:89`, `127-134`); `decodeDelta` validates `cells` and payload checksum but not sorted/unique/in-range `dirtyChunks` or payload float count against chunk spans (`snapshot-delta.ts:98-122`); `decodeFieldDelta` ignores the inner `dirtyChunks` (`grid-tick.ts:1664-1705`).
-
-**Impact.** A tampered header with an intact payload silently misplaces values; a short payload zero-fills. The outer `checksumV2` catches it on the persisted path, not for standalone codec users.
-
-**Fix.** Checksum the canonical record (header + payload), validate chunk ids on both ends, and assert decoded floats equal the expected span total.
-
----
-
-## LOW-2: `get_grid_status` does not expose the codec's geometry
-
-**Evidence.** `src/farmbench/tools/registry/grid.ts:195-235` reports snapshot id, layer, delta checksum and dirty chunk ids, but not `cellsPerChunk`, `chunkLens`, the inner `GridDelta.checksum` or the record hash. The full record hash is verified on read (`src/farmbench/persistence/grid-snapshots.ts:131-160`) but not shown.
-
-**Impact.** A lost or mis-sized chunk can only be inferred by comparing dirty ids to the snapshot's dirty bits, which are not exposed.
-
-**Fix.** Add `cellsPerChunk`, the per-layer `chunkLens` total and the record hash to `snapshotLayers`, or expose a `get_grid_delta` diagnostic tool that returns the decoded and expected cell counts.
+- **source-verified** persistence writes the field-level `grid-chunk-delta-v1` record with sorted chunks and explicit `chunkLens` (`grid-snapshots.ts:40-83`; `grid-tick.ts:1950-2000`).
+- **source-verified** `decodeFieldDelta` restores exact Float32 values into a copy of the base and rejects geometry mismatches (`grid-tick.ts:2060-2100`).
+- **source-verified** records are canonical JSON with a verified sha256 (`grid-snapshots.ts:40-69,101-113`).
+- **source-verified** the bench pool is separate from the persisted path (`scripts/bench/parallel-workers.ts`).

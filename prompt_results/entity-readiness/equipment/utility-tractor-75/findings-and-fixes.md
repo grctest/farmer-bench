@@ -1,67 +1,76 @@
-# Findings and fixes - Utility tractor (75 hp) (`utility_tractor_75`)
+# Findings and fixes - The utility tractor (75 hp) (utility_tractor_75)
 
-Scope: one machine. No runtime probe. Counts: **0 Critical, 0 High, 4 Medium, 3 Low**.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-| ID | Severity | Title | Status |
+| ID | Severity | Status | Title |
 |---|---|---|---|
-| UT-01 | Medium | Used purchase posts a day-0 NAV far below its price | New |
-| UT-03 | Medium | Brief's 6-exposure/year cold cap is not enforced | New |
-| UT-04 | Medium | 30 kph governs switch travel only (F-EQ-03) | Retained |
-| UT-05 | Medium | Routine service raises NAV far beyond its cost | New |
-| UT-02 | Low | Cold wear factor is 4, not the brief's 2 | New |
-| UT-06 | Low | `storageCapacityAvailable` is not tractor capacity | New |
-| UT-07 | Low | Tyre notice claims compaction that is not applied | New |
+| UT-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| UT-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| UT-SPEED-SCOPE | Low | Open | Catalog travel rating governs switch travel only |
+| UT-CAL-SCOPE | Low | Open | Calibration clock covers only twelve machine kinds |
 
-## UT-01 (Medium) - used NAV basis
+## UT-USED-NAV - Used purchase mints NAV far below its price
 
-- File/symbol: `src/farmbench/engine/machinery.ts#realisticResaleValueCents` (618-634),
-  `src/farmbench/tools/registry/machinery.ts#buy_machine` (1180-1225).
-- Why: 1,470,000c paid; NAV basis `2,800,000 x 0.58 -> wear 0.4, age 0.1, haircut 0.25` = 609,000c.
-- Fix: price used units from the same basis plus margin, or mint a consistent condition.
-- Positive regression: day-0 NAV within the documented dealer margin of the price.
-- Negative regression: leased units stay at NAV 0.
+**Severity:** Medium  
+**Status:** Open
 
-## UT-03 (Medium) - no annual cold-exposure cap
+**Claim.** A used unit costs 1470000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 2800000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 609000c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-- File/symbol: `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (2606-2700).
-- Fix: cap charged exposures at 6/year (or document the decay as the bound).
-- Positive regression: the 7th exposure posts nothing.
-- Negative regression: the first six post up to 8% each.
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-## UT-04 (Medium) - speed scope
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-- File/symbol: `src/farmbench/engine/machinery.ts#travelSpeedKphFor` (843-860); switch use in
-  `#checkMachineConfigure` (975-984).
-- Fix: use catalog speed in field-work time or publish the narrower scope.
-- Positive regression: a 0.5 h switch at 30 kph charges 15 km.
-- Negative regression: field duration stays implement-governed.
+**Regression scenarios.**
 
-## UT-05 (Medium) - service NAV gain
+- Positive: Buying a used unit at 1470000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-- File/symbol: `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` (2707-2800),
-  `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` (292-299).
-- Fix: price service from the condition-gain repair basis or cap the restored condition.
-- Positive regression: NAV gain <= posted service cost.
-- Negative regression: service still resets hour and odometer clocks.
+## UT-COLD-CAP - No annual cap on cold-exposure condition loss
 
-## UT-02 (Low) - cold wear factor
+**Severity:** Medium  
+**Status:** Open
 
-- File/symbol: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` (206);
-  `machinery-system.ts` 454-455.
-- Fix: reconcile the brief (2) with the exported constant (4).
-- Positive regression: a freezing pass matches the documented constant.
-- Negative regression: warm wear stays 0.5.
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-## UT-06 (Low) - storage capacity
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-- File/symbol: `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` (775-780).
-- Fix: correct the brief; no source change.
-- Positive regression: a full bin reports 0 available.
-- Negative regression: a tractor does not change stored-lot capacity.
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-## UT-07 (Low) - tyre notice overclaim
+**Regression scenarios.**
 
-- File/symbol: `src/farmbench/engine/machinery-system.ts` 1473-1483.
-- Fix: remove the compaction clause or apply a bounded compaction effect.
-- Positive regression: the notice lists only applied effects.
-- Negative regression: overdue tyres still raise burn 8%.
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
+
+## UT-SPEED-SCOPE - Catalog travel rating governs switch travel only
+
+**Severity:** Low  
+**Status:** Open
+
+**Claim.** The catalog `working_speed_kph` (30 kph here, 80 kph for trucks) is read by `travelKphFor` switch-travel maths, but field work pace is implement-governed through `physics.ts#planOperation`, so the rating does not set field throughput.
+
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#travelSpeedKphFor` is called for attach/header switch distance; `src/farmbench/engine/physics.ts#planOperation` derives field duration from implement geometry and area rate.
+
+**Fix.** `src/farmbench/engine/machinery.ts#travelSpeedKphFor`
+
+**Regression scenarios.**
+
+- Positive: A machine with a higher catalog speed reaches the field sooner on a switch but does not harvest or till faster.
+- Negative: Two machines with identical implements and different catalog speeds must produce identical field-work hours.
+
+## UT-CAL-SCOPE - Calibration clock covers only twelve machine kinds
+
+**Severity:** Low  
+**Status:** Open
+
+**Claim.** `CALIBRATION_KINDS` prices overdue calibration for twelve kinds; a machine that matches none (for example a bare tractor with no paired implement) gets no calibration consequence at all, so the 'stale calibration' worst case is unreachable for it.
+
+**Evidence.** Source-verified: `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` and `#CALIBRATION_INTERVAL_DAYS`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` requires a catalog-applicable kind.
+
+**Fix.** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`
+
+**Regression scenarios.**
+
+- Positive: Every catalog machine either maps to a calibration kind or its status explicitly says calibration does not apply.
+- Negative: A paired implement's overdue calibration must change a persisted outcome, and an unpaired machine must not be able to claim a calibration benefit it never had.
+
+Back to the [pack index](README.md).

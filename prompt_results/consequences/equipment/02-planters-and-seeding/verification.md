@@ -1,50 +1,33 @@
-# Verification
+# Verification - planters and seeding
 
-## Method
+## Source-derived checks (performed)
 
-Source-only audit of `src/farmbench/**`, `src/farmbench/catalog/data/equipment.json`
-and `lat.md/`. No app, dispatcher probe, test, lint, typecheck, `lat check`,
-full check chain or live provider was run (batch RULES). Runtime behavior is
-**not re-probed**.
+- `equipment.json`: `planter_8row` (75 hp, 6.1 m, 5 ac/h), `planter_16row`
+  (150 hp, 12.2 m, 9 ac/h, 21-day lead), `potato_planter_4row` (150 hp, 3 m,
+  3 ac/h, scope `potato`, 28-day lead) exist; only the 8-row is opening.
+- `crop-completion.ts`: overdue planter thins population by `1 - seedErrorPct`
+  and lowers seed quality by the squared-error emergence penalty; seed-lot
+  contamination is consumed by `seedLotExitGate`.
+- `calibration.ts#CALIBRATION_KINDS` includes `planter`; interval 365 days;
+  1 worker hour.
+- `machinery-system.ts`: `PLANTER_UNCALIBRATED` notice from the Night/phase pass.
+- `timing-curves.ts`: planting windows, soil-temp gate, crusting, replant and
+  final-planting void factor are live.
 
-## Source-derived checks
+## Positive/negative scenarios (source-derived expectations)
 
-| # | Check | Result | Evidence |
-|---|---|---|---|
-| V1 | Three planter ids exist in the catalog | Pass | `equipment.json` machine rows |
-| V2 | Only `planter_8row` is in the opening fleet | Pass | `equipment.json#starting_fleet` |
-| V3 | Tractor-mounted power requirement is enforced at bind | Pass | [[src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict]] |
-| V4 | Planter crop scope enforced when a scoped planter is bound | Pass | same |
-| V5 | Specialist potato planter is required for potato | **Fail** | empty-scope 8-row passes; no source reference to `potato_planter_4row` |
-| V6 | Plant completion writes stand, seed quality, population, compaction | Pass | [[src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion]] |
-| V7 | Planter calibration error reaches the stand | Pass | same (`planterSeedErrorPct`, `unevenEmergencePenaltyPct`) |
-| V8 | Queued order does not consume seed; dispatch does, once | Pass | [[src/farmbench/engine/scheduler/index.ts#createSchedulerSystem]], [[src/farmbench/engine/input-market.ts#consumeSeedInventoryForPlantOrder]] |
-| V9 | Cancelling an active plant reverses seed | **Fail** | `cancel_work_order` in [[src/farmbench/tools/registry/scheduler.ts]] |
-| V10 | Seed contamination has a producer | **Fail** | no writer of `SeedLotState.contamination` |
-| V11 | Seed exit gate is consumed by any outlet | **Fail** | [[src/farmbench/engine/crop-completion.ts#seedLotExitGate]] has no caller |
-| V12 | `clean_implement` is registered | **Fail** | [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]] |
-| V13 | Fouling affects fuel/wear or refuses | **Fail** | `implementFoulingPct`/`implementCleaningGate` uncalled |
-| V14 | Replant path is priced and consumes real seed | Pass | [[src/farmbench/engine/timing-curves.ts#replantEconomics]], planting path |
-| V15 | Repair once-key prevents double post | Pass | [[src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries]] |
-| V16 | Sale/auction ignore caller price labels | Pass | `sell_machine` `ignoredArgs`; [[src/farmbench/engine/machinery.ts#auctionRealisedGrossCents]] |
-| V17 | Service full-heals and bypasses downtime | **Fail** | `runScheduledMaintenance` |
+- N: plant 16-row with 75 hp tractor -> `IMPLEMENT_INCOMPATIBLE`.
+- N: plant with overdue planter -> stand thinned by 12%.
+- N: plant after final date -> void factor applied.
+- P: calibrate first -> no thinning; P: replant in-season -> stand reopened.
 
-## Replay / year-boundary assertions (source-derived, not executed)
+## Replay / year-boundary assertions
 
-- `inputMarketSeedConsumption.workOrderIds` and `effectData.seedSettled` prevent
-  double seed consumption across retries.
-- `cropStand` is annual; no year-rollover reset of `compaction` or machine
-  condition was found.
-- Calibration ordinals are absolute day ordinals and survive the year wrap.
-- Repair/fire once-keys persist in the journal.
+- No day-365 reset of planter condition, hours, calibration ordinals or stand
+  failure history; field history bounded to four seasons.
+- F-02-01 is the one completion-vs-pass inconsistency found.
 
-## Authorized probe evidence
+## Explicit non-re-probed statement
 
-None.
-
-## Explicit non-re-probed statements
-
-- Seeds 1/2/3 and 365/730-day outcomes.
-- Seeded frost, crusting, replant and breakdown draws.
-- Buyer refusal for thin/failed/contaminated stands.
-- Human/agent observability of the notices.
+Runtime was not re-probed; no probe was authorized. No tests, lint, typecheck,
+`lat check`, full checks or providers were run. Verdicts are source-verified only.

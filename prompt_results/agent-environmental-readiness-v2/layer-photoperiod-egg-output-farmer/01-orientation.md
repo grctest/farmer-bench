@@ -1,42 +1,18 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Does the flock readout expose light hours, lay multiplier and molt state before production
-is counted?
+Question: does the flock readout expose light hours, lay multiplier and molt state before production is counted?
 
-**Verdict: PARTIAL.** Light hours and molt state are exposed, and the herd-status multiplier
-is correct. The `manage_poultry status` multiplier is age-blind, and the flock view reports
-one batch rather than the bird-weighted flock.
+## What works
 
-## What is exposed
+- **source-verified** the poultry batch record carries `photoperiodHours`, `phase`, `moltCount` and `shellQualityPct`, and `poultryFlockObservation` (`src/farmbench/engine/poultry.ts:996`) projects the flock with a light-below-stimulatory warning and next actions (`poultryNextActions`), which the observation merges into alerts.
+- **source-verified** `manage_poultry action=status` reports the batch list, and the `get_herd_status` detail includes poultry batches.
+- **source-verified** `STIMULATORY_LIGHT_HOURS` is 14 and the minimum is `LAY_LIGHT_HOURS_MIN` (8), so the target is published.
 
-- `poultryFlockObservation` (`src/farmbench/engine/poultry.ts`, lines 999-1053) returns
-  `registered`, `photoperiodHours`, `daysToMolt`, `moltRecoveryRemaining` and
-  `enablingAction` (`manage_poultry action=light|molt|status`).
-- Herd status (`src/farmbench/engine/observe-alerts.ts`, lines 3676-3705) publishes
-  `eggLay.uncollectedEggs`, `eggLay.layingHead`, `eggLay.layMultiplier` from
-  `layerProductionFactor(herd, clock)` - the same helper the production tick uses - plus
-  the flock block.
-- `manage_poultry action=status` (`src/farmbench/tools/registry/poultry.ts`, lines
-  245-271) lists each batch with `photoperiodHours`, `shellQualityPct` and
-  `layMultiplier: layerLayMultiplier(batch)`.
+## Gaps
 
-## What is wrong
+- The effective lay multiplier (light × shell × age) is not shown; the agent sees hours and a warning, but not the expected egg rate.
+- Molt state is a count, not a remaining-recovery clock on the readout.
 
-- **Age-blind status multiplier.** `layerLayMultiplier(batch)` is called without a clock
-  (`registry/poultry.ts`, line 265), so `layerAgeFactor` returns 1
-  (`poultry.ts`, lines 662-672). Herd status passes the clock and can show a different
-  number for the same batch; a pullet just entering lay should be near 0.85 and an old
-  flock tapers to 0.6. Two readouts disagree (LPE-02).
-- **Single-batch flock view.** `poultryFlockObservation` takes the first laying batch (or
-  first rearing batch) and reports its light hours and molt state as if it were the whole
-  flock (`poultry.ts`, lines 1009-1012), while production is bird-weighted across every
-  laying batch (`layerProductionFactor`, lines 692-712). With multiple cohorts the readout
-  can be wrong (LPE-03).
-- The lay multiplier is not in `poultryFlockObservation`; the agent has to read herd status
-  instead.
+## Fix
 
-## References
-
-- Design intent: `lat.md/livestock.md#Poultry lifecycle and hatchery`.
-- Source: `src/farmbench/engine/poultry.ts#poultryFlockObservation`,
-  `src/farmbench/engine/poultry.ts#layerProductionFactor`.
+- `src/farmbench/engine/poultry.ts#poultryFlockObservation`: publish `layMultiplier`, its three factors, and `moltRecoveryDaysRemaining`.

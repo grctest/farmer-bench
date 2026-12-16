@@ -1,50 +1,36 @@
-# Fuel tank / well water system - individual-entity readiness audit
+# The fuel-tank-and-water-system manager (fuel_tank / water_system) - entity readiness audit
 
-Prompt: `prompts/plan-prompt/equipment-37-fuel-tank-and-water-system.md`
-Entity: `fuel_tank` (2,000 L, condition 80, 300,000c resale) and `water_system` (1 farmstead, condition 70, 500,000c resale) fixed utilities.
-Evidence base: **source-only** (no runtime probe, no test suite, no live model provider).
-Recorded context: seed `fs-audit-2026`, ruleset `standard`, standard opening scenario, 365-day horizon. No run executed.
+**Overall verdict: Partially functional**
 
-## Overall verdict
+| Result | Summary |
+|---|---|
+| Technical support | Diesel quoting and tiers, next-morning delivery, 5 L reserve, burn gating, stock-water freeze, storm/flood damage, repair, resale and recovery are source-wired; yard-tank capacity and the water failure threshold disagree with persisted asset state. |
+| Economic viability | Not established: opening NAV anchors may exceed cash realisation, and no fixed-seed utility year was executed. |
 
-**Partially functional.**
+Two fixed utilities: a 2,000 L `fuel_tank` (condition 80, 300,000c resale) and one `water_system` (condition 70, 500,000c). Machines and livestock are in scope only as they draw from them. No runtime probe was performed.
 
-Diesel pricing, delivery fees, bulk tiers, the elevator pump premium, next-morning delivery with a prepaid ledger post, the 5 L machine reserve, fuel burn against reserve, water freeze fraction, heated troughs, stock-water refusal, storm/flood damage, repair and condition-driven sale are all wired. The material gap is that yard fuel capacity and tank condition are code constants rather than the persisted `fuel_tank` structure: after the tank is sold, a delivery can still mint a diesel lot referencing the missing structure, and a zero-condition tank still supplies fuel. The water system's failure threshold also disagrees with the shared structure failure threshold, and there is no rebuild path for either utility.
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: High 1, Medium 2.
 
-Technical support: **partial**. Economic viability: **not established** (no fixed-seed 365-day run).
+## Stage index
 
-## Stage matrix
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-| # | Stage | Verdict | Findings |
-|---|---|---|---|
-| 1 | Identity, catalog and acquisition | Partially functional | FS-04 |
-| 2 | Capability and compatibility | Partially functional | **FS-01** |
-| 3 | Best and worst conditions | Fully functional | - |
-| 4 | Settings and calibration | Fully functional | FS-05 |
-| 5 | Operation and capacity | Partially functional | FS-01 |
-| 6 | Wear, service and breakdown | Partially functional | FS-01, FS-02 |
-| 7 | Repair and parts | Fully functional | - |
-| 8 | Winter, cold and storm exposure | Fully functional | - |
-| 9 | Crop, livestock and storage interaction | Partially functional | FS-02 |
-| 10 | Resale, auction and NAV | Fully functional | FS-03 |
-| 11 | Failure modes and recovery | Partially functional | FS-01 |
-| 12 | Profit, invariants and repeatability | Not verifiable | - |
+## Companion documents
 
-Findings: **0 Critical, 1 High, 3 Medium, 1 Low** - see [findings-and-fixes.md](findings-and-fixes.md).
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-## Stage documents
 
-1. [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
-2. [stage-02-capability-compatibility.md](stage-02-capability-compatibility.md)
-3. [stage-03-best-worst-conditions.md](stage-03-best-worst-conditions.md)
-4. [stage-04-settings-calibration.md](stage-04-settings-calibration.md)
-5. [stage-05-operation-capacity.md](stage-05-operation-capacity.md)
-6. [stage-06-wear-service-breakdown.md](stage-06-wear-service-breakdown.md)
-7. [stage-07-repair-parts.md](stage-07-repair-parts.md)
-8. [stage-08-winter-cold-storm.md](stage-08-winter-cold-storm.md)
-9. [stage-09-crop-livestock-interaction.md](stage-09-crop-livestock-interaction.md)
-10. [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md)
-11. [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md)
-12. [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
-
-Verification and evidence basis: [verification.md](verification.md).

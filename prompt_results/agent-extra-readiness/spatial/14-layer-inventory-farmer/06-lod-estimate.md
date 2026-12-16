@@ -1,17 +1,17 @@
 # Stage 6 — LOD estimate
 
-Question: reconcile the estimate layer count with the actual allocation, noting the documented deliberate divergence.
+Question: is `GRID_ESTIMATE_LAYERS = LAYER_NAMES.length + QUALITY_CHANNELS.length + 3 + 2` only for the LOD estimate, not the real persisted inventory?
 
-## What the source shows
+## What works
 
-- `GRID_ESTIMATE_LAYERS = LAYER_NAMES.length + QUALITY_CHANNELS.length + 3 + 2` = 18 + 6 + 3 + 2 = **29** (`src/farmbench/engine/spatial/grid-tick.ts:153-154`).
-- Actual per-field arrays: 18 layers + 2 tick weights + 6 running channels + `qDay` = **27** in `FieldGrid` (`src/farmbench/engine/spatial/layers.ts:84-95`), plus the entry-local `thermalUnweighted`/`thermalCount` = **2** in `GridFieldEntry` (`grid-tick.ts:169-180`). Total **29**.
-- `gridMemoryBytes` counts exactly those 29 arrays (`layers.ts:359-370`).
+- **source-verified** `GRID_ESTIMATE_LAYERS` (`grid-tick.ts:123-124`) is used only as the `layers` input to `decideLOD`/`enforceLOD` at allocation (`:688`) and to `estimateGridMB` in `gridMemoryMBForEstimate` (`:1841`); the actual allocation comes from `allocFieldGrid`.
+- **source-verified** the components match the real field-side inventory: 18 rasters + 6 running accumulators + `tickWeight`/`tickWeightThermal`/`qDay` + the 2 entry-local thermal fallback arrays.
+- **source-verified** `lat.md/spatial-internals.md#Level of detail` documents `cells × layers × 4` and the deliberate layer-count divergence ("Bench docs count logical layers differently").
 
-So there is **no divergence in layer count**: the estimate matches the real inventory once the two entry-local thermal arrays are included. The parenthetical in `lat.md/spatial-internals.md#Level of detail` ("18 SoA layers + 6 accumulators + 3 weight/quality arrays") omits the `+2` thermal arrays, which is a documentation gap, not an engine mismatch.
+## Gaps
 
-The only true estimate-vs-allocation divergence is in **cell geometry** at 5/10 m when field dimensions are unknown: `cellsAt` falls back to `floor(base1mCells / m²)` while allocation uses `gridGeometryFor` ceil geometry (`src/farmbench/engine/spatial/parallel/lod.ts:57-62`). The live caller always supplies dimensions (`grid-tick.ts:459-463`), so it does not diverge in practice. The parity helper `lodEstimateParityNote` is reachable only from `resampleFieldGridToCellM`, which has no live caller (`layers.ts:284-352`).
+- Dirty-bit arrays, the zone index cache and per-chunk metadata are not counted, so the estimate is a lower bound.
 
-## Verdict
+## Fix
 
-**PASS (reconciled).** The layer count is exact; the doc parenthetical should add the two thermal arrays. Geometry divergence is confined to a dead helper.
+- Document the estimate as a lower bound, or include the omitted overhead for tight caps.

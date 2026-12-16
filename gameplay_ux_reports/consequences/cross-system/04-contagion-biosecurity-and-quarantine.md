@@ -6,6 +6,42 @@
 
 Partially supported - the herd and milk sale gates already name standstill, quarantine and withdrawal with days remaining, and the herd page shows disease, withdrawal clocks, tank temperature and vaccine cold chain, but there is no outlet matrix, no control-zone or test-result card, no movement log, dead-stock card or honey hold, and the vet dialog does not compute the earliest legal sale date before confirm.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/04-contagion-biosecurity-and-quarantine.e2e.ts` · 11 expected · 3 unexpected · 0 flaky · 220 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every outlet shows the same gate code for the same animal or lot | gap holds | gap: no per-outlet gate matrix shows the same code at auction, processor, direct, honey, donation and collateral - the herd gate emits six rows and never control zone, residue, dead stock or outlet rows [assertion: Error: expect(locator).toBeVisible() failed] |
+| Withdrawal and hold countdowns are visible before the sale attempt | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/treatment/i).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--085f7-le-before-the-sale-attempt-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--085f7-le-before-the-sale-attempt-/error-context.md) |
+| A test result and a hold are shown as separate states | gap holds | gap: no test-result card is separated from the hold; the desk never says that a negative test does not clear the hold [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unreported movement posts its fine once and still cannot bypass the standstill | gap holds | gap: no movement log states the evasion fine or that the standstill still applies - movements are engine state with no UI card; the fine itself posts once and its unpaid remainder is now a real payable [assertion: Error: expect(locator).toBeVisible() failed] |
+| Quarantine, withdrawal and holds survive herd replacement and the year boundary | gap holds | gap: nothing on the herd header shows a quarantine, withdrawal or hold carried across a year or a herd replacement; carryover is only a finance-desk panel - gate 5 confirms the episode, quarantine, hold and residue fields are absolute or persisted [assertion: Error: expect(locator).toBeVisible() failed] |
+| Dead stock has a visible deadline, duty and disposal action | gap holds | gap: no dead-stock card shows a deadline, a duty and a disposal action - dead stock is only a line inside manure waste duties [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears as a label; animal, lot and outlet ids stay in a… | UNEXPECTED FAIL | Error: the tool name "husbandry_task" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "husbandry_task" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing Water & E… (artifact: ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--86398-outlet-ids-stay-in-a-title-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--86398-outlet-ids-stay-in-a-title-/error-context.md) |
+| Treatment is a named product plus a bounded course, with the withdrawal end day… | gap holds | gap: the desk shows a withdrawal but never the product, the course, or a computed earliest legal sale date before confirm [assertion: Error: expect(locator).toBeVisible() failed] |
+| The vet and sale dialogs end in an in-dialog receipt with the gate codes and the fine… | gap holds | gap: no vet or sale receipt repeats the gate codes or a fine line in the dialog [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled outlet button states its gate code in plain words; a test names that the… | gap holds | gap: only one gate sentence is shown; no outlet list repeats the same code for the same animal [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the gate matrix stacks with no horizontal overflow; axe reports no serious or… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--8e029-s-with-the-vet-dialog-open-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--8e029-s-with-the-vet-dialog-open-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Withdrawal and hold countdowns are visible before the sale attempt` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/treatment/i).first() · Expected: visible · Timeout: 20000ms.
+- **New truth** - `No raw tool name, JSON or id appears as a label; animal, lot and outlet ids stay in a…` fails before its gap marker: Error: the tool name "husbandry_task" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "husbandry_task" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing Water & E….
+- **New truth** - `At 360 px the gate matrix stacks with no horizontal overflow; axe reports no serious or…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Axe reports `color-contrast` violations on the 360 px gate matrix.
+- The herd surface leaks the raw tool name `husbandry_task`.
+- No `treatment` text is visible before the sale attempt.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The barrier always visible on the herd header: infection pressure, quarantine, standstill, control zone and withdrawal.

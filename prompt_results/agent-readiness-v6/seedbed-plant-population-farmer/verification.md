@@ -1,38 +1,29 @@
-# Verification - seedbed and plant-population farmer
+# Verification - seedbed-plant-population-farmer
 
-## What was done
+## Method
 
-- Read the non-test `lat.md/` docs, `README.md` and `CHANGELOG.md`.
-- Traced establishment in current source: read tools, planting order builders (whole-field and zoned), activation/binding, completion/stand creation, agronomy threats, valuation and settlement.
-- Re-derived prior findings; SP-03 dropped as resolved; the rest re-verified.
+- Current source first; design docs as context; prompt notes as leads.
+- Traced registry -> schema -> validation -> dispatcher -> handler -> engine -> Night -> observation -> ledger/NAV -> invariants.
+- Runtime: **not probed** (no dispatcher run, no tests, no check chain, no provider; probe not authorized).
+- Hypothetical run basis: seed `1`, `realism_v1`, default opening scenario, 365 days.
 
-## What was not done (and why)
+## Proved by source
 
-- No `bun test`, full `check` chain or `lat check` (re-run rules).
-- No live model provider and no dispatcher probe: runtime behavior is **not re-probed**.
-- No source, test, catalog, config or `lat.md/` edits; only this target folder was written.
+| Claim | Class |
+|---|---|
+| Zoned planting uses caller `seedSkuId` for the programme gate and persists it | source-verified |
+| Target population is persisted only when the caller supplies it | source-verified |
+| Published `REPLANT_TRIGGERS` targets have no planting-path caller | source-verified |
+| Plate/meter/cleanout issues are warnings only | source-verified |
+| Crusting loss uses actual texture through the live function | source-verified |
+| Growing-crop NAV excludes proposed or queued orders | source-verified |
 
-## Fixed setup record
+## Not proved
 
-Seed `1`; ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`); canonical opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`); 365-day / 1,460-tick horizon. Recorded for a future authorized probe; none was run.
+- Dispatcher success of `plant_field` variants (runtime).
+- Emergence differences from downforce settings in a live run.
+- Profitability of any population choice.
 
-## Evidence classes
+## Minimal probe (if later authorized)
 
-- **source-verified** - all stage rows and findings.
-- **committed-artifact**, **runtime-probed** - none.
-- **historical** - prior audit ids as hints only.
-
-## Environment limitations
-
-No mount `EIO` encountered.
-
-## Source map
-
-- Tools: `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries`, `src/farmbench/tools/registry/observability.ts#observabilityToolEntries`, `src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries`.
-- Planting: `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`, `#createZonedPlantingWorkOrder`, `#resolveSeedInventory`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`, `#maybeActivateCropWorkOrder`; `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder`; `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`.
-- Engine: `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion`, `#applyPlantCompletion`, `#plateMeterEstablishmentFactor`; `src/farmbench/engine/phenology.ts#createCropStand`; `src/farmbench/engine/crop-interventions.ts#plantingSeedbedFactor`, `#downForceEstablishmentFactor`; `src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction`, `#frostKillFactor`, `#replantTriggered`; `src/farmbench/engine/agronomy.ts#createAgronomySystem`; `src/farmbench/engine/crop-valuation.ts#growingCropValueCents`; `src/farmbench/engine/soil.ts#isTrafficable`, `#soilTrafficabilityReason`, `#fieldCapacityMmForTexture`; `src/farmbench/engine/scheduler/index.ts#runScheduler`; `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre`; `src/farmbench/engine/input-market.ts#requireSeedInventoryForPlantOrder`, `#consumeSeedInventoryForPlantOrder`.
-- Cross-cutting: `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `#noticeEnablingTool`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants`.
-
-## Not covered
-
-Runtime dispatcher behavior, seed-level profitability and full-year completion were not probed.
+Seed 1, realism ruleset: plant without `targetPopulationPerAcre`, thin the stand, and request replant advice - current advice falls back to `populationFactor` instead of a catalog target. Then plant a zoned order with a `seedSkuId` different from the consumed lot and confirm it is accepted.

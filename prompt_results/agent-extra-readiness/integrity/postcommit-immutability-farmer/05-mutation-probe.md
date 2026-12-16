@@ -1,22 +1,17 @@
-# Stage 5 - Mutation probe
+# Stage 5 — Mutation probe
 
-Attempt to rewrite a committed row through any public path and observe whether it is rejected.
+Question: attempt to rewrite a committed row through any public path and observe whether it is rejected.
 
-## Probe design (static; runtime not re-probed)
+## What works
 
-Public tool surface: no tool exposes a raw ledger/event write. Every mutation goes through a state transition and the dispatcher hub (`dispatcher.ts:1538-1554`), and `postLedgerEntry` only appends. The available paths that touch persisted rows are:
+- No code path issues `UPDATE`/`DELETE` against the `ledger` or `events` tables (grep over `src/farmbench`: zero matches). The only `UPDATE` statements nearby are `run_meta` watermarks and a one-time migration backfill of `state_snapshot.state_hash`.
+- `truncateRunAfter` explicitly retains content-addressed ledger/event rows (documented on `RunStore.truncateRunAfter`, `run-store.ts` lines 158–171).
+- A rolled-back and re-run branch that produces a different posting under the same id is rejected by the equality guard rather than silently overwritten (this is the immutability guarantee, though it can surprise a branching operator).
 
-1. **Re-commit identical state** - `writeSnapshotImpl` dedupes on `(run_id, tick, state_hash)` and reuses the row (`snapshot-storage.ts` write path; `lat.md/persistence.md#Canonical state and persistence`).
-2. **Rollback/truncate then replay** - `truncateRunAfter` resets the watermarks (`run-store.ts:1103`) but keeps content-addressed ledger/event rows; re-persistence compares payload hashes and converges.
-3. **Divergent replay** - a replay that mints the same posting id with different content is rejected by the `:190-201` check (`P-03`).
-4. **Direct SQL** - not a public path; the persona does not hand-edit snapshot files.
+## What is broken or missing
 
-Expected result from source: paths 1-3 never rewrite a row; path 3 throws. No public path updates `ledger`/`events` rows in place - the only `UPDATE` statements in persistence target `run_meta` status/watermarks, `inference_request` completion, and migration backfills of `state_snapshot` metadata (`run-store.ts:456,643,983,1103`; `migrations.ts:148`).
+- The rejection is a bare `Error` surfaced as a storage failure; there is no typed code or agent-visible explanation that the retained row belongs to an earlier branch (F1, F2).
 
-## What is missing
+## Evidence
 
-- The probe was not executed (overnight rules). No test asserts the rejection message for a divergent replay.
-
-## Verdict
-
-Rejected by construction; runtime not re-probed.
+- Source-verified: grep for table mutations; `run-store.ts` lines 158–171; `snapshot-storage.ts` lines 180–225.

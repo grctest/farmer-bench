@@ -6,6 +6,41 @@
 
 Partially supported - the loader bay is a real attachment rack with a Mount action, and the Water & Energy desk already carries drainage assets and an asset-watch list, but there is no construct job planner, no rated-load or tip card, no attachment suitability text and no defect-to-storm story in the loader flow.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/09-loaders-and-attachments.e2e.ts` · 10 expected · 3 unexpected · 0 flaky · 178 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| An unsuitable attachment is refused before dispatch with the task and the reason | gap holds | gap: the opening fleet has no loader, and even with one the slot card shows only Available/Mounted - suitableConstructTasks and ratedLoadT are never projected, so no task can be refused with its reason (report; F2: construct work orders carry no subTask, so the suitability gate never runs on real work) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Load versus rated load and tip hazard are shown before a construct order | gap holds | gap: no load input, rated-load bar, tip band or slope readout exists anywhere in the bay, and no construct action is curated to carry them (report; F1: wearUpliftPct, tipHazardPct and injuryRiskPct are echoed but loaderHazardFires has no caller and applyMachineWear never receives loadT/ratedLoadT) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A construct defect is visible on the asset and can be inspected and repaired | gap holds | gap: defects are invisible - the asset rows show condition, due and service state, but nothing draws a suspected construct defect on the asset or offers an inspect-then-repair path (report; F5: construction applies a flat gain with no seeded defect roll) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Drainage failure reaches field access and neighbour liability through the asset's state | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Drainage', { exact: true }) · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Drainage', { exact: true }) resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-09--e3a46--through-the-asset-s-state-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-09--e3a46--through-the-asset-s-state-/error-context.md) |
+| Storm damage posts once per event and the protection comparison is shown | gap holds | gap: storm damage and flood protection are readouts on a structure - no card compares forecast exposure with sandbag cost before an event, and no receipt proves one posting per event (report; verification passes storm/flood damage reaching condition once per event stamp) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Fuel, repair, labour and violations reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-09--f0d5b-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-09--f0d5b-concile-once-in-the-ledger-/error-context.md) |
+| No raw attachment id, task code or JSON appears on a player surface; the attachment and… | gap holds | gap: the machine rows lead with raw mono ids and there is no attachment or task surface at all to name in words [assertion: Error: expect(locator).toBeVisible() failed] |
+| Load, fuel and hours are bounded, unit-labelled and defaulted; an unpublished value… | gap holds | gap: no load, fuel or hours input exists for loader work, so no bounds, units or defaults are applied (report; F1: the booked load is a caller argument, and F4: purchased attachments get a phantom 70 L loader tank) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The construct dialog shows the deal (condition gain, load versus rating, tip hazard,… | gap holds | gap: there is no construct dialog - no condition-gain, load-versus-rating, tip-hazard, fuel or cash-before block and no receipt with "Do another" (report; F7: the infrastructure gain needs a second tool call after the paid work order) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The construct dialog is 360 px overflow-free and axe serious/critical clean, and… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-09--5d55a-ithout-the-tip-band-s-tilt-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-09--5d55a-ithout-the-tip-band-s-tilt-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Drainage failure reaches field access and neighbour liability through the asset's state` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Drainage', { exact: true }) · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Drainage', { exact: true }) resolved to 2 elements:.
+- **New truth** - `Fuel, repair, labour and violations reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+- **New truth** - `The construct dialog is 360 px overflow-free and axe serious/critical clean, and…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Axe reports `color-contrast` violations on the construct dialog at 360 px.
+- `getByText('Drainage', { exact: true })` is a strict-mode violation: 2 elements match - the `Drainage` term in the `Field conditions` region and the `Drainage` card title.
+- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Loader tile: `skid_loader`, bucket, blade and forks with condition, hours, service, fuel reserve and the configured attachment.

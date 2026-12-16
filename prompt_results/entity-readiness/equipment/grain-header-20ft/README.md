@@ -1,49 +1,36 @@
-# Grain header (20 ft) (`grain_header_20ft`) - individual-entity readiness audit
+# The grain-header operator (grain_header_20ft) - entity readiness audit
 
-Prompt: `prompts/plan-prompt/equipment-31-grain-header-20ft.md`
-Evidence base: **source-only** (no runtime probe, no test suite, no live model provider).
-Recorded context: seed `gh20-audit-2026`, ruleset `standard` (machinery passes are ruleset-agnostic where cited), standard opening scenario, 365-day horizon. No run executed.
+**Overall verdict: Partially functional**
 
-## Overall verdict
+| Result | Summary |
+|---|---|
+| Technical support | Mount, crop scope, one-hour header switch, combine loss, storage gates, wear, repair, storm exposure, auction and recovery are source-wired; a header can be bound without an owned delivered fleet record and settings are not header-specific. |
+| Economic viability | Not established: a used header mints NAV about 59% below its 1,470,000c price, and no fixed-seed small-grain harvest was executed. |
 
-**Partially functional.**
+One machine entity: `grain_header_20ft`, combine-mounted 6.1 m header, crop scope soybean/winter_wheat/oats/barley/canola/dry_bean, 8 kph, 7-day lead; opening fleet condition 60 with an 800,000c resale anchor. No runtime probe was performed.
 
-The catalog entry, three-way price basis, combine-only mount, six-crop scope, 6.1 m / 8 kph capacity, one-hour header switch, combine-loss settlement, header-specific breakage curve, repair downtime, storm/lay-up/cold exposure, 18% mismatch pricing, condition-driven sale/auction and NAV scoring are all wired end to end for `grain_header_20ft`. The material gaps are the catalog-only header binding (a header can be used without an owned, delivered fleet record), fixed setting windows, weather-day-derived rather than persisted stand loss input, and the opening-fleet NAV anchor exceeding the immediate sale quote.
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: High 1, Medium 4.
 
-Technical support: **partial**. Economic viability: **not established** (no fixed-seed 365-day run was executed).
+## Stage index
 
-## Stage matrix
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-| # | Stage | Verdict | Findings |
-|---|---|---|---|
-| 1 | Identity, catalog and acquisition | Fully functional | GH-04 (opening basis) |
-| 2 | Capability and compatibility | Partially functional | **GH-03** |
-| 3 | Best and worst conditions | Partially functional | GH-02 |
-| 4 | Settings and calibration | Partially functional | GH-01 |
-| 5 | Operation and capacity | Fully functional | - |
-| 6 | Wear, service and breakdown | Fully functional | GH-06, GH-07 |
-| 7 | Repair and parts | Fully functional | GH-05 |
-| 8 | Winter, cold and storm exposure | Fully functional | - |
-| 9 | Crops, livestock and storage interaction | Fully functional | GH-08 (prompt drift) |
-| 10 | Resale, auction and NAV | Fully functional | GH-04 |
-| 11 | Failure modes and recovery | Fully functional | - |
-| 12 | Profit, invariants and repeatability | Not verifiable | - |
+## Companion documents
 
-Findings: **0 Critical, 1 High, 3 Medium, 4 Low** - see [findings-and-fixes.md](findings-and-fixes.md).
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-## Stage documents
 
-1. [stage-01-identity-catalog-acquisition.md](stage-01-identity-catalog-acquisition.md)
-2. [stage-02-capability-compatibility.md](stage-02-capability-compatibility.md)
-3. [stage-03-best-worst-conditions.md](stage-03-best-worst-conditions.md)
-4. [stage-04-settings-calibration.md](stage-04-settings-calibration.md)
-5. [stage-05-operation-capacity.md](stage-05-operation-capacity.md)
-6. [stage-06-wear-service-breakdown.md](stage-06-wear-service-breakdown.md)
-7. [stage-07-repair-parts.md](stage-07-repair-parts.md)
-8. [stage-08-winter-cold-storm-exposure.md](stage-08-winter-cold-storm-exposure.md)
-9. [stage-09-crop-storage-interaction.md](stage-09-crop-storage-interaction.md)
-10. [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md)
-11. [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md)
-12. [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
-
-Verification and evidence basis: [verification.md](verification.md).

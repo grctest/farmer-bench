@@ -1,39 +1,24 @@
 # Verification
 
-## Method
+## Basis
 
-- Source-first audit of `/workspace/farmer-bench/src/farmbench` on
-  2026-12-13, grounded in the non-test `lat.md/` sections named by the prompt,
-  `README.md` and `CHANGELOG.md`.
-- Claims are labelled **source-verified**, **committed-artifact**,
-  **runtime-probed** or **historical**. This audit used source-verified only.
-- Prior notes were leads: A-01 and A-03 were re-derived at current symbols.
+- **Seed / ruleset / opening / horizon:** standard ruleset, default opening, 365-day horizon. The prompt's example `--seed 1` was not probed: no dispatcher probe was authorized.
+- **Docs:** all non-test `lat.md` (structural pass), targeted information-programs, land-water, compliance-trade, crops, finance, scoring, invariants, tool-domains, tool-catalog and tool-plumbing sections; root `README.md`, `CHANGELOG.md`. `plans/`/`deferred/` not read.
+- **Source:** `engine/programs.ts` (deadlines, eligibility, keys, spot check, document closure, stacking, receivables, payment), `engine/calibrated-finance.ts` (signup window, net payment), `engine/fsa.ts` (readout), `engine/finance/transfers-night.ts#grantReceiptsNight`, `tools/registry/finance.ts` (`file_acreage_report`), `tools/registry/programs.ts` (election, closure, grant).
+- **Not run:** `bun test`, full check chain, live provider, dispatcher probe, `lat check`.
 
-## Fixed setup
+## Evidence classes
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon. No run
-was made.
+| Claim | Class |
+|---|---|
+| Tool schemas, aliases, phases | source-verified |
+| Deadline constants and signup gate | source-verified |
+| Spot-check math and precedence | source-verified |
+| Closure markers and payment gate | source-verified |
+| Stacking and receivables | source-verified |
+| Prior A-01/A-03 status | historical, re-checked |
+| Profitability / terminal state | not verifiable without an authorized run |
 
-## What was checked
+## Limits
 
-- Exposure/availability for `get_fsa_payment`, `file_acreage_report`,
-  `apply_grant`, `close_program_documents`, `get_field_status`,
-  `get_observation`, `get_upcoming_obligations`.
-- `acreageReportKey`/`parseAcreageReportKey`/`filedAcreageFor`/
-  `acreageReportDayFor`, `fsaPlantedAcresForCrop`, `acreageSpotCheck`,
-  `fsaEligibility`/`fsaEligibilityForState`, `postFsaArcPlc`,
-  `fsaReceivableValuation`, `programDocumentClosure` family,
-  `normalizeProgramId`/`programStackingConflict`/`programStackingAllowed`,
-  `fsaElectionDayFor`, `fsaSignupOpen`, `fsaNetPaymentCents`.
-- Every caller of `fsaReceivableValuation` and the stacking filter in the live
-  `apply_grant` handler.
-
-## What was not done
-
-- No dispatcher probe, app run, live model provider, full test suite or check
-  chain (`RULES.md`), so no runtime success is claimed.
-- No season was run, so profitability is not established.
-
-## Environment
-
-Workspace readable throughout; no EIO encountered on this target.
+Source-only: defects can be established, runtime success cannot. One seed would not establish persona profitability.

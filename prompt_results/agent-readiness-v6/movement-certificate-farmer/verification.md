@@ -1,32 +1,20 @@
 # Verification
 
-## Method
+## Evidence basis
+- Ruleset `realism_v1`; 365-day horizon; documented `--seed 1`; default opening; detail `individual` by default.
+- Runtime probing: **none**.
 
-- Read the prompt contract and the relevant `lat.md` docs (livestock movement/reportables, herd detail limits, compliance/chain audit, ledger/Night, scoring, tool catalog/plumbing).
-- Traced `manage_livestock action=movement` through the registry/schema/validation layers into `issueMovementCertificate`, `appendHerdMovement`, `certificateForHerd`, `movementPage`, the standstill authorities and the shared sale gate.
-- Checked the prior MV ids at their current symbol owners.
-- No source, test, catalog, configuration or `lat.md` file was modified.
-- No `bun test`, full check chain, dispatcher probe or live model provider was run.
+## What was checked
+- `src/farmbench/engine/livestock-movements.ts`: `HERD_MOVEMENT_CAP` (57), `IGNORED_MOVEMENT_CLEAR_FLAGS` (86), `ignoredMovementArgs` (103), `appendHerdMovement` (128) read in full through the pinning/slicing block, `issueMovementCertificate` (257), `movementPage` (412), `certificateForHerd` (438), `movementEvasionFromHerd` (483).
+- `src/farmbench/engine/state/invariants-livestock.ts:153-155` (movements ≤ 256).
+- `src/farmbench/engine/livestock-cohorts.ts` `MOVEMENT_RECORD_CAP` (71), `ANIMAL_PAGE_LIMIT` (63).
+- `src/farmbench/engine/chain-audit.ts` `chainAuditReport` (41), `recordChainAudit` (117); `src/farmbench/engine/verification.ts` movement search (none).
+- `src/farmbench/engine/livestock-reportable.ts` and `livestock-husbandry.ts#arrivalStandstill` (1378) per the shared docs.
 
 ## Evidence classes
+- source-verified: all claims.
+- historical: MV-01..03 ids from the prompt.
+- runtime-probed: none.
 
-| Class | Count |
-| --- | --- |
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | prior MV ids only |
-
-## Run parameters
-
-None: no run executed. Context: 365 days / 1,460 ticks, sole ruleset `realism_v1`, default livestock detail `individual`. Seed/opening herd/NAV not claimed.
-
-## What was not verified
-
-- Runtime behaviour of the 257-row overflow (F1): source-derived from the two constants and the slice arithmetic; **not re-probed**.
-- Whether the invariant runs before or after some other trim in a live night: the only trims are in `appendHerdMovement` and `movementEvasionFromHerd` (search), so none.
-- Persona profitability over 365 days: not established.
-
-## Environment limits
-
-None; no EIO errors on the paths read.
+## Limits
+No tests, check chain, live provider or dispatcher probe. Economic viability not concluded. Frontend docs out of scope.

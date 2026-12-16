@@ -1,26 +1,16 @@
 # Gate 4 - Propagating
 
-Real callers reach the whole herd, other rations/lots, shared milking/crew
-capacity, water, processors and liabilities.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | contaminated TMR, missed milking, cooling lapse |
+| Engine | herd-wide ration/health; `mastitisRiskFromMissedMilking`, `#mastitisRiskFromBedding`; `headWeightedTankTempC`; `liveStock detail` per-cow authority.
+| Spread path | one bad mix -> whole herd intake; missed milking -> SCC -> tank -> processor; cooling lapse -> tank dump -> all milk in the tank |
+| Persistence | herd SCC/health and tank temperature |
+| Observation | alerts |
+| Recovery | treat, service, clean |
+| Buyer/disposal gate | processor/milk outlet |
+| Ledger/NAV | dumped milk loss and treatment |
+| Exact source symbol | `dairy-operations.ts#domastitisSccUplift`; `#headWeightedTankTempC` |
+| Evidence class | source-verified |
 
-## Verified propagation (source-verified)
-
-- **TMR -> herd:** the ration lot's composition, calibration debit and hazard feed
-  the herd's intake/health state through the feed action
-  (`registry-livestock.ts:720-830`), and the 7-day top-dress alters milk yield
-  (`livestock-tick-helpers.ts:527-532`).
-- **Parlor -> herd -> milk:** parlor condition reaches per-head output via
-  `machineWorkRateFactor` (`livestock-tick-helpers.ts:536-538`); calibration
-  overdue raises SCC and cuts components (`registry-livestock.ts:1673,1756-1762`).
-- **Tank -> lot -> processor:** tank temperature decides dump share, milk lot
-  quality and the outlet block (`milkOutletBlock`, `dairy-operations.ts:911-991`),
-  reaching the processor and every alternate outlet through the shared lot gate.
-- **Herd -> calves/water:** disease and mastitis spread through herd health,
-  water reserves and reproduction; contaminated milk lots stay in inventory until
-  sold or dumped.
-- **Shared capacity:** a broken parlor/mixer consumes crew/machine slots and
-  pauses work.
-
-## Verdict
-
-Propagation is real across all three assets and onward to processor refusal.
+**Verdict: PASS.**

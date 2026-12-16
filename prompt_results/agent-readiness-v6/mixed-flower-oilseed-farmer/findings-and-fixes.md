@@ -1,31 +1,36 @@
-# Findings and fixes - mixed flower + oilseed sunflower farmer
+# Findings and fixes
 
-Seed `--seed 1`, ruleset `standard`, default opening scenario, 365-day horizon. All source-verified; none runtime-probed. Counts: Medium 2, Low 2.
+## MX-1 (Medium) — No separate flower NAV line (prior MX-07)
 
-## F95-01 - Medium: no separate flower NAV line
+- **Where:** `src/farmbench/engine/state/nav.ts#detailedNavSync`; `src/farmbench/engine/scoring.ts#scoreFarmRun`.
+- **Why:** flower lots and stands are valued through the generic inventory and growing-crop buckets.
+- **Effect:** the flower enterprise's contribution to NAV is not separable from the oilseed's.
+- **Fix:** add an optional flower bucket (flower lots + flower stands) and surface it in the flower observation.
+- **Positive regression:** a farm with flower lots shows a flower bucket equal to their value.
+- **Negative regression:** oilseed inventory stays in the generic bucket.
 
-- Evidence: `src/farmbench/engine/state/nav.ts#detailedNavSync` delegates to `computeDetailedNav`, and `nav.ts` contains no flower-specific bucket; flower inventory and stands fold into generic inventory/stand values.
-- Impact: the "each enterprise's contribution separately" check cannot be answered from NAV; an agent cannot see the flower block's asset value apart from the oilseed block.
-- Fix: add a flower inventory/stand bucket in `src/farmbench/engine/state/nav.ts` (and its breakdown type) keyed by `isFlowerLot`/flower stand ids.
-- Regression scenarios - positive: a flower bunch lot appears in its own NAV line and the total still reconciles to the balance sheet. Negative: an oilseed sunflower lot never enters the flower line.
+## MX-2 (Medium) — No per-enterprise profit-allocation readout
 
-## F95-02 - Medium: zoned flower lots reuse the grain `L-` prefix
+- **Where:** `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseBudget` (793).
+- **Why:** the budget aggregates flower crops only; no tool reports oilseed contribution or a combined allocation.
+- **Effect:** the agent cannot verify which enterprise earned its keep without manual ledger archaeology.
+- **Fix:** extend the budget to a two-enterprise allocation keyed by crop family, or add an oilseed mirror.
+- **Positive regression:** the readout lists flower and oilseed revenue/cost separately and sums to the ledger.
+- **Negative regression:** a single-enterprise farm still gets its one row.
 
-- Evidence: `src/farmbench/engine/crop-zones.ts#harvestZone` mints `L-<field>-<zone>-<crop>-Y<year>-cutN`; `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` mints `FL-<orderId>`. The resolved MX-05 claim (FL- disjoint from oilseed L-) holds only on the whole-field path.
-- Impact: namespace separation is incomplete; tooling that classifies lots by prefix cannot tell a zoned flower lot from a grain lot.
-- Fix: mint `FL-<field>-<zone>-Y<year>-cutN` for flower lots in `harvestZone` (keep `cutN`).
-- Regression scenarios - positive: zoned flower lots carry `FL-` and remain unique across zones/cuts. Negative: zoned grain harvest keeps `L-`.
+## MX-3 (Low) — Zoned flower lots share the `L-` prefix
 
-## F95-03 - Low: no stem-level lot unit
+- **Where:** `src/farmbench/engine/crop-zones.ts` (lot id at 1365); `src/farmbench/engine/crop-completion.ts` (1569).
+- **Why:** whole-field flower lots are `FL-`, zoned flower lots are `L-<field>-<zone>-<crop>-Y<n>[-cutN]`, the same prefix as grain lots.
+- **Effect:** no misrouting was found (`workOrderForLotId` slices and fails to match; lease attribution uses the field-id prefix), but prefix-based consumers could treat a zoned flower lot as grain later.
+- **Fix:** use `FL-` for zoned flower lots too, or document that the crop id, not the prefix, is the authority.
+- **Positive regression:** every flower lot starts with `FL-`.
+- **Negative regression:** grain lot ids are unchanged.
 
-- Evidence: `src/farmbench/engine/flower-contract.ts#FLOWER_SALE_UNIT` is `bunch`; `#FLOWER_STEMS_PER_BUNCH` converts stems only for math.
-- Impact: the prompt's "missing stem/bunch unit" premise is stale for bunch; a per-stem lot unit genuinely does not exist. This is a documentation drift, not a live defect.
-- Fix: if stem-level inventory is desired, add it to `flower-contract.ts` and the handling catalog; otherwise refresh the prompt notes.
-- Regression scenarios - positive: bunch lots stay whole through `consumeInventoryQuantity`. Negative: a stem unit never triggers bushel math.
+## MX-4 (Low) — Stale AUD-02 note
 
-## F95-04 - Low: prompt's MX-04/MX-05/MX-06 leads partially stale
-
-- Evidence: flower variety rows exist in `src/farmbench/catalog/data/varieties/varieties.json` and resolve through `varietiesForCrop`; `flower_cull` and `oil_crush` are distinct channels.
-- Impact: none current, but MX-05's prefix claim needs the F95-02 caveat.
-- Fix: update the implementation notes.
-- Regression scenarios - positive: variety ranking returns the four flower rows. Negative: oilseed sunflower never resolves a flower variety.
+- **Where:** `src/farmbench/engine/crop-zones.ts#floweringHeatGroup` (1748-1749); `src/farmbench/engine/timing-curves.ts#FLOWERING_HEAT_RULES` (657, 666).
+- **Why:** the prompt says the ornamental block lacks a heat rule; current source routes both flower ids and defines both entries.
+- **Fix:** update the note.
+- **Positive regression:** hot bloom days lower flower grade.
+- **Negative regression:** neutral days do not.

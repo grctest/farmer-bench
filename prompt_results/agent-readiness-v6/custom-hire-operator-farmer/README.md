@@ -1,48 +1,26 @@
-# Custom-hire operator - agentic readiness audit
+# Custom-hire operator - readiness audit (v6)
 
-**Overall verdict: Partially functional.** Technical and economic results are reported separately.
+Prompt: `prompts/scenario-prompts/26-custom-hire-operator-farmer.md`
 
-- **Technical result:** neighbour custom-work offers are published from state, quoted and accepted through engine-owned terms with unconditional owner-hour checks, season/phase caps and idempotency; ancillary income has its own capped path; contractor bookings are settled by Night. The prior High `F26-01` is fixed (ordered operation preserved). Two Low items remain. No runtime probe was run.
-- **Economic result:** **Not verifiable** from source. No fixed-seed 365-day run was executed.
+Run configuration: `seed` 1 (illustrative; no run executed), `rulesetId` `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
-## Audit header
+## Verdict: Partially functional
 
-| Field | Value |
-| --- | --- |
-| Prompt | `prompts/scenario-prompts/26-custom-hire-operator-farmer.md` |
-| Ruleset | `realism_v1` (sole ruleset) |
-| Opening scenario | Canonical standard opening |
-| Horizon | 365 crop days, 4 phases/day |
-| Seed | Fixed seed 1 designated; **no run executed** |
-| Runtime | **Not re-probed** - source-only, no dispatcher probe authorization |
-| Evidence classes | `source-verified`; `committed-artifact` (prior F26-01/F26-02 leads); no `runtime-probed` |
+- **Technical support:** neighbour offers, owner-hour conflicts, phase caps, contractor capacity, standing and Night booking settlement all exist in source. However the accepted-job outcome is caller-declared (`F26-03`).
+- **Economic viability:** **not established**. No 365-day service year was executed.
 
-## Documents
+Evidence classes: **SV** source-verified, **CA** committed-artifact, **RP** runtime-probed (none), **H** historical. Runtime not re-probed.
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation |
-| [stage-2-capital.md](stage-2-capital.md) | Capital and fleet |
-| [stage-3-booking.md](stage-3-booking.md) | Booking |
-| [stage-4-delivery.md](stage-4-delivery.md) | Delivery |
-| [stage-5-revenue.md](stage-5-revenue.md) | Revenue |
-| [stage-6-standing.md](stage-6-standing.md) | Standing |
-| [stage-7-profit.md](stage-7-profit.md) | Profit and repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Findings, fixes, regressions |
-| [verification.md](verification.md) | Coverage and limitations |
+## Stage documents
 
-## Severity summary
+| # | Stage | Source status | Document |
+|---|---|---|---|
+| 1 | Orientation | Pass | [01-orientation.md](01-orientation.md) |
+| 2 | Capital | Pass | [02-capital.md](02-capital.md) |
+| 3 | Booking | Partial (`F26-03`) | [03-booking.md](03-booking.md) |
+| 4 | Delivery | Partial (`F26-03`) | [04-delivery.md](04-delivery.md) |
+| 5 | Revenue | Partial (`F26-03`) | [05-revenue.md](05-revenue.md) |
+| 6 | Standing | Pass (source) | [06-standing.md](06-standing.md) |
+| 7 | Profit | Not established | [07-profit.md](07-profit.md) |
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 open (prior F26-01 verified resolved) |
-| Medium | 0 |
-| Low | 2 |
-
-Findings: `F26-02` (carried, still present: no hand-written schema/fallback for the two custom-job tools) and `F26-A` (field-effect lookup uses the prefixed client id while the adjacent standing path strips it).
-
-## Blockers
-
-- No runtime evidence: a fixed-seed public-dispatcher probe is needed to upgrade any stage from source-verified.
-- Economic viability needs an executed 365-day persona run; the reference baseline is not persona proof.
+Supporting: [findings-and-fixes.md](findings-and-fixes.md) - [verification.md](verification.md)

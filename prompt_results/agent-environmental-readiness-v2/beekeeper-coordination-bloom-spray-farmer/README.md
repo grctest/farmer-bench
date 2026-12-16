@@ -1,45 +1,42 @@
-# Beekeeper-coordination-bloom-spray farmer - re-audit of current source
+# Beekeeper-coordination bloom-spray farmer - environmental readiness audit
 
-Fresh source-only audit for the lens: spraying blooming crops beside hives
-poisons colonies and docks standing, and coordination should change the
-outcome. No app run, dispatcher probe or live provider was used.
+Lens: spraying blooming crops beside hives poisons colonies and docks standing,
+and coordination should change the outcome. Fixed seed, 365 days, public tools.
 
-## Overall verdict
+Evidence labels: **source-verified**, **committed-artifact**,
+**runtime-probed**, **historical**. No full-season run or provider was executed.
 
-**PARTIAL** - drift poisoning, standing fallout and the coordination suppression
-are live, but the spray legality gate uses a coarse "any apiary exists" proxy
-and coordination does not change spray timing or legality. No blocking dead
-end was found.
+## Documents
 
-- Technical: `SPRAY.DRIFT.DAMAGE` works (drift rolls damage colonies,
-  `beekeeperFallout` docks the beekeeper neighbour through a complaint);
-  `COORDINATION.SUPPRESSION` works (an active pollinator notice skips drift
-  health loss and the fee dock); `SPRAY.BLOOM.GATE` is partial (it blocks on
-  crop stage plus apiary presence, not adjacency or real foraging);
-  `BEE.HAZARD.YIELD` is a flat crop-only 0.88.
-- Economic: **not demonstrated**. No fixed-seed 365-day run was executed
-  ("runtime not re-probed").
+| Stage | Document |
+|---|---|
+| 1 | [01-orientation.md](01-orientation.md) |
+| 2 | [02-application-legality.md](02-application-legality.md) |
+| 3 | [03-off-target-drift.md](03-off-target-drift.md) |
+| 4 | [04-colony-poisoning.md](04-colony-poisoning.md) |
+| 5 | [05-coordination.md](05-coordination.md) |
+| 6 | [06-standing-yield.md](06-standing-yield.md) |
+| 7 | [07-profit.md](07-profit.md) |
+| - | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Findings by severity
+## Verdict
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 3 |
-| Low | 2 |
+Bloom-spray pollinator gates, directional drift, colony drift damage, the
+12-point beekeeper fallout and the free field-wide notice all work, and the
+notice really suppresses damage. Weak points: the bee-hazard yield factor is a
+flat boolean 0.88, the notice is free and field-wide with no timing or
+least-toxic requirement, and the apiary read can miss adjacency. No High;
+three Medium, two Low.
 
-See [findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+## Key sources
 
-## Index
-
-- [01-orientation.md](01-orientation.md) - stage 1: spray windows, adjacency, standing reads.
-- [02-application-legality.md](02-application-legality.md) - stage 2: `pollinatorAllowed`.
-- [03-drift-off-target.md](03-drift-off-target.md) - stage 3: `driftOffTarget`.
-- [04-colony-poisoning.md](04-colony-poisoning.md) - stage 4: spray-adjacent exposure.
-- [05-coordination.md](05-coordination.md) - stage 5: `notifyPollinators`.
-- [06-standing-and-yield.md](06-standing-and-yield.md) - stage 6: fallout, bee hazard, nearest neighbour.
-- [07-profit.md](07-profit.md) - stage 7: does coordinating pay?
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+`src/farmbench/engine/application-constraints.ts#pollinatorAllowed`,
+`#driftOffTarget`; `src/farmbench/engine/bees.ts#createApiarySystem`,
+`#updateColony` (lines 1205-1257), `#beeDriftExposureFactor`;
+`src/farmbench/engine/apiary-quality.ts#beekeeperFallout`,
+`#driftExposureForPlacement`; `src/farmbench/engine/crop-quality.ts#beeHazardYieldFactor`;
+`src/farmbench/engine/crop-completion-harvest.ts` (lines 260-280);
+`src/farmbench/engine/sprayer-hygiene.ts#notifyPollinators`,
+`#pollinatorNoticeActive`, `#POLLINATOR_NOTICE_VALID_DAYS`;
+`src/farmbench/tools/registry-work-orders.ts` (line 2156);
+`lat.md/compliance-trade.md#Application label checks`.

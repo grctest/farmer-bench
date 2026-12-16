@@ -1,39 +1,31 @@
-# Limit-order-price-provenance farmer - agent sales readiness audit
+# Limit order and price provenance — agent-readiness audit
 
-Lens: two documented price surfaces - limit/stop fills and catalog provenance
-for base prices - may both be dead. Fixed evidence setup: seed 1 (`--seed 1`),
-current ruleset, standard opening scenario, horizon 365 days. Runtime is **not
-re-probed**; every claim is source-verified.
+Lens: two documented price surfaces — limit/stop fills and catalog provenance
+for base prices — may both be dead. Persona: an AI agent running one fixed-seed
+365-day season through the public tool surface (no live model provider).
 
-## Overall verdict
+**Verdict: READY-WITH-GAPS.** Limit orders are live: placement parks intent, the
+Night pass fills at the canonical quote and posts cash. Base prices are catalog-
+backed in live runs and tagged with `catalog:<crop>#provenance.economics`, but
+the code-literal fallback table and the volatility constants are not backed by
+either `PROVISIONAL_REGISTER` or `SOURCE_REGISTER`.
 
-**Partially functional.**
+## Stage documents
 
-- Technical result: the limit surface is **live**, not notice-only.
-  `place_limit_order` parks a resting order (`src/farmbench/tools/registry/markets.ts:366-420`)
-  and `settleLimitOrdersNight` fills it at the engine spot quote on the Night
-  close, settling real cash through `sellSpotLot` and recording buyer standing
-  (`src/farmbench/engine/market-system.ts:1685-1835`, called at `:559`).
-  Base prices at run creation come from the catalog with per-crop provenance
-  (`src/farmbench/engine/scenario.ts:638-665`, `:776`), not the code literals
-  alone (`src/farmbench/engine/markets.ts:464-480`).
-- Economic result: residual defects are order lifecycle bugs (the due year is
-  not persisted, so a cross-year expiry fires immediately; ids can collide
-  after a fill), a missing stop-order surface, and the fact that neither the
-  provisional nor the source register backs the market base prices.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Limit tools and price provenance are readable. |
+| 2 | Order placement | [02-order-placement.md](02-order-placement.md) | Intent only, no cash at placement. |
+| 3 | Fill engine | [03-fill-engine.md](03-fill-engine.md) | Night fill at the canonical quote with real cash. |
+| 4 | Base prices | [04-base-prices.md](04-base-prices.md) | Catalog in live runs; literals remain the fallback. |
+| 5 | Provenance registers | [05-provenance-registers.md](05-provenance-registers.md) | Registers do not cover market base prices. |
+| 6 | Caller-price rejection | [06-caller-price-rejection.md](06-caller-price-rejection.md) | Limit is a threshold, never the fill price. |
+| 7 | Settlement | [07-settlement.md](07-settlement.md) | A fill posts cash, not just a notice. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Real fill; no committed probe. |
 
-Counts: Critical 0, High 0, Medium 3, Low 1 (see
-[findings-and-fixes.md](findings-and-fixes.md)).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Files
+## Evidence labels
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-order-placement.md](stage-2-order-placement.md)
-- [stage-3-fill-engine.md](stage-3-fill-engine.md)
-- [stage-4-base-prices.md](stage-4-base-prices.md)
-- [stage-5-provenance-registers.md](stage-5-provenance-registers.md)
-- [stage-6-caller-price-rejection.md](stage-6-caller-price-rejection.md)
-- [stage-7-settlement.md](stage-7-settlement.md)
-- [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

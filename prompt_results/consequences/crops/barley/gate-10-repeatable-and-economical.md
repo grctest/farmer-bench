@@ -1,19 +1,9 @@
 # Gate 10 — Repeatable and economical (barley)
 
-Verdict: **Not verified (no season run).**
+Verdict: **Partial / Not fully verified.**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Season replay. |
-| Handler | `runTick`. |
-| Engine mutation | All of the above. |
-| Scheduler/Night caller | Scheduler + Night. |
-| Persisted state | Snapshots. |
-| Observation/alert | n/a. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | `scoreFarmRun`. |
-| Source symbol | `runTick`, `scoreFarmRun`. |
-| Evidence class | source structure only. |
+- Technical support: guards (replant, duplicate harvest, dryer once-key, disposal once) reviewed to fail as rejections, not throws; no second season executed, so no harness-fault claim.
+- Economic result: 95 bu/ac at 450¢/bu feed reference with a malting premium above feed; 9–12.5% protein is the premium gate, so excess N destroys it. No budget was computed.
+- Support cost (owner hours, fuel, drying, freight) is tracked separately from revenue.
 
-A second season terminating without harness faults cannot be asserted without running the harness.
+Evidence: source-derived; runtime not re-probed.

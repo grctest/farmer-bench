@@ -98,9 +98,9 @@ Covers [[src/_elysia/app/tests/provider-keys.test.ts]] with 9 tests.
 
 ## provider-models
 
-Verifies provider model catalog: caches until the ttl, shares in-flight loads, and refreshes; lists mock models with preflight state; serves the cached catalog over HTTP and rejects unknown providers.
+Verifies provider model catalog: caches until the ttl, shares in-flight loads, and refreshes; separates cache entries per endpoint key; lists mock models with preflight state; serves the cached catalog over HTTP, revalidates after a key revision, and rejects unknown providers.
 
-Covers [[src/_elysia/app/tests/provider-models.test.ts]] with 3 tests.
+Covers [[src/_elysia/app/tests/provider-models.test.ts]] with 4 tests.
 
 ## records
 
@@ -143,6 +143,12 @@ Covers [[src/_elysia/app/tests/seed-desk-ticket.test.ts]] with 1 tests.
 Verifies serve argument parsing: uses localhost defaults; parses flags with values; rejects an unknown flag.
 
 Covers [[src/_elysia/app/tests/serve-args.test.ts]] with 6 tests.
+
+## server-settings
+
+Verifies server settings: defaults and source; dashboard persistence; reset; invalid input; child environments; HTTP routes.
+
+Covers [[src/_elysia/app/tests/server-settings.test.ts]] with 9 tests.
 
 ## session-status
 

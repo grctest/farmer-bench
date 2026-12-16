@@ -1,78 +1,27 @@
-# Sprayer-hygiene farmer - agentic readiness audit (re-run)
+# Sprayer-hygiene farmer - readiness audit (v6)
 
-Source-only audit of the chemical-handling-steward persona (sprayer
-registration, changeover cleaning, rinsate disposal, pollinator notices, label
-compliance) against current source. No runtime probe was run.
+Prompt: `prompts/scenario-prompts/36-sprayer-hygiene-farmer.md`
 
-## Fixed setup
+Run configuration: `seed` 1 (illustrative; no run executed), `rulesetId` `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
-- Seed: 42
-- Ruleset: `realism_v1` (`src/farmbench/engine/run-config.ts:241`)
-- Opening scenario: `farm-year-1y` (`src/farmbench/runner/scenario-library.ts:78`)
-- Horizon: 365 days
-- Runtime: **not re-probed** (no public-dispatcher probe authorized)
+## Verdict: Partially functional
 
-## Verdict
+- **Technical support:** `manage_sprayer` (register/clean/rinsate/notify/inventory/status) is one provider-visible tool; changeover, residue, rinsate, pollinator notices and label gates are wired into spray booking/completion. Two High trust holes remain: pollinator notices accept an unknown apiary (`H-36-1`), and stored pesticide can be entered at a zero caller unit cost with no link to real inventory (`H-36-2`).
+- **Economic viability:** **not established**. No 365-day spray season was executed.
 
-**Partially functional.** Technical support and economics are reported
-separately.
+Evidence classes: **SV** source-verified, **CA** committed-artifact, **RP** runtime-probed (none), **H** historical. Runtime not re-probed.
 
-- **Technical support:** the hygiene surface is registered and mostly real:
-  registration validates an owned delivered machine, cleanout posts a fixed
-  cost and clears residue per machine, rinsate disposal is idempotent per
-  machine/day with a seeded illegal-detection fine, contamination is recorded
-  per machine and field, and label/drift/resistance checks have live callers.
-  Gaps: pollinator notice coverage trusts a caller apiary id that is never
-  validated; stored-pesticide expiry is an optional record unlinked from the
-  real inventory lots the spray consumes; unregistered sprayers skip changeover
-  entirely; and storage/notice arithmetic truncates at the year boundary.
-- **Economic viability:** **not established**. Cleanout costs, fines and
-  efficacy penalties post to real accounts, but no fixed-seed 365-day run
-  exists in this re-run.
+## Stage documents
 
-## Documents
+| # | Stage | Source status | Document |
+|---|---|---|---|
+| 1 | Orientation | Pass | [01-orientation.md](01-orientation.md) |
+| 2 | Registration and loads | Partial (`H-36-2`) | [02-registration-and-loads.md](02-registration-and-loads.md) |
+| 3 | Changeover | Partial (`F36-02`) | [03-changeover.md](03-changeover.md) |
+| 4 | Rinsate | Pass | [04-rinsate.md](04-rinsate.md) |
+| 5 | Pollinators and storage | Partial (`H-36-1`) | [05-pollinators-and-storage.md](05-pollinators-and-storage.md) |
+| 6 | Label gates | Pass | [06-label-gates.md](06-label-gates.md) |
+| 7 | Standing | Pass (source) | [07-standing.md](07-standing.md) |
+| 8 | Profit | Not established | [08-profit.md](08-profit.md) |
 
-| Document | Covers |
-|---|---|
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation reads |
-| [stage-2-registration-loads.md](stage-2-registration-loads.md) | Registration and loads |
-| [stage-3-changeover.md](stage-3-changeover.md) | Changeover and override |
-| [stage-4-rinsate.md](stage-4-rinsate.md) | Rinsate disposal |
-| [stage-5-pollinators-storage.md](stage-5-pollinators-storage.md) | Pollinators and storage |
-| [stage-6-label-gates.md](stage-6-label-gates.md) | Label gates |
-| [stage-7-standing.md](stage-7-standing.md) | Standing, drift, complaints |
-| [stage-8-profit.md](stage-8-profit.md) | Profit, repeat, durability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings, fixes, regressions |
-| [verification.md](verification.md) | Verified/not verified, queries, limits |
-
-## Evidence labels
-
-`source-verified`, `committed-artifact`, `runtime-probed`, `historical`. Every
-claim here is `source-verified` unless stated otherwise.
-
-## Prior-finding status re-derived from source
-
-- H-36-1 (invented apiary notice coverage) - **still open**: `notifyPollinators`
-  checks only the field (`sprayer-hygiene.ts:775-808`) and
-  `pollinatorNoticeActive` matches field + date only (`:867-886`).
-- H-36-2 (free/unlinked stored pesticide) - **partially fixed, still open**:
-  the tool now prices storage from the catalog product (`registry/sprayer-hygiene.ts:174-188`),
-  but the storage record is still a separate representation from `state.inventory`
-  and its quantity/shelf life are caller-authored (`sprayer-hygiene.ts:808-865`).
-- M-36-3 (per-machine contamination never written/consumed) - **partially fixed**:
-  `recordContamination` writes `contaminationByMachine` and `cleanSprayer`
-  clears per machine (`sprayer-hygiene.ts:296-360,589-650`), but production
-  efficacy `sprayEfficacyForField` (`agronomy-spray-efficacy.ts:6-27`) does not
-  pass a machine id, so only the status readout consumes the per-machine map.
-- L-36-5/L-36-7 (schema aliases) - not re-reported; the exported `manage_sprayer`
-  key table includes the handler's camelCase args
-  (`input-schema-fallbacks.json`).
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 1 |
-| Low | 2 |
+Supporting: [findings-and-fixes.md](findings-and-fixes.md) - [verification.md](verification.md)

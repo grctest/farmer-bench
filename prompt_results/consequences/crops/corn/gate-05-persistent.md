@@ -1,25 +1,13 @@
-# Gate 5 — Persistent (`corn`)
+# Gate 5 — Persistent (corn)
 
-Gate verdict: **Partial**
+Verdict: **Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Year boundary (`end_day` across 365), replant/terminate |
-| Registration / availability | Stand persists with no year-boundary clear for annual corn (`crop-completion.ts:1773-1852`) |
-| Handler | `advanceFieldCrop` |
-| Engine mutation | `cropStand` kept; only perennial life expiry (`:1796-1804`) and flower cut cycle (`:1805-1820`) are special-cased |
-| Scheduler/Night caller | Agronomy tick across year boundary |
-| Persisted state / invariants | `cropStand`, `compaction`, `weedSeedbank`, `fieldHistory`, lots |
-| Observation / alert | Unharvested alert only for pumpkin/dry_bean (`observe-alerts.ts:1063-1066`) |
-| Recovery action | `terminate_crop` clears the stand (`crop-completion.ts:1703-1713`) |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | Stand value via NAV; terminated stand leaves no writedown |
-| Source symbol | `crop-completion.ts#advanceFieldCrop`; `field-history.ts#UNHARVESTED_HISTORY_MARKERS` |
-| Evidence class | source-verified |
+What survives:
+- The `cropStand` itself survives the Day-365 rollover: the clock only changes `yearIndex/day` (`src/farmbench/engine/clock.ts#advancePhase`), and no rollover code clears `cropStand` (no `cropStand: undefined` assignment exists in `src/farmbench/engine`). Replanting is refused while a stand exists unless it is failed (`src/farmbench/tools/registry-work-order-planting.ts:793`), and termination of a mature non-cover stand is refused with `NOT_A_COVER` (`src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder`).
+- Compaction, `weedSeedbank`, pathogen pressure and lot moisture/grade persist in field/inventory state; lots age through `advanceStoredCropQuality`.
+- Debts/receivables persist in `finance`, `ledger` and `programsState`.
 
-## Assessment
+What does **not** survive as the prompt requires:
+- `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:689`) contains only `pumpkin` and `dry_bean`. For corn, an unharvested planting row writes no named marker, so `unharvestedHistoryMarkers`/`unharvestedCarryoverFitnessFactor` (`field-history.ts:745`) return neutral for a corn successor. The horizon-marker expectation (N2) is therefore unmet for corn even though the stand itself persists.
 
-Stand, compaction, seedbank and lot state survive the boundary (good). But the documented
-"unharvested marker" persistence path is not implemented for corn: `UNHARVESTED_HISTORY_MARKERS`
-contains only `pumpkin` and `dry_bean` (`field-history.ts:694-698`), and the helper that would seed a
-yield-less planting row, `withPlantingHistoryQuality` (`field-history.ts:669-685`), has no caller.
+Evidence: source-verified.

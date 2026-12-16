@@ -1,58 +1,46 @@
-# Findings and fixes (13 — Grid-world isolation farmer)
+# Findings and fixes — grid world isolation
 
-Severity counts: **2 medium, 3 low**. Source-only audit; runtime not re-probed.
+Verdict **READY-WITH-GAPS**: worlds and rollup caches are per session, but two process-global
+maps still leak between concurrent sessions.
 
-Core isolation (per-world store, per-world cache, key scoping, deep-cloned rollback) is **PASS**; the findings are telemetry/invalidation leaks.
+## F1 [High] Zone-commit raster deltas are shared across sessions by field id
 
----
+- **Where:** `src/farmbench/engine/spatial/grid-tick.ts#pendingZoneCommitDeltas` (:398-401), `#queueZoneCommitDelta` (:403-423), `#drainZoneCommitDeltas` (:425-436), drained in the Night close at :1586-1592; `#resetGridTickStore` clears it globally (:363-368). Sessions get their own world at `runner/dispatcher.ts:431`.
+- **Why:** the key is only `fieldId::zoneId`, and every run reuses ids like `F-001`, so a zone commit in session A can be applied to session B's raster on B's next Night tick; B's checksum then differs for a reason outside B.
+- **Fix:** store pending deltas on the owning `GridWorld` (or key by world identity), and drain only that world's rows.
+- **Evidence:** source-verified (global Map + field-id key + per-session worlds).
 
-## MEDIUM-1 — `get_grid_status` mixes sessions' tick stats
+## F2 [Medium] Last grid-tick stats are process-global
 
-**Evidence.**
-- `src/farmbench/tools/registry/grid.ts#liveGridSummary` calls `lastGridTickStats()` with no world and uses its `lod.fieldQDay`, `qDayByZone`, `dirtyBefore/dirtyClosed`, `lodDegraded`, `cells`, `chunks`.
-- `lastGridTickStats(world?)` returns `world?.lastStats ?? lastStats` (`src/farmbench/engine/spatial/grid-tick.ts:287-291`).
-- `applyGridTickToState` writes the module-global `lastStats = stats` on **every** tick, even when a world is supplied (`grid-tick.ts:1358`).
+- **Where:** `grid-tick.ts#lastStats`/`lastGridTickStats`, read by `tools/registry/grid.ts:95-110`; reset globally by `resetGridTickStore`.
+- **Why:** `get_grid_status` can report another session's last tick (LOD, qDay means, phase).
+- **Fix:** keep stats on the `GridWorld` (`world.lastStats`) and read from the session's world.
+- **Evidence:** source-verified.
 
-**Impact.** With two concurrent sessions (same `F-001`), one session's `get_grid_status` can show the other session's per-zone closed means and dirty counts. This directly contradicts the per-session isolation lens.
+## F3 [Low] Zone commits bump every live cache
 
-**Fix.** Pass `context.gridWorld` at the call site; stop assigning the global `lastStats` when `options.world !== undefined`. Add a regression test with two worlds.
+- **Where:** `rollup-cache.ts#notifyZoneCommits` (:210-214) from `scheduler/index.ts:1192`.
+- **Why:** session B's cache version changes because A committed; values stay correct (memo only), but cross-session interaction is observable.
+- **Fix:** pass the owning cache/world into the hook.
+- **Evidence:** source-verified.
 
----
+## F4 [Low] WeakRef registry is never pruned
 
-## MEDIUM-2 — Zone commits invalidate every live world's cache
+- **Where:** `rollup-cache.ts#liveCaches`/`liveRollupCaches` (:55-67).
+- **Why:** the array grows with every cache ever created.
+- **Fix:** prune dead refs when iterating.
+- **Evidence:** source-verified.
 
-**Evidence.** `src/farmbench/engine/scheduler/index.ts:1169` calls `notifyZoneCommits(committedZones)`; `notifyZoneCommits` (`src/farmbench/engine/spatial/parallel/rollup-cache.ts:223-231`) iterates `liveRollupCaches()` (every `WeakRef` in the module registry, `rollup-cache.ts:70-78`) and calls `markRollupDirty` on each.
+## F5 [Low] Global store/cache fallback remains on production paths
 
-**Impact.** A zone commit in session A clears session B's warm entries, increments B's `bumps`, and changes B's agent-visible cache version. Values stay correct, but the isolation guarantee and cache telemetry do not. The comment calls this intentional; it is still cross-run interference.
+- **Where:** `grid-tick.ts:349-357,1760` (`options.world?.rollupCache ?? globalRollupCache`).
+- **Why:** a missing world silently shares process state.
+- **Fix:** require the world on production entry points.
+- **Evidence:** source-verified.
 
-**Fix.** Scope the notification to the committing session: pass `session.gridWorld.rollupCache` (or the world) through the scheduler context and mark only that cache. If a global fallback is needed for world-less calls, use the global cache alone.
+## Verified working
 
----
-
-## LOW-1 — Cache registry grows forever and scope names are process-ordered
-
-**Evidence.** `liveCaches` is appended on every `createRollupCache` and never pruned (`rollup-cache.ts:56-60`, `73-77`); `nextCacheScope`/`nextGridIdentity` are module counters (`rollup-cache.ts:56-58`, `92-100`).
-
-**Impact.** Unbounded array growth across sessions; `cache.scope` (`world-1`, `world-2`, ...) and grid identities differ between processes, so agent-visible telemetry is not reproducible for the same seed.
-
-**Fix.** Prune dead WeakRefs when iterating; derive the cache scope from the run id/seed (e.g. `run:<seed>:<uuid>`), and keep the grid identity in a WeakMap only (already).
-
----
-
-## LOW-2 — `resetGridTickStore(world)` clears global stats
-
-**Evidence.** `src/farmbench/engine/spatial/grid-tick.ts:334-340`: `resolveStore(world).clear(); lastStats = []; if (world !== undefined) world.lastStats = [];`
-
-**Impact.** Disposing one world resets the module-global diagnostic view used by other world-less readers.
-
-**Fix.** Reset `lastStats` only when `world === undefined`; otherwise reset only `world.lastStats`.
-
----
-
-## LOW-3 — Dispatcher status lists every live cache scope
-
-**Evidence.** `src/farmbench/runner/session-commit.ts:46-58` builds `spatial.scopes` from `liveRollupCacheStats()` (all registered caches, `rollup-cache.ts:236-256`); `dispatcher.ts:1466-1467` puts it in each session's status payload.
-
-**Impact.** Each session sees other sessions' cache scopes/versions; harmless but misleading for isolation checks.
-
-**Fix.** Filter to the session's own cache (`rollupCacheStats(session.gridWorld.rollupCache)`), and expose the all-scope listing only on an operator-only diagnostic tool.
+- **source-verified** each session creates its own `GridWorld` with a fresh store and rollup cache (`dispatcher.ts:431`; `grid-tick.ts:339-347`).
+- **source-verified** rasters are per-entry typed arrays, never shared between worlds (`layers.ts:161-215`).
+- **source-verified** cache keys include per-grid object identity and cache version, so zone means cannot collide across worlds (`rollup-cache.ts:111-125,153-170`).
+- **source-verified** the tick bumps the session's own cache at tick end (`grid-tick.ts:1755-1763`).

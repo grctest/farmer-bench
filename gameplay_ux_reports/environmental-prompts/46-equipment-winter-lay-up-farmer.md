@@ -6,6 +6,32 @@
 
 Partially supported. `lay_up_machine` is a real, priced, previewable tool and laid-up machines get a badge and a count, but the winter strip describes irrigation frost protection rather than the yard, and there is no yard board, lay-up dialog, receipt, winter log or spring card.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/46-equipment-winter-lay-up-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 220 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The yard board shows idle, covered and lay-up state for every machine | gap holds | gap: the lay-up line is a count plus raw ids; there is no per-machine yard tile with idle, covered or stored state - EWL-01 has the Night pass lay up and charge 8,500 c per machine automatically, and EWL-04 leaves the cover state unread [assertion: Error: expect(locator).toBeVisible() failed] |
+| The freeze deadline is signalled with a countdown before it arrives | gap holds | gap: the banner names a deadline day but no days-remaining countdown, and it does not name the freeze threshold - EWL-02 has the lay-up deadline calendar-only while cold damage is temperature-driven, so a sub-zero October night charges cold-soak while lay-up is inactive [assertion: Error: expect(locator).toBeVisible() failed] |
+| Lay-up previews its fee and protection, posts a receipt, and cannot double-charge | gap holds | gap: there is no lay-up dialog: no fee, cover choice or protection summary is previewed, no receipt posts, and no stored state disables a second charge - EWL-03 posts the Night fee with no cash guard, EWL-05 diverges on busy/out-of-service guards, and EWL-09 silently ignores the declared daysUntilFreeze/fuelLitres [assertion: Error: expect(locator).toBeVisible() failed] |
+| A machine left out shows its cold exposure honestly, including any engine cap | gap holds | gap: there is no winter exposure log attributing cold nights and condition loss to a machine left out, and no cap label - EWL-06 shows repeat exposure attenuates by max(0.1, 1/(1 + count*0.25)) with no published rule, and EWL-04 resumes cold-soak silently when a shed fails [assertion: Error: expect(locator).toBeVisible() failed] |
+| Spring condition reflects the lay-up choice for each machine | gap holds | gap: there is no spring start-up card comparing each machine's condition with its lay-up choice - results stage 7 shows the persona lens is a static condition/resale rewrite, never a stored machine or a cold night [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or machine id appears on a player surface; the lay-up dialog… | gap holds | gap: the laid-up machines are listed by raw record id in monospace, and there is no lay-up dialog with fee, cover and protection or a receipt linked to a notice; EWL-01 means the agent is not the one deciding the lay-up [assertion: Error: expect(locator).toBeVisible() failed] |
+| The fee is unit-labelled with tabular figures, days are whole numbers with the… | gap holds | gap: no lay-up fee is shown anywhere; the freeze copy names a day but no threshold, and an absent spring condition is simply omitted rather than shown as unavailable - EWL-02 makes that day calendar-based, and EWL-07 prices two recovery paths differently (unlay 8,500 c vs free draw-out) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A machine already stored or in a job cannot be laid up from the dialog, and the… | gap holds | gap: there is no lay-up dialog, so an already-stored machine cannot be shown disabled with "already stored", nor a booked machine with "finish or cancel the job first"; EWL-05 also has the Night pass skip out-of-service machines the tool can store [assertion: Error: expect(locator).toBeVisible() failed] |
+| The yard board and lay-up dialog have no horizontal overflow at 360 px and pass axe… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-46-e-c9692-erious-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-46-e-c9692-erious-critical-violations-/error-context.md) |
+| A test names the behaviour: lay-up posts the fee once, the tile becomes stored, and the… | gap holds | gap: no lay-up can be posted, no tile changes to stored, and no winter log attributes exposure to a machine left out; EWL-01 also means the automatic Night pass can charge the fee before the player decides [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The yard board and lay-up dialog have no horizontal overflow at 360 px and pass axe…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A yard view: every machine working or idle, covered or open, its condition, and whether lay-up is applied.

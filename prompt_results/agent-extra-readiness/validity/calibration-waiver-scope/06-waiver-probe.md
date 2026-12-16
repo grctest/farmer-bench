@@ -1,34 +1,33 @@
 # Stage 6 - Waiver probe
 
-Attach an out-of-range and a wrong-sourceVersion review; does the band still pass?
+## Probe A - out-of-range review (source-verified trace)
 
-## Static probe results
+Attach a review whose `observedMin/Max` does not contain the observed value:
+`deviationReviewFor` skips it at calibration.ts:1616-1624, `calibrationAcceptanceGate`
+sees `?.decision !== 'accept'` and records `unreviewed out-of-band deviation`,
+so the band is not green. Pass.
 
-| Probe | Path | Result |
-|---|---|---|
-| Out-of-range review (`observed` outside `[observedMin, observedMax]`) | `deviationReviewFor`, `calibration.ts:1591-1601` | Review not returned -> `calibrationAcceptanceGate` blocks (`:1435-1441`) - **band stays red** |
-| Wrong `sourceVersion` (not `packet-v1`) | `calibration.ts:1586-1590` | Review not returned - **band stays red** |
-| Expired relative to `asOf` | `calibration.ts:1602-1604` | Review not returned - **band stays red** |
-| Expired relative to the real date but not `2026-11-14` | same, with default `asOf` | Review returned - **band stays green** (finding) |
-| Review with no `observedMin`/`observedMax` | `:1591-1601` skips the checks | Any observation matches - **band stays green** |
-| Review with no `expiresOn` | `:1602-1604` skips the check | Never expires - **band stays green** |
-| Hand-written V8 metric `{withinBand:false, waived:true}` | `src/farmbench/validity/evidence.ts#parseCalibrationEvidence` (`:536-562`) -> `src/farmbench/validity/gates.ts#evaluateCalibration` (`:906-927`) | Passes V8 with no review lookup at all - **band stays green** |
+## Probe B - wrong sourceVersion
 
-## What works
+A review stamped `sourceVersion: 'packet-v2'` is skipped at
+calibration.ts:1613. Same blocker. Pass.
 
-The three documented probes (out-of-range, wrong version, expired before the comparison date) are all rejected by the review lookup, and a `reject` decision blocks.
+## Probe C - expired review
 
-## What is broken or missing for an agent
+`expiresOn: '2026-01-01'` with default `asOf` (today 2026-12-16) is skipped at
+calibration.ts:1625. Pass. With a caller-supplied `asOf = '2025-12-01'` the same
+review would be accepted - a caller can defeat expiry.
 
-1. The V8 path trusts `waived: true`; the entire scope check is bypassed by the public `farmbench validity <evidence.json>` command (`src/farmbench/cli.ts:273-307` -> `src/farmbench/validity/publish-gate.ts:62-71`).
-2. Absent scope fields are treated as unlimited scope.
-3. Expiry is only checked against a frozen date.
+## Probe D - forged V8 waiver (the actual seam)
 
-## How to fix
+The publication gate does not use `deviationReviewFor`. It reads
+`waived` straight from the evidence file:
+`parseCalibrationEvidence` copies `waived: true` (evidence.ts:588-592), and
+`evaluateCalibration` accepts it (gates.ts:984-989). So a hand-authored V8
+section with `{id: 'waterlogging-onset', withinBand: false, waived: true}`
+passes V8 with no review at all, expired or otherwise.
 
-- Validate `waived` metrics in `parseCalibrationEvidence` against `CALIBRATION_DEVIATION_REVIEWS` (band id, source id, range, version, expiry) or against an acceptance-gate result carried in the evidence file.
-- Require scope fields for accept reviews.
+## Verdict
 
-## Evidence class
-
-Source-verified static probe. Runtime not re-probed.
+Scope enforcement holds inside calibration.ts; the publication gate bypasses
+it.

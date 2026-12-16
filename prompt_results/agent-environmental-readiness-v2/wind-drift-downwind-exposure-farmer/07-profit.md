@@ -1,20 +1,22 @@
 # Stage 7 - Profit
 
-Question: does a fixed-seed 365-day year reward wind-smart timing and punish drift damage to standing, or is drift cosmetic?
+## Assessment
 
-## Mechanically
+- Drift has a real economic cost: standing losses that move terms by up to
+  5%, possible crop damage to neighbours and beekeepers, compliance violations,
+  and the spray delays from holding. All settle in ordinary state and cash
+  paths (source-verified stages 5-6).
+- The agent's edge is timing the spray to the wind. The machinery is mostly
+  there: continuous deposition drives complaints, the hold/proceed decision is
+  wired, and the unit conversion is canonical. The remaining friction is the
+  split authority (binary label vs continuous community) and the hidden risk
+  number.
+- No fixed-seed 365-day run was executed. The prompt's note says the profit
+  lens is a soil proxy; the reference seeds are unprofitable
+  (`docs/reference/scripted-year-baseline.json`) - committed-artifact.
 
-- A drift complaint docks neighbour standing by roughly 6-9 points, which moves neighbour terms by about +/-0.5% around the 50 baseline (`communityStandingMultiplier` 0.95-1.05) and terms by 0.001 per point from 50.
-- There is no cash fine for a drift complaint; the cost is terms, standing and (optionally) repriced spray bills. That makes the profit signal small but real.
-- Wind-smart timing can avoid complaints: the roll probability rises with deposition and risk, and a same-day spray guard halves it.
-- Because the deposition leg and risk leg use opposite direction conventions (WD-01) and booking reads different weather from settlement (WD-02), timing advice can be wrong about which neighbour is exposed, which weakens the reward for correct timing.
+## Assessment of the edge
 
-## Evidence
-
-- No settled drift-versus-no-drift NAV comparison exists. The published `wind-drift-downwind-exposure-farmer` counterfactual lens is a `soilLens` over `soil.N/P/K + organic matter` (`runner/lifecycle-drivers-environmental.ts`) - a generic soil proxy, not a drift event, wind, geometry or complaint measurement (WD-11).
-- The committed scripted-year reference is unprofitable on all three seeds, so a drift-planning profit edge is not demonstrated.
-- [Not re-probed] No fixed-seed 365-day run was executed.
-
-## Verdict
-
-Not cosmetic (standing and terms move), but not demonstrated to be profit-consequential either: the only published evidence is a soil proxy, and the continuous signal is internally inconsistent enough that wind-smart timing is not reliably rewarded.
+Spray timing is live and consequential. Publishing one drift-risk number (from
+`driftDepositionFactor`) and using it for both the label and community decisions
+would make the persona's trade-off legible.

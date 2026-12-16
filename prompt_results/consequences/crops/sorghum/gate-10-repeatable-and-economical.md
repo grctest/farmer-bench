@@ -1,20 +1,9 @@
 # Gate 10 — Repeatable and economical (sorghum)
 
-Verdict: **Not verified (no 365/730-day run performed).**
+Verdict: **Partial / Not fully verified.**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Full season replay. |
-| Handler | `runTick` (`src/farmbench/engine/tick.ts`). |
-| Engine mutation | All of the above. |
-| Scheduler/Night caller | Scheduler + Night. |
-| Persisted state | Snapshots and invariants. |
-| Observation/alert | n/a. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | `scoreFarmRun` (`src/farmbench/engine/scoring.ts`). |
-| Source symbol | `runTick`, `scoreFarmRun`. |
-| Evidence class | none runtime; source structure only. |
+- Technical support: guards (replant, duplicate harvest, dryer once-key, header mismatch acknowledgement) reviewed to fail as rejections, not throws; no second season executed, so no harness-fault claim.
+- Economic result: the drought hedge is real in the yield function (Ky 0.65 vs corn 1.3), but sorghum's ceiling is 110 bu/ac vs corn 220 bu/ac at a similar price (450 vs 460¢/bu), so the hedge pays only on sufficiently hot/dry sites. No budget was computed.
+- Support cost (owner hours, fuel, wear) is tracked separately from revenue.
 
-A second season terminating without harness faults cannot be asserted without running the harness,
-which this audit is not authorized to do.
+Evidence: source-derived; runtime not re-probed.

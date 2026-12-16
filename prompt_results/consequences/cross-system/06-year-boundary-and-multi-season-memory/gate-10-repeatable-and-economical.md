@@ -1,26 +1,13 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 - Repeatable and economical
 
-A 730-day continuation reaches terminal state without harness faults; support cost is separate.
+**Verdict: PASS (source-derived)**
 
-## Trace tuple
+- Evidence class: source-verified structure; runtime not re-probed.
+- Determinism: `src/farmbench/core/rng.ts#uniform`; `src/farmbench/core/canonical.ts#canonicalHash`.
+- Year arithmetic: `src/farmbench/core/calendar.ts#absoluteRunDay`, `#DAYS_PER_CROP_YEAR` (365), `#TICKS_PER_CROP_YEAR` (1,460).
+- Fixed system order: `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#assertSameSystemSet`.
+- Long-horizon evidence: a committed 730-day wheat baseline and replay test exist (committed-artifact, `lat.md/finance.md`).
+- Guard paths: domain refusals registered; provider errors end the day.
+- Technical support sound; economics is gate 9.
 
-- **Public tool/action and schema**: full tool surface of a replay.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: deterministic systems.
-- **Engine mutation**: deterministic ordering only.
-- **Scheduler/Night caller**: [[src/farmbench/engine/tick.ts#runTick]], [[src/farmbench/engine/tick.ts#assertSameSystemSet]].
-- **Persisted state**: canonical hash.
-- **Observation/alert**: n/a.
-- **Recovery action**: n/a.
-- **Buyer/disposal gate**: n/a.
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#scoreFarmRun]].
-- **Exact source symbols**: `runTick` (`tick.ts:87`), `CANONICAL_SYSTEM_ORDER` (`tick.ts:33`), `createStandardSystems` (`systems.ts`).
-- **Evidence class**: source-verified; not replayed.
-
-## Assessment
-
-The system set is fixed and validated, seeded draws are deterministic, and all carryover fields use absolute ordinals or bounded counters, so a 730-day continuation reads the same state graph. The two-season carryover rows are reasoned from these properties, but **no replay was executed** in this batch.
-
-Technical support (termination without harness fault) is separate from viability (`scoreFarmRun`/`bankruptcyReason`).
-
-**Result: PASS (source); 730-day replay not executed.**
+The 730-day continuation is expected to be deterministic from absolute ordinals; it was not executed here.

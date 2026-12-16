@@ -1,48 +1,44 @@
-# Findings and fixes
+# Findings and fixes — Night asset effects
 
-Severity-ranked. Every finding cites a file/symbol pair with its live-caller chain. Runtime probes were not run in this batch (see [verification.md](verification.md)).
+Verdict **READY-WITH-GAPS**: effects are power- and service-gated and wear is once per night,
+but advisory assets wear and the wear record is not auditable.
 
-## Summary
+## F1 [Medium] Notice-only assets wear for doing nothing
 
-| ID | Severity | Finding |
-| --- | --- | --- |
-| F1 | Low | `get_automation_status.backupCapacityKw` ignores the generator infrastructure factor |
-| F2 | Low | Redundant power condition (`powerAvailable` checked twice) |
-| F3 | Low | Notice-only night effects still consume a wear point |
-| F4 | Low | Flat wear rate and optimistic service deadline; no wear history |
+- **Where:** `src/farmbench/engine/automation.ts#executeAutomationAsset` counts an advisory note as work (`didWork`, automation.ts:236-252) and calls `useAutomationAsset` (:254-261); `src/farmbench/engine/automation-effects.ts#applyAutomationEffect` returns the same state for `security_camera` and `generator_auto_transfer` (:1024-1045); both are `notice_only` in `automation-assets.ts#AUTOMATION_ASSET_EFFECTS` (:718-719).
+- **Why:** capital wears out from a note that changes no state, so automation is punitive for advisory kinds.
+- **Fix:** exclude `notice_only` kinds from wear, or set `wearPerNight: 0` for them in the profile.
+- **Evidence:** source-verified.
 
-Counts: Critical 0, High 0, Medium 0, Low 4.
+## F2 [Low] Wear rate is a code constant, not a profile field
 
----
+- **Where:** `automation-assets.ts#useAutomationAsset` always subtracts 1 (:247-262).
+- **Fix:** add `wearPerNight` to `AUTOMATION_ASSET_PROFILES` and read it.
+- **Evidence:** source-verified.
 
-## F1 - Backup capacity readout can exceed the power gate (Low)
+## F3 [Low] `wornAssets` records attempts, not wear
 
-**Evidence.** `get_automation_status` reports `backupCapacityKw: power?.generatorKw ?? 0` and `loadWithinBackup: automationLoadWithinBackup(state)` (`src/farmbench/tools/registry/operations.ts:820-822`). The gate is `powerAvailable` (`src/farmbench/engine/power-system.ts:236-245`), which multiplies by `generatorInfrastructureFactor(state)` (`:236-244`, factor `0` when a generator infrastructure asset failed, `:124-135`).
+- **Where:** `automation.ts:786` adds the asset id even when `outcome.didWork` is false.
+- **Why:** a later rule cannot retry an asset that did no work.
+- **Fix:** add to the set only when wear was charged (or keep a separate `attemptedAssets`).
+- **Evidence:** source-verified.
 
-**Impact.** With failed generator infrastructure the status shows full kW while the gate refuses power; the agent sees contradictory numbers.
+## F4 [Low] Repeated power refusals per asset per night
 
-**Fix.** Report `generatorKw * generatorInfrastructureFactor(state)` (or both raw and derated) beside `available`.
+- **Where:** `automation.ts:757-775` (and the asset loop :811-830) check power per rule without marking the asset attempted.
+- **Fix:** dedupe refusals with a `refusedAssets` set.
+- **Evidence:** source-verified.
 
-## F2 - Redundant power condition (Low)
+## F5 [Low] No usage counter for the once-per-night guarantee
 
-**Evidence.** Every Night branch tests `!powerAvailable(next) || !automationLoadWithinBackup(next)` (`src/farmbench/engine/automation.ts:713`, `:767`) and `powerAvailable(next) && automationLoadWithinBackup(next)` (`:525`, `:655-656`), but `automationLoadWithinBackup` is exactly `powerAvailable` (`automation-assets.ts:296-298`).
+- **Where:** `AutomationAssetState` has only `conditionPct`; `lastAutomationNight` records executions (:850-870).
+- **Why:** the agent cannot audit one wear per night from settled state.
+- **Fix:** persist `lastWornDay`/`nightsUsed` per asset.
+- **Evidence:** source-verified.
 
-**Impact.** None today; the double check suggests two gates where there is one and could mask an intended backup-sizing check.
+## Verified working
 
-**Fix.** Keep one call, or make `automationLoadWithinBackup` compare load to derated capacity explicitly.
-
-## F3 - Notice-only effects wear the asset (Low)
-
-**Evidence.** `AUTOMATION_ASSET_EFFECTS` labels the security camera and generator transfer as `notice_only` (`automation-assets.ts:734-748`), yet `didWork` treats a powered camera note or an outage standby note as work and charges wear (`automation.ts:207-220`).
-
-**Impact.** The asset loses condition for a state-free notice; the actual theft deterrence is read elsewhere from serviced, powered cameras (`operations.ts:825-828`). Defensible as a running cost, but the agent cannot see why wear was charged.
-
-**Fix.** Either exclude `notice_only` kinds from wear, or include the wear reason in the execution log entry.
-
-## F4 - Flat wear, optimistic deadline, no history (Low)
-
-**Evidence.** `useAutomationAsset` always subtracts exactly 1 (`automation-assets.ts:249-272`) and profiles carry no wear rate (`automation-profiles.ts:65-172`). `serviceDueDay = day + max(0, conditionPct - 10)` assumes one night of work per day (`automation-assets.ts:668-710`), while unbound assets never execute (`automation.ts:749-760`). `lastAutomationNight` is overwritten every night (`automation.ts:812-821`).
-
-**Impact.** Durability cannot be tuned per asset, the service deadline can be too late for an idle asset, and a past wear charge cannot be audited.
-
-**Fix.** Add `wearPerNight` to the profile, compute the deadline from the asset's actual execution history (or label it as a worst-case bound), and retain a bounded multi-night log.
+- **source-verified** `powerAvailable` (power-system.ts:233-242) gates rule-bound assets before execution, with a `POWER_UNAVAILABLE` notice.
+- **source-verified** wear is charged at most once per asset per Night by the `wornAssets` guard (automation.ts:564-575,777-786).
+- **source-verified** servicing restores condition to 100 and posts one priced `equipment`/`cash` entry (automation-assets.ts:499-545).
+- **source-verified** worn-out assets become ineligible (`assetForRule`, automation-assets.ts:330-345) and the Night log records the reason.

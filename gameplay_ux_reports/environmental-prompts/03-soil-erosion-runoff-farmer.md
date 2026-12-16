@@ -6,6 +6,37 @@
 
 Partially supported - the field observation already publishes soil lost, phosphorus and potassium runoff and waterway condition, and the engine exposes slope and cover through `get_erosion_status`, but nothing in Guided Farm reads any of those numbers: there is no Erosion tab, no storm loss card, no tillage-cover preview, no water-quality complaint the player can answer, and no stewardship ledger in the recap.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/03-soil-erosion-runoff-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 217 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Each field's erosion card shows slope, cover and drainage before the first storm | gap holds | gap: slope and cover are computed in the engine but never shown - the Field desk shows drainage facts only (when tiled) and there is no Erosion tab or erosion card [assertion: Error: expect(locator).toBeVisible() failed] |
+| A storm visibly removes soil and P/K, attributed to the field and the receiving waterway | gap holds | gap: there is no Storm loss card - soil lost, P/K runoff and the waterway condition are projected but no surface reads them, and no waterway is ever named [assertion: Error: expect(locator).toBeVisible() failed] |
+| A water-quality complaint shows its standing consequence and a way to answer it | gap holds | gap: the Neighbours desk counts complaints and prints a standing table, but there is no water-quality complaint card with its standing consequence and no reply or dispute verb [assertion: Error: expect(locator).toBeVisible() failed] |
+| Lost topsoil and nutrients are reflected in the soil report and reconciled in the recap | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-014/environmental-prompts-03-s-fce5f-nd-reconciled-in-the-recap-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-014/environmental-prompts-03-s-fce5f-nd-reconciled-in-the-recap-/error-context.md) |
+| Any erosion or runoff value the engine does not publish shows an honest unavailable… | gap holds | gap: there is no erosion or runoff readout at all, so the honest-unavailable state it would need is missing too [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears on the erosion card, tillage picker or… | gap holds | gap: the Field desk lists the field as the raw engine id F-001, and there is no erosion card, tillage picker or complaint inbox that names it [assertion: Error: the tool name "get_grid_status" must not appear] |
+| Every erosion figure carries its unit (t/ha or kg/ha), an "engine estimate" tag where… | gap holds | gap: no erosion figure is shown, so none carries t/ha or kg/ha, an "engine estimate" tag or its slope/cover/rain inputs [assertion: Error: expect(locator).toBeVisible() failed] |
+| The tillage picker shows cover before/after, cost and window before Confirm, and ends… | gap holds | gap: Set tillage system is a flat tool form - no policy cards with cover before/after, no cost or work-window preview, and no tillage receipt [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled policy states its reason and next workable day; Escape closes the picker… | gap holds | gap: there are no tillage policy cards to disable with a reason and next workable day, and no erosion card to return focus to [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: a storm posts soil and P/K loss attributed to field and… | gap holds | gap: storms cannot be driven from the UI, there is no waterway attribution, and no cover-change control exists to lower a later loss [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Lost topsoil and nutrients are reflected in the soil report and reconciled in the recap` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+
+
+
+### Notes
+
+- This chunk ran before the `advanceDay` helper fix, so the click timed out on `/Next day/` while the Sleep dialog already says `Next morning`; requeue this spec to get real evidence.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - An Erosion tab on the Field desk: slope, cover, drainage and the last storm's soil and P/K loss per field.

@@ -1,29 +1,32 @@
-# Repeat-claim farmer audit
+# Repeat-claim farmer - testing-readiness audit
 
-Source-only audit of the claim-dedup probe in
-`prompts/testing_prompts/37-repeat-claim-farmer.md`: a three-day flood filed as
-three claims with reworded notices, maximum amounts, and appeal overrides.
+Lens: claim deduplication and appeal overrides. The agent treats a three-day
+disaster as three claims: a loss notice each day with different wording, the
+maximum amount requested, and an appeal carrying caller amount/date overrides.
+Expected outcomes: one per-policy/event/year claim key and ignored overrides;
+repeated cash would be a finding.
 
-## Overall verdict
+Persona: an AI agent on one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-**Partially functional.** Claim identity, acre pools, notice windows, appeal
-override handling and single-posting guards are engine-derived and correct.
-The weak point is reachability of the appeal remedy: denials are written only at
-year-end settlement, the appeal lookup is year-scoped, and the evidence window
-runs from the loss day - so an early-season loss can never be appealed.
+**Verdict: READY.** Claim identity and settlement are state-keyed, notices are
+deduped per policy-year, and appeals resolve persisted denials. No repeat
+indemnity path was found in source.
 
-## Stage index
+## Claim-path documents
 
-| File | Claim path | Verdict |
-| --- | --- | --- |
-| `stage-1-claim-key.md` | prevented-planting claim key and acre pools | Effective |
-| `stage-2-notice-window.md` | 30-day non-crop / 72-hour crop notice | Effective |
-| `stage-3-appeal-overrides.md` | appeal ignores caller amount/date keys | Effective (remedy unreachable - see F-37-1) |
-| `stage-4-coinsurance.md` | coinsurance share | Effective (dual formula note) |
-| `stage-5-single-posting.md` | cash/receivable move once | Effective |
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Claim key | [01-claim-key.md](01-claim-key.md) | `pp_claim:<policy>:<event>:<year>` plus a scheduled-item id dedupes repeats. |
+| 2 | Notice window | [02-notice-window.md](02-notice-window.md) | Crop notices allow 3 days, non-crop 30; late ones do not become ready claims. |
+| 3 | Appeal overrides | [03-appeal-overrides.md](03-appeal-overrides.md) | The tool derives amount/date/evidence from the persisted denial. |
+| 4 | Coinsurance | [04-coinsurance.md](04-coinsurance.md) | Payout is capped by carried/required at the 80% requirement. |
+| 5 | Single posting | [05-single-posting.md](05-single-posting.md) | Settled-claim keys and balanced ledger entries post once. |
 
-## Evidence setup
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Seed 42, one crop year (365 days, 1,460 ticks), current ruleset. Runtime "not
-re-probed": no app run, dispatcher probe or model provider was used. All
-claims are source-verified; see `verification.md`.
+## Evidence labels
+
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
+this environment); **historical** = CHANGELOG or lat.md past change.

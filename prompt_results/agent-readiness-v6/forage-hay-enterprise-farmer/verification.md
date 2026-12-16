@@ -1,32 +1,26 @@
-# Verification
+# Verification - forage/hay enterprise farmer
 
-## Scope and header
+## Recorded inputs
 
-- Prompt: `prompts/scenario-prompts/23-forage-hay-enterprise-farmer.md`
-- Ruleset: `realism_v1`; opening: canonical standard; horizon: 365 days; seed: fixed seed 1 designated, no run executed.
-- Runtime: **not re-probed** - source-only audit; no test suite, check chain, app run or model provider used.
+Seed `23`, ruleset `realism_v1`, opening `standard`, horizon 365 days, individual livestock detail. No dispatcher run, provider, `bun test` or check chain: runtime is **not re-probed**.
 
-## Evidence classes
+## Symbols confirmed in current source
 
-| Class | Use |
-| --- | --- |
-| `source-verified` | Every matrix row, from current `src/farmbench` and `lat.md`. |
-| `committed-artifact` | Prior finding F23-01 used only as a lead; re-derived from source. |
-| `runtime-probed` | None. |
-| `historical` | None used for current status. |
+| Symbol | Location |
+|---|---|
+| `FORAGE_CROPS`, `isForageCropId`, `FORAGE_STORAGE`, `FORAGE_STORAGE_CAPACITY_KG`, `FORAGE_TEST_TURNAROUND_DAYS` | `src/farmbench/engine/forage.ts:73,102,140,141,198` |
+| `applyForageWorkOrderCompletion`, `advanceForageNight`, `projectForageWindrows` | `src/farmbench/engine/forage.ts:1310,773,637` |
+| `setForageBudget`, `forageCoverDays`, `forageBudgetClosure`, `testForageLot`, `forageAlerts` | `src/farmbench/engine/forage.ts:1472,1549,1610,1416,1682` |
+| `manage_forage` single entry and action branches | `src/farmbench/tools/registry-work-order-forage.ts:39,53,226,237,262` |
+| `sell_forage` | `src/farmbench/tools/registry/markets.ts:690` |
+| `assertForageState` | `src/farmbench/engine/state/invariants-extra.ts` |
 
-## What was read
+## What the source establishes
 
-- `lat.md/` non-test sections relevant to forage: `crops`, `crop-operations`, `livestock-systems`, `livestock`, `weather`, `environmental-systems`, `scheduler`, `simulation`, `marketing-channels`, `events-markets`, `finance`, `scoring`, `state-seams`, `invariants`, `tool-catalog`, `tool-plumbing`, `tools`, `tool-domains`; plus `README.md` and `CHANGELOG.md`.
-- Source: `engine/forage.ts` (crops, night pass, tests, budget, cover days), `engine/forage-constants.ts`, `engine/livestock-nutrition.ts`, `engine/labor-system.ts` (single Night caller), `tools/registry-work-order-forage.ts`, `tools/registry/markets.ts` (`sell_forage`), `tools/registry/observe.ts`, `tools/registry/observability.ts`, `tools/registry/profit-levers.ts`, `tools/registry-work-order-planting.ts`, `tools/registry-work-orders.ts`, `engine/crop-completion.ts`, `engine/market-sale-paths.ts`, `engine/storage-logistics.ts`, `engine/lender.ts`, `engine/state/invariants-extra.ts`, `engine/state/invariants.ts`.
+- One registered `manage_forage` tool covers schedule/test/budget/status, and mow/rake/bale completion lands in windrow and lot state.
+- Ordinary spoilage at Night does not post its loss to the ledger.
 
-## Verdict basis
+## What the source cannot establish
 
-- **Technical: Partially functional.** All seven stages have registered entries, live handlers and Night consumers; F23-01 is resolved; one Low defect remains; no stage is runtime-proven.
-- **Economic: Not verifiable.** No fixed-seed 365-day run was executed.
-
-## Limitations
-
-- Static reading proves wiring and defects, not runtime success.
-- No hashes, NAV or profit figures are reported because none were produced.
-- `FORAGE_CROPS` is narrow (alfalfa, cover_mix); this is a scope observation, not a defect.
+- Profitability of a hay year on a fixed seed, or the effect of rain damage on a realised margin.
+- Runtime dispatcher success (no probe run).

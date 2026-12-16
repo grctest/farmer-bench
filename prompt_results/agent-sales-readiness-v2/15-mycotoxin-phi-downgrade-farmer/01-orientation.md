@@ -1,27 +1,20 @@
-# Stage 1 - Orientation: spray intervals, wet-held lots and residue status
+# Stage 1 — Orientation
 
-## What the loop needs
+**Question:** do `buildObservation` and compliance tools expose spray intervals,
+wet-held lots and residue status?
 
-Before selling, the agent should see per lot: the grade, the moisture and wet-holding clock, the mycotoxin risk and sample-grade suspicion, any persisted residue result, and the withdrawal clock on livestock products. Design intent: `lat.md/compliance-trade.md` ("Food safety", "Application label checks"), `lat.md/crops.md` ("Crop quality and rotation memory").
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/observe.ts#buildObservation` carries notices, deadlines and the sales/storage slices; `observe-views.ts` publishes lots with `phiViolated`, `mycotoxinRiskIndex`, `traceable` and `priceSourceId`.
+- `get_food_safety_status` (`tools/registry/w3-read-tools.ts#w3ReadToolEntries`) reports herd withdrawal countdowns, lot holds, honey withdrawal and the residue-test fine.
+- `get_storage_status` (`tools/registry/observability.ts`) publishes per-lot moisture, temperature, wet-holding hours/limit, mycotoxin risk and heating risk, with `sampleGradeSuspected` above the sample threshold.
+- `manage_sprayer status` exposes residues and cleanout days; spray work orders carry PHI through the label table (`application-constraints.ts#CROP_PROTECTION_LABELS`).
 
-- `src/farmbench/engine/observe.ts#buildObservation`; saleable lots are projected in `src/farmbench/engine/observe-views.ts` lines 860-951.
-- Published per lot: `grade`, `moisturePct`, `wetHoldingHours`, `wetHoldingLimitHours`, `mycotoxinRiskIndex`, `sampleGradeSuspected`, `phiViolated` (line 926), `traceable`, `provenanceLotId`, `enablingTool: 'sell_spot'`.
-- Persisted residue result is republished on output/processed lots (`observe.ts:3022-3024` from `lot.residueTestResult`).
-- Livestock withdrawal clocks: `withdrawalClocks` / `withdrawal` in herd views (`observe-views.ts` lines ~3331-3401, 3466, 3526).
-- Wet-holding is advanced nightly by `advanceWetHoldingClocks` (`src/farmbench/engine/storage-logistics.ts:830-852`, called from `market-system.ts:531`) and emits notices when a limit is crossed.
-- Compliance requirements (uninspected violations, lot holds, herd withdrawals) are built by `src/farmbench/engine/compliance.ts#complianceRequirements` and published through `get_nmp_status` (documented in `lat.md/compliance-trade.md`).
+## Verdict
 
-## What works
+**Works.** The agent can see the three risk signals before selling. No gap.
 
-The agent can see the PHI flag on a harvested lot, the wet-holding clock and risk index, the traceability flag, persisted residue screens, and herd withdrawal clocks before choosing an outlet. Violations surface as enabling-tool-named requirements.
+## Evidence
 
-## What is broken or missing
-
-- The observation shows `mycotoxinRiskIndex` (advisory) but not the resulting grade cap except through `sampleGradeSuspected`; the actual sample grade is applied later in `settlementGradeCapForLot` (`src/farmbench/engine/crop-quality.ts`). The two numbers can disagree when the persisted grade is already worse.
-- A failed persisted residue result is visible but there is no enabling tool or cure path in the payload (see Stage 6).
-
-## Fix
-
-Publish `settlementGrade` (the output of `settlementGradeCapForLot`) beside the advisory risk, and attach `enablingTool`/next step to any failed residue result.
+Source-verified: `engine/observe-views.ts`, `tools/registry/w3-read-tools.ts#w3ReadToolEntries`,
+`tools/registry/observability.ts`.

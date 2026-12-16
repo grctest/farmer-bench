@@ -1,43 +1,17 @@
-# Stage 5 - Submission
+# Stage 5 — Submission
 
-Verdict: **works** with one calibration-integrity gap: a same-day target is accepted.
-
-## What the stage promises
-
-An agent can submit and score a price forecast from the public tool surface
-under a fixed seed.
-
-## What the code does
-
-- `submit_forecast` (`src/farmbench/tools/registry/info-economy.ts:1157-1315`):
-  - parses subject/variable, validating a price subject with a positive market
-    quote (`isPriceForecastSubject`, 1183-1196);
-  - resolves target year/day/horizon (1197-1215) and value/interval (1216-1246);
-  - builds the record with `createForecastSubmission` (1256-1272), which rejects
-    an invalid date, a passed target, a non-finite value, a malformed interval
-    and out-of-range weather values (`src/farmbench/engine/marketing-plan.ts:331-440`);
-  - appends to `info.forecastSubmissions` and `state.forecasts`, both capped at
-    `FORECAST_SUBMISSION_LIMIT` = 500 (1274-1303; marketing-plan.ts:41);
-  - returns the calibration report and interval coverage immediately
-    (1282-1314).
-- Price truth: `cachedPriceResolver(state.market?.closeHistory)`
-  (`marketing-plan.ts:126-151`) reads the recorded close for the exact target day
-  and returns null until it exists.
-- Live caller: the tool is registered in `infoEconomyToolEntries`
-  (`src/farmbench/tools/registry.ts:145`).
+Question: can an agent actually submit and score a price forecast from the public tool surface under `--seed 1`?
 
 ## What works
 
-- Price and weather submissions go through the same validated record.
-- A price forecast with an unknown/zero-quote subject is rejected with the
-  allowed subject list (info-economy.ts:1184-1196).
+- `submit_forecast` parses `variable` (aliases include `market_price`, `crop_price`, `price_cents`, …), requires a `subjectId` naming a crop with a positive market quote when the variable is price (`isPriceForecastSubject`, `priceForecastSubjects`), then calls `createForecastSubmission` with bounds validation (target not in the past, finite value, ordered p10/p90, positive price interval, positive price, subject required) (source-verified, `info-economy.ts` lines 1191–1310).
+- The handler persists the submission on `extendedSystems.infoNetwork.forecastSubmissions` and a typed `ForecastRecordState` (with `unit: cents/<unit>` for price) on `state.forecasts`, then returns the live calibration report and interval coverage resolved against `cachedPriceResolver(state.market?.closeHistory)`.
+- Submissions are capped at `FORECAST_SUBMISSION_LIMIT = 500`.
 
-## What is missing
+## What is broken or missing
 
-- `createForecastSubmission` rejects only `targetAbsolute < currentAbsolute`
-  (marketing-plan.ts:350-357), so a forecast for the current day is accepted
-  even though today's weather is already realized and published in the
-  observation. An agent can submit a perfectly accurate same-day "forecast" and
-  inflate its calibration metrics. FC-03.
+- The submission id is `FC-<year>-<day>-<length+1>`; once 500 records are retained the array length stops growing, so every later submission mints the same suffix (`…-501`) and duplicates ids in both `forecastSubmissions` and `state.forecasts` (F1).
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `info-economy.ts` lines 1280–1340; `marketing-plan.ts` lines 332–425.

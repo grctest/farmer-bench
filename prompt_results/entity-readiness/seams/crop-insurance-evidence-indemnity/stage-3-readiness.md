@@ -1,47 +1,23 @@
-# Stage 3 - Readiness
+# Stage 3: Readiness
 
-`cropClaimReadiness` decides whether an indemnity may be considered and names a
-specific block reason; it does not know about prevented-planting acres.
+Verdict: **Pass** · Evidence class: **source-verified**
 
 ## Evidence matrix
 
-| Attribute | Value | Evidence |
+| Gate | Evidence | Symbol |
 |---|---|---|
-| Authority | `cropClaimReadiness(policy, yearIndex, day, documentsFiled?)` | source-verified `src/farmbench/engine/insurance-engine.ts:1160-1186` |
-| Block reasons | `no_claim`, `late_notice`, `missing_documents`, `adjuster_hold` | source-verified `insurance-engine.ts:1143-1158`, `:1160-1186` |
-| Coverage window | `cropPolicyCoversDay` on the claim loss day | source-verified `insurance-engine.ts:1173-1180` |
-| Notice | `claimNoticeMet === true` | source-verified `insurance-engine.ts:1181-1182` |
-| Documents | `claimDocumentsComplete === true` AND `documentsFiled !== false` | source-verified `insurance-engine.ts:1183-1185` |
-| Hold | `day >= adjusterHoldUntilDay` | source-verified `insurance-engine.ts:1186-1191` |
-| Night caller | `insuranceSettlementNight` passes the derived document read | source-verified `finance/insurance-night.ts:310-316` |
-| Filing caller | `report_crop_loss` returns readiness after persisting | source-verified `tools/registry/insurance.ts:641-646` |
-| PP awareness | none - the readiness input carries no prevented-planting acres | source-verified `insurance-engine.ts:1160-1186` |
+| Exposed | `report_crop_loss`, `get_insurance_status`, day-365 Night settlement | `insurance.ts`; `insurance-night.ts:140-344` |
+| Reachable | A persisted claim on the policy | `insurance-engine.ts:1134-1140` |
+| Executed | `cropClaimReadiness` checks coverage day, claim year, notice, documents and adjuster hold | `insurance-engine.ts:1128-1154` |
+| Effective | Settlement blocks with a specific reason before any posting | `insurance-night.ts:310-338` |
+| Observable | `INSURANCE_CLAIM_BLOCKED` plus a denial notice naming the reason | `insurance-night.ts:322-337` |
+| Settled | No cash when blocked | same |
+| Repeatable | Policy stamped `settledYear` either way | `insurance-night.ts:317-321`, `:340-344` |
 
-## Trace
+## Trace and notes
 
-`report_crop_loss` persists the claim fields, then returns
-`cropClaimReadiness(reported, yearIndex, day)` (`insurance.ts:641-646`). At day
-365 Night, `insuranceSettlementNight` calls it with the state-derived
-`claimDocumentsFiledForCrop` (`insurance-night.ts:310-316`); a not-ready policy
-is stamped `settledYear` with zero cents and emits an `INSURANCE_CLAIM_BLOCKED`
-notice plus an authoritative denial (`:317-340`).
+- The 72-hour notice is derived from `rmaClaimTimeliness` plus `CROP_CLAIM_NOTICE_DAYS` (`insurance-engine.ts:1091-1098`).
+- `reportCropLossNotice` persists `claimDocumentsComplete` from a caller boolean (`:1098`), but readiness also receives the state-derived `documentsFiled` check at settlement (`insurance-night.ts:310-315`), so a caller flag alone cannot unlock payment. The persisted flag is still caller-controlled evidence (Low, F-03).
+- Readiness is evaluated at day 365 in the Night pass, and a blocked claim is settled at zero rather than left open.
 
-## Gates
-
-- Exposed: **pass** - engine authority used by both callers.
-- Reachable: **pass** - requires a prior claim filing.
-- Executed: **pass** - pure decision consumed at settlement.
-- Effective: **partial** - readiness is evidence-based, but it treats a policy
-  as fully planted: it has no input for acres already indemnified through
-  prevented planting, so a policy with a PP payment is still "ready" for a
-  full-acre crop-loss indemnity (F1).
-- Observable: **pass** - specific reason and denial notice.
-- Durable: **pass** - the settlement stamp is persisted.
-
-## API-shape note (F3)
-
-`documentsFiled` is optional and only blocks when explicitly `false`, while
-`policy.claimDocumentsComplete` is a value the caller supplied at report time.
-Current callers pass the derived value, so the chain is evidence-based today,
-but a future caller that omits the argument falls back to the caller
-attestation instead of filed state.
+Findings: F-03 (Low).

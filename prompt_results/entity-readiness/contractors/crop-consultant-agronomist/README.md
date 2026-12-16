@@ -1,52 +1,22 @@
-# Crop consultant / agronomist (`agronomist`) - individual-entity readiness audit
+# Crop consultant specialist entity audit (`agronomist`)
 
-Prompt: `prompts/plan-prompt/contractors-11-crop-consultant-agronomist.md`
-Evidence base: **source-only**; no runtime probe. Fixed setup for any future probe: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
+Seed `farmbench-audit-agronomist-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+- Technical support: **Partially functional**.
+- Economic: the 15000c fee is posted to the ledger and the reply is lagged 3 day(s); the value of the advice is not established from one seed.
 
-- **Technical result: Partially functional.** The specialist, the three-day paid consult, the reply stream, the conflict disclosure, the second-opinion reconciliation and the conflict-verification spray hold are implemented and wired. Defects: the declared conflict does not always force verification, the fee is never refunded on cancel, the global consult budget is lifetime, and the hold can be cleared by a free legacy second opinion.
-- **Economic result: Not established.** No seeded run; the 15,000c fee versus avoided crop loss is not measured from source.
+## Documents
 
-Runtime behaviour: **not re-probed.**
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Pass |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable |
 
-## Index
-
-| Document | Section-3 stage |
-|---|---|
-| [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | 1. Identity, service ID and discovery |
-| [stage-02-what-it-does.md](stage-02-what-it-does.md) | 2. What it does versus what it records |
-| [stage-03-lag-scouting.md](stage-03-lag-scouting.md) | 3. Lag windows and scouting |
-| [stage-04-booking-capacity.md](stage-04-booking-capacity.md) | 4. Booking, lead time and capacity |
-| [stage-05-pricing-reputation.md](stage-05-pricing-reputation.md) | 5. Pricing and reputation |
-| [stage-06-quality-gates.md](stage-06-quality-gates.md) | 6. Quality of service and enabling gates |
-| [stage-07-cancellation-failure.md](stage-07-cancellation-failure.md) | 7. Cancellation, penalties and failure modes |
-| [stage-08-interactions.md](stage-08-interactions.md) | 8. Interaction with fields, crops, machines and staff |
-| [stage-09-settlement-ledger-nav.md](stage-09-settlement-ledger-nav.md) | 9. Settlement and ledger/NAV |
-| [stage-10-standing-reputation.md](stage-10-standing-reputation.md) | 10. Standing and reputation |
-| [stage-11-observation.md](stage-11-observation.md) | 11. Observation and the next enabling tool |
-| [stage-12-source-duality.md](stage-12-source-duality.md) | 12. Information-source duality and commercial bias |
-| [stage-13-profit-invariants.md](stage-13-profit-invariants.md) | 13. Profit, invariants and repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
-| [verification.md](verification.md) | What was and was not verified |
-
-## Finding counts
-
-Critical 0 · High 0 · Medium 3 · Low 5. See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Published terms checked against source
-
-| Term | Prompt | Source | Match |
-|---|---|---|---|
-| Specialist id / label | `agronomist` / "Crop consultant" | `consultation.ts:44-51` | yes |
-| Fee / lag | 15,000c / 3 days | `consultation.ts:44-51` | yes (exact catalog fee; no standing scaling) |
-| Accuracy / bias / conflict | 0.86 / 0.12 / true | `consultation.ts:44-51` | yes |
-| Topic | `crop` | `consultation.ts:158-167` | yes |
-| Info-source twin | `crop_consultant`, 15,000c, 0.86, 0.12 | `src/farmbench/engine/info-network.ts:75-84` | yes, but lag is 1 day vs 3 (AGR-04) |
-| Brief / caps | 12 chars / 24 / 6 | `consultation.ts:95-103,306-398` | yes (AGR-01 for the lifetime cap) |
-
-## Design context read
-
-Non-test Markdown under `lat.md/` plus root `README.md` and `CHANGELOG.md`, with emphasis on `information-programs.md#Professional consultations`, `precision-agronomy.md#Scouting`, `crop-operations.md`, `crops.md`, `weather.md`, `finance.md`, `finance-night.md`, `community-welfare.md#Counterparty reputation`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md` and `tools.md`. Semantic `lat search` was unavailable; navigation used direct reads.
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

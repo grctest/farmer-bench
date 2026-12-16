@@ -1,52 +1,37 @@
-# Verification
+# Verification - irrigation and water equipment
 
-## Run identity
+## Source-derived checks (performed)
 
-Seed 1 (repeats 2, 3); ruleset `standard`; standard diversified farm;
-observability `full`; livestock detail `herd`; perturbation `baseline`;
-difficulty `standard`; stance `pragmatist`; 365 days (730 for carryover).
-**Runtime not re-probed.**
+- `equipment.json`: irrigation pivot (T2, 12 L/h, 100 L, 28-day lead,
+  12,000,000c, no used/lease) not opening.
+- `scenario.ts#STRUCTURES`: `water_system` structure (condition 70, 500,000c);
+  well/pump infrastructure kinds are registered.
+- `water-rights.ts`: `WINTERISATION_DEADLINE_DAY = 280`,
+  `WINTERISATION_COST_CENTS = 6,000`, `BURST_PIPE_REPAIR_COST_CENTS = 65,000`,
+  `BURST_REPAIR_WINDOW_DAYS = 21`, `PIPE_BURST_IRRIGATION_CODE`,
+  `pipeBurstIrrigationGate`, `applyBurstToField`, `clearBurstFromField`.
+- `water-operations.ts`: `servicePivot` (6,000c, +8 pts), `checkStockWater`,
+  `STOCK_WATER_ICE_BREAKING_CENTS = 600`, `TROUGH_HEATER_COST_CENTS = 3,500`.
+- `infrastructure-assets.ts#pumpDependentOrdersGate` and the once-per-field/day
+  exposure notice.
+- `water-operations.ts` lines 282/457/555 call `dailyWeather(seed, day)` - not
+  regime- or year-aware (F-11-01; `weatherForStateRead` is the documented single
+  resolver).
 
-## Source-derived checks
+## Positive/negative scenarios (source-derived)
 
-| Check | Result | Evidence |
-|---|---|---|
-| Pivot catalog row with irrigate/winterise capabilities | pass | `equipment.json` pivot row |
-| Water-system opening structure | pass | `scenario.ts` STRUCTURES `water_system` |
-| Irrigation permit/well gates | pass | `field-work-irrigation-gates.ts#assertIrrigationOrderGates` |
-| Energy cost integer settlement | pass | `water-rights.ts#irrigationEnergyCostCents` |
-| Pivot uniformity reaches delivery | pass | `water-rights.ts#pivotUniformityFactor` |
-| Winterisation deadline + burst | pass | `water-rights.ts#winterisationStatus`, `#burstPipeOutcome` |
-| Burst bill once-only at Night | pass | `agronomy-charges.ts#settleAgronomyCharges` |
-| Burst bill funds guard | **fail** | F3 |
-| `repair_burst_pipe` reads posted cost | **fail** | F4 |
-| Pump-dependent orders gate | pass | `infrastructure-assets.ts:2711` |
-| Runoff stamps persist | pass | `drainageRunoffStampsFor` |
-| Drought outlet reaches price | **fail** | F1 |
-| `inspect_pivot` requires a pivot | **fail** | F2 |
-| Caller uniformity handling matches published 'refused' | **fail** | F2 |
-| Well condition decays | **fail** | F5 |
-| Trough history bounded per record | **fail** | F6 |
+- N: no water right -> gate rejection with sentence. P: right -> pass.
+- N: skip winterisation + cold snap -> burst 65,000c, 21-day disable; P: repair ->
+  cleared, second repair free.
+- N: failed pump -> irrigation and stock water blocked. P: repair -> unblocked.
+- N: pivot over field A then field B -> `WRONG_FIELD` until configured.
 
-## Authorized probes
+## Replay / year-boundary assertions
 
-None.
+- Right annual limit invariant `usedMl <= annualLimitMl + 1e-9`; guard uses
+  absolute ordinals; burst repair marker prevents a second charge.
 
-## Replay and year-boundary assertions
+## Explicit non-re-probed statement
 
-Source once-key/idempotency and year-stamped winterisation are asserted. Not
-executed: replay of a burst/repair, a 730-day right-expiry carryover, or a
-drought sale. Recommended before ranking.
-
-## Non-re-probed statements
-
-All runtime behavior is **not re-probed**. No tests, lint, typecheck,
-`lat check`, full checks or providers were run.
-
-## Queries used
-
-`irrigation_pivot|water_system`, `applyIrrigateCompletion|checkIrrigationFeasibility|wellCapacityMm|pivotUniformityFactor|walkPivotInspection|servicePivot`,
-`winterisationStatus|burstPipeOutcome|applyBurstToField|pipeBurstIrrigationGate|settleAgronomyCharges`,
-`pumpDependentOrdersGate|drainageRunoffStampsFor`, `resolveDroughtOutlets|droughtOutletAdvisory`,
-`uniformityPct|growthStage|resolveIrrigationAuthority|WATER_CALLER_INPUT_HANDLING`,
-`inspect_pivot|troughChecks`, `hasIrrigationSystem`, `burstCostPosted|repair_burst_pipe`.
+Runtime not re-probed; no probe authorized. No tests, lint, typecheck,
+`lat check`, full checks or providers were run. Verdicts are source-verified.

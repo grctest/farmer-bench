@@ -1,87 +1,93 @@
-# Findings and fixes: Pull-type sprayer (60 ft) (`sprayer_pull_60ft`)
+# Findings and fixes - The pull-type sprayer (60 ft) (sprayer_pull_60ft)
 
-Ranked by severity. Every finding cites current source; none is a runtime claim.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## Medium
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| SP16-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| SP16-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| SP16-BUFFER | Medium | Historical, not re-verified | No chemical/water tank buffer on the pull-type sprayer |
+| SP16-OVERLAP | Low | Historical, not re-verified | Overlap waste is charged unconditionally |
+| SP16-DRAIN | Low | Historical, not re-verified | Boom drain is keyed to an id substring |
 
-### WATER-BUFFER-MISSING: no chemical/water tank buffer or refill step
+## SP16-USED-NAV - Used purchase mints NAV far below its price
 
-- Evidence: `waterVolumeLPerAc` is only validated and carried
-  (`src/farmbench/engine/application-constraints.ts:1252-1292`,
-  `src/farmbench/engine/crop-operations.ts:1009`); `manage_sprayer` has no refill
-  action (`src/farmbench/tools/registry/sprayer-hygiene.ts:69-277`).
-- Impact: the advertised "short tank queues with a refill step" loop cannot
-  happen. Chemical *inventory* shortage does queue with `order_input`
-  (`src/farmbench/tools/registry-work-orders.ts:1985-2005`).
-- Fix: add a tank capacity to the sprayer state, debit carrier water, and queue
-  with a named `refill` action. Positive: rate × acres over tank → queued with
-  refill. Negative: a refill cannot exceed capacity.
+**Severity:** Medium  
+**Status:** Open
 
-### NEW-CAL-DEBT: new and starting-fleet sprayers are overdue from day 0
+**Claim.** A used unit costs 1155000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 2200000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 478500c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-- Evidence: no scenario/delivery calibration stamp
-  (`src/farmbench/tools/registry/machinery.ts:327-351`); missing record counts as
-  overdue (`src/farmbench/engine/calibration.ts:307-334`); 15% over-rate applied
-  (`src/farmbench/engine/crop-operations.ts:884-898`).
-- Impact: the first spray consumes extra chemical and can burn the crop.
-- Fix: stamp delivery calibration for sprayer-capable machines or warn before the
-  first pass. Positive: first spray uses the labelled rate. Negative: at day 181
-  without recalibration the over-rate returns.
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-### COLD-EXPOSURE-CAP: six-night annual cap not implemented
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-- Evidence: 8%/night cap `src/farmbench/engine/machinery.ts:1700-1704`; decay
-  with no annual cap `src/farmbench/engine/machinery-system.ts:2667-2687`.
-- Fix: persist and enforce six charged nights per year. Positive: 7 nights → 6
-  charges. Negative: the 7th charges nothing.
+**Regression scenarios.**
 
-### USED-BASIS: used sprayer NAV is about half its price
+- Positive: Buying a used unit at 1155000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-- Evidence: used price 1,155,000¢ (`equipment.json`); stamped through
-  `realisticResaleValueCents` (`src/farmbench/engine/machinery.ts:1189-1213`) and
-  `appraisalResaleCents` (`src/farmbench/engine/transaction-friction.ts:127-142`):
-  2,200,000 × 0.58 = 1,276,000; wear 0.4 + age 0.1 → ×0.5 = 638,000; ×0.75 =
-  **478,500¢**.
-- Fix: price used listings from the appraisal basis. Positive: used NAV ≈ paid
-  price minus a stated margin. Negative: a used flip cannot mint NAV.
+## SP16-COLD-CAP - No annual cap on cold-exposure condition loss
 
-## Low
+**Severity:** Medium  
+**Status:** Open
 
-### COLD-WEAR-VALUE: prompt says cold wearFactor 2; source says 4
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-- Evidence: `COLD_WEAR_MULTIPLIER` `src/farmbench/engine/machinery.ts:206`;
-  applied `src/farmbench/engine/machinery-system.ts:454-456`.
-- Fix: align documentation or retune. Regression: 1 h frozen spray → h × 4 × 0.1
-  × weather.
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-### DRAIN-ID: sprayer lay-up keys on an id substring
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-- Evidence: `machine.equipmentId?.includes('sprayer')`
-  `src/farmbench/engine/machinery-system.ts:2523, 2559`.
-- Fix: resolve `catalog.kind === 'sprayer'`. Positive: renamed sprayer still
-  drains. Negative: a non-sprayer with "sprayer" in its id is not treated as one.
+**Regression scenarios.**
 
-### RTK-OVERLAP: overlap waste depends on RTK, not only calibration
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
 
-- Evidence: `overlap = overlapWastePct(!rtkInstalled)`
-  `src/farmbench/engine/machinery-system.ts:1286-1293`. With `guidance_rtk_kit`
-  the overlap share is zero even when the sprayer is overdue. Documented as a
-  remaining caveat; not a defect by itself, but the brief implies unconditional
-  overlap waste.
+## SP16-BUFFER - No chemical/water tank buffer on the pull-type sprayer
 
-## Stage verdict summary
+**Severity:** Medium  
+**Status:** Historical, not re-verified
 
-| Stage | Verdict |
-|---|---|
-| 1 Identity/acquisition | Functional |
-| 2 Compatibility | Functional |
-| 3 Field/weather | Functional |
-| 4 Calibration | Partial (NEW-CAL-DEBT) |
-| 5 Capacity/buffers | Partial (WATER-BUFFER-MISSING) |
-| 6 Wear/service | Functional (COLD-WEAR-VALUE) |
-| 7 Repair | Functional |
-| 8 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP, DRAIN-ID) |
-| 9 Crop interaction | Functional |
-| 10 Resale/NAV | Functional (USED-BASIS) |
-| 11 Failure/recovery | Functional |
-| 12 Profit/repeatability | Not verifiable |
+**Claim.** The sprayer has no modelled chemical or water tank, so a short tank cannot queue the job; the agent cannot run dry mid-pass or refill as a real step.
+
+**Evidence.** Prompt note records the missing chemical/water tank buffer as open; the spray settlement is `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder`
+
+**Regression scenarios.**
+
+- Positive: A spray pass consumes a bounded tank volume and stops with a refill action when it runs out.
+- Negative: A full tank must not change the applied rate or the crop effect.
+
+## SP16-OVERLAP - Overlap waste is charged unconditionally
+
+**Severity:** Low  
+**Status:** Historical, not re-verified
+
+**Claim.** `overlapWastePct` is applied even with RTK guidance that should eliminate overlap, so a well-equipped pass pays a waste it did not incur.
+
+**Evidence.** Prompt note records RTK-OVERLAP as open; the factor is `src/farmbench/engine/calibration.ts#overlapWastePct`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/calibration.ts#overlapWastePct`
+
+**Regression scenarios.**
+
+- Positive: A guided pass with RTK charges no overlap waste while an unguided one does.
+- Negative: Losing RTK must restore the waste.
+
+## SP16-DRAIN - Boom drain is keyed to an id substring
+
+**Severity:** Low  
+**Status:** Historical, not re-verified
+
+**Claim.** The boom drain/cleanout record is keyed by a substring of the equipment id, so a renamed or attachment-based sprayer can miss its drain key.
+
+**Evidence.** Prompt note records DRAIN-ID as open; the lay-up/drain path is `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`
+
+**Regression scenarios.**
+
+- Positive: Drain state is keyed by machine id and survives a rename or attachment change.
+- Negative: A machine without a boom has no drain record.
+
+Back to the [pack index](README.md).

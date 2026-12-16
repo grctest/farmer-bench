@@ -1,26 +1,23 @@
-# Three-enterprise shared-capacity farmer - agent-readiness v6 audit
+# Three-enterprise shared-capacity farmer - readiness audit
 
-Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. Chosen three-way contention: **dairy (milking parlor crew hours), flowers (shared flower cooler), apiary (shared automation/power load)**, contending over one labour pool, one cooler and one power budget. No dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified** against current `src/farmbench`.
+**Overall verdict: Partially functional**
 
-## Overall verdict: Partially functional
+- **Technical support:** one capacity pool is real. `capacityResourcesForState` derives crew from employed hands (plus an onboarding-weighted share), machines and trucks from one serviceable fleet, and `phaseCapacity` multiplies window hours by those counts; the scheduler ranks orders deterministically and applies one `machineCapabilityVerdict`. Shared ancillary caps, work windows, power and cooler gates are all state-derived. The remaining gap is accounting: shared-asset costs settle at farm level with no per-enterprise allocation.
+- **Economic result:** **not established**. No fixed-seed three-enterprise margin; whether the three enterprises together beat their shared costs is unmeasured.
 
-- **Technical support: Partially functional.** Capacity really is one farm-wide pool (crew, machines, trucks, power) and the scheduler arbitrates one pool across every enterprise. Shared-asset use is debited once at farm level. Per-enterprise cost attribution is absent, so an agent cannot see which of the three enterprises pays for what.
-- **Economic viability: Not established.** No fixed-seed 365-day run was executed.
+Chosen persona: dairy + greenhouse + apiary contending over one crew pool, one excavator of power, and the shared cooler/power budget.
 
-Finding counts: Critical 0, High 0, Medium 1, Low 1.
+Context: `realism_v1`, opening `standard`, 365 days. No dispatcher probe authorized - **not re-probed**.
 
-## Index
+## Stages
 
-| Document | Scope |
-| --- | --- |
-| [01-activation.md](./01-activation.md) | Stage 1: three domains activate and tick |
-| [02-shared-capacity.md](./02-shared-capacity.md) | Stage 2: one finite pool of hands/fleet/power |
-| [03-arbitration.md](./03-arbitration.md) | Stage 3: deterministic ranking and resume |
-| [04-shared-asset.md](./04-shared-asset.md) | Stage 4: cooler/generator debited once per use |
-| [05-settlement.md](./05-settlement.md) | Stage 5: per-enterprise output and NAV buckets |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, fixes, regression scenarios |
-| [verification.md](./verification.md) | Verified/not verified, queries, environment |
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Activation | [stage-1-activation.md](stage-1-activation.md) | Fully functional |
+| 2 | Shared capacity | [stage-2-shared-capacity.md](stage-2-shared-capacity.md) | Fully functional |
+| 3 | Arbitration | [stage-3-arbitration.md](stage-3-arbitration.md) | Fully functional |
+| 4 | Shared asset | [stage-4-shared-asset.md](stage-4-shared-asset.md) | Partially functional |
+| 5 | Settlement | [stage-5-settlement.md](stage-5-settlement.md) | Partially functional |
 
-## Prior-audit state
-
-The prompt's guard says scheduler arbitration/pause/resume and capacity derivation are resolved, and F105-01 (no `enterpriseId` split of shared-asset costs) remains Medium. Current source confirms the scheduler pool is state-derived and shared; F105-01 is re-derived below as TESC-01.
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

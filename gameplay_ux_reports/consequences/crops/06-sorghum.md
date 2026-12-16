@@ -6,6 +6,31 @@
 
 Partially supported - the field card shows stage, GDD progress, soil water against field capacity, pest pressure and compaction, the harvest card labels its moisture estimate, and the sale wizard prices each lot from its own engine quote; but the drought-hedge comparison, the 38 °C heat ceiling, the frost-tail calendar, the header-scope check and the 450¢/bu stamp have no surface, and sorghum's Sep 15-Oct 31 harvest window is unread.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/06-sorghum.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 198 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The drought-hedge card shows sorghum's 0.65 curve against corn's 1.3 in words and… | gap holds | gap: the engine hedge is real (WATER_STRESS_KY.sorghum.overall = 0.65 against corn 1.3), but there is no crop-comparison surface at all - the two curves are never put side by side on one site [assertion: Error: expect(locator).toBeVisible() failed] |
+| The heat card shows the 38 °C ceiling and that loss begins above it | gap holds | gap: the 38 °C catalog heat ceiling is not projected to any card; a heat alert reaches the suggestion board without naming the threshold [assertion: Error: expect(locator).toBeVisible() failed] |
+| A late planting shows the projected maturity against the frost tail | gap holds | gap: SO-M1 - no frost-tail calendar exists and projected maturity is not computed anywhere in the client; the Sep 15-Oct 31 harvest window is projected but read only for produce, and the window is advisory rather than a gate [assertion: Error: expect(locator).toBeVisible() failed] |
+| A header mismatch is caught before harvest | gap holds | gap: harvest takes a machine and operator only - nothing compares an owned header to the crop before commit [assertion: Error: expect(locator).toBeVisible() failed] |
+| Sorghum lots settle at 450¢/bu, never corn's price | gap holds | gap: SO-M2 - no sorghum commodity stamp exists: the 450 c/bu reference and its difference from corn 460 c/bu never appear on any surface, and the spot market base 500 c/bu disagrees with the catalog reference [assertion: Error: expect(locator).toBeVisible() failed] |
+| Irrigation is bounded, labelled in acre-inches, defaulted from the soil-water shortfall… | gap holds | gap: Gate 7 (pass with caveats) - the depth is entered in millimetres, not acre-inches, with no soil-water-shortfall default and the fuel cost only in the preview; replant has no sorghum trigger row [assertion: Error: expect(locator).toBeVisible() failed] |
+| The corn header appears disabled with a visible reason, never hidden or silently… | gap holds | gap: the corn header is offered like any other machine, with no disabled state and no mismatch reason. [assertion: Error: expect(locator).toBeDisabled() failed] |
+| The plant dialog shows projected maturity against the frost tail before commitment | gap holds | gap: SO-M1 - the plant form has no maturity estimate and no frost-tail band before commitment. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sale receipt stamps sorghum's 450¢/bu and itemises each moisture and frost discount | gap holds | gap: SO-M2/SO-M3 - no sorghum sale receipt exists on the desk; the lot quote never carries a commodity stamp or itemised moisture and frost discounts, and the zoned harvest omits the generic shatter curve [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the comparison card and calendar do not overflow horizontally and axe is… | gap holds | gap: neither the drought comparison card nor the frost calendar exists, so their 360 px reflow and axe state cannot be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline: field id, stand GDD and stage, plant date, site heat and drought exposure, soil and weeds, header scope and opening NAV.

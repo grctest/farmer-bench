@@ -1,32 +1,19 @@
 # Verification
 
-## Method
+## Evidence basis
+- Ruleset `realism_v1`; 365-day horizon; documented `--seed 1`; default opening; detail `individual` by default.
+- Runtime probing: **none**.
 
-- Read the prompt contract and the relevant `lat.md` docs (livestock nutrition/disease/movements, herd detail limits, food safety, ledger/Night, scoring, tool catalog/plumbing).
-- Traced `manage_livestock action=minerals|set_mineral_deficiencies`, `assess_mineral_status`, `assess_copper_risk`, `get_welfare_report`, `track_condition` through the registry/schema/validation layers into `supplementMinerals`, `setMineralDeficiencies`, `applyMineralTick`, `assessCopperPoisoning`, `applyCopperPoisoning`, the sale gate and the Night tick.
-- Checked the prior MN-01 at its current symbol owners.
-- No source, test, catalog, configuration or `lat.md` file was modified.
-- No `bun test`, full check chain, dispatcher probe or live model provider was run.
+## What was checked
+- `src/farmbench/engine/livestock-nutrition.ts` symbol map: 38, 95, 105, 163, 215, 238, 272, 316, 348, 382, 406, 441, 465, 558, 675, 781; bodies of `giveColostrum` (465-540), `assessCopperPoisoning` (558-660), `assessCopperRisk` (675-730), `applyCopperPoisoning`/disclosure (730-830).
+- `assess_mineral_status` (494) and `assess_copper_risk` (545) registrations in `w3-read-tools.ts`.
+- Hazard callers: `feedHazard` (depth 129; movements 567; tick 1437), `feedHazardHealthFactor` (tick 1464), `assessFeedHazard` (registry-livestock 723).
+- `feedHazardTrigger` (depth 91) reached only through `feedHazard`.
 
 ## Evidence classes
+- source-verified: all claims.
+- historical: MN-01 id from the prompt.
+- runtime-probed: none.
 
-| Class | Count |
-| --- | --- |
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | prior MN id only |
-
-## Run parameters
-
-None: no run executed. Context: 365 days / 1,460 ticks, sole ruleset `realism_v1`, default livestock detail `individual`. Seed/opening herd/NAV not claimed.
-
-## What was not verified
-
-- Runtime copper dose outcomes, stamp distribution and sale-gate codes: **not re-probed**.
-- Persona profitability over 365 days: not established.
-- Exact copper dose curve values beyond their source constants: not exercised.
-
-## Environment limits
-
-None; no EIO errors on the paths read.
+## Limits
+No tests, check chain, live provider or dispatcher probe. Economic viability not concluded. Frontend docs out of scope.

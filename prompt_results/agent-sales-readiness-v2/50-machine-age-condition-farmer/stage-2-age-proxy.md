@@ -1,21 +1,19 @@
 # Stage 2 - Age proxy
 
-Question: `machineAgeYears` - does it derive age from hours, and is the result used anywhere beyond display?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/machinery.ts#machineAgeYears` (1828), `#machineAgeYearsAt` (1843), `#realisticResaleValueCents` (558), auction caller (1971).
 
 ## What works
 
-- `machineAgeYears(engineHours)` = `floor(hours / 1000)` (1,000 h per year), validating finite non-negative hours and returning 0 for `null` (`src/farmbench/engine/machinery.ts:1922-1933`).
-- `machineAgeYearsAt(machine, asOf)` prefers whole calendar years since the stamped `acquisitionYearIndex`/`acquisitionDay`, clamping a future date to zero, and falls back to `machineAgeYears` when no complete date is stamped (`machinery.ts:1941-1970`).
-- It is used beyond display:
-  - `realisticResaleValueCents` passes age into `appraisalResaleCents` (`machinery.ts:624-640`), so the direct-sale quote and the persisted `resaleValueCents` (NAV) both age.
-  - `auctionRealisedGrossCents` passes age into `ageFactor` (`machinery.ts:2065-2070`), so the auction hammer ages.
-  - `sell_machine` reports `ageYears: machineAgeYearsAt(machine, state.clock)` (`src/farmbench/tools/registry/machinery.ts:1606`).
+- `machineAgeYears(engineHours)` is `floor(hours / 1000)` (1,000 h/year), rejects non-finite or negative hours and returns 0 for null hours.
+- `machineAgeYearsAt(machine, asOf)` prefers whole calendar years from the persisted `acquisitionYearIndex`/`acquisitionDay`, clamps a future stamp to 0, and falls back to `machineAgeYears` only when no complete valid date is stamped.
+- The result is not display-only: `realisticResaleValueCents` (`machinery.ts:558-573`) passes it as `ageYears` into `appraisalResaleCents`, and `auctionRealisedGrossCents` (`:1971`) uses it for `ageFactor`. It is also read by the machinery status and direct sale paths (`:569-570`, `:825`, `:1606`).
 
-## What is broken or missing
+## What is broken
 
-- No dead helper: both functions have live callers (`machinery.ts:629,630,1958,2065`; `tools/registry/machinery.ts:834,1606`).
-- The hours proxy and the calendar age can disagree (a low-hour old machine looks young by hours), but `machineAgeYearsAt` correctly prefers the calendar when stamped. No defect.
+Nothing in the helper. The only wrinkle is that callers with and without a clock get different answers for the same machine (stage 5).
 
 ## Fix
 
-No fix required.
+None required here.

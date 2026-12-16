@@ -1,44 +1,33 @@
-# Stage 5 - Capped settlement: does a capped-but-accepted call post real cash?
+# Stage 5 - Capped settlement
 
-## Design intent
-
-`lat.md/enterprise-economics.md:13`: "a capped or loss-making job still posts the real cash movement and returns `OK`, with the capped amount reported in `data`
-rather than as a failure that would roll the posting back."
-
-## What the code does
-
-In `record_ancillary_income` (`src/farmbench/tools/registry/finance.ts:2952-3050`), entries are built from:
-
-- cash net movement: `netCents = marginCents - liabilityCents` where `marginCents = customWorkMarginCents({rateCents: 1, units: recordedCents, ...costs})`
-  (`:2915-2925`),
-- cost debits (fuel/labor/repairs/contractor_expense),
-- `custom_work` credit for `recordedCents`,
-- `losses` debit for `liabilityCents`,
-
-posted with `postLedgerEntry` (`:3008-3014`) and cash recomputed from the ledger (`:3016-3023`). The dominance notice is added at `:3046-3057`, and the
-ancillary phase/season record at `:3069-3077`. The result always returns `code: 'OK'` on this path (`:3093-3120`).
-
-The `accept_custom_job` path posts `netCents` to cash/custom_work and liability to losses (`custom-job-market.ts:414-448`).
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-A partially capped call still posts: income is truncated but the cash and cost legs settle, and the caller sees `recordedCents`, `cappedCents`,
-`remainingPhaseCapCents` and `remainingSeasonCapCents`. Loss-making jobs post negative cash. No cap is signalled as an error.
+- `recordedCents = min(capped.incomeCents, remainingCap, remainingSeasonCap)`
+  (finance.ts:3008-3012): a call whose gross exceeds the cap still records the
+  remaining headroom, and that amount is posted as a real ledger credit
+  (`custom_work`, finance.ts:3120-3127) with cash re-derived from the journal
+  (finance.ts:3146-3152).
+- The result reports `grossCents`, `recordedCents`, `cappedCents` and headroom
+  (finance.ts:3204-3220), so truncation is visible to the caller.
+- Costs and late liability still post when income is capped: `marginCents` uses
+  `recordedCents` and `liabilityCents = min(recordedCents, ...)`
+  (finance.ts:3031-3043), and the entries include fuel/labor/repairs/travel
+  (finance.ts:3084-3119).
 
 ## What is broken or missing
 
-- **A fully exhausted cap posts nothing**: when `recordedCents === 0 && costCents === 0 && liabilityCents === 0` the handler returns early with `OK` and the
-  unchanged state (`finance.ts:2931-2948`) - there is no cash movement to post. That is arithmetically correct, but the guarantee "capped calls post real cash"
-  holds only while headroom or costs exist, and the early return emits no notice and no cap state update.
-- Costs are charged in full even when income is truncated, so a capped job can be net-negative; that is documented as "real cash movement", but the agent has no
-  pre-call warning (stage 1).
-- The two settlement paths post through different ledgers/seams (see stage 4).
+- At zero headroom (`recordedCents === 0`, no cost, no liability) the handler
+  returns `OK` with `recordedCents: 0` and **no posting at all**
+  (finance.ts:3044-3065). The guarantee "capped calls still post real cash" is
+  true for partial caps, not for a fully capped call.
+- A call that is fully capped but carries caller cost cents still posts the
+  costs (no income), which can be pure loss with no warning beyond data.
 
-## How to fix
+## Fix
 
-Return the same cap metadata from the early-return branch (it already does) plus a `capExhausted: true` flag and the dominance notice; consider refusing the call
-with an informational code instead of a silent no-op so the agent knows nothing was paid. Add a pre-call cap readout (stage 1).
-
-## Runtime status
-
-Not re-probed.
+- Return a distinct informational code (for example `CAP_REACHED`) for the
+  zero-headroom branch, and refuse cost-only settlement (or require an explicit
+  acknowledgment) when no income can be recorded.

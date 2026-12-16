@@ -6,6 +6,38 @@
 
 Partially supported - the Market and Settlement desks already show engine-quoted lots with an itemized estimate, a per-buyer net comparison, standing cards and a ticket-versus-posted reconciliation; but there is no stale-quote state, no refusal card with a release action, no outlet matrix, no distressed-sale dialog and no lien on the sale path.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/07-valuation-refusal-and-distressed-sale.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 248 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The ticket itemizes every fee and discount before confirm and after settlement | gap holds | gap: no sale ticket itemizes fees and discounts either before confirm or on the receipt - the wizard estimate and the settlement ticket share no line order, and a persisted receipt keeps the net only [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every outlet consumes the same grade, hold, withdrawal, safety and standing truth | gap holds | gap: no outlet matrix compares the same grade, hold, withdrawal, safety and standing at each buyer - one channel family is shown at a time; F07-02/F07-03 show the elevator and specialty settlement skipping the shared hold gate, and F07-04 shows donation/livestock product skipping the lien guard [assertion: Error: expect(locator).toBeVisible() failed] |
+| A refusal names its code in plain words and the enabling action | gap holds | gap: no refusal card states a code in plain words with the action that releases it - a suspended buyer is greyed with no code and no release [assertion: Error: expect(locator).toBeVisible() failed] |
+| A distressed sale shows the normal value, the offered value and the difference | gap holds | gap: no distressed window shows the normal value against the offered value; the only distress reason is an emergency-loan borrowing note, while forced liquidation applies published haircuts (inventory 0.85, machinery 0.75, structures 0.5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Replaying a ticket or auction cannot double-post cash or double-remove a head | gap holds | gap: no ticket row reports an already-settled replay or a once-only removal - the receipt board exists but the confirm path never warns; the engine itself is once-only by elevatorSettlementTicketId and auction listing status [assertion: Error: expect(locator).toBeVisible() failed] |
+| Buyer standing changes only through recorded outcomes | gap holds | gap: the buyer card does not name the recorded event that moved standing or the terms it changed - and F07-05 shows the elevator applying both the price and terms reputation multipliers to one sale [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sale wizard keeps one line order from preview to receipt; the settled net… | gap holds | gap: no sale wizard previews a line order and reconciles it against the receipt - the two surfaces are different line sets [assertion: Error: expect(locator).toBeVisible() failed] |
+| Outlets are pickers filtered to those that accept the lot's unit and grade, with… | gap holds | gap: no outlet picker is filtered by the lot unit and grade with a visible reason on the disabled rows [assertion: Error: expect(locator).toBeVisible() failed] |
+| Confirm sale is disabled with a visible reason while the quote is stale or a hold is… | gap holds | gap: no confirm is disabled with a written stale-quote or hold reason and a link to the release action - a lot quote has no day or tick stamp at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| The distress dialog shows normal value, offered value, the difference and the window… | gap holds | gap: no distress dialog shows the four values before accept or repeats them on a receipt [assertion: Error: expect(locator).toBeVisible() failed] |
+| The ticket and outlet matrix fit 360 px without horizontal overflow; axe reports no… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--192cb--with-the-sale-wizard-open-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--192cb--with-the-sale-wizard-open-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The ticket and outlet matrix fit 360 px without horizontal overflow; axe reports no…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Axe on the ticket/outlet matrix at 360 px reports `scrollable-region-focusable`: the scrollable region has no keyboard access.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Quote from state: grade, moisture, condition, hold, withdrawal, standing and unit drive the price, not a typed label.

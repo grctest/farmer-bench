@@ -6,6 +6,40 @@
 
 Partially supported. Advice, sensors and subscriptions show expiry and days left, and pre-expiry advice alerts fire in the journal's Alerts tab, but there is no expiring shelf, no status filter, no inline refresh action, and imagery has no player surface at all.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/05-information-staleness-farmer.e2e.ts` · 8 expected · 4 unexpected · 0 flaky · 117 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every advice and imagery record shows its made date and expiry date | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Advice inbox' }).first().getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Advice inbox'… (artifact: ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--422e8--made-date-and-expiry-date-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--422e8--made-date-and-expiry-date-/error-context.md) |
+| A pre-expiry warning names the refresh action, and the action works | gap holds | gap: the 2-day advice alert lives only in the global Alerts tab as text naming the raw tool get_advice; the advice row itself carries no refresh action and the alert offers none - and ST-01 shows the imagery alert can name order_imagery while the 12-order cap makes it permanently un-callable [assertion: Error: expect(locator).toBeVisible() failed] |
+| Using an expired record is warned about or blocked, never silent | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--9c88c-ut-or-blocked-never-silent-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--9c88c-ut-or-blocked-never-silent-/error-context.md) |
+| A record without an expiry or refresh tool shows an honest state | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--917fe-tool-shows-an-honest-state-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--917fe-tool-shows-an-honest-state-/error-context.md) |
+| No record id, tool name or raw timestamp appears on the shelf or in the drawer; records… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Information records') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Information records') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--93574--made-day-9-expires-day-20-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--93574--made-day-9-expires-day-20-/error-context.md) |
+| The planned-refresh day is bounded and defaulted, the cost is unit-labelled, and the… | gap holds | gap: there is no "Plan a refresh" control, so no bounded day picker, no refresh cost and no replaced/kept preview [assertion: Error: expect(locator).toBeVisible() failed] |
+| The refresh receipt shows made and expiry before -> after, and the status chip returns… | gap holds | gap: no refresh can be run, so there is no before -> after receipt and no Fresh status chip to return to [assertion: Error: expect(locator).toBeVisible() failed] |
+| An expired record still offers a refresh and warns before use, and history keeps the… | gap holds | gap: an expired record has no refresh offer and no history of replaced copies; the advice row only carries a destructive age badge [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the shelf and drawer have no horizontal overflow, targets are 44 px, and axe… | gap holds | gap: Farm office buttons are 26-32 px tall, below the 44 px target, and no record detail drawer opens from the shelf [assertion: Error: every target is at least 44 px tall] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Every advice and imagery record shows its made date and expiry date` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Advice inbox' }).first().getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Advice inbox'….
+- **New truth** - `Using an expired record is warned about or blocked, never silent` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements:.
+- **New truth** - `A record without an expiry or refresh tool shows an honest state` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements:.
+- **New truth** - `No record id, tool name or raw timestamp appears on the shelf or in the drawer; records…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Information records') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Information records') resolved to 2 elements:.
+
+
+
+### Notes
+
+- Strict-mode ambiguity on `getByText('Advice reads')` in 3 tests: `Using an expired record is warned about or blocked, never silent` and `A record without an expiry or refresh tool shows an honest state` each resolve to 3 elements in the Farm office dialog (heading, "No active advice reads. Ask a source for advice t…" empty state, flags note mentioning "advice reads"), while `Every advice and imagery record shows its made date and expiry date` resolves to 2 elements inside the "Advice inbox" card (heading and empty state).
+- Strict-mode ambiguity in `No record id, tool name or raw timestamp…`: `getByRole('dialog', { name: 'Farm office' }).getByText('Information records')` resolved to 2 elements - the "Information records" card title and the "No information records match." empty state.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Every advice and imagery record shows when it was made and when it expires.

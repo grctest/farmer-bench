@@ -1,42 +1,27 @@
-# Supplier-standing shock-hedger farmer - agent-readiness audit
+# Supplier-standing shock-hedger farmer - v6 readiness audit
 
-Source-only audit of FarmBench for the narrow strategy: manage input-supplier
-standing through rationing shocks, clear supplier holds and substitute scarce
-inputs without inflating quantity or price. Runtime behavior was **not
-re-probed**; all claims are **source-verified** unless labelled otherwise.
+Prompt: `prompts/scenario-prompts/119-supplier-standing-shock-hedger-farmer.md`.
 
-## Audit frame (declared, not executed)
+## Recorded setup
 
-- Seed: `farmbench-audit-119` (fixed audit frame; no run executed)
-- Ruleset: `standard` (supply shocks enabled in a standard run through
-  `runConfig.shockFrequencyMultiplier`)
-- Opening scenario: standard opening farm
-- Horizon: 365 days / four phases per day
+- Seed: `119`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual`.
+- Runtime: **not re-probed** - no dispatcher run, no provider, no test suite.
 
-## Index
-
-| Document | Section-3 stage | Verdict |
-| --- | --- | --- |
-| [01-standing.md](01-standing.md) | Standing | Fully functional |
-| [02-shock.md](02-shock.md) | Shock | Fully functional |
-| [03-hold.md](03-hold.md) | Hold | Partially functional |
-| [04-substitution.md](04-substitution.md) | Substitution | Fully functional (provisional recovery) |
-| [05-expiry.md](05-expiry.md) | Expiry | Fully functional |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | SUP-02 (Medium) |
-| [verification.md](verification.md) | Method, evidence, limits | - |
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
 ## Overall verdict
 
-**Partially functional.** Supplier standing, shock rationing/pricing,
-substitution recovery and shock expiry are all live and state-derived. The
-supplier hold is enforced on supplier-credit requests but not on input
-procurement itself.
+- Technical support: **Fully functional**. SUP-01 is resolved (quote and order share `inputAvailability`/stock caps) and the hold/clear path is registered.
+- Economic result: **Not established** - the value of standing and shock substitution in one season is not shown by source.
 
-## Prior finding (SUP-01)
+## Documents
 
-The prompt records SUP-01 open: the quote advertised the full category cap while
-the order applied `0.8 + 0.2 x standing`. Current
-`src/farmbench/tools/registry/market-input-quote.ts:150-157` applies the same
-`inputAvailability(orderStock, capUnits, supplierScore / 100)` formula as
-`placeInputOrder`, so the quoted available quantity now matches the order path.
-Recorded as resolved, not re-reported.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Standing | [stage-1-standing.md](stage-1-standing.md) | Fully functional |
+| 2 Shock | [stage-2-shock.md](stage-2-shock.md) | Fully functional |
+| 3 Hold | [stage-3-hold.md](stage-3-hold.md) | Fully functional (credit-scoped) |
+| 4 Substitution | [stage-4-substitution.md](stage-4-substitution.md) | Fully functional |
+| 5 Expiry | [stage-5-expiry.md](stage-5-expiry.md) | Fully functional |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | No new findings reproduced |
+| - | [verification.md](verification.md) | Symbols checked and limits |

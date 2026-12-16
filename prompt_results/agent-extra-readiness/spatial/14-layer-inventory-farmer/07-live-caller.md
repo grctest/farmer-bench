@@ -1,25 +1,18 @@
 # Stage 7 — Live caller
 
-Question: find live callers of the layer inventory; are any layers declared but never advanced or read?
+Question: are any layers declared but never advanced or read?
 
-## What the source shows
+## What works
 
-- `LAYER_NAMES` live consumers: `allocFieldGrid` (`src/farmbench/engine/spatial/layers.ts:112`), `seedSoils`, `snapshotGrid`/`restoreGrid` (`io.ts:88`, `153`), `hashCells` callers (`grid-tick.ts:523-530`, `253-285`), `persistGridSnapshots` (`persistence/grid-snapshots.ts:75-84`), and the `get_grid_status` snapshot layer listing.
-- `QUALITY_CHANNELS` live consumers: allocation, `snapshotGrid`, `gridLiveChecksum`, `gridSnapshotChecksumV2`; the `runningDayQ` arrays are advanced by `accumulateQualityTick`.
+- **source-verified** `LAYER_NAMES` is the allocation list with live callers (`allocFieldGrid` from `grid-tick.ts:709`/`io.ts:134`; `hashCells` from `grid-tick.ts:714,753` and `io.ts:110`; snapshot from `io.ts`).
+- **source-verified** `QUALITY_CHANNELS` is consumed by `allocFieldGrid`, `snapshotGrid`, `restoreGrid`, the running-day accumulators and `qDayRollup`'s input.
+- **source-verified** the reserved-kernel gate is read from run config at the live tick (`reservedRasterKernelsEnabled` → `grid-tick.ts:1511`).
 
-Declared-but-inert in a default run:
+## Gaps
 
-| Layer | Written by default? | Read by default? |
-|---|---|---|
-| `emergence01` | no (reserved-kernel seam only) | no |
-| `weedSeedbank01` | no (reserved-kernel seam only) | no |
-| `qWater` … `qManagement` (6) | no (reserved-kernel seam only) | no |
-| `gddAccum` | yes | no (only the opt-in reserved seam reads it) |
+- **`qWater`..`qManagement` and `emergence01`/`weedSeedbank01` have no live writer in a default run:** the only writer is `reserved-kernels.ts#advanceReservedKernels` behind `enableReservedRasterKernels`, and nothing on the public tool surface sets that flag (`run-config.ts:30,244-246,299-301`). They are allocated, hashed and persisted but stay at their seeded values forever in normal play.
+- The q* rasters are also never read by settlement (settlement uses the running accumulators, then qDay).
 
-Evidence: writes in `src/farmbench/engine/spatial/grid-tick.ts:937-948` are inside `if (input.enableReservedKernels)`; `enableReservedKernels` comes from `reservedRasterKernelsEnabled(state.runConfig)` (`grid-tick.ts:1149-1151`), absent by default. Reads of `q*`/`emergence01`/`weedSeedbank01` in the default tick do not exist (grep of `grid-tick.ts`).
+## Fix
 
-`resampleFieldGridToCellM` (`layers.ts:284`) is a published helper with no caller in `src/` or `scripts/`.
-
-## Verdict
-
-**Partial.** Nine of the 18 layers are dead weight in a default season (8 never written, GDD written but unread), and one documented resample helper is uncalled. The docs describe this as deliberate for the reserved seam, but the inventory lens requires recording it.
+- Either enable the reserved kernels by default (they are documented as pure and deterministic) or drop the dormant rasters from the inventory; either way the observation should say which layers are live.

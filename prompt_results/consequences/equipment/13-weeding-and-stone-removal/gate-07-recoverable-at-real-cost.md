@@ -1,22 +1,15 @@
 # Gate 7 - Recoverable at real cost
 
-Re-pass, treatment, calibration, repair and replacement are reachable, bounded
-and charged once without erasing history.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | another pass, `pestTreatmentChargeCents` treatment, `clean_implement` (2,500c), `repair_machine`, custom hire |
+| Engine | `cleanImplementToolEntry` clears fouling only after the paid cleanout; `repairMachine` bounded; treatment charge priced. |
+| Recovery gain | bounded; seedbank return reduced, not erased. |
+| Persistence | history retained. |
+| Observation | receipts. |
+| Buyer/disposal gate | post-clean pass allowed. |
+| Ledger/NAV | once. |
+| Exact source symbol | `tools/registry/machinery-logistics.ts#cleanImplementToolEntry` |
+| Evidence class | source-verified |
 
-## Verified (source-verified)
-
-- Re-pass removes one stone class or lowers the seedbank by another factor.
-- Chemical control (`spray_field`) clears weed pressure at a priced cost, with resistance penalties from repeated same-mode passes.
-- `weedSpeciesTreatmentChargeCents` prices species treatments.
-- `repair_machine`/shop paths restore condition; `buy_machine` replaces.
-- Lay-up/winterisation is year-scoped.
-- No free reset of seedbank or stone load was found.
-
-## Gaps
-
-- Calibration upkeep is unavailable for all three implements (F3).
-- The zoned pass cannot be "recovered" to the whole-field consequence level (F2).
-
-## Verdict
-
-Recovery exists and is priced except for calibration.
+**Verdict: PASS.** Calibration recovery is unavailable (F-13-01).

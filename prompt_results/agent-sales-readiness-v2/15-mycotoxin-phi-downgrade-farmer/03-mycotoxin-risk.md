@@ -1,32 +1,31 @@
-# Stage 3 - Mycotoxin risk: does wet holding reach grading?
+# Stage 3 — Mycotoxin risk
 
-## What the loop needs
+**Question:** find live callers of `mycotoxinRiskIndex`; does wet holding raise a
+risk that reaches grading?
 
-Wet-held grain should accumulate mould risk over time, the risk should be observable, and a high enough risk should downgrade the lot at settlement rather than only printing a number.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/drying.ts#mycotoxinRiskIndex(moisture, grainTempC,
+  storageHours, context)` computes a bounded 0-100 index from wetness above 14%,
+  warmth above 10 °C and storage hours, with catalog-derived mould coefficients
+  and aeration equilibrium able to lower (never raise) moisture; field DON is a
+  floor.
+- Live callers: `effectiveGradeForLot` (line ~1469:
+  `risk >= SAMPLE_GRADE_MYCOTOXIN_THRESHOLD ? 'sample' : grade`),
+  `bin-entry.ts#binDustFireRisk`, the Night co-storage stamp
+  (`applyCoStoredRiskIndexesNight`), `storage-logistics` status and the
+  observation slices.
+- `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD` is 50. A wet-held lot above it settles at
+  sample grade at every grain outlet, including the elevator and spot paths.
 
-`src/farmbench/engine/drying.ts#mycotoxinRiskIndex = wetness × warmth × storageHours × catalog coefficient`, composed with field DON by `donAdjustedMycotoxinRisk`.
+## Verdict
 
-Live caller chain:
+**Works.** Wet holding raises a persisted risk that reaches grading and price.
+Nuance: the *observation* index (from `observe-views-slices`) can be computed with
+a provisional 20 °C bin temperature when none is recorded, while settlement reads
+`lotBinTemperatureC(lot)`; the two can differ (F1).
 
-1. `advanceWetHoldingClocks` (`src/farmbench/engine/storage-logistics.ts:830-852`, Night pass via `market-system.ts:531`) increments `wetHoldingHours` and notices when the limit is crossed.
-2. `src/farmbench/engine/drying.ts#effectiveGradeForLot` (line 1465-1473) reads the risk and returns `sample` at `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD` (50).
-3. `effectiveGradeForLot` is the shared sale-grade gate used by `src/farmbench/engine/markets.ts#spotQuoteForLot`, `src/farmbench/engine/drying.ts` sale helpers, `src/farmbench/tools/registry/markets-tool-sell-spot.ts` and `src/farmbench/tools/registry/logistics.ts` (`settle_elevator`).
-4. `src/farmbench/engine/crop-quality.ts#settlementGradeCapForLot` applies the same cap with the catalog profile in the spot path and publishes `mycotoxinSuspect`.
-5. Observation: `src/farmbench/engine/observe-views.ts:884-929` (risk index + `sampleGradeSuspected`), `observe-views-slices.ts:318`, storage risk readout `drying.ts#grainStorageRiskReadout`.
+## Evidence
 
-## What works
-
-- The risk is not cosmetic: hours accrue from real elapsed time, a suspect lot is graded `sample`, and sample grade is a real price haircut at every outlet.
-- Co-storage contagion (`src/farmbench/engine/infrastructure-assets.ts#applyStorageCombustionNight`) can accelerate a clean lot's clock by 6 hours per Night and emits a notice naming the enabling tool.
-- Aeration equilibrium can only lower realized moisture (`mycotoxinRiskContextForLot`), so the curve cannot be gamed upward.
-
-## What is broken or missing
-
-- The sample cap in `settlementGradeCapForLot` requires a published test-weight band (`band !== undefined`). Non-grain products (hay, roots, produce, honey) therefore display a risk index that can never cap their grade. This is defensible for produce/ornamental lots, but hay and honey have real mould risk and no cap (F-15-03).
-- `sell_spot` uses `isProduceLot ? 0 : ...` for the risk, while the observation computes a risk for produce; the two readouts disagree for produce lots.
-
-## Fix
-
-Decide per handling class whether mycotoxin caps apply, encode it in one helper (`effectiveGradeForLot`), and have observation publish the same verdict. For hay, either add a published test-weight/grade band or document that forage mould is priced only through storage loss.
+Source-verified: `engine/drying.ts#mycotoxinRiskIndex`,
+`#effectiveGradeForLot`, `#SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`, `engine/bin-entry.ts`.

@@ -22,8 +22,8 @@ Options:
   --help            Show this help
 
 Binding a non-loopback interface exposes farm data and seeds.
-Provider keys are managed in the dashboard or read from the environment and
-are never sent to the browser.
+Provider keys and the Ollama address are managed in the dashboard or read
+from the environment; keys are never sent to the browser.
 `;
 
 export interface ServeOptions {

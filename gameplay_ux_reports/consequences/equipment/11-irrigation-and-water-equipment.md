@@ -6,6 +6,37 @@
 
 Partially supported - the Water & Energy desk plus the Irrigation pass wizard already cover rights, pivot uniformity, well capacity, drought, winterisation and burst with honest "Not published" states, but the wizard ends at "Open irrigation form" instead of a deal-and-confirm, the stock trough and shared-well spread are thin, and the planner's per-row Irrigate button bypasses the guided preview.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/11-irrigation-and-water-equipment.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| A run without a valid right is refused with the right status named | gap holds | gap: the wizard names the right status, but the planner row still bypasses it - its Irrigate button opens the raw action with empty prefill and a disabled row explains itself only in a hover title, with no Renew inline (report; gate 1 proves NO_WATER_RIGHT_CODE and WATER_RIGHT_EXPIRED_CODE refuse at order time) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Over-watering and under-watering are both shown against a target band | gap holds | gap: the irrigation planner prints a bare soil number with no target band, so the excess side is never priced in mm and kWh - only the deficit is (report; gate 3 bounds soil water to field capacity/saturation and notices over-application) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The winterisation countdown and the burst risk are visible before the deadline | gap holds | gap: the frost card lists due rows and a burst estimate, but the day-280 deadline countdown and the per-system burst exposure before it happens are not shown (report; gate 6 confirms winterisationStatus exposes the day-280 deadline, days until, winterised day and enabling tool) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A burst blocks the affected fields and its repair window and cost are shown | gap holds | gap: a burst is not listed with the fields it blocks, no repair window is tied to those fields, and the repair cost is not shown beside them (report; burst repair is 65,000c once-keyed at Night, but F3: the Night bill has no funds guard) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Pump failure visibly cascades to crop, livestock and dairy water | gap holds | gap: the well and pump are asset rows with condition and affects, but no view shows one failed well cascading to crop, livestock and dairy water together (report; gate 4 traces pumpDependentOrdersGate to crops, livestock reserves and dairy cooling, with repair_infrastructure_asset as the enabling tool) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Water, energy, repair and crop sale entries reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-11--61d95-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-11--61d95-concile-once-in-the-ledger-/error-context.md) |
+| No raw right id, tool name or JSON appears on a player surface; the water right is… | gap holds | gap: water-right rows lead with the raw mono right id; volume and status are secondary rather than the name [assertion: Error: expect(locator).toBeVisible() failed] |
+| Rate, depth and acres are bounded by well capacity, unit-labelled and defaulted from… | gap holds | gap: depth is bounded 0-100 mm but not by the well capacity and not defaulted from the field's deficit; there is no rate input at all and no "not published" state (report; F2: inspect_pivot and irrigate_field still accept caller uniformityPct/growthStage although WATER_CALLER_INPUT_HANDLING declares them refused) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The run dialog shows the deal (mm, litres, energy cost, right margin, cash before →… | gap holds | gap: the wizard ends at "Open irrigation form" - no cash before -> after block, no right margin, and no in-dialog receipt with "Do another" (the settled receipt is a separate read-only box) (report; F3: the Night burst bill can take cash negative) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The run dialog is 360 px overflow-free and axe serious/critical clean, and the right,… | gap holds | gap: there is no committed run dialog, and right, burst and freeze states are not paired with words and numbers in one accessible name [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Water, energy, repair and crop sale entries reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+
+
+
+### Notes
+
+- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The baseline: pivot condition, hours, fuel, service, field water and soil moisture, water right and well capacity, water-system condition, well and pump assets, drought state.

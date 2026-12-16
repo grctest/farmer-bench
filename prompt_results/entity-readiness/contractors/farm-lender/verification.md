@@ -1,23 +1,7 @@
-# Verification
+# Verification - `farm_lender`
 
-## Method
-
-- Source-only audit under `prompt_results/_rerun/RULES.md`: no test suite, no check chain, no dispatcher probe, no live model provider.
-- Docs read: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md` (the lender-relevant ones: `finance.md`, `finance-night.md`, `enterprise-economics.md`, `catalog.md`, `catalog-loaders.md`, `compliance-trade.md`, `invariants.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `scheduler.md`, `scoring.md`, `providers.md`).
-- Source read: `engine/lender.ts`, `engine/credit.ts`, `tools/registry/finance-credit.ts`, the lender/credit sections of `tools/registry/finance.ts`, `engine/finance/lending-night.ts`, `engine/finance.ts#settleDueCreditDisbursements`, `engine/consultation.ts#resolveProjectionArtifact`, `engine/observe.ts#lenderObservation`, `engine/scoring.ts` liability reads, `engine/state/invariants.ts`, `tools/registry.ts`, `runner/dispatcher.ts` context wiring, `catalog/finance.ts`, `catalog/data/realism/lenders.json`.
-- Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. **Not executed**; no runtime claim is made.
-
-## Evidence classes used
-
-- source-verified: 100% of the material claims in this audit.
-- committed-artifact / runtime-probed / historical: only the prompt premise and prior reports, which were not used to establish current status.
-
-## What was not verified
-
-- Runtime dispatcher behaviour, RNG, and terminal state over 365 days (not re-probed).
-- Economic viability of the credit relationship (no run).
-- Exhaustive per-outlet sale-gate behaviour (call sites enumerated, not exercised).
-
-## Environment
-
-- The workspace was readable throughout; no EIO retry or skipped path occurred.
+- Seed `farmbench-audit-farm-lender-01`, ruleset `standard`, opening `default home-place farm`, horizon 365 days.
+- All `src/farmbench/...ts#symbol` citations in the prompt were resolved against the current tree (file exists; symbol exists, exported or private as noted).
+- Anchors: Named lenders and real engine: `src/farmbench/catalog/data/realism/lenders.json` + `src/farmbench/engine/lender.ts` | Review window and deadlines: `REVIEW_WINDOW_OPEN_DAY = 1`, `REVIEW_WINDOW_CLOSE_DAY = 30`, `OPERATING_LINE_DUE_DAY = 275`, `COVENANT_CHECK_DAY = 306`, `CURE_WINDOW_DAYS = 7` (`src/farmbench/engine/lender.ts:34-96`) | Package and covenants: `LENDER_PACKAGE_DOCUMENTS` (`:59-69`) and `LENDER_COVENANTS` (`:72-83`) with `COVENANT_THRESHOLDS` (`:86`) | Advice source: `farm_lender` advice 0.72/0.15/0c/2d/0.5h (`src/farmbench/engine/info-network.ts:86-94`)
+- Runtime not re-probed.
+- Not run: `bun test`, the full check chain, a live model provider, or a fixed-seed dispatcher probe. Runtime behavior is marked not re-probed.

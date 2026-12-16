@@ -32,6 +32,9 @@ const RawSettingsSchema = Type.Object(
     opencodeApiKey: Type.Optional(Type.String({ minLength: 1 })),
     opencodeBaseUrl: Type.Optional(Type.String({ minLength: 1 })),
     ollamaBaseUrl: Type.Optional(Type.String({ minLength: 1 })),
+    ollamaContextTokens: Type.Optional(
+      Type.String({ pattern: '^[1-9][0-9]*$' }),
+    ),
     maxParallelRuns: Type.Optional(Type.String({ pattern: '^[1-9][0-9]*$' })),
     stance: Type.Optional(
       Type.Union(STANCES.map((stance) => Type.Literal(stance))),
@@ -62,6 +65,8 @@ export interface FarmBenchSettings {
   readonly opencodeApiKey?: string;
   readonly opencodeBaseUrl: string;
   readonly ollamaBaseUrl: string;
+  /** Explicit `num_ctx` for Ollama requests; omitted leaves the server default. */
+  readonly ollamaContextTokens?: number;
   readonly maxParallelRuns: number;
   /** Resolve engine invariant validation on every tick (env at settings load). */
   readonly validateAlways: boolean;
@@ -121,6 +126,9 @@ export function loadSettings(
   }
   if (env['FARMBENCH_OLLAMA_BASE_URL'] !== undefined) {
     raw.ollamaBaseUrl = env['FARMBENCH_OLLAMA_BASE_URL'];
+  }
+  if (env['FARMBENCH_OLLAMA_CONTEXT_TOKENS'] !== undefined) {
+    raw.ollamaContextTokens = env['FARMBENCH_OLLAMA_CONTEXT_TOKENS'];
   }
   if (env['FARMBENCH_MAX_PARALLEL_RUNS'] !== undefined) {
     raw.maxParallelRuns = env['FARMBENCH_MAX_PARALLEL_RUNS'];
@@ -190,9 +198,16 @@ export function loadSettings(
       'FARMBENCH_OPENCODE_BASE_URL',
     ),
     ollamaBaseUrl: normalizeProviderBaseUrl(
-      raw.ollamaBaseUrl ?? 'http://localhost:11434',
+      raw.ollamaBaseUrl ?? 'http://127.0.0.1:11434',
       'FARMBENCH_OLLAMA_BASE_URL',
     ),
+    ...(raw.ollamaContextTokens === undefined
+      ? {}
+      : {
+          ollamaContextTokens: parseOllamaContextTokens(
+            raw.ollamaContextTokens,
+          ),
+        }),
     maxParallelRuns: parseMaxParallelRuns(raw.maxParallelRuns),
     validateAlways: env['FARMBENCH_VALIDATE'] === 'always',
     ...(raw.stance === undefined ? {} : { stance: raw.stance }),
@@ -289,6 +304,17 @@ function normalizeProviderBaseUrl(value: string, variable: string): string {
   }
 
   return url.href.endsWith('/') ? url.href.slice(0, -1) : url.href;
+}
+
+/** Parses the optional Ollama context pin; Ollama itself caps it at the model maximum. */
+function parseOllamaContextTokens(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new RangeError(
+      'FARMBENCH_OLLAMA_CONTEXT_TOKENS must be a positive safe integer',
+    );
+  }
+  return parsed;
 }
 
 /** Parses the optional concurrency cap and rejects values outside safe integer range. */

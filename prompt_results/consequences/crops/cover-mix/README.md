@@ -1,25 +1,28 @@
 # Consequence audit — cover mix (`cover_mix`)
 
-Source-first audit of the ecological-service, weed-seedbank and soil-legacy consequences of `cover_mix`: late seeding, poor seedbed, no termination, early/late termination, premature grazing, residue removal and attempted sale. Runtime behavior was **not re-probed** (no dispatcher probe was authorized); every claim below is **source-verified** unless labelled **historical**.
+Scope: the `cover_mix` stand (interseed Sep 1–Oct 5; 750 GDD at 0/25 °C; 70/16/7 lb/ac rye/clover/radish; `interseed_allowed: true`), the intercrop seams (`plant_intercrop`, `terminate_intercrop`, `graze_cover_crop`), the following cash stand (38 lb/ac N credit, +2% quality, −0.05 weed pressure, 5,000¢/ac service credit) and the **no valid buyer outlet** (null base price, unsellable by design).
 
 ## Run identity
 
-| Setting | Value |
+| Item | Value |
 |---|---|
-| Seed / ruleset | `1` / `standard` (repeat seeds `2`, `3` named where determinism matters) |
-| Opening scenario / perturbation / difficulty | default opening / `baseline` / `standard` |
+| Seed / ruleset | `1` / `standard` |
 | Observability / livestock detail | `full` / `herd` |
-| Stance / horizon | `pragmatist` / 365 days; 730 days for weed-seedbank and year-boundary legacy; `realism_v1` for zone/frost seams |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for weed-seedbank and year-boundary legacy |
+| Realism variant | `realism_v1` for zone/frost seams |
+| Runtime probing | **Not re-probed** (no tests, lint, typecheck, `lat check`, probe or provider). |
 
-Evidence classes used: **source-verified** (read in current source), **committed-artifact** (catalog JSON / lat.md), **historical** (prior `prompt_results/`), **runtime-probed** (none in this run).
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical** (prior audits not consulted).
 
 ## Overall verdict
 
-**Partially functional.** Technical support: the cover can be planted (`plant_intercrop`), grazed (`graze_cover_crop`) and terminated (`terminate_intercrop` / `terminate_cover` work order), the null-price sale guard refuses cash, and the whole-field termination path posts a biomass-scaled N credit, a 0.85 weed-seedbank suppression and the once-per-field-year 5,000¢/ac service credit. Economic result: the intercrop termination path banks a flat N credit regardless of biomass or prior grazing and posts no service credit, so the "real loop" is only complete on the whole-field path; late termination/seed set has no weed-escape consequence and the alerts carry no deadline or seed-set risk.
+**Partially functional.**
+
+- Technical support: interseeding, grazing preconditions, termination with N credit and residue, the null-price no-sale guard and the idempotent 5,000¢/ac service credit are implemented with live callers. The seed-set → weed-seedbank escape is **not** implemented as a distinct path (see F1), and an unterminated stand carries no history marker.
+- Economic result: the only economics are the service credit plus follower-field effects; the crop is unsellable by design (`base_price: null`, `soil_service_credit_cents_ac: 5000`), and no sale path may mint cash. No budget was computed.
 
 ## Coverage caveats
 
-- `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` and `lat.md/navigation.md` named by the prompt do not exist in this checkout; the current map used was `lat.md/crops.md`, `lat.md/flowers.md`, `lat.md/crop-operations.md`, `lat.md/tools.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` plus root `README.md`/`CHANGELOG.md`.
-- Dynamic field ids and grazing record ids come from persisted state; none were invented.
-- Prior `prompt_results/consequences/crops/cover-mix/` was replaced by this run; its findings are carried as **historical** leads in `findings-and-fixes.md`.
-- Zone (`terminateZoneCover`) and whole-field (`applyCoverTermination`) paths were traced statically; no run was executed.
+- `lat.md` read once this session (core set); web-client/operator-dashboard/livestock docs not re-read.
+- Grazing/termination scenarios are source-derived, not executed.

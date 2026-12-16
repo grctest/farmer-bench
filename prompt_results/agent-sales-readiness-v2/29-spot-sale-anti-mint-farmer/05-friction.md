@@ -1,28 +1,23 @@
-# Stage 5 - Friction
+# Stage 5 — Friction
 
 Question: trace `spotSaleFrictionCents`; are fees deducted from proceeds rather than merely displayed?
 
-## Evidence chain
-
-- `src/farmbench/engine/transaction-friction.ts#spotSaleFrictionCents` (`transaction-friction.ts:312-332`) = bid/ask spread × quantity + `transactionFeeCents(revenue, SPOT_SALE_FEE_BPS)` + `slippageCents(quantity, mid, SPOT_SALE_SLIPPAGE_BPS)`. Constants: `SPOT_SALE_FEE_BPS = 20` (0.2%), `SPOT_SALE_SLIPPAGE_BPS = 5` (`:290-296`).
-- `sell_spot` posts the friction as a real ledger entry: `marketing` debit / `cash` credit (`markets-tool-sell-spot.ts:786-826`), then reports `friction.totalCents`.
-- The forage/product path does the same (`src/farmbench/tools/registry/markets.ts:1067-1114`), reporting `frictionCents` and `netRevenueCents`.
-- The engine settlement itself is unchanged by friction (`markets.ts#sellSpotLot`): the charge is posted by the tool layer after the sale.
-
 ## What works
 
-Friction is a real cash deduction, balanced through the ledger, not a display-only field. The fee and slippage scale with revenue and quantity, so tiny round trips are not free.
+- **source-verified** `spotSaleFrictionCents` (`src/farmbench/engine/transaction-friction.ts:307`) returns spread + fee (`SPOT_SALE_FEE_BPS`) + slippage, each bounded and rounded.
+- **source-verified** On the live spot path the friction is posted as a balanced ledger entry that
+  debits `marketing` and credits `cash`, and `finance.cashCents` is refreshed from the ledger
+  (`markets-tool-sell-spot.ts:790-825`). It is a real deduction, not a display.
+- **source-verified** The second live site (`src/farmbench/tools/registry/markets.ts:1066`) uses the same helper.
 
-## What is broken or missing
+## What is broken
 
-- **Spread is always zero at the tool call sites**: both `bidUnitCents` and `askUnitCents` are set to the same `effectivePrice`/`unitCents` (`markets-tool-sell-spot.ts:790-793`; `markets.ts:1070-1073`), so the `bidAskSpreadCents` term contributes nothing even though the helper prices it. The real buyer/seller spread is never passed.
-- The friction is applied after settlement, so the sale's `revenueCents` (used for buyer-standing gains, `recordBuyerSale`) is gross, not net.
-- Friction is not included in the NAV/cash reconciliation reported to the agent except as a separate response field.
+- **source-verified** The friction entry is posted *after* the sale entry and does not reduce the
+  `crop_sales` credit, so gross revenue in the P&L is overstated relative to net cash; the cost lands
+  in `marketing` expense. That is a presentation choice, but it means "proceeds" in the sale result
+  are pre-friction.
+- **source-verified** A sale whose revenue is small could in principle leave cash lower than before
+  after friction; there is no floor/refusal on `friction.totalCents > revenueCents`.
 
-## Agent impact
-
-The agent pays the fee and slippage but not a spread; it can still reconcile cash exactly from the posted entries.
-
-## Fix
-
-Pass the actual bid/ask (market quote vs standing-adjusted ask) into `spotSaleFrictionCents`, or delete the spread term; and record standing from net proceeds.
+Fix: include friction in the sale result (net proceeds) and refuse or floor a sale where friction
+exceeds revenue.

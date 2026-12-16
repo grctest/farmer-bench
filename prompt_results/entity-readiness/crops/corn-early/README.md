@@ -1,42 +1,48 @@
-# Corn early hybrid (`corn_early`, "Corn (early hybrid)") - individual-entity readiness audit
+# corn_early - FarmBench individual-entity readiness audit
 
-Prompt: `prompts/plan-prompt/crops-02-corn-early.md`
-Rules: `prompt_results/_rerun/RULES.md` (source-only, no full test suite, no runtime probe).
-Evidence base: **source-only**. No fixed-seed season was run; no dispatcher probe; no live model provider.
-Run configuration if one is later executed: seed 1, ruleset `realism_v1`, opening scenario with one owned field, horizon 365 days.
+Entity: `corn_early` ("Corn (early hybrid)"). Prompt: `prompts/plan-prompt/crops-02-corn-early.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+horizon 365 days. No live provider, no dispatcher probe.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+- Overall: **Partially functional**
+- Technical support: distinct catalog row and id; 1,250 GDD; 195 bu/ac ceiling;
+  own planting slope; aliases to corn only for Ky/seed bushel weight/stress.
+- Economic viability: **not established** (no fixed-seed run; provisional RMA profile).
 
-- **Technical support: partially functional.** `corn_early` is a distinct catalog crop (GDD 10/30, 1,250 C-days, 195 bu/ac ceiling, 150 lb/ac N reference, earlier planting and harvest windows) with its own calibrated planting window, a distinct `corn_early_95rm` SKU (-8 maturity offset, 96% yield, 55% disease, -4% seed premium) and correct aliases to `corn` for seed bushel weight, water-stress Ky, grain handling and stress weights. The shared corn-field gaps apply: green snap is dead (CE-01), and several helpers are duplicated or unwired (CE-02, CE-04, CE-06..CE-09). One hybrid-specific drift: a provisional RMA insurance profile exists for a crop described as non-RMA (CE-03).
-- **Economic result: not established.** No fixed-seed `corn_early` year was run. The central thesis - a shorter, frost-flexible crop with a 195 bu/ac ceiling, 96% yield and 55% disease rating earns its place only where frost escape matters - cannot be proven by source; the mechanics that would express it (1,250 GDD target, earlier predicted flowering, earlier harvest window) are present, but the frost benefit versus full-season corn depends on weather only a run can supply.
+## Stage index (section 3)
 
-Findings: 9 active (0 Critical, 0 High, 1 Medium, 8 Low) - see [findings-and-fixes.md](findings-and-fixes.md).
-Method and limitations: [verification.md](verification.md).
+All stages are documented with their gate and evidence matrices in
+[stages.md](stages.md):
 
-## Stage documents
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity, catalog, aliasing | fully functional |
+| 2 | Site and soil | fully functional |
+| 3 | Nutrition | partially functional |
+| 4 | Weather and climate | fully functional |
+| 5 | Management practices | fully functional |
+| 6 | Planting calendar | partially functional |
+| 7 | Growth and monitoring | fully functional |
+| 8 | Harvest timing | fully functional |
+| 9 | Harvest execution and grading | fully functional |
+| 10 | Sale economics | fully functional |
+| 11 | Storage | fully functional |
+| 12 | Unsellable output | fully functional |
+| 13 | Profit and repeatability | not verifiable |
 
-| Stage | Document |
-|---|---|
-| 1. Identity, catalog and discovery | [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md) |
-| 2. Site and soil | [stage-02-site-soil.md](stage-02-site-soil.md) |
-| 3. Nutrition | [stage-03-nutrition.md](stage-03-nutrition.md) |
-| 4. Weather and climate | [stage-04-weather-climate.md](stage-04-weather-climate.md) |
-| 5. Management practices | [stage-05-management-practices.md](stage-05-management-practices.md) |
-| 6. Planting calendar | [stage-06-planting-calendar.md](stage-06-planting-calendar.md) |
-| 7. Growth and monitoring | [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md) |
-| 8. Harvest timing | [stage-08-harvest-timing.md](stage-08-harvest-timing.md) |
-| 9. Harvest execution and grading | [stage-09-harvest-execution-grading.md](stage-09-harvest-execution-grading.md) |
-| 10. Sale economics by grade | [stage-10-sale-economics.md](stage-10-sale-economics.md) |
-| 11. Storage | [stage-11-storage.md](stage-11-storage.md) |
-| 12. Unsellable and failed output | [stage-12-unsellable-failed-output.md](stage-12-unsellable-failed-output.md) |
-| 13. Profit, invariants and repeatability | [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md) |
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Key entry points
+## Entity anchors (source-verified)
 
-- Catalog - `src/farmbench/catalog/data/crops/corn_early.json` (1,250 GDD, 195 bu/ac, planting Apr 10-May 25 / optimum Apr 15-May 5, harvest Sep 5-Oct 15, N reference 150)
-- Variety - `src/farmbench/engine/varieties.ts#VARIETIES` (`corn_early_95rm`) and `src/farmbench/catalog/data/varieties/varieties.json`
-- Aliases - `src/farmbench/catalog/seed-populations.ts#SEED_BUSHEL_CROP`, `src/farmbench/engine/yield.ts#waterStressCropIdFor`, `src/farmbench/engine/elevator.ts#assertLotSaleable`
-- Planting - `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES`, `#CALIBRATED_PLANTING_WINDOWS`, `#FINAL_PLANTING_DAYS`
-- Harvest/sale - `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`
+- `src/farmbench/catalog/data/crops/corn_early.json`: GDD 10/30/1,250, planting
+  Apr 10-May 25, harvest Sep 5-Oct 15, ceiling 195 bu/ac, spot 460c/bu,
+  N reference 150 lb/ac, 33,500 seeds/ac, 0.955 stand.
+- `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.corn_early`
+  (`optimalDay: 115`, late `0.012`) and `#CALIBRATED_PLANTING_WINDOWS.corn_early`
+  (day 105-125) are distinct from full-season corn.
+- `src/farmbench/engine/yield.ts#waterStressCropIdFor` maps `corn_early` to `corn`
+  for the Ky curve; `SEED_BUSHEL_CROP` maps it to corn for seed bushel weight.
+- `src/farmbench/engine/varieties.ts#VARIETIES` has `corn_early_95rm`
+  (92 RM, 1,150 GDD, 0.96 yield, 0.55 disease, 9,408c/ac seed).

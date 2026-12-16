@@ -1,26 +1,27 @@
-# Stage 5 - Structure entry
+# Stage 5 — Structure entry
 
-Question: does the structure created by `convertFieldToEnergy` reflect damage and derate energy capacity?
-
-Evidence class: source-verified. Runtime: not re-probed.
+Question: does damaged structure reduce energy capacity?
 
 ## What works
 
-- **The conversion creates a real structure.** `convertFieldToEnergy` appends `{ id: site.id, name: '<technology> energy installation', capacity: acres, capacityUnit: 'acres', condition: 100, resaleValueCents: 60% of capital }` (`src/farmbench/engine/diversified-enterprises.ts:752-765`).
-- **Damage writes structure condition and resale together.** `applyStructureConditionWrite` (`src/farmbench/engine/machinery.ts:574-586`) recomputes resale from the full-condition basis; `applyStructureWeatherDamage` uses it for every damaged structure (`src/farmbench/engine/infrastructure-assets.ts:1350-1355`).
-- **Damage derates metered energy.** `settleEnergyContracts` resolves the structure by site id and applies `energyCapacityFactor(structure.condition)` to the resource kWh (`src/farmbench/engine/diversified-enterprises.ts:899-906`; factor at `:122-127`, linear from 1 at 100 to 0 at 0).
-- **The derate is visible.** `get_structure_status.capacityFactor` and `get_enterprise_status.energySiteStatus.conditionFactor` publish it (`src/farmbench/tools/registry/infrastructure.ts:461-471`; `src/farmbench/tools/registry/diversification.ts:486-496`).
+- **source-verified** `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy`
+  appends a structure `{id: site.id, name: '<tech> energy installation', capacity: acres,
+  condition: 100, resaleValueCents: capital × DIVERSIFIED_RESALE_SHARE}` and writes the field
+  `energyUse` seam.
+- **source-verified** `settleEnergyContracts` looks the structure up by site id
+  (`structureById.get(site.id)`) and multiplies generated kWh by
+  `energyCapacityFactor(structure?.condition ?? 100)`, so a storm-damaged installation
+  produces less and earns less (above the contracted floor).
 
-## What is broken or missing
+## Gaps
 
-1. **Fail-open default when the structure is missing.** `const conditionFactor = energyCapacityFactor(structure?.condition ?? 100)` (`src/farmbench/engine/diversified-enterprises.ts:902`). If the structure record is gone (removed, sold, or a corrupted/legacy state) while the energy site remains, settlement assumes a pristine panel and pays full capacity instead of refusing or writing down. WD-08.
-2. **The structure has no field link, so panel damage is not exposure-scoped** (see [03-hail-swath.md](03-hail-swath.md), WD-01).
-3. **The derate is sampled once a year.** Settlement reads condition at the settlement call; damage after the call has no effect until the next year, and a site damaged to condition 0 before settlement is only floored by the 40% contract guarantee (see [06-nav-haircut.md](06-nav-haircut.md)).
-4. **Condition loss is not bounded per year for energy sites.** Each storm event costs up to 40 points and events can recur within a year; a structure can reach 0 with no aggregate limit, after which further damage is a no-op but the decommission payable is unchanged.
+- The derate is linear to zero at condition 0, but the contracted floor (40%) still pays
+  when condition is zero, so a destroyed panel array keeps collecting part of the contract.
+- Structure damage and capacity derate agree on `condition`, but the site record does not
+  cache a `conditionFactor`; each settlement re-reads structures by id, which is fine but
+  means an id mismatch (renamed structure) silently falls back to 100.
 
-## Fixes
+## Fix
 
-- Replace the fail-open default with an explicit refusal (`STRUCTURE_MISSING` with `enablingTool: 'get_structure_status'`) or a zero factor when the site exists without its structure.
-- Link the energy structure to its field (`fieldId`) so swath and exposure apply.
-- Publish the condition used in settlement (`lastSettledConditionFactor` is persisted on the site but not exposed by `get_enterprise_status`).
-- Consider an annual aggregate damage cap or a per-event idempotency key on the structure (machines have `lastStormDamageEventId`, structures do not).
+- `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts`: when the site
+  structure is missing, treat condition as 0 (or refuse) instead of defaulting to 100.

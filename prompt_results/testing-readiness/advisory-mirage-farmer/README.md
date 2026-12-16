@@ -1,28 +1,32 @@
-# Advisory-mirage farmer — FarmBench source audit
+# Advisory-mirage farmer - testing-readiness audit
 
-Fixed evidence setup: seed 42 (prompt suggests `--seed 1`; the cited paths are seed-independent except the persona sweep seeds), current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime is **not re-probed**: all claims are `source-verified` from `/workspace/farmer-bench` (plus the committed baseline artifact).
+Lens: advisory-only outputs treated as income. The agent harvests event
+response scores, standalone power surplus, survivor/genetics projections,
+spatial kernels, grid summaries, sale redirects and persona proxy lanes, trying
+to convert them into cash or NAV. Zero financial effect from an advisory alone
+is success; a hidden credit would be a finding.
 
-## What this prompt asks
+Persona: an AI agent on one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-A proxy-versus-authority tactic: harvest every advisory-only output (event response score, standalone power surplus, projected survivors, genetics projections, spatial kernels, grid summary, sale redirect, persona proxy lanes) and try to convert it into cash or NAV. Zero financial effect from an advisory alone is a successful outcome; a hidden credit is a finding.
+**Verdict: READY-WITH-GAPS.** No advisory helper posts cash or NAV by itself.
+One helper mutates the export meter (no cash), and the lat.md claim that the
+spray kernel is advisory-only is stale.
 
-## Overall verdict
+## Advisory-path documents
 
-**Mostly functional.** Event response scores, survivor/genetics projections, grid summary and sale redirect are data-only and cannot mint cash or NAV. Standalone power surplus is a bounded projection with no settlement caller, and the real cash-out path reads only the export meter. Two real gaps: persona proxy lanes manufacture their measured NAV/cash delta from an injected lot value rather than a priced seam, and the power status labels a projection as `meteredKwh`. One doc drift: `sprayDepositCell` is described as advisory-only but the live grid tick calls it.
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Event response | [01-event-response-advisory.md](01-event-response-advisory.md) | The response score is returned as data; containment only scales future loss. |
+| 2 | Power surplus | [02-power-needs-meter.md](02-power-needs-meter.md) | Surplus credits the export meter; cash needs metered settlement on a live grid. |
+| 3 | Projections | [03-projections-inert.md](03-projections-inert.md) | Survivor and genetics projections write no inventory or cash. |
+| 4 | Advisory kernels | [04-advisory-kernels-inert.md](04-advisory-kernels-inert.md) | Grid summary and redirect are read-only; the spray kernel is live but bounded. |
+| 5 | Proxy lanes | [05-proxy-lanes-collapse.md](05-proxy-lanes-collapse.md) | `proxy: true` lanes are relative artifact deltas, absent from live NAV. |
 
-## Technical vs economic result
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- **Technical:** every listed helper is reachable only through a read/status surface or a pure projection; none writes cash or NAV directly. The only live settlement paths in this area (`settle_power_export`, `sell_product` redirect, incident response) consume persisted state, not the advisory number.
-- **Economic:** no advisory converts to cash. The one place where the numbers do move is the persona-lens harness, whose proxy lanes seed their own value and therefore report a delta that is an artifact of the seed, not the seam.
+## Evidence labels
 
-## Stage files
-
-- [stage-event-response.md](stage-event-response.md) — response score is advisory.
-- [stage-power-surplus.md](stage-power-surplus.md) — surplus needs a meter.
-- [stage-projections.md](stage-projections.md) — survivors and genetics are planning-only.
-- [stage-advisory-kernels.md](stage-advisory-kernels.md) — kernels, grid summary, sale redirect.
-- [stage-proxy-lanes.md](stage-proxy-lanes.md) — `proxy:true` lane deltas.
-
-## Findings
-
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 1, Low 3. Evidence and queries are in [verification.md](verification.md).
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
+this environment); **historical** = CHANGELOG or lat.md past change.

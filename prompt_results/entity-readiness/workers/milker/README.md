@@ -1,31 +1,22 @@
-# Milker specialty readiness audit
+# Milker specialty entity audit (`milker`, minSkill 0.5)
 
-Entity: the `milker` production specialty (`WORKER_SPECIALTIES.milker`, label "Milking and parlor
-care", `minSkill 0.5`) - a capability assigned to a hired worker, never a role string, with no
-wage band of its own. Scope: specialty assignment, `SPECIALTY_FOR_OPERATION` consumption, dairy
-parlor cadence and hours, SCC/mastitis, bulk-tank temperature, antibiotic withdrawal, and the
-worker's pay/fatigue/retention as far as milking depends on them.
+Seed `farmbench-audit-milker-01` · ruleset `standard` · opening scenario `dairy herd with one livestock hand` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-**Overall verdict: Partially functional** (technical support). Economic result **not
-demonstrated**.
+## Verdict
 
-- Technical support: **Partially functional.** The specialty definition, 0.5 floor, seam
-  persistence, parlor gate, withdrawal/SCC/tank blocks, and the priced milk lot are real. But the
-  specialty lives on `workerSeams` rather than `WorkerState` and is role-free, each collect call
-  charges the whole day's parlor hours instead of one session, and the registered `milking`
-  work-order operation is a shell with no parlor semantics.
-- Economic result: **Not demonstrated.** No fixed-seed 365-day dairy season was run.
+- Technical support: **Partially functional**.
+- Economic: no separate milker wage band exists; pay flows from the underlying role band, and milk revenue/quality deductions are priced - milker profitability is not inferred.
 
-Fixed evidence setup: seed **42**, current ruleset, canonical `standard` opening, horizon
-**365 days**. No runtime probe; every claim source-verified unless labelled otherwise.
+## Documents
 
-Stages: [01](stage-01-identity-specialty.md) · [02](stage-02-assignment-working-conditions.md) ·
-[03](stage-03-skills-certifications-training.md) · [04](stage-04-scheduling-capacity-cadence.md) ·
-[05](stage-05-task-assignment-review-authority.md) · [06](stage-06-payroll-morale-retention.md) ·
-[07](stage-07-safety-ppe-health.md) · [08](stage-08-performance-coaching-autonomy.md) ·
-[09](stage-09-milker-duties-interactions.md) · [10](stage-10-failure-modes.md) ·
-[11](stage-11-observation-status.md) · [12](stage-12-economics-invariants-repeatability.md)
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Pass |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Partial |
 
-Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
-
-Finding counts: **0 Critical · 0 High · 2 Medium · 4 Low** (MILK-01..MILK-06).
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

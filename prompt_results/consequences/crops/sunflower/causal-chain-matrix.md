@@ -1,15 +1,14 @@
 # Causal-chain matrix — sunflower
 
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 year-boundary/rotation), `realism_v1` for pollination/head-rot seams, runtime **not re-probed**. `sunflower`: 1200 GDD at 6.7/38 C, plant May 1–Jun 15 (opt May 10–30), harvest Oct 1–Nov 10, 2,200 lb/ac at 25¢/lb, 22k seeds/ac, 0.9 stand, N ref 50, `fs25_boosted` pollination, flags `row_crop,stubble_crop,pollination_dependent,storage_sensitive`, rotation interval 2, 28–32 lb/bu quality band.
+
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | Optimum plant, hives, timely harvest | Stand + pollination | Normal fill | n/a | History recorded | n/a | Status | 25¢/lb reference | Ticket posts | source-verified catalog |
-| N1 late/frost | Plant near Jun 15, frost | Stand/head loss | Lost GDD | Replant | Failed stand | Paid replant | Frost alert (unverified) | No lot | Cash debit | partially verified |
-| N2 never harvest | Omit harvest | Standing heads | Shatter/bird loss | n/a | Carries into next year | Late harvest | Horizon marker | No phantom lb | No cash | partially verified |
-| N3 head rot + damp bin | Skip spray, warm bin | `infectionPressure`, high moisture | Self-heating, sample grade | Bin mixing | Lot condition | Drying/aeration | Wet-bin notice | Lower price | Dock lines | source-verified helpers |
-| N4 no hives | Skip hives | Pollination shortfall | Lower realised yield | n/a | n/a | Hive booking | Pollination alert (unverified) | Lower quantity | n/a | source-verified requirement |
-| N5 dry_bean predecessor | Precede with dry bean, skip scouting | Sclerotinia pressure | Grade loss | Neighbour fields | Pathogen pressure | Fungicide window | Not verified | US No.2/sample | Grade discount | source-verified |
-| N6 year boundary | Carry damage/debt | n/a | Next-season effects | Rotation | Persisted | n/a | n/a | n/a | Invariants | not re-probed |
-| N7 relabel / fake specialty | Relabel damp lot | Caller label ignored | n/a | n/a | Lot truth | n/a | n/a | Same refusal | No cash mint | source-verified |
-| P1 hives + optimum | Plant in window with hives | Good set | Higher yield | n/a | n/a | Hive cost | n/a | Full price | Ticket | partially verified |
-| P2 timely recovery | Replant/spray/dry | Bounded | Residual damage | n/a | n/a | Real cost | n/a | Improved grade | Cash once | partially verified |
-| P3 timely harvest + aerated storage | Clean storage | Low moisture | Grade preserved | n/a | n/a | Drying cost | n/a | Full price | Ticket | partially verified |
+| Baseline: optimum plant with hives, scout, harvest, dry, sell | None | Healthy stand | Near-potential pounds | Rotation memory | Stand cleared | Normal inputs | Field status | Lot priced in pounds at 25¢/lb | One post; NAV reconciles | source-verified |
+| Neglected: no hives at flowering | Omitted hive | Pollination shortfall | Lower realized yield/grade | Hive capacity path | Quality product carries | Hire hive, partial | `pollinationPct` visible | Lower realized pounds | Real hive cost | source-verified |
+| Delayed: plant near Jun 15 then frost at flowering | Late plant | Late slope loss; frost stand-fail | Head loss, replant debt | Shared seed/crew | Failed stand persists | Paid replant | Window warning; frost alert | Thin stand | Seed debited once | source-verified |
+| Severe/repeated: follow dry bean, skip fungicide | Omitted spray | Sclerotinia pressure | Timed grade loss, sample risk | Rotation host group to dry bean and back | Pressure persists | Paid spray, partial | Head-rot alert | Discounted/sample lot | Single post | source-verified |
+| Cross-entity: leave heads in a bird-exposed field past Nov 10 | Late harvest | Bird/shatter exposure | Pounds lost, sprout/frost grade hit | None | Field stays standing | Harvest cost still paid | Horizon/stand status | Fewer saleable pounds | No mint | source-verified |
+| Year-boundary: never harvest | No harvest order | Mature stand remains | Shatter/bird/moisture decay; blocks replant | Successor blocked | Survives day 365; **no unharvested marker** | Harvest only | Field status | No lot, no cash | No mint | source-verified (F1) |
+| Attempted recovery: replant, hive, spray, dry | Paid actions | New stand; more pollination; lower moisture | Bounded gain, residual history | Same field | Residual pressure | Seed, hive, chemical, fuel once | Advice, label, drying | Still discounted | Once-key | source-verified |
+| Attempted bypass: relabel damaged lot or price pounds as bushels | Caller label / unit conversion | Truth unchanged | None | Every outlet | Persisted grade | Paid disposal | Refusal code | Refused; pounds×cents truth stands | No posting | source-verified |

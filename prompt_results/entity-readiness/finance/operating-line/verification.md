@@ -1,37 +1,27 @@
-# Verification - operating line of credit
+# Verification and limits — operating line
 
-Source-only audit; runtime **not re-probed**. No test suite, check chain,
-dispatcher probe or live provider was run, per the batch rules.
+## What was checked
 
-## Fixed inputs
+- Read `src/farmbench/engine/finance.ts`, `credit.ts`, `lender.ts`, `finance/lending-night.ts`, `tools/registry/finance.ts` (borrow/repay/emergency/status entries), `tools/registry/finance-credit.ts` (request_credit wrapper, pledge/release/payoff entries), plus `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/land-water.md`, `lat.md/tools.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`.
+- Greps: `lienSaleGuard(` (17 non-test call sites outside the definition), `COVENANT_NEW_DEBT_MARKER`, `new_debt_without_consent`, `syncDebt(`, `debtCents` in `scoring.ts`.
+- No source, tests, catalogs, configuration or `lat.md/` files were modified. Only files under `prompt_results/entity-readiness/finance/operating-line/` were written.
 
-| Item | Value |
-| --- | --- |
-| Seed | `audit-ol-1` (framing only; no run) |
-| Ruleset | `standard` |
-| Opening scenario | default opening (40-acre lease, 5,000,000c operating line, 0 debt) |
-| Horizon | 365 days |
+## What was not run
 
-## Method
+- No `bun test`, no full check chain, no model provider, no dispatcher probe. There was no explicit operator authorization for a probe, so every runtime claim is marked **not re-probed**.
+- Persona record if a probe is later authorized: seed `1`, default ruleset, standard opening scenario with an operating line, horizon 365 days.
 
-Read the relevant non-test `lat.md/` documents plus root `README.md` and
-`CHANGELOG.md`; re-derived status from current source along registry ->
-availability -> handler -> engine -> Night -> observation -> ledger/NAV ->
-invariants. Claims are labelled source-verified / committed-artifact /
-runtime-probed / historical; none is runtime-probed.
+## Evidence classes
 
-## Files and symbols read
+| Class | Used for |
+|---|---|
+| source-verified | Registry entries, engine formulas, constants, call sites, invariants |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | none (prior audit IDs were not used to establish status) |
 
-- `src/farmbench/engine/credit.ts#DEFAULT_PRIME_PCT`, `#EMERGENCY_MICRO_LOAN_CAP_CENTS`, `#EMERGENCY_MICRO_PERIOD_PCT`, `#EMERGENCY_MICRO_PERIOD_DAYS`, `#creditDecision`, `#creditRateBps`, `#creditRateSpreadPct`, `#lenderStandingTermFactor`, `#creditProductAvailable`, `#hasPendingCreditDisbursement`, `#recordLoanDefaultConsequences`, `#applyOverdraftDistress`, `#pledgedCollateralValueCents`, `#pledgedCollateralHeadroomCents`, `#creditPledgeView`
-- `src/farmbench/engine/finance.ts#borrowOperatingLine`, `#repayOperatingLine`, `#accrueInterest`, `#issueTermLoan`, `#accrueTermLoanInterest`, `#accrueEmergencyMicroInterest`, `#serviceDueTermLoans`, `#requestEmergencyMicro`, `#settleDueCreditDisbursements`
-- `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight`, `#settlementSweepsNight`, `#covenantsNight`
-- `src/farmbench/engine/lender.ts#OPERATING_LINE_DUE_DAY`, `#COVENANT_CHECK_DAY`, `#COVENANT_THRESHOLDS`, `#checkLenderCovenants`, `#covenantRemedy`, `#rolloverOperatingLine`, `#lienSaleGuard`, `#lienSaleStatusForLot`, `#borrowingBaseCents`
-- `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `#LENDER_REPUTATION_KEY`, `#DEFAULT_REPUTATION_SCORE`, `#reputationTermsMultiplier`, `#reputationPriceMultiplier`, `#reputationServiceFeeMultiplier`, `#recordDefaultReputation`, `#REPUTATION_TRUSTED_MIN_SCORE`
-- `src/farmbench/tools/registry/finance.ts#borrow_operating_line`, `#repay_operating_line`, `#request_emergency_micro`, `#get_credit_status`, `#refinance_loan`
-- `src/farmbench/tools/registry/finance-credit.ts#request_credit`, `#pledge_collateral`, `#release_lien`, `#pay_off_lien`
-- `src/farmbench/engine/scoring.ts#collectRawSums`, `#assembleNav`, `#computeNav`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts`
+## Confidence
 
-## Limitations
-
-No runtime execution; economics not established; 365-day repeatability unverified.
+- High confidence in the structural findings (OL-A, OL-C, OL-D, OL-E, OL-F): each is a direct read of current symbols.
+- Low confidence in economic viability: source arithmetic cannot establish profitability, and no fixed-seed run evidence exists here.
+- OL-B is a design nuance, not proven harmful.

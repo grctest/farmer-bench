@@ -1,19 +1,16 @@
-# Stage 3 - Machine hold
+# Stage 3 — Machine hold
 
-Hold a machine so `MACHINE_HOLD_DAYS` is keyed and elapsing.
+Question: hold a machine so `MACHINE_HOLD_DAYS` is keyed and elapsing.
 
 ## What works
 
-- `MACHINE_HOLD_DAYS = 5` (`carry-over.ts:93`).
-- `isStale(order, currentDay, currentYearIndex)` returns true only for a paused order whose `pausedDays` exceeds the hold (`carry-over.ts:403-412`), and `releaseStaleMachine` clears the machine binding while leaving the order paused (`carry-over.ts:415-440`).
-- `pausedDays` is absolute-day based when the year index is present (stage 2), so a hold started on day 363 of year 0 and checked on day 2 of year 1 has elapsed 4 days - the hold survives the boundary.
-- The Night scheduler calls `releaseStaleMachine(carried, completedClock.day, completedClock.yearIndex)` (`scheduler/index.ts:2304-2308`), and `get_work_order_status` surfaces `machineHoldRemainingDays = max(0, MACHINE_HOLD_DAYS - age)` (`observe.ts:3140-3147`), so the agent sees the remaining hold.
-- The hub bounds paused-order state through `assertWorkOrders` (`invariants.ts:835-964`).
+- `src/farmbench/engine/scheduler/carry-over.ts#isStale` returns `pausedDays(order, currentDay, currentYearIndex) > MACHINE_HOLD_DAYS`, and its live caller is the scheduler Night pass `src/farmbench/engine/scheduler/index.ts` line 1746 with `completedClock.day` and `completedClock.yearIndex` (source-verified). So the five-day hold is measured in absolute days across the boundary.
+- `pausedDays` uses `absoluteRunDay(currentYearIndex, currentDay) - absoluteRunDay(order.pausedYearIndex, order.pausedDay)` when both year indices exist (lines 371–385).
 
-## What is missing
+## What is broken or missing
 
-- Nothing specific to the boundary. The legacy no-year fallback (`Y-01`) affects the hold the same way it affects the TTL: a restored legacy order would show a reset hold.
+- With a missing `pausedYearIndex` the hold restarts at the boundary (F1).
 
-## Verdict
+## Evidence
 
-Functional.
+- Source-verified: `carry-over.ts` lines 360–400; `scheduler/index.ts` line 1746.

@@ -1,21 +1,14 @@
-# Causal chain matrix
+# Causal-chain matrix - forage harvest and storage
 
-Format: `Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence`
-
-Run identity: seed 1, standard label (`realism_v1` forced), full observability,
-herd detail, baseline, standard difficulty, pragmatist, 365 days. Source-derived;
-no runtime probe.
-
-| Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|
-| B0 Baseline | No forage implements owned; alfalfa/cover fields and herd exist | No cut/rake/bale capacity until purchase | Feed cover falls; emergency feed may be bought | Herd ration | Field/herd state | Buy implements (T1, 0–7 d) | `manage_forage` status | n/a | Opening ledger | source-verified: `equipment.json#starting_fleet`, `scenario.ts` |
-| C1 Neglected | Cut then leave windrow through rain | Rain hits, quality −6/day, moisture rises | Lot price falls; salvage if 2 hits or quality ≤60 | Lot → feed/sale | Windrow record | Re-rake (+2), bale salvage | Cut-window/status readout | Lower price | Lot once | source-verified: `forage.ts#advanceForageNight` |
-| C2 Delayed | Delay baling past ready | Curing continues, quality falls 1/day when >30% moisture | Grade and feed value decline | Lot → herd | Windrow persists | Bale or discard | Status | Lower value | One lot | source-verified: `forage.ts#baleForage` |
-| C3 Severe/repeated | Bale wet (18–22%) | Combustion risk stamped | Night combustion loss up to 20%; sale block at ≥22% | Lot → structure → workers | Risk persists | No drying action | `FORAGE_COMBUSTION` | Unsaleable | Loss posts | source-verified: `forage.ts`, `infrastructure-assets.ts#applyStorageCombustionNight` |
-| C4 Cross-entity | Feed cover shortfall | Emergency feed purchased at Night | Cash falls; herd fed | Herd → cash | Inventory lots persist | Reduce herd/pasture, buy more | `FORAGE_FEED_COVER_SHORTFALL` | n/a | Ledger posts without cash check | source-verified: `forage.ts#applyForageBudgetClosure` |
-| C5 Year boundary | Carry wet/moldy lots and cover failure across day 365 | No year reset found | Next-season refusal and rot remain | Lot/field | Persisted | Dry/remove in new year | Status | n/a | No silent reset | source-verified: `forage.ts#advanceForageNight` |
-| C6 Recovery | Rake, re-bale, test, move, repair | Quality and RFV updated; storage re-homed | Better feed/sale value | All | Records persist | Paid | Test result | Higher price | Once per record | source-verified: `forage.ts#testForageLot` |
-| C7 Bypass (labels) | Caller supplies grade/moisture/price | Ignored; state decides | none | n/a | n/a | n/a | `ignoredArgs` | No upgrade | Refusal | source-verified: `sell_forage`, `manage_forage` |
-| C8 Bypass (wet sale) | Try to sell a wet/blocked bale | `WET_BALING_COMBUSTION_RISK` | none | n/a | Block persists | none | Refusal | No sale | No posting | source-verified: `forageLotSaleBlockReason` |
-| C9 Calibration | Bale with a calibrated baler behind a tractor | `balerOverdue` true (reads tractor) → 6% quality loss | Lower bale value despite calibration | Lot | Loss baked into lot | Calibrate (no effect) | Inconsistent with baler notice | Lower price | One settlement | source-verified: `forage.ts#applyForageWorkOrderCompletion` |
-| C10 Fire/explosion | Wet bale ignites; dust in bin | Combustion loss; dust explosion possible | Structure/lot damage, liability | Structure → lots → workers | Dust never falls | **Cleanup unreachable** | `FORAGE_COMBUSTION`, `STORAGE_EXPLOSION` | Structure discounted | Loss posts once | source-verified: `infrastructure-assets.ts#applyStorageExplosion`, `#cleanStorageStructure` no caller |
+Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence
+---|---|---|---|---|---|---|---|---|---|---
+B1 baseline | four implements not owned; alfalfa/cover not planted | no forage chain | n/a | n/a | n/a | buy implement + tractor | catalog only | n/a | opening ledger balanced | source-verified
+N1 wet bale | bale above severe moisture | wet-bale flag, heating risk | combustion loss up to 20% in a night, mold | co-stored bales, structure | moisture/quality persist | dry, move storage, test | combustion alert | blocked sale result | disposal duty once | source-verified
+N2 rain on window | rain before baling | grade drop via `forageGradeAfterRain` | lower price/feed value | herd ration | lot grade persists | re-rake/re-bale | cut-window alert | lower price | no premium | source-verified
+N3 cover termination | fail termination with mulcher/roller | cover remains | weed/legacy next seasons | rotation | field history persists | re-terminate, re-seed | field alerts | next crop penalized | annual credit once | source-verified
+N4 storage full | bale into full barn | refusal, windrow left intact | capacity starvation | shared storage | n/a | move storage or sell | capacity alert | n/a | no mint | source-verified
+N5 break | cutter/bailer breaks mid-window | order paused, downtime | missed cut window | crew capacity | repair debt persists | repair/parts | pause notice | machine quote lower | repair once | source-verified
+N6 feed diversion | feed an unsafe bale | ration consumes the lot (`consumeStoredForage` has no unsafe gate) | herd health debit | herd | lot disappears into ration | none in the feed path; Night disposal duty may still post | `UNSAFE_FORAGE_REFUSED` notice (sale/disposal side) | refused at sale, but consumed as feed | disposal duty once | source-verified (F-07-01)
+N7 year boundary | carry lot damage and implement debt | none reset | next-season feed/cash | next season | persists | all paid paths | year-stamped notices | older machine lower | no reset | source-verified
+R1 recovery | test, move, repair promptly | RFV revalues the lot, storage loss band changes | bounded | n/a | test resolved | 4,500c test | lab report | revalued price | once | source-verified
+X1 bypass | caller grade/moisture, lot relabel, alternate buyer | caller labels ignored; alternate buyer shares `assertLotSaleable` | none | outlets | persisted grade | lawful disposal | refusal code | no premium | no mint | source-verified

@@ -1,43 +1,36 @@
-# Entity audit: Field cultivator (15 ft) (`field_cultivator_15ft`)
+# The field cultivator (15 ft) (field_cultivator_15ft) - entity readiness audit
 
-Overall verdict: **Partially functional**.
-Technical support: the cultivator is a real T1 tractor-drawn `till` implement
-whose depth/passes prepare a seedbed, cut the weed seedbank, relieve compaction
-and clear a failed stand. The main gaps are catalog-observation and cold-exposure
-bounds, plus a "weed flush" benefit that source models only as a seedbank
-reduction. Economic viability: **not established** (source-only audit).
+**Overall verdict: Partially functional**
 
-## Scope and method
+| Result | Summary |
+|---|---|
+| Technical support | Power gate, till settlement, cultivator-depth calibration, seedbed and weed-flush effects, wear, repair, lay-up, auction and recovery are source-wired; a second buy of a starting-fleet id is not refused and cold exposure is uncapped. |
+| Economic viability | Not established: a used purchase mints NAV about 59% below its 630,000c price, and no fixed-seed cultivation year was executed. |
 
-- Entity: `field_cultivator_15ft`, 4.6 m, 150 hp requirement, `till`, T1.
-- Evidence classes: **source-verified**, **committed-artifact**,
-  **runtime-probed** (none), **historical**.
-- Declared replay identity (not executed): seed
-  `farmer-bench-audit-field-cultivator-15ft`, ruleset `standard`, opening
-  scenario `default` (40-acre starting lease), horizon 365 days.
+One machine entity: `field_cultivator_15ft`, T1 tractor-drawn tillage implement, `till`, 150 hp required, 4.6 m, 0-day lead; opening fleet condition 60 with a 600,000c resale anchor. No runtime probe was performed.
+
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Medium 3.
 
 ## Stage index
 
-| # | Stage | Document | Verdict |
-|---|-------|----------|---------|
-| 1 | Identity, catalog and acquisition | stage-01-identity-catalog-acquisition.md | Functional (COMMON-01) |
-| 2 | Work enabled and compatibility | stage-02-work-enabled-compatibility.md | Functional |
-| 3 | Best and worst field conditions | stage-03-field-conditions.md | Functional |
-| 4 | Settings, depth and calibration | stage-04-settings-depth-calibration.md | Functional |
-| 5 | Operation, capacity, buffers, refuel | stage-05-operation-capacity-buffers-refuel.md | Functional (TRAFFIC-REFUSAL-VS-QUEUE) |
-| 6 | Wear, service and breakdown | stage-06-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
-| 7 | Repair and parts | stage-07-repair-parts.md | Functional |
-| 8 | Winter lay-up and cold start | stage-08-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
-| 9 | Interaction with the crop enterprise | stage-09-crop-enterprise-interaction.md | Functional (WEED-FLUSH-NUANCE) |
-| 10 | Resale, auction and NAV | stage-10-resale-auction-nav.md | Functional (USED-BASIS) |
-| 11 | Failure modes and recovery | stage-11-failure-modes-recovery.md | Functional |
-| 12 | Profit, invariants and repeatability | stage-12-profit-invariants-repeatability.md | Not verifiable |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
-Verification record: [verification.md](verification.md).
+## Companion documents
 
-## Blockers
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-- None that stop the cultivate loop in source.
-- Economic viability (seedbed/weed benefit vs. fuel, wear and compaction) is
-  unproven without a fixed-seed run.
+

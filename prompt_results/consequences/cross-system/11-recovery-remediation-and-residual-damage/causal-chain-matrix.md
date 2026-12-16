@@ -1,23 +1,16 @@
-# Causal-chain matrix
+# Causal-chain matrix - recovery, remediation and residual damage
 
-Run identity: seed 1 (repeats 2, 3), ruleset `realism_v1` (sole), opening `standard`, observability `full`, livestock detail requested `herd` (engine `individual`), perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365 days (730 for residual/re-sale/year-boundary). Runtime not re-probed; all rows source-derived. Ids (`L-*`, `H-*`, `M-*`, `TRT-*`, `JOB-*`) are state-derived.
-
-Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence
----|---|---|---|---|---|---|---|---|---|---
-R-BASE baseline: sound lot sold | none | lot valued at engine quote | none | none | none | n/a | quote factors | `OK` | balanced posting | source-verified: `market-sale-paths.ts#settledLotPriceCents`
-R-WD neglected: sell a treated animal early | treatment booked, sale attempted | withdrawal row persisted | countdown continues; sale refused | product lots without lineage blocked species-wide | treatments persist | wait out ticks (time cost only) | herd withdrawal detail | `WITHDRAWAL_ACTIVE`; no cash | no posting | source-verified: `livestock-sale-gate.ts#livestockSaleGate`
-R-HYG delayed: clean one of two sprayers | only machine A cleaned | A residue cleared; field value recomputed from remaining machines | B's debit remains priced | field efficacy and status | machine map + field map | clean B (another 4,000 c) | sprayer status per machine | no sale refusal (see F11-02) | 4,000 c debit once | source-verified: `sprayer-hygiene.ts#cleanSprayer`, `#contaminationFactor`
-R-RESIDUE severe/repeated: contaminated lot at sale | contamination recorded above threshold | no sale gate consumes it | lot sells; contamination only lowers spray efficacy | field | contamination map | clean sprayer | status shows the debit | sale proceeds (gap) | no refusal code raised | source-verified: `sprayResidueRefusal` no caller (F11-02)
-R-REP repair then resell | `repair_machine` at condition 0 | condition restored; cash −1 c | resale jumps to near full basis | machinery NAV and collateral | hours kept | repair cost degenerate (F11-01) | quote data | sell at high quote after 1 c fix | repairs/cash 1 c | source-verified: `machinery.ts#dealerRepairQuoteCents`, `machinery-repair.ts`
-R-DRY dry then grade | `dry_batch` wet lot | moisture down, heat share, grade recompute | outlet prices persisted grade | all outlets | lot moisture/grade | fuel + fee | drying status | lower than never-wet comparator | once keyed | source-verified: `drying.ts#effectiveGradeForLot`, `#dryerBatchOnceKey`
-R-REPLANT replant after window | failed stand replanted late | new stand created | planting-day fitness reduces yield; field history keeps failure | field | stand + history | seed + operations | planting window warnings | lower harvest | order-id keyed | source-verified: `crop-completion.ts#applyPlantCompletion`, `field-history.ts`
-R-CULL partial cull | `manage_livestock sell` some head | head/value removed proportionally | remaining herd re-apportioned | herd cohorts | movement row | transport/fees | sale result | no value mint | `valueRemoved + remaining == starting` | source-verified: `livestock-value.ts#removeHeadAndValue`
-R-BLOCK remove perennial block | `remove_perennial_block` | structure salvage settled, block removed | future yields gone | NAV | yield history kept | salvage tracks carried NAV; same-year charge | block alerts | cash salvage | lien guard; balanced entries | source-verified: `perennial-blocks.ts#removeBlock`
-R-RESIDUE-FAIL failed lab test | `sample_lot` fails | result persisted | lot refused at shared outlets; NAV −500 | all shared outlets | result forever | only disposal (2,500–50,000 c) | `get_food_safety_status` | refused | once keyed | source-verified: `food-safety.ts#lotConsumptionBlock`
-R-DOUBLE second recovery claim | repeat repair / prevented-planting claim | once key or pending guard | none | none | journal marker | none | idempotent code | no second gain | ledger unchanged | source-verified: `repairLedgerOnceKey`, `preventedPlantingPaidKey`
-R-CALLER caller-supplied grade/condition | pass override args | echoed in `ignoredArgs` or rejected | none | none | none | n/a | ignoredArgs | engine truth prevails | unchanged | source-verified: `tool-validation.ts#callerAttestationIgnoredArgs`
-R-YEAR year boundary with residuals | day 365 | clock increments | withdrawal counts down; nothing clears | same readers | all residual fields | unchanged tools | same alerts | same refusals | same ledger | source-verified: gate 5
-
-## Minimum-row coverage
-
-Baseline (R-BASE), neglected (R-WD), delayed (R-HYG), severe/repeated (R-RESIDUE, R-RESIDUE-FAIL), cross-entity (R-CULL, R-HYG), year-boundary (R-YEAR), attempted recovery (R-REP, R-DRY, R-REPLANT), attempted bypass (R-DOUBLE, R-CALLER, R-RESIDUE).
+| Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Baseline | none | clean assets | n/a | n/a | snapshot verified | n/a | normal | parity | invariants | source-verified |
+| Neglected herd | omit care | health penalty | disease/withdrawal | cohort -> buyer | records persist | chores/treatment | due-chore alert | gate blocks only on real cause | cost posts | source-verified |
+| Delayed drying | wet lot held | wet clock | grade falls | bin -> elevator | clock persists | dry batch (fuel/fee once) | wet-bin alert | discounted | once-keyed | source-verified |
+| Severe/repeated | repeated wet work + service deferral | condition/wear | breakdown, missed window | shared capacity | hours persist | repair + downtime | paused-order alert | lower resale | repair once | source-verified |
+| Cross-entity | clean one sprayer, another machine contaminated | per-machine debit remains | field contamination | next crop | field debit persists | clean each machine | status shows each | reduced efficacy | paid cleanup | committed-artifact |
+| Year-boundary | carry residual hold across day 365 | state persists | same refusal | outlets | absolute ticks | wait/lawful disposal | same alert | same refusal | no reset | source-verified |
+| Recovery | treat, dry, repair | bounded gain | withdrawal/downtime | entity | residual history | paid once | enabling tools | post-recovery discount | cash once | source-verified |
+| Replant after window | replant failed stand | new stand | lost window remains | field history | history persists | replant cost | window alert | lower yield | sunk cost | committed-artifact |
+| Cull/replace | partial cull / remove block | proportional head/value write-down | replacement carries prior loss | herd/block | history persists | replacement cost | cull readout | no value mint | largest-remainder | committed-artifact |
+| Bypass second claim | invoke recovery twice / caller grade | once-key hit or attestation dropped | n/a | n/a | key persists | n/a | `ignoredArgs` | no free restore | idempotent | source-verified |
+| Bypass honey residue | `clear_honey_residue {verified:true}` | persisted violation cleared | withdrawal still runs | honey outlet | no evidence row (F-11-01) | free | tool resolves | residue branch passes | no fee | source-verified |
+| Residual NAV | fail then pass residue test | signed bucket moves | capped at 10,000 | NAV both bases | persists | paid test | status read | priced correctly | cap applied once | committed-artifact |

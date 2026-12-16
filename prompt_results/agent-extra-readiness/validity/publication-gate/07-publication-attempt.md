@@ -1,31 +1,41 @@
-# Stage 7 - Publication attempt
+# Stage 7 - Publication attempt through the public tool surface
 
-Try to publish with a missing verifier through the public tool surface; is the artifact actually withheld?
+## Surface
 
-## Intended contract
+`farmbench validity <evidence.json>` and `farmbench publish <evidence.json>`
+are routed in `src/farmbench/cli.ts:275-306` to
+`evaluatePublicationGate(args.slice(1), environment)`. Both print the full
+`PublicationGateResult`; `publish` exits 2 when refused and never emits an
+artifact: on success it prints `emitted: false` with the note that this is a
+dry-run CLI (cli.ts:289-299).
 
-`lat.md/validity.md#Publication and validity`: `evaluatePublicationGate` refuses to publish without verifiers. `lat.md/cli-and-operations.md:15`: `validity`/`publish` call the publication gate, and "`publish` is an explicit dry run that emits no artifact."
+## Attempt 1 - missing verifier (source-verified trace)
 
-## What works
+With evidence containing V1 but no `--season-seed`/`FARMBENCH_SEASON_SEED`:
+V1 fails (see stage 5), `allowed` is false, `publish` returns exit 2 and the
+output carries `report.results` with the V1 failure evidence string. The
+artifact is withheld, which is the correct fail-closed behaviour.
 
-- `farmbench publish <evidence.json>` routes to `evaluatePublicationGate` and exits 2 with "publish refused: ..." when `allowed` is false (`src/farmbench/cli.ts:273-286`); `farmbench validity` exits 1 (`:285`).
-- A missing season seed yields a null seed commitment (`production-verifiers.ts:68-74`), so V1 fails and publication is refused. A missing archive mapping yields null archive roots, so V3 fails.
-- `--board` is optional in the parser, but `evidenceFromInput` injects V10 with count 0 when no board is given (`publish-gate.ts:149-161`), so V10 fails unless `--board` is supplied. This is fail-closed.
-- The `--profile` parameter is never read from the CLI, so no publication attempt can accidentally require strict gates (`cli.ts:276-279`).
+## Attempt 2 - complete evidence, no board
 
-## What is broken or missing for an agent
+`evidenceFromInput` (publish-gate.ts:151-162) always adds
+`v10: { rankedAttemptCount: rankedAttemptCount ?? input.rankedAttemptCount ?? 0 }`.
+With no `--board` and no v10 section, V10 sees 0 ranked attempts and fails. A
+caller must pass `--board` (smallest `runCount` per entry) or a v10 evidence
+section. This is fail-closed but means `farmbench publish` cannot succeed on a
+bare evidence file even if every other gate is provided.
 
-1. **No artifact is ever emitted, even on success.** On `allowed`, the CLI returns `{...decision, emitted: false, note: 'publication approved; no artifact emitted by this dry-run CLI'}` (`cli.ts:287-299`). An agent that "publishes" gets a JSON decision, not a published run or leaderboard entry. The prompt's question "is the artifact actually withheld?" has a stronger answer: there is no artifact to withhold.
-2. **Strict profile is unreachable.** `evaluatePublicationGate(args, environment, profile = 'default')` (`publish-gate.ts:47-51`) has no caller passing `'strict'`; the CLI passes two arguments (`cli.ts:276-279`) and no script or test references the profile (grep of `isStrictReleaseProfile`/`STRICT_RELEASE_GATE_IDS` finds only `gates.ts`, `publish-gate.ts`, `evidence.ts` and the public barrel).
-3. **Undocumented but accepted flags.** `--secret`, `--public-payload`, `--season-seed-salt` are parsed (`publish-gate.ts:206-218,252-263`) but absent from the CLI usage (`cli.ts:45-46`).
-4. **Exit codes differ between the two commands for the same refusal** (publish 2 vs validity 1), which is easy for an agent to mis-handle.
+## Attempt 3 - forged V8 waiver
 
-## How to fix
+`parseCalibrationEvidence` (evidence.ts:561-603) copies `waived: true` from the
+file, and `evaluateCalibration` (gates.ts:981-1002) passes any out-of-band
+metric whose `waived` flag is true. A hand-written evidence file can therefore
+waive a calibration deviation that no `CalibrationDeviationReview` covers. The
+`calibration:report` script derives waivers from scoped reviews, but the
+publication gate does not re-derive them.
 
-- Either implement real publication (write a leaderboard/season entry with the decision) or rename the command to `publish-check` and document that no artifact exists.
-- Thread a `--strict` flag through `runCli` into `evaluatePublicationGate`.
-- Document the accepted flags in `HELP`, and align exit codes.
+## Assessment
 
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+The public surface cannot publish a partial bundle, and it cannot emit any
+artifact at all (dry run). The V8 waiver boolean is the one place where a
+publication attempt can pass on an unverified claim.

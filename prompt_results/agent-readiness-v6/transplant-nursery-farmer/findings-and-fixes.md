@@ -1,44 +1,20 @@
-# Findings and fixes - transplant-nursery-farmer
+# Findings and fixes - transplant nursery farmer
 
-All findings are **source-verified** against current source (no runtime probe
-authorized).
+Resolved items in the prompt (`zoneStandPlanterParity`, `replantRecommended`, flower crops in `TRANSPLANT_CROPS`, health field and population scaling) are not re-reported.
 
-## Summary
+## F102-02 - Zero-health batches are plantable and cold never kills (Low)
 
-Critical 0 - High 0 - Medium 0 - Low 1
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/transplants.ts#useTransplantBatch` (440-475) checks readiness, expiry, field occupancy and crop profile, but not `healthPct`; `#weatherFactorForNightMin` (342-346) returns only 0.9/0.95/1.
+- **Why:** a batch whose health has decayed to zero still consumes a paid planting order, and no night is cold enough to kill a tray - the "weather survival" promise is only a small discount.
+- **Fix:** refuse `healthPct <= 0` with `TRANSPLANT_UNHEALTHY` (enabling `raise_transplants`), and let a hard night minimum below the crop's cold tolerance zero the batch (or at least reach a documented kill band).
+- **Positive regression:** a zero-health batch is refused before booking; a -10 C night kills a tender tray.
+- **Negative regression:** a healthy batch on a mild night plants at factor 1 and a 3 C night still plants at 0.95.
 
-| ID | Rank | Title |
-|---|---|---|
-| F102-02 | Low | A zero-health batch can still be planted into a fully paid work order |
+## F102-03 - Plug-nursery profitability unproven (High, economic)
 
-## F102-02 (Low): a zero-health batch can still be planted into a fully paid work order
-
-- **Evidence:** source-verified. `src/farmbench/engine/transplants.ts#useTransplantBatch`
-  rejects not-ready, expired, occupied-field and unknown batches but never checks
-  `batch.healthPct > 0`. It banks `transplantHealthPct: effectiveHealthFactor * 100`
-  (0 when health is 0), and `src/farmbench/engine/crop-completion.ts:920-935`
-  multiplies stand population by that factor, so the planted crop has a zero
-  population factor while the planting work order, machinery, labour and inputs are
-  fully consumed. `transplantAlerts` already marks health < 60 as high severity.
-- **Where:** `transplants.ts#useTransplantBatch`; `registry-work-order-planting.ts`
-  `createPlantingWorkOrder` call in `plant_transplants`.
-- **Why:** the agent gets a valid-looking success and a doomed crop instead of a
-  refusal with a recovery path; the batch is consumed and cannot be retried.
-- **Fix:** in `useTransplantBatch` (or before creating the work order), reject
-  `healthPct <= 0` with `TRANSPLANT_UNVIABLE` and `enablingTool: raise_transplants`;
-  optionally warn below a published viability threshold instead of consuming.
-- **Positive regression:** planting a batch with `healthPct: 0` returns
-  `TRANSPLANT_UNVIABLE`, creates no work order and leaves the batch intact.
-- **Negative regression:** a batch with `healthPct: 100` plants normally, and a
-  `healthPct: 50` batch plants with the expected halved population factor.
-
-## Prior finding re-checked (resolved)
-
-- **F102-01 resolved in current source:** `TransplantBatchState` has `healthPct`,
-  `advanceTransplantNight` updates it from nursery disease pressure,
-  `useTransplantBatch` banks `transplantHealthPct`, and crop completion multiplies
-  stand population by it (`crop-completion.ts:920-935`) with a separate frost
-  stand-failure risk (`water-rights.ts:1293`). The prompt note's "no health field"
-  and "only scales a bonus" are stale.
-- Planting hand-off is live through `createPlantingWorkOrder`; `replantRecommended`
-  counts as a failed stand; `TRANSPLANT_CROPS` includes flower crops.
+- **Evidence class:** committed-artifact (absence).
+- **Where:** no nursery-only attempt; mixed reference unprofitable on seeds 1-3.
+- **Fix:** add a nursery lifecycle driver with paired evidence and a provisional band.
+- **Positive regression:** 365-day attempt completes with invariants holding.
+- **Negative regression:** no-op golden hash unchanged.

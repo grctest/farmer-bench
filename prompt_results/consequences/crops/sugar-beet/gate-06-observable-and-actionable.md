@@ -1,19 +1,11 @@
-# Gate 6 — Observable and actionable
+# Gate 6 — Observable and actionable (sugar_beet)
 
-Run identity: seed 1, standard, full observability, 365-day horizon. Runtime not re-probed.
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Alert | Content | Evidence |
-|---|---|---|
-| Holding window exceeded | Lot id, elapsed d, window d, severity medium, `enablingTool: sell_spot` | `crop-quality.ts:451` |
-| Unpublished holding window | Fallback 14 d disclosed as provisional | `crop-quality.ts:436` |
-| Frost exposure | `ROOT_FROST_EXPOSURE` notice with tMin, loss %, "re-clamp or sell" | `crop-quality.ts:505` |
-| Storage setting out of band | `ROOT_STORAGE_SETTING_OUT_OF_BAND`, enabling `sell_spot` | `storage.ts:2733` |
-| Clamp already protected | `PRECONDITION_FAILED` | `storage.ts:174` |
+- `get_field_status`/`buildObservation` show stage/GDD, limiters and quality split (`src/farmbench/engine/observe.ts`, `harvestExplainView`).
+- Planting-window deadlines name `plant_field` and `get_replant_advice` (`src/farmbench/tools/work-order-planning.ts:306`).
+- Clamp status is readable: `rootHoldingWindowStatus`/`rootHoldingDays` (`src/farmbench/engine/crop-quality.ts:361`) are published through storage status, with `protect_clamp` as the paid enabling action (`protectClampPaid`, `src/farmbench/tools/registry/storage.ts`).
+- Frost, storage-heat and plow-obligation notices flow through `observe-alerts.ts` and carry-over; enabling-tool hints resolve (`noticeEnablingTool`, `src/farmbench/engine/enabling-tool-integrity.ts`).
+- Advisory projections are labelled non-settlement (`ObservationBasis`).
 
-**Finding (Low):** the already-protected rejection names `configure_root_store`
-as the enabling tool (`storage.ts:177`), but the action that protects a clamp is
-`protect_clamp` on `manage_storage` (`storage.ts:1856`). The tool name is real but
-does not dispatch `protect_clamp`.
-
-Planting/frost/harvest-window alerts exist in `observe-alerts.ts` (not fully
-re-traced here). **Verdict: pass with one Low drift.**
+Gap: no next-season unharvested alert (marker absent); defoliation-timing alert granularity not verified. Evidence: source-verified.

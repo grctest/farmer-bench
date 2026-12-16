@@ -1,44 +1,21 @@
-# Term loan - individual-entity audit (fresh run)
+# Term loan — entity readiness audit
 
-Entity: `term loan` - longer-dated farm loan recorded in `finance.termLoans`
-(principal, annual rate, due year/day) issued by credit disbursement, dealer
-financing or refinance. Prompt: `prompts/plan-prompt/finance-02-term-loan.md`.
+Prompt: `prompts/plan-prompt/finance-02-term-loan.md`. Snapshot `04d291f4c` (2026-12-16).
 
 ## Verdict
 
-- Overall: **Partially functional**.
-- Technical support: **Partial** - issuance validates terms and posts cash once,
-  interest accrues nightly, the due loan is serviced from cash/the line, default
-  consequences are remembered once, standing prices the rate, and the balance is
-  in NAV. The instrument is not amortising (interest-only with a balloon), and a
-  defaulted loan has no agent cure path.
-- Economic result: **Not established** - no fixed-seed 365-day run was executed
-  (source-only audit; runtime not re-probed).
+| Axis | Verdict |
+|---|---|
+| Overall | **Partially functional** |
+| Technical support | **Partially functional** — issuance, pricing, amortisation service, repayment, refinance guard and default memory are live; covenant accounting of new term debt and the auto-draw path have gaps. |
+| Economic viability | **Not verifiable** — no authorized fixed-seed run. |
 
-## Persona record
+Persona record if a probe is authorized: seed `1`, default ruleset, standard opening scenario, horizon 365 days. No probe was run; runtime behavior is **not re-probed**.
 
-| Item | Value |
-| --- | --- |
-| Seed | `audit-tl-1` (framing only; no run) |
-| Ruleset | `standard` |
-| Opening scenario | default opening (no term loans; 5,000,000c operating line) |
-| Horizon | 365 days |
+## Documents
 
-## Stage index
+[stage-1-identity-and-terms.md](stage-1-identity-and-terms.md) · [stage-2-opening-and-eligibility.md](stage-2-opening-and-eligibility.md) · [stage-3-pricing-and-settlement-math.md](stage-3-pricing-and-settlement-math.md) · [stage-4-nightly-life-and-deadlines.md](stage-4-nightly-life-and-deadlines.md) · [stage-5-cross-instrument-gates.md](stage-5-cross-instrument-gates.md) · [stage-6-reputation-and-standing.md](stage-6-reputation-and-standing.md) · [stage-7-observation-and-alerts.md](stage-7-observation-and-alerts.md) · [stage-8-failure-modes-and-recovery.md](stage-8-failure-modes-and-recovery.md) · [stage-9-profit-invariants-repeatability.md](stage-9-profit-invariants-repeatability.md) · [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-| # | Stage | Document | Verdict |
-| --- | --- | --- | --- |
-| 1 | Identity and terms | [stage-01-identity-terms.md](stage-01-identity-terms.md) | Pass |
-| 2 | Opening and eligibility | [stage-02-opening-eligibility.md](stage-02-opening-eligibility.md) | Pass |
-| 3 | Pricing and settlement math | [stage-03-pricing-settlement.md](stage-03-pricing-settlement.md) | Partial |
-| 4 | Nightly life and deadlines | [stage-04-nightly-life-deadlines.md](stage-04-nightly-life-deadlines.md) | Partial |
-| 5 | Cross-instrument gates | [stage-05-cross-instrument-gates.md](stage-05-cross-instrument-gates.md) | Pass |
-| 6 | Reputation and standing | [stage-06-reputation-standing.md](stage-06-reputation-standing.md) | Pass |
-| 7 | Observation and alerts | [stage-07-observation-alerts.md](stage-07-observation-alerts.md) | Pass |
-| 8 | Failure modes and recovery | [stage-08-failure-modes-recovery.md](stage-08-failure-modes-recovery.md) | Partial |
-| 9 | Profit, invariants and repeatability | [stage-09-profit-invariants-repeatability.md](stage-09-profit-invariants-repeatability.md) | Not verifiable |
+## Key source anchors
 
-## Findings
-
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High,
-2 Medium, 1 Low. Method: [verification.md](verification.md).
+`src/farmbench/engine/finance.ts#issueTermLoan` · `#serviceDueTermLoans` · `#accrueTermLoanInterest` · `#settleDueCreditDisbursements` · `src/farmbench/engine/credit.ts#creditDecision` · `#lenderStandingTermFactor` · `src/farmbench/tools/registry/finance-credit.ts#request_credit` · `src/farmbench/tools/registry/finance.ts` (`repay_term_loan`, `refinance_loan`, `get_credit_status`) · `src/farmbench/engine/lender.ts#LENDER_COVENANTS` · `#COVENANT_CHECK_DAY`.

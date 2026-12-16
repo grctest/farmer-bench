@@ -1,17 +1,11 @@
 # Gate 6 — Observable and actionable (barley)
 
-Verdict: **Not verified.**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Status/observation tools. |
-| Handler | `buildObservation`; `observe-alerts.ts`. |
-| Engine mutation | Read-only. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | n/a. |
-| Observation/alert | Heading/protein/Fusarium/bin-heat alerts not traced in this pass. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | n/a. |
-| Source symbol | `buildObservation`. |
-| Evidence class | none verified for barley alerts. |
+- `get_field_status`/`buildObservation` show stage/GDD, limiters and quality split (`src/farmbench/engine/observe.ts`, `harvestExplainView`).
+- Fungicide window: `CROP_SPRAY_WINDOWS` publishes the barley window relative to predicted flowering and `cropSprayWindowAlert` raises `spray_field` only inside the open window at action pressure (`src/farmbench/engine/pests.ts`, per `lat.md/crops.md:98`).
+- Planting-window deadlines name `plant_field` and `get_replant_advice` (`src/farmbench/tools/work-order-planning.ts:306`).
+- Storage/bin-heat and DON/germination alerts flow through storage notices and `observe-alerts.ts`; enabling-tool hints resolve (`noticeEnablingTool`, `src/farmbench/engine/enabling-tool-integrity.ts`).
+- Advisory projections are labelled non-settlement (`ObservationBasis`).
+
+Gap: no next-season unharvested alert (marker absent). Evidence: source-verified.

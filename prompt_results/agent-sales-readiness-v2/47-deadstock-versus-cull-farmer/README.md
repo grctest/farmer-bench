@@ -1,38 +1,30 @@
-# 47 - The deadstock-versus-cull farmer
+# Deadstock versus cull — agent-readiness audit
 
-Narrow sales lens: **deadstock has only disposal deadlines; saleable culls are the only real sale path**. This audit traces whether a death creates a real disposal obligation (cost, fine, standing, outbreak) while a live cull still settles cash through the public sale tool, and whether the two paths are kept distinct.
+Lens: deadstock has only disposal deadlines, and saleable culls are the only real sale path. Persona:
+an AI agent running one fixed-seed 365-day season through the public tool surface (no live model
+provider).
 
-## Verdict
+**Verdict: READY-WITH-GAPS.** Deadstock is clocked, priced and rejected from sale explicitly, while
+live culls sell through the engine cull path. Gaps: the disposal action is a care task scattered
+across tools, and the deadline clock pairs deaths to disposals by ordinal only.
 
-**PASS WITH FINDINGS** - deadstock is a genuine cost/compliance path and cull sale is a genuine cash path; no Critical or High defect found. Three Low issues around argument handling and deadline consistency remain.
+## Stage documents
 
-- Technical result: deadstock blocks sale through a shared gate (`DEADSTOCK_NOT_SALEABLE`), disposal is a paid task with late fines and a compounding Night charge, and the live cull sale posts cash, book-value removal and buyer standing.
-- Economic result: **not established** - no dispatcher probe or fixed-seed year was authorized. Runtime not re-probed.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Deadstock and cull candidates surfaced separately. |
+| 2 | Deadstock clock | [02-deadstock-clock.md](02-deadstock-clock.md) | 24-72 h by severity, real Night charge. |
+| 3 | Compliance gate | [03-compliance-gate.md](03-compliance-gate.md) | Late disposal posts cash, standing, outbreak. |
+| 4 | Disposal path | [04-disposal-path.md](04-disposal-path.md) | Disposal is a care task, settles costs. |
+| 5 | Cull path | [05-cull-path.md](05-cull-path.md) | `sellLivestock` sells only live culls. |
+| 6 | Sale call | [06-sale-call.md](06-sale-call.md) | Engine quote; caller price ignored. |
+| 7 | Negative test | [07-negative-test.md](07-negative-test.md) | Deadstock refused explicitly, no cash. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Both paths move real value. |
 
-## Documents
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-| Stage | Document |
-|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Deadstock clock | [stage-2-deadstock-clock.md](stage-2-deadstock-clock.md) |
-| 3 Compliance gate | [stage-3-compliance-gate.md](stage-3-compliance-gate.md) |
-| 4 Disposal path | [stage-4-disposal-path.md](stage-4-disposal-path.md) |
-| 5 Cull path | [stage-5-cull-path.md](stage-5-cull-path.md) |
-| 6 Sale call | [stage-6-sale-call.md](stage-6-sale-call.md) |
-| 7 Negative test | [stage-7-negative-test.md](stage-7-negative-test.md) |
-| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
-| Verification | [verification.md](verification.md) |
+## Evidence labels
 
-## Finding counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 0 |
-| Medium | 0 |
-| Low | 3 |
-
-## Design docs used
-
-`lat.md/environmental-systems.md#Waste handling`, `lat.md/livestock.md`, `lat.md/compliance-trade.md`, `README.md`.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

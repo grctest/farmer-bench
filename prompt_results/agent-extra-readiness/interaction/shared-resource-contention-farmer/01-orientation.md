@@ -1,29 +1,30 @@
-# Stage 1 - Orientation: is the shared pool, booked share, weekly quote and booking tool visible before reserving?
+# Stage 1 - Orientation
 
-## Design intent
-
-`lat.md/machinery-labor.md#Contractor capacity`: the pool, quotes and standing are published, and `bookContractor` is anti-exploit. The agent should see the market before it books.
-
-## What the code does
-
-- `get_contractor_market` (`src/farmbench/tools/registry/machinery.ts:1957-1980`) renders `contractorMarketView` (`:455-508`): for each service and each of eight weeks it reports `poolCrewDays`, `seededBookedCrewDays`, reputation/booking-adjusted `remainingCapacityPct`, `availableCrewDays`, quoted rate, index and `nextAvailableWeek`.
-- The market view passes the live year and accumulated context: `contractorWeekQuote(seed, service, weekIndex, state.clock.yearIndex)` (`:468-473`) and `contractorAdjustedRemainingPct(quote, contractorContext(state, service, weekIndex))` (`:474-477`).
-- `get_machinery_status` booking rows publish per-booking `remainingCapacityPct`, `lockedCostCents`, `cancellationPenaltyCents` (`src/farmbench/engine/observe-views.ts:4749-4821`).
-- `hire_contractor` (order 72, `hire-contractor.ts:195-...`) and `cancel_contractor_booking` (`machinery.ts:1994-2055`) are advertised; `hire_contractor` is hidden when external labour is disabled (`available: externalLaborAllowed`).
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-The market is fully readable before booking, including the next week with room, and the booking rows disclose the penalty. The agent can see the pool and the quoted rate.
+- The contractor readout is assembled in `src/farmbench/tools/registry/machinery/hire-contractor.ts`:
+  weekly quotes via `contractorWeekQuote` (`src/farmbench/engine/contractor-capacity.ts`,
+  contractor-capacity.ts:323-360), remaining capacity, regional index and
+  standing factor (contractor-capacity.ts:198-234, 522-546), all published on the
+  observation `contractor` slice (observe.ts:4623).
+- `CONTRACTOR_SERVICE_LABELS` gives display names for discovery
+  (contractor-capacity.ts:40-57), and `get_contractor_market` is the read tool
+  named by refusals (hire-contractor.ts:518).
+- `hire_contractor` is registered at order 72, `M/A/E`, gated by
+  `externalLaborAllowed` (hire-contractor.ts:192-201).
 
 ## What is broken or missing
 
-- The booking-row readout disagrees with the market view: it derives the week from `dueDay` only (ignoring `dueYearIndex`), prices with `contractorWeekQuote(...)` without a year (defaults to year 0), and passes only that booking's `quantity` as `bookedCrewDays` (`observe-views.ts:4751-4785`, `:4815-4821`). In year 1+ or with several bookings in one week the two tools show different "remaining capacity" for the same booking (F1).
-- Cancellation penalty is not part of the market tool (only of booked rows/alerts); an agent quoting before booking must infer it from the docs.
+- The orientation slice shows remaining *percent* and a quoted rate, but not the
+  absolute crew-days already booked by this farm per week; the agent must infer
+  drawdown from the quote.
+- Cancellation penalty is not shown before booking; the tool description
+  mentions the 25% term (hire-contractor.ts:201) but the readout does not.
 
-## How to fix
+## Fix
 
-Reuse `contractorMarketView`'s row for a booking's week/year in the machinery status view (one authority), and add `cancellationPct`/`cancellationPenaltyCents` to `get_contractor_market` output.
-
-## Runtime status
-
-Not re-probed.
+- Add `bookedCrewDays`, `poolCrewDays` and `cancellationPenaltyCents` per week
+  to the contractor market row so the reserve decision is fully informed.

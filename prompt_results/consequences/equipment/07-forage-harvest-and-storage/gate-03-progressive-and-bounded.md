@@ -1,32 +1,16 @@
-# Gate 3 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-**Gate verdict: PASS for curing, rot, combustion, wear and feed-cover bounds; FAIL where the cleanup reset is unreachable.**
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | bale wet, leave in the rain, store in a field stack |
+| Engine | `forage.ts#forageBaleQualityFactor`, `#forageGradeAfterRain` (harvest.ts), `#advanceForageNight`, `#WET_BALING_SEVERE_MOISTURE_PCT`, `#FORAGE_COMBUSTION_MAX_LOSS_SHARE` (0.2); `forage-constants.ts#FORAGE_STORAGE` monthly loss bands. |
+| Clamps | combustion loss <= 20% of the lot in one night; storage loss banded by storage kind; quality factor 0.6-1.2 after a test. |
+| Persistence | moisture/quality/rot persist with the lot. |
+| Observation | combustion and moisture alerts. |
+| Recovery | dry, move to barn/bag, test, feed supplement. |
+| Buyer/disposal gate | blocked sale result for unsafe bales. |
+| Ledger/NAV | write-down and disposal duty. |
+| Exact source symbol | `forage.ts#advanceForageNight` |
+| Evidence class | source-verified |
 
-## Bounded quantities (source-verified)
-
-| Quantity | Formula / cap | Clamp |
-|---|---|---|
-| Curing moisture | weather-driven, floor 12% | 12..90 |
-| Rain hit quality loss | −6 per rained day | quality floor 35 |
-| Storage rot | `monthlyLossPct × moistureMult / 100 / 30` per night | ≤ tracked kg |
-| Combustion loss | `min(0.2, 0.02 + risk/400)` of lot | 20% |
-| Combustion risk | moisture above safe band scaled to severe | 0..100 |
-| Bale quality factor | condition × coverage | 0.75..1 |
-| Baler calibration loss | 6% | 6 |
-| Sale block | moisture ≥ severe or heating risk | refusal |
-| Forage test RFV value factor | `rfv/100` | 0.6..1.2 |
-| Feed cover shortfall | head-days × budget rates | bounded by budget |
-| Wear | `min(5, hours × wearFactor × 0.1 × weather)` | 5 |
-| Breakdown | shared probability | 0.6 |
-
-All quantities are integer kg/cents or rounded bounded shares.
-
-## Bounded-reset check
-
-- **FAIL (shared P6-01):** the dust-sweep cleanup that would reset a combustion-risk structure is unreachable ([[src/farmbench/engine/infrastructure-assets.ts#cleanStorageStructure]] no caller).
-- Baled windrow retires from curing (`status:'baled'`), and a lot depletes at zero kg; both are bounded resets.
-- Rain damage accumulates but the quality floor prevents erasure.
-
-## Evidence
-
-Source-verified. Seeded outcomes: **not re-probed**.
+**Verdict: PASS.**

@@ -106,6 +106,12 @@ Provider credentials, model catalogs and prompt budgets are read server-side and
 
 [[src/_elysia/app/src/provider-keys.ts]] defines the closed key vocabulary and the store that seeds from the environment, persists dashboard edits with owner-only permissions, records deletions and exposes only masked views.
 
+### Ollama settings
+
+The Ollama address is editable from Settings, persisted on the server, and applied to new jobs and sessions without a restart.
+
+[[src/_elysia/app/src/server-settings.ts#ServerSettingsStore]] keeps dashboard overrides for the Ollama address and context length over the startup environment in `server-settings.json` with owner-only permissions. [[src/_elysia/app/src/routes/config.ts#createConfigRoutes]] serves `PUT` and `DELETE /api/config/ollama`; the config view reports the current values and whether each came from the environment, the dashboard, or the built-in default. Jobs receive the saved values through `FARMBENCH_OLLAMA_BASE_URL` and `FARMBENCH_OLLAMA_CONTEXT_TOKENS`, and the model catalog keys its cache by the resolved address, context, and provider-key revision so a Settings change is visible immediately.
+
 ### Model catalog
 
 [[src/_elysia/app/src/provider-models.ts#ProviderModelCatalog]] caches the model list for [[src/_elysia/app/src/provider-models.ts#PROVIDER_MODEL_CACHE_TTL_MS]] so the cockpit can list models without re-querying every request.

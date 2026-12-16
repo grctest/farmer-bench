@@ -1,27 +1,34 @@
-# Stage 3 - Water and neighbours
+# Stage 3 — Water and neighbours
 
-Question: does proximity to water points or sensitive neighbours change site risk, and does the nearest neighbour have a real effect?
-
-Evidence class: source-verified. Runtime: not re-probed.
+Question: does proximity to water points or sensitive neighbours change site risk?
 
 ## What works
 
-- A water-point hazard exists as a scored site kind: `src/farmbench/engine/apiary-quality.ts:768-779` (`SITING_WATER_HAZARD`), and geography treats it as zero water distance: `src/farmbench/engine/apiary-quality.ts:626-627` (`seam.waterCheckPassed === true || seam.siteKind === 'water_point' ? 0 : 1`).
-- Sensitive-neighbour lookup is real and state-derived: `src/farmbench/engine/community.ts:945-963` (`nearestSensitiveNeighbour`) filters by drift distance and kind (beekeeper, water body, sensitive crop, town), sorted by distance then id.
-- The nearest distance feeds both the tick's hazard magnitude (`src/farmbench/engine/bees.ts:1196-1202`) and the quote tool (`src/farmbench/tools/registry/quotes.ts:1177-1183`).
-- The water setback gate is a real state-derived check: `src/farmbench/engine/community.ts:740-772` (`WATER_SETBACK_MIN_DISTANCE_M` = 30, reads `field.distanceToWaterM` or the water-body neighbour). It is exposed by `get_drift_risk` (`src/farmbench/tools/registry/community.ts:1912`).
+- **source-verified** `src/farmbench/engine/apiary-quality.ts#assessHiveSiting` now scores
+  `water_point` as its own `SITING_WATER_HAZARD` (hazard 0.2 × proximity, herd debit 0.6/day).
+  This closes the old "water hazard not represented" gap.
+- **source-verified** `src/farmbench/engine/community.ts#nearestSensitiveNeighbour` feeds
+  `neighbourDistanceKm` into both the siting quote and the drift roll, so a hive near a
+  beekeeper/water body/town sees a larger hazard and a larger drift exposure.
+- **source-verified** `src/farmbench/engine/community.ts:914` `WATER_SETBACK_MIN_DISTANCE_M`
+  is 30 m and `waterSetbackGate` reports `requiredM`, proximity and a violation flag; the
+  community registry uses it for manure/water setbacks, not for hive placement.
+- **source-verified** `src/farmbench/engine/apiary-quality.ts#apiaryGeographyFromLandscape`
+  treats `waterCheckPassed === true` or `siteKind === 'water_point'` as water distance 0,
+  so a water-point site is paradoxically credited as *good* water access while the siting
+  assessment debits it as a hazard. Both are defensible (water access vs. livestock traffic),
+  but the agent sees them as contradictory numbers.
 
-## What is broken or missing
+## What is missing
 
-1. **Water siting is a label, not a check.** `siteKind` and `waterCheckPassed` come from the agent's own call (`src/farmbench/tools/livestock/registry-apiary-upkeep.ts:33-93`, seam built at 82-92). No water feature, paddock trough (`PaddockState.waterId`, `src/farmbench/engine/housing.ts:129`), `field.distanceToWaterM` or `waterSetbackGate` result is consulted when siting hives. There is no stock-route entity in state at all (`stock_route` appears only in `foundation-seams.ts:120` and `apiary-quality.ts:659,756`). HS-04.
-2. **`stand_upkeep` asserts the water check.** `manageApiaryUpkeep` writes `waterCheckPassed: true` into the seam whenever a stand is maintained (`src/farmbench/tools/livestock/registry-apiary-upkeep.ts:398`), with no check against water state. That also silently creates a seam (and therefore activates siting) for a colony that was only placed with `site`.
-3. **Neighbour proximity changes the hazard but not standing.** Standing moves only through spray-drift fallout (`recordNeighbourComplaint` from `src/farmbench/engine/bees.ts:1930-1945`) or explicit complaint tools; placing hives next to a sensitive neighbour costs nothing socially. HS-12.
-4. **No sensitive neighbour means maximum hazard in the tick** (`neighbourProximity(undefined) === 1`, `src/farmbench/engine/apiary-quality.ts:804-812`) while the tool assumes 5 km (`src/farmbench/tools/registry/quotes.ts:1181`). HS-07.
-5. **The water setback gate is not wired to the apiary.** `waterSetbackGate` has exactly one caller, `get_drift_risk` (`src/farmbench/tools/registry/community.ts:1912`); it never gates hive placement even though it reports `enablingTool: 'spray_field'` on a violation (`src/farmbench/engine/community.ts:768-771`).
+- There is no separate "water point" entity or inventory; `water_point` is a string in the
+  hive seam plus `field.distanceToWaterM`. Proximity is therefore a label, not measured
+  geometry, for the siting score (drift geometry does use field locations).
 
-## Fixes
+## Fix
 
-- In `manageBeesPlace`/`manageBeesReposition` (`src/farmbench/tools/livestock/registry-livestock-bees-actions.ts`), derive the water hazard from state instead of accepting `waterCheckPassed`: call `waterSetbackGate(state, briefing.seam?.fieldId)` and reject or downgrade a claimed water point inside `WATER_SETBACK_MIN_DISTANCE_M`; check `paddocks[].waterId` for trough proximity.
-- Replace the hard-coded `waterCheckPassed: true` at `registry-apiary-upkeep.ts:398` with the gate's boolean (and its `distanceM` in the result data).
-- Add a neighbour-standing/complaint path for hive placement within the drift-adjacent radius, mirroring `recordNeighbourComplaint`.
-- Either document that no stock route exists in the state model or add one (a paddock lane or field flag) that `siteKind` can be validated against.
+- `src/farmbench/engine/apiary-quality.ts#apiaryGeographyFromLandscape`: keep the water-access
+  credit but subtract a hazard term when `siteKind === 'water_point'`, or publish both
+  `waterAccessKm` and `livestockTrafficHazard` so the readout is not self-contradictory.
+- `src/farmbench/tools/livestock/registry-apiary-upkeep.ts#parseHiveBriefing`: validate
+  `waterCheckPassed` against a persisted trough/water-source check instead of accepting it.

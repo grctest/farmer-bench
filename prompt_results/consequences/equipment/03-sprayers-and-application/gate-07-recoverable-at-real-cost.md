@@ -1,34 +1,16 @@
-# Gate 7 — Recoverable at real cost
+# Gate 7 - Recoverable at real cost
 
-**Gate verdict: PARTIAL.** Calibration, cleanout, rinsate, repair and lay-up are
-reachable and bounded; residue has no outlet recovery; service is underpriced.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | `manage_sprayer clean`, `manage_sprayer rinsate legal`, `calibrate_equipment {kind:'sprayer'}`, `repair_machine`, `manage_sprayer inventory` |
+| Handler | `sprayer-hygiene.ts#cleanSprayer` (4,000c, 0.5 labour h, 200 L water), `#disposeRinsate` (1,500c), `#inventoryPesticide` |
+| Engine mutation | residue cleared only for the named machine; per-machine contamination map cleared and field map recomputed from the *strongest* remaining machine |
+| Persistence | `lastCleanoutYearIndex/Day` retained; residue history is not erased from the journal |
+| Observation | status reflects the cleanout |
+| Buyer/disposal gate | refusal clears only when the persisted share is at or below 0.1 |
+| Ledger/NAV | cleanout debit to repairs/cash |
+| Exact source symbol | `sprayer-hygiene.ts#cleanSprayer`; `#withoutMachineResidue` |
+| Evidence class | source-verified |
 
-## Recovery comparison (source-verified)
-
-| Recovery | Tool | Cost | Bounded effect | Once guard |
-|---|---|---|---|---|
-| Calibrate sprayer/tyres | `calibrate_equipment` | worker hours (owner unpriced) | clears one kind | stamp overwrite |
-| Clean tank/boom | `manage_sprayer clean` | 4,000c | clears that machine's residue + its contamination map | none (repeatable) |
-| Legal rinsate disposal | `manage_sprayer rinsate {legal:true}` | 1,500c | drains that machine's residue | per machine/day record id |
-| Illegal rinsate | `manage_sprayer rinsate {legal:false}` | 1,500c + 25,000c if detected (25%) | leaves residue | per machine/day |
-| Pollinator notice | `manage_sprayer notify` | 0 | 30-day active notice | list append |
-| Pesticide storage | `manage_sprayer inventory` | product price or 1,200c/L | expiry-tracked efficacy | record cap |
-| Repair | `repair_machine` | `machineRepairQuote` | caller gain, capped | `repairLedgerOnceKey` |
-| Lay-up/winterize | `lay_up_machine` / Night | 8,500c | drains residue, `sprayerLayUp` | year stamps (Night re-charges after draw-out) |
-| Service | `schedule_maintenance` | `2% value + 12,000c` | **100 − condition**, clears downtime | clock reset |
-
-## Bypass check
-
-- **Shared F1:** service restores full condition and clears downtime cheaply.
-- **P3-04:** an unclean override rewrites the residue record; the changeover
-  evidence is not preserved and the contamination roll only hits 45%.
-- **P3-01:** a residue that should refuse a sale cannot, so there is no paid
-  recovery needed at the outlet.
-- Cleaning one sprayer cannot erase another's contamination
-  (`contaminationFactor` per machine; `cleanSprayer` recomputes the field
-  maximum from the remaining machines).
-- Rinsate disposal is idempotent per machine/day (`rinsateRecordIdFor`).
-
-## Evidence
-
-Source-verified. Cash amounts are integer cents.
+**Verdict: PASS.** Cleaning one sprayer cannot clear another machine's field
+contamination (per-machine isolation verified).

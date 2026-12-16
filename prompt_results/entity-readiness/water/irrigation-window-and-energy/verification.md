@@ -1,40 +1,23 @@
-# irrigation_window_and_energy verification
+# Verification and limits — irrigation window and energy
 
-## Method
+## Checked
 
-Source-first audit of the current `src/farmbench` tree; `lat.md/*.md` read as intent only. No `bun test`, no full check chain, no live provider, no dispatcher probe, no app run.
+- `src/farmbench/engine/water-rights.ts` (stage weights/window, volume, energy, tariff, feasibility, hazards, setbacks, settlement, budget view); `src/farmbench/engine/weather.ts#cropCoefficient`; `agronomy.ts#etWaterQualityCounterfactual`; `water-operations.ts`; `tile-drainage.ts`; `catalog/water.ts`; shared `lat.md/` documents.
+- No repository file outside this output folder was written.
 
-## Persona record
+## Not run
 
-- **Seed / ruleset / scenario / horizon:** none executed. Intended: seed 1, `realism_v1`, opening scenario, one field, 365-day horizon, stage-weighted irrigation passes. Plan only.
-- **Runtime:** `not re-probed` everywhere.
-
-## Sources read
-
-- Catalog: `src/farmbench/catalog/data/water/water.json`; `src/farmbench/catalog/water.ts`.
-- Engine: `water-rights.ts`, `water-operations.ts`, `soil.ts`, `agronomy.ts`, `agronomy-field-weather.ts`, `variable-irrigation.ts`, `sensor-irrigation.ts`, `weather.ts`, `yield.ts`, `tile-drainage.ts`, `scoring.ts`, `ledger.ts`, `state/water-state.ts`, `state/invariants.ts`.
-- Tools: `registry/water.ts`, `registry/water-operations.ts`, `registry/field-work.ts`, `registry/field-work-irrigation-gates.ts`, `registry/crop-animal-expansion.ts`, `registry/observability.ts`, `w3-read-tools.ts`, `registry.ts`.
-- Tests read as committed evidence (not run): water/irrigation suites under `tests/unit/`.
+- No `bun test`, check chain, model provider or dispatcher probe (no operator authorization). Runtime **not re-probed**. Persona record: seed `1`, default ruleset, `standard` opening scenario, 365-day horizon.
 
 ## Evidence classes
 
-- **source-verified** for every stage claim; catalog facts are **committed-artifact**.
-- **runtime-probed:** none.
-- **historical:** the prompt's caller-list notes and RESOLVED-5/6.
+| Class | Used |
+|---|---|
+| source-verified | All stage claims and findings |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | Prompt notes IEW-01..IEW-03, WF-01 (cross-checked) |
 
-## Prior items checked against current source
+## Confidence
 
-- RESOLVED-5/6: **confirmed** - capacity clamp notice and ignored caller tariff overrides.
-- WF-02 setbacks: **confirmed** - order warning plus settlement efficacy.
-- Prompt note "fieldWaterBudgetView and frostGuardActiveOn have no production callers": **refuted** (IEW-03).
-- `cropCoefficient`/`CROP_COEFFICIENT_STAGE_BANDS`: **live** in agronomy ET (1891).
-
-## Unverified claims / uncertainty
-
-- Runtime behaviour of scheduling, settlement and the bill.
-- Whether the surface-cut mismatch is intentional.
-- Energy magnitudes look physically low.
-
-## Probes not performed
-
-- No fixed-seed run, no `invokeTool` probe, no `bun test`, no full check chain.
+High on the stage-weight and energy formulas; high on WATER-A/C; low on economics.

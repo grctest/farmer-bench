@@ -1,25 +1,22 @@
-# Stage 8 - Settlement and evidence: where honey value lands
+# Stage 8 — Settlement and evidence
 
-## What the loop needs
+**Question:** does a fixed-seed 365-day year show the value landing in cash,
+receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-The honey check should land in cash and NAV, standing should move with real behaviour, and the evidence should be replayable.
+## What the source shows
 
-## Source trace
+- The honey sale posts cash and reduces the honey lot; the grade haircut and band multiplier are inside the posted amount; capacity refusals leave inventory intact.
+- `recordBuyerSale`/contract fulfilment moves buyer standing over the season, which feeds the band (and thus the cap/premium) next time.
+- Hive state, bloom, grade and market prices are deterministic per seed.
+- No committed `--seed 1` artifact isolates a grade/band honey sale; no targeted probe was run here.
 
-- **Cash:** `sellLivestockProduct` posts the settled revenue; `sell_direct` adds the catalog channel premium as a separate balanced entry (`market-channels.ts:1029-1059`).
-- **NAV:** sold honey lots are drawn down pro-rata and cash rises; `src/farmbench/engine/scoring.ts#computeNav` reads both.
-- **Standing:** `recordBuyerSale`; apiary standing derives from settled/missed contracts and residue violations (`derivedApiaryBuyerStanding`) and is persisted by `withDerivedApiaryStanding` (`bees.ts:1867`).
-- **Evidence:** harvest writes the honey lot grade and value (`registry-apiary-harvest.ts:377-390`), the chain audit records an extraction row (343-355), and `apiaryContracts` plus colony residue flags drive standing.
+## Verdict
 
-## What works
+**Not cosmetic.** Source-verified cash and standing transmission. Evidence gap: no artifact records the grade/band price steps.
 
-Cash, NAV and standing are all real, and standing is state-derived rather than a label.
+## Evidence
 
-## What is broken or missing
-
-- The persisted standing written at harvest (`registry-apiary-harvest.ts:331-342`) omits `premiumPct` and `inspectionFrequency`, so the persisted record is not the full `BuyerStanding` and every reader must re-derive (F-20-03).
-- Capacity and premium applied at sale are not echoed for reconciliation (F-20-02).
-
-## Fix
-
-Persist the full standing record (or a documented subset) and echo band/capacity/premium on the sale receipt.
+Source-verified: `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`,
+`engine/apiary-quality.ts#buyerChannelGate`.
+Committed-artifact: `lat.md/marketing-channels.md`, `lat.md/enterprise-economics.md`
+("Apiary quality"). Runtime-probed: none.

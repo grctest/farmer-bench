@@ -1,45 +1,17 @@
-# Stage 8 - Evidence and settlement
+# Stage 8 — Evidence and settlement
 
-Verdict: **partial**. The resolution path is deterministic and bounded in
-source, but there is no automated evidence that no path reveals hidden truth,
-and the fixed-seed 365-day year was **not re-probed** in this batch.
+Question: does a fixed-seed 365-day year produce observable evidence that no path reveals hidden truth, or is the guard leaky?
 
-## What the stage promises
+## What works
 
-A fixed-seed 365-day year should produce observable evidence that no path
-reveals hidden truth, or the guard is leaky.
+- Every advice path is deterministic from `(seed, stream, day, phase, index)` and state, so a replay reproduces identical tool results; the Night delivery and expiry path is exercised by `advanceAdviceNight` on every Night tick.
+- Retained reads are bounded at `MAX_ADVICE_READS = 16`, pending requests and delivered signals at 24 each, and the observation publishes expiry alerts within two days (`ADVICE_FRESHNESS_WARNING_DAYS`), naming `get_advice` as the enabling tool (`info-state.ts#adviceAlerts`).
 
-## What the code shows
+## What is broken or missing
 
-- Determinism: every advice draw is a stateless hash of seed, stream, day,
-  phase coordinate and index (`src/farmbench/core/rng.ts#uniform`, 96-120), so
-  replay is deterministic; the same property is what makes the leak in AD-01
-  possible.
-- Boundedness: `MAX_ADVICE_READS` = 16 (`src/farmbench/engine/info-state.ts:205`),
-  `MAX_PENDING_ADVICE` = 24 (`src/farmbench/engine/market-advice.ts:56`),
-  `MAX_DELIVERED_ADVICE_SIGNALS` = 24 (58). Old reads are evicted (info-state.ts:229-237).
-- Expiry: `ADVICE_FRESHNESS_DAYS` = 3 (info-advice.ts:71); signals expire after
-  `ADVICE_SIGNAL_FRESHNESS_DAYS` = 3 (market-advice.ts:60) and are refused when
-  stale (488-511).
-- Existing test coverage of the band only checks fidelity scaling:
-  `tests/unit/entity-readiness/contractors-paid-weather-service.test.ts:375-379`
-  asserts the band shrinks by `MIN_ADVICE_ERROR_BAND_MULTIPLIER`. No test
-  asserts non-reconstructibility from public inputs, and no test pins the seed
-  secrecy assumption.
+- The guard is leaky: the raw run seed is in every read id (F1), and a published weather truth plus the shared noise coordinate recovers hidden truths (F2). Both are reachable from the first paid read of a season, so a 365-day run gives the agent ample opportunity.
+- Paid pending requests and delivered signals are evicted by `slice(-MAX_PENDING_ADVICE)` (`info-advice.ts` lines ~707–722) and `slice(-MAX_DELIVERED_ADVICE_SIGNALS)` (`market-advice.ts` lines ~439–446) after cash was charged, so evidence can disappear without a notice (F5).
 
-## What is missing for an AI agent
+## Evidence
 
-- No regression test that reconstructs truth from `value` + public run config
-  and fails today (it would succeed; see AD-01).
-- No assertion that `get_run_config` cannot expose the advice draw inputs.
-- A 365-day evidence run is not re-probed here by batch rule; the source-level
-  conclusion stands on the caller chain in stage 5.
-
-## Suggested evidence (for a future, authorized run)
-
-For a fixed seed: call `get_run_config`, `get_advice` for each source/topic at a
-known day/phase, recompute `uniform` and `noise`, solve for `truth`, and compare
-with the market/field value observed through public tools. The expected result
-today is an exact match, i.e. a demonstrated leak.
-
-Runtime: **not re-probed**.
+- Source-verified: bounded collections and Night caller. No full-year run was executed in this audit (no live provider; the rule allows at most one targeted test, and none was indispensable).

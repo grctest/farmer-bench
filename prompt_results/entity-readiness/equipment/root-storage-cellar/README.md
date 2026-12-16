@@ -1,49 +1,36 @@
-# Ventilated root cellar / root store (`ROOT-STORAGE-n` / `ROOT-STORE-n`) - individual-entity readiness audit
+# The root-cellar manager (ROOT-STORAGE-n / ROOT-STORE-n) - entity readiness audit
 
-Prompt: `prompts/plan-prompt/equipment-34-root-storage-cellar.md`
-Evidence base: **source-only** (no runtime probe, no test suite, no live model provider).
-Recorded context: seed `rc-audit-2026`, ruleset `standard`, standard opening scenario, 365-day horizon. No run executed.
+**Overall verdict: Partially functional**
 
-## Overall verdict
+| Result | Summary |
+|---|---|
+| Technical support | Build, cwt occupancy, capacity overflow, cure/hold decay, storability, grade at sale, failed-structure spoilage, storm/flood damage, repair, resale and recovery are source-wired; caller-reported climate drives decay and two structural checks are incomplete. |
+| Economic viability | Not established: no fixed-seed root-storage year was executed and 1-12% per-30-day loss plus grade haircuts are unmeasured against cost. |
 
-**Partially functional.**
+One root store: `ROOT-STORAGE-n`/`ROOT-STORE-n`, built by `build_root_storage`, weight-based (cwt/t/short ton), ventilated. Potato cure/hold and sugar-beet clamp are in scope only as the store mediates them. No runtime probe was performed.
 
-Root-store creation (explicit and auto-create), cwt/t/short-ton accounting, occupancy and overflow, grain refusal, Night rot/grade decay, clamp-condition multipliers, frost exposure, storm/repair, sale/NAV and lot conservation are implemented with live callers. The main gap is that the cellar's holding temperature and humidity are caller-supplied readings persisted as truth and used to price decay (no weather/ventilation-derived authority), so an agent can always report the ideal band. Cure/hold staging, failed-structure spoilage for roots, and the build tool's domain remain Medium.
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: High 1, Medium 2.
 
-Technical support: **partial**. Economic viability: **not established** (no fixed-seed 365-day run).
+## Stage index
 
-## Stage matrix
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-| # | Stage | Verdict | Findings |
-|---|---|---|---|
-| 1 | Identity, catalog and acquisition | Partially functional | RC-01, RC-08 |
-| 2 | Capability and compatibility | Fully functional | RC-07 |
-| 3 | Best and worst conditions | Partially functional | RC-03 |
-| 4 | Settings and calibration | Partially functional | **RC-05**, RC-03 |
-| 5 | Operation and capacity | Fully functional | - |
-| 6 | Wear, service and breakdown | Partially functional | RC-04 |
-| 7 | Repair and parts | Fully functional | - |
-| 8 | Winter, cold and storm exposure | Fully functional | - |
-| 9 | Crops, livestock and storage interaction | Fully functional | - |
-| 10 | Resale, auction and NAV | Fully functional | RC-06 |
-| 11 | Failure modes and recovery | Partially functional | RC-04 |
-| 12 | Profit, invariants and repeatability | Not verifiable | - |
+## Companion documents
 
-Findings: **0 Critical, 1 High, 4 Medium, 2 Low** - see [findings-and-fixes.md](findings-and-fixes.md).
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-## Stage documents
 
-1. [stage-01-identity-creation.md](stage-01-identity-creation.md)
-2. [stage-02-capability-units.md](stage-02-capability-units.md)
-3. [stage-03-best-worst-conditions.md](stage-03-best-worst-conditions.md)
-4. [stage-04-settings-calibration.md](stage-04-settings-calibration.md)
-5. [stage-05-operation-capacity.md](stage-05-operation-capacity.md)
-6. [stage-06-wear-service-breakdown.md](stage-06-wear-service-breakdown.md)
-7. [stage-07-repair-parts.md](stage-07-repair-parts.md)
-8. [stage-08-winter-frost-storm.md](stage-08-winter-frost-storm.md)
-9. [stage-09-crop-storage-interaction.md](stage-09-crop-storage-interaction.md)
-10. [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md)
-11. [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md)
-12. [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
-
-Verification and evidence basis: [verification.md](verification.md).

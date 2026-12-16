@@ -1,26 +1,25 @@
 # Stage 2 - Hammer inputs
 
-Question: trace `auctionRealisedGrossCents`; do book, condition, hours, age and seeded noise all move the hammer?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` (1938), `#machineAgeYearsAt` (1843), `#machineAgeYears` (1828), `AUCTION_HOURS_SCALE`, `AUCTION_MARKET_NOISE_PCT`, `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR`.
 
 ## What works
 
-`auctionRealisedGrossCents` (`src/farmbench/engine/machinery.ts:2035-2100`) computes:
+`auctionRealisedGrossCents` multiplies every documented input:
 
-`grossCents = bookCents x conditionFactor x hoursFactor x ageFactor x (1 + noisePct)`
+- book: `bookCents` (validated non-negative safe integer);
+- condition: `conditionFactor = condition/100` (0..100 clamped);
+- hours: `hoursFactor = 1/(1 + engineHours/4000)`;
+- age: `ageFactor = max(0.4, 1 - ageYears*0.04)` where `ageYears` is calendar years from the persisted acquisition date via `machineAgeYearsAt`, or `floor(hours/1000)` when absent;
+- seeded noise: `noisePct` from a `uniform` draw on the `machinery.auction` stream keyed by seed, day, year and machine id, drawn within ±10%.
 
-- **book**: caller-supplied `bookCents` (validated non-negative safe integer); settlement passes `fullConditionValueCents(machine)`.
-- **condition**: `clamp(condition,0..100)/100`.
-- **hours**: `1 / (1 + engineHours / AUCTION_HOURS_SCALE)` with `AUCTION_HOURS_SCALE = 4000`.
-- **age**: `max(AUCTION_MIN_AGE_FACTOR, 1 - ageYears * AUCTION_AGE_DEPRECIATION_PER_YEAR)` with `AUCTION_MIN_AGE_FACTOR = 0.4` and 4%/year; age comes from `machineAgeYearsAt` (calendar if an acquisition date is stamped, else hours/1000).
-- **seeded noise**: one `uniform(seed, 'machinery.auction', day, rngPhaseCoordinate(yearIndex,'auction','machine',machineId), 0)` draw mapped to ±`AUCTION_MARKET_NOISE_PCT` (10%).
+Live callers: `settle_machine_auction` (`machinery-auction.ts:214`) and `get_auction_quote` (`quotes.ts:559`). `machineAgeYearsAt` is also read by the machinery status tool (`machinery.ts:825`, `:1606`) and the direct machine sale path (`machinery.ts:569-570`).
 
-Every input is validated (book, condition, hours, non-empty seed/machine id, day 1..365), and every factor is bounded, so the hammer is a safe integer >= 0.
+## What is broken
 
-## What is broken or missing
-
-- No input is decorative: all five factors are in the returned formula, and the result is the value the reserve and settlement use.
-- The hammer omits the 25% used-sale haircut that the direct-sale quote applies (`realisticResaleValueCents`, `machinery.ts:618-640`), so the two outlets disagree on value. See FB-49-02.
+Nothing in the formula itself. The only divergence is that the observation caller supplies a different book, age and seed basis (see stage 1). A worn high-hour machine cannot realise its book value because hours and age factors are strictly ≤ 1.
 
 ## Fix
 
-See FB-49-02 (document the channel spread or align the haircut).
+None required to the hammer formula; unify the caller inputs per stage 1.

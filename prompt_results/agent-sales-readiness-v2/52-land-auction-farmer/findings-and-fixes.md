@@ -1,52 +1,33 @@
-# Findings and fixes - 52 land-auction farmer
+# Findings and fixes - land auction
 
-| id | Severity | Title |
-|---|---|---|
-| FB-52-01 | Medium | Sale-lot clearing gates on the catalog reserve; the soil/cycle engine reserve is advisory there |
-| FB-52-02 | Medium | Sealed bids are retriable and neighbour bids are returned, so the auction is effectively open ascending |
-| FB-52-03 | Low | `settleLeaseAuction` per-acre field names carry total cents for sale lots |
-| FB-52-04 | Low | Caller price keys are ignored instead of rejected |
+Severity: Critical / High / Medium / Low. Every finding cites a file/symbol pair and caller chain. No runtime probe was executed; probe convention `--seed 1`.
 
----
+## Medium
 
-## FB-52-01 - Medium - Sale-lot clearing gates on the catalog reserve; the soil/cycle engine reserve is advisory there
+### F52-1 - Sale-lot reserve is catalog, not soil/cycle; engine quote is display-only
+- `src/farmbench/tools/registry/land-auctions.ts:362-380`: `engineReserveCentsPerAcre` is computed, but for non-rent lots the gate is `definition.reserve_price_cents ?? opening_bid_cents`.
+- `get_land_auctions` (`:174-201`) publishes both figures without saying which gates.
+- Fix: name the gate reserve explicitly and mark the other advisory, or gate on `max(catalog reserve, engine quote)`.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/land-auctions.ts#bid_on_land_auction` (370-430); `src/farmbench/engine/lease-engine.ts#leaseAuctionReserveCentsPerAcre` (791-820); preview `land-auctions.ts:184-260`.
-- **Why:** the handler computes `engineReservePerAcre` from soil/cycle, but for non-rent lots sets `reserveCents = definition.reserve_price_cents ?? opening_bid_cents` and checks the bid against that. The engine reserve is reported as `engineQuoteCentsPerAcre` and never gates a sale. So soil class and commodity cycle do not determine the sale reserve, contrary to the lens; a low catalog reserve lets a parcel clear below its engine value.
-- **Exact fix:** use `Math.max(catalogReserveCents, Math.round(engineReservePerAcre * acres))` (or the engine reserve alone) as the sale-lot gate, and keep the catalog opening bid as a floor. Publish one `reserveCents` in the preview and the bid tool.
-- **Positive regression scenario:** a sale lot with a below-engine catalog reserve refuses a bid under the engine reserve with `BID_BELOW_ENGINE_RESERVE`.
-- **Negative regression scenario:** a lot whose catalog reserve already exceeds the engine quote gates exactly as today.
+### F52-2 - Unit labels lie for sale lots in the sealed-bid helper
+- `src/farmbench/engine/lease-engine.ts#settleLeaseAuction` (`:909-974`) fields are named `...CentsPerAcre`; `land-auctions.ts:429-435` passes total reserve and total bid for sale lots, and `:442` stores the total in `currentBidCents`.
+- Fix: make the helper unit-explicit (e.g. `reserveCents`, `agentBidCents` with a `unit` field) or convert to per-acre at the boundary.
 
----
+## Low
 
-## FB-52-02 - Medium - Sealed bids are retriable and neighbour bids are returned, so the auction is effectively open ascending
+### F52-3 - Neighbour bids are seed-independent
+- `lease-engine.ts#stableUnitInterval` (`:830-836`) hashes only the neighbour id; no run seed or RNG stream is consumed.
+- Effect: different seeds with the same neighbours/market give identical bids, so the auction is not part of seed-driven variation.
+- Fix: mix the run seed into the appetite hash if seed variation is intended.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/land-auctions.ts#bid_on_land_auction` loss path (445-500) spreads `...auction` (all `bids`, `topNeighbourBidCentsPerAcre`, `suggestedBidCents`); wins are recorded but losses are not (`land-auctions.ts:455-485,505-680`); pre-bid preview `land-auctions.ts:210-240`.
-- **Why:** nothing consumes an attempt on a loss, so the same lot can be bid repeatedly in the same window, and each response (plus the preview) discloses the deterministic neighbour bids. An agent can always win at top neighbour + 1 instead of committing to a sealed number. This defeats the sealed-bid design and makes the auction a price-discovery exercise with no risk.
-- **Exact fix:** persist one bid attempt per lot (id, bid, day) and refuse a second bid in the same window (`BID_ALREADY_SUBMITTED`), and redact neighbour bid detail from responses until the lot closes (return only win/lose and the clearing price). Keep the preview limited to reserve/opening guidance, or keep it but accept that the auction is open and rename the mechanic.
-- **Positive regression scenario:** a second bid on the same lot returns `BID_ALREADY_SUBMITTED`, and a losing bid does not reveal the neighbour bid list.
-- **Negative regression scenario:** a first bid in a new window clears as today.
+### F52-4 - "Clearing" bid is not the settled price
+- `settleLeaseAuction` reports `clearingBidCentsPerAcre = max(agent, top)` (`:933-936`) while a rent win sets `annualRentCentsPerAcre: bidCents` (`land-auctions.ts:516,561`).
+- Fix: rename to `topBidCentsPerAcre` or switch to a second-price settlement.
 
----
+## Passing checks (no finding)
 
-## FB-52-03 - Low - `settleLeaseAuction` per-acre field names carry total cents for sale lots
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/land-auctions.ts:400-445` passes total `bidCents`/`reserveCents` as `agentBidCentsPerAcre`/`reserveCentsPerAcre` for sale lots; `src/farmbench/engine/lease-engine.ts:909-1000` returns them as `*CentsPerAcre`, and the lot stores `currentBidCents: auction.clearingBidCentsPerAcre` (`land-auctions.ts:448-465`).
-- **Why:** the same persisted `currentBidCents` field means dollars-per-acre for rent lots and total dollars for sale lots; an agent or later audit reading the lot cannot tell which.
-- **Exact fix:** convert sale-lot values to per-acre before calling `settleLeaseAuction` (or add a `bidUnit` to the result and store it), so the field name is always true.
-- **Positive regression scenario:** `currentBidCents / acres` is a plausible per-acre number for every lot kind.
-- **Negative regression scenario:** rent-lot numbers are unchanged.
-
----
-
-## FB-52-04 - Low - Caller price keys are ignored instead of rejected
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/land-auctions.ts#bid_on_land_auction` (395-400).
-- **Why:** `priceCents`, `purchasePriceCents`, `salePriceCents` return `OK`-path echoes in `ignoredArgs`; an agent may believe a price was honored. The bid itself is the authority, so no cash risk.
-- **Exact fix:** return a typed `INVALID_ARGUMENT` (or `IGNORED_ARGUMENT` warning) when those keys are supplied.
-- **Positive regression scenario:** supplying `salePriceCents` yields the warning and the same clearing on `bidCents`.
-- **Negative regression scenario:** no price key keeps the current payload.
+- `get_land_auctions` and `bid_on_land_auction` are both exposed and reachable (`land-auctions.ts:120-660`).
+- `settleLeaseAuction` has one live caller, the bid tool (`:429`).
+- Below-reserve and outbid bids mutate nothing and return explicit codes (`:404-422`, `:457-484`).
+- Caller price keys ignored and echoed (`:381-385`, `:568`, `:657`).
+- Rent and sale wins both mutate cash/lease/parcel/field state (`:494-660`).

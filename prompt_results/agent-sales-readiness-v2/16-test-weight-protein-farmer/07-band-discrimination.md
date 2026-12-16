@@ -1,28 +1,34 @@
-# Stage 7 - Band discrimination under `--seed 1`
+# Stage 7 — Band discrimination
 
-## What the loop needs
+**Question:** under `--seed 1`, compare a low-protein and high-protein lot; the
+price gap must be real.
 
-A low-protein and a high-protein lot must actually pay differently, not merely print different labels. The prompt asks for a seed-1 comparison; the rerun rules forbid dispatcher probes, so this is a **source-level comparison - not re-probed**.
+## What the source shows
 
-## Source-level comparison
+- **High test weight** (≥58 lb) grades `US No. 1` (0% haircut); **light test
+  weight** (<54 lb) grades `light test weight` (8%); **US No. 2** is 2%. So test
+  weight moves the settled price directly.
+- **Low protein** in a malting-candidate lot: `maltingBarleyQuality` rejects to
+  `feed` (grade discount 0.12) and the value factor is 0.65-0.8, applied as a cap
+  below the quote → lower payable.
+- **High protein inside the band** (9-12.5%): accepted `malting`, value factor
+  up to 1.08, but at spot the quote caps it → no premium unless a malting
+  contract settles 150 c/bu extra.
+- **Out-of-band high protein** (>12.5%) is rejected to feed just like low protein.
+- The draws are deterministic per seed, and the protein math is a pure function
+  of the recorded N program, so the outcome is reproducible.
+- No committed `--seed 1` artifact compares the lots; no targeted probe was run
+  here.
 
-Using the published response surface (`barleyProteinPctFromNitrogen`): at soil supply 20 lb/ac and 100 lb/ac N pre-plant, effective N = 120, protein = 9.5 + (120-60) x 0.022 = 10.82% -> inside the band. At 250 lb/ac N, protein = 9.5 + (270-60) x 0.022 = 14.12% -> outside the band.
+## Verdict
 
-- In-band lot: `maltingBarleyQuality` accepts (assuming germination >= 95, moisture <= 13.5) -> grade `malting`, value factor up to 1.08.
-- Out-of-band lot: grade `feed`, value factor 0.65-0.8; `GRADE_DISCOUNTS.feed` = 0.12, and `settle_elevator` subtracts a further 40 c/bu.
-- At `settle_elevator` the gap is therefore the grade haircut plus roughly 190 c/bu on the paid price (150 premium vs 40 discount), before value-factor effects.
+**Works for the discount direction, gap for the premium (F1).** The low-vs-high
+comparison is only real when the high lot is inside the malting band *and* has a
+contract; otherwise both bands pay the same spot quote.
 
-The gap is real in the source; its exact seed-1 cents were not measured.
+## Evidence
 
-## What works
-
-The malting/feed distinction is not cosmetic: it changes grade, the lot value factor, the refusal matrix and (on the elevator/specialty path) cash.
-
-## What is broken or missing
-
-- On the spot path the gap is only the 0.12 feed haircut; there is no positive malting premium (F-16-02).
-- Protein outside the band on the *low* side and *high* side both fall to feed; there is no separate protein-premium ladder for wheat or feed barley.
-
-## Fix
-
-If protein bands are meant to move price generally, add a published protein-premium table to `qualityAdjustedPriceCents`; otherwise state that only malting acceptance is priced.
+Source-verified: `engine/harvest.ts#harvestGrade`,
+`engine/crop-quality.ts#maltingBarleyQuality`,
+`engine/market-sale-paths.ts#settledLotPriceCents`,
+`engine/specialty-contracts.ts#maltingBarleySettlementCents`.

@@ -1,33 +1,29 @@
-# Grid-snapshot-replay farmer audit
+# Grid-snapshot-replay farmer — agent-readiness audit
 
-Lens: grid snapshots round-trip through a real SQLite commit and replay.
+Lens: grid snapshots round-trip through a real SQLite commit and replay. Persona: an AI agent
+taking a mid-season grid snapshot, letting the run commit it, and replaying from the persisted
+record at a fixed seed (no live model provider).
 
-**Verdict: PARTIAL** (0 High, 2 Medium, 2 Low)
+**Verdict: READY-WITH-GAPS.** The commit path really writes grid rows (session commit →
+`commitPhase` → `persistGridSnapshots`) with hashed canonical JSON, and the replay CLI restores rasters and verifies checksums. Replay is operator-only: no agent tool can restore persisted rasters, and `readLatestGridSnapshots` only sees rows attached to the newest snapshot.
 
-The persisted chain is live in source: `commitSessionPhase` passes a grid-snapshot callback to `runStore.commitPhase`, `snapshot-storage` writes the rows, `readLatestGridSnapshots` verifies their hashes, and the replay CLI restores them into a fresh world. What is missing is an agent-dispatchable replay path and a loud failure when no grid rows exist; runtime replay fidelity was **not re-probed** in this audit.
+## Stage documents
 
-Evidence policy: source-only audit. No dispatcher probe, app run, full test suite or live model provider, per `_rerun/RULES.md`.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Grid status shows snapshot ids/dirty chunks; no restore tool. |
+| 2 | Snapshot | [02-snapshot.md](02-snapshot.md) | Checksummed record from live entries. |
+| 3 | In-memory round-trip | [03-in-memory-round-trip.md](03-in-memory-round-trip.md) | Restore validates checksum, rebuilds arrays. |
+| 4 | Delta encoding | [04-delta-encoding.md](04-delta-encoding.md) | Sorted chunks, deterministic payload. |
+| 5 | SQLite commit | [05-sqlite-commit.md](05-sqlite-commit.md) | Live `commitSessionPhase` passes grid records. |
+| 6 | Persisted read | [06-persisted-read.md](06-persisted-read.md) | Newest snapshot only, hash verified, ordered. |
+| 7 | Replay | [07-replay.md](07-replay.md) | CLI resume restores rasters and checksum. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Persisted replay is CLI-only, not dispatchable. |
 
-## Documents
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: snapshot ids, checksums, replay path |
-| [stage-2-snapshot.md](stage-2-snapshot.md) | `snapshotFieldGrid` |
-| [stage-3-in-memory-round-trip.md](stage-3-in-memory-round-trip.md) | `restoreFieldGrid` and tamper rejection |
-| [stage-4-delta-encoding.md](stage-4-delta-encoding.md) | `encodeFieldDelta` determinism |
-| [stage-5-sqlite-commit.md](stage-5-sqlite-commit.md) | Live caller of `persistGridSnapshots` |
-| [stage-6-persisted-read.md](stage-6-persisted-read.md) | `readLatestGridSnapshots` |
-| [stage-7-replay.md](stage-7-replay.md) | Stop and replay from the persisted record |
-| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fixed-seed evidence |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
-| [verification.md](verification.md) | Method and coverage limits |
+## Evidence labels
 
-## Core reading
-
-- `lat.md/spatial-realism.md#Grid snapshots`
-- `lat.md/persistence-formats.md#Grid snapshots`, `#Snapshot storage module`
-- `lat.md/architecture.md#Run lifecycle`
-- `lat.md/simulation.md`
-- `src/farmbench/engine/spatial/grid-tick.ts`, `src/farmbench/engine/spatial/io.ts`
-- `src/farmbench/persistence/grid-snapshots.ts`, `src/farmbench/runner/session-commit.ts`, `src/farmbench/cli/commands/replay.ts`
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

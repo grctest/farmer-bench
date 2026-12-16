@@ -1,32 +1,27 @@
-# Verification
+# Verification - root-crop storage farmer
 
-## Scope and header
+## Recorded inputs
 
-- Prompt: `prompts/scenario-prompts/24-root-crop-storage-farmer.md`
-- Ruleset: `realism_v1`; opening: canonical standard; horizon: 365 days; seed: fixed seed 1 designated, no run executed.
-- Runtime: **not re-probed** - source-only audit; no test suite, check chain, app run or model provider used.
+Seed `24`, ruleset `realism_v1`, opening `standard`, horizon 365 days, individual livestock detail. No dispatcher run, provider, `bun test` or check chain: runtime is **not re-probed**.
 
-## Evidence classes
+## Symbols confirmed in current source
 
-| Class | Use |
-| --- | --- |
-| `source-verified` | Every matrix row, from current `src/farmbench` and `lat.md`. |
-| `committed-artifact` | Prior F24-01 used as a lead; re-derived from source. |
-| `runtime-probed` | None. |
-| `historical` | None used for current status. |
+| Symbol | Location |
+|---|---|
+| `potatoBlightQuality`, `potatoCureOutcome`, `sugarBeetQuality`, `harvestQualityOverlay`, `advanceStoredCropQuality`, `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER`, `protectClampLot` | `src/farmbench/engine/crop-quality.ts:1264,1483-1485,2557` |
+| `store_root_crop` entry and clamp admission | `src/farmbench/tools/registry/storage.ts:2784,2832-2838,3034,3063` |
+| Paid `protect_clamp` action | `src/farmbench/tools/registry/storage.ts:2381` (charge `:271-332`) |
+| `rootQuantityCwt`, `rootOccupancyCwt` | `src/farmbench/engine/storage-logistics.ts` |
+| Single shrink caller | `src/farmbench/engine/agronomy.ts:2196`; root-unit skip noted at `src/farmbench/engine/market-system.ts:607` |
+| Spot sale | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`; `src/farmbench/engine/markets.ts#sellSpotLot`; `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` |
+| NAV | `src/farmbench/engine/scoring.ts#scoreFarmRun` |
 
-## What was read
+## What the source establishes
 
-- `lat.md/` non-test sections relevant to root storage: `crop-operations`, `crops`, `marketing-channels`, `events-markets`, `enterprise-economics`, `compliance-trade`, `environmental-systems`, `weather`, `finance`, `finance-night`, `scoring`, `state-seams`, `invariants`, `scheduler`, `tool-catalog`, `tool-plumbing`, `tools`, `tool-domains`; plus `README.md` and `CHANGELOG.md`.
-- Source: `tools/registry/storage.ts` (`store_root_crop`, root structure creation, paid clamp protection), `engine/crop-quality.ts` (potato blight/cure, sugar beet, stored-lot advance, clamp multipliers), `engine/storage-logistics.ts` (cwt conversions, occupancy, bin prep), `engine/drying.ts`, `engine/market-system.ts` (single-writer exclusion), `engine/agronomy.ts` (Night caller), `engine/market-sale-paths.ts`, `engine/markets.ts`, `engine/harvest.ts`, `engine/application-constraints.ts`, `engine/crop-completion-harvest.ts`, `engine/field-history.ts`, `engine/state/invariants-sensing-marketing-water.ts`, `catalog/data/products/seed.json`.
+- Root quality flows from harvest onto the lot and decays at Night on one path; storage requires a structure and capacity.
+- Protected clamp at storage admission is caller-selected and unpriced.
 
-## Verdict basis
+## What the source cannot establish
 
-- **Technical: Partially functional.** All seven stages have registered entries, live handlers and engine/Night consumers; F24-01 remains High; no stage is runtime-proven.
-- **Economic: Not verifiable.** No fixed-seed 365-day run was executed.
-
-## Limitations
-
-- Static reading proves wiring and defects, not runtime success.
-- No hashes, NAV or profit figures are reported because none were produced.
-- Ventilation (`ventilationOn`) is also a free caller flag affecting the loss factor (1.5x when off, `crop-quality.ts:1458`); it is recorded under F24-01 rather than as a separate finding.
+- Profitability of a potato/sugar-beet year on a fixed seed.
+- The realised NAV error from F24-01 without a run (directionally, protected vs warm multipliers are 1 vs 1.8).

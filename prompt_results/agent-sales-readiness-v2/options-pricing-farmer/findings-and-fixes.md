@@ -1,54 +1,49 @@
-# Findings and fixes - options-pricing farmer
+# Findings and fixes
 
-Ranked by severity. Evidence is source-verified against the current tree; no
-dispatcher probe was run (`--seed 1` runtime not re-probed), so no runtime
-outcome is claimed.
+Severity: **High** = blocks or mints value; **Medium** = reachable but wrong or
+unobservable; **Low** = provenance/evidence debt.
 
-## OP-1 - Short-option margin calls have no cure path or liquidation (Medium)
+## F1 (Medium) — Short-option margin calls overdraw cash with no liquidation backstop
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/market-system.ts#postOptionMarginCalls`
-  (`:2124-2175`); `src/farmbench/engine/options.ts#optionMarginCallCents`
-  (`:541-561`); `src/farmbench/tools/registry/advanced-systems.ts:1165-1184`
-  (early short settle refused).
-- Why it matters: the Night pass debits margin and credits cash unconditionally.
-  There is no affordability check, no margin-call deadline and no forced close
-  for shorts, so an adverse underlying move can drive `finance.cashCents`
-  negative and leave the farm to the bankruptcy counters. The agent also cannot
-  close a short before expiry on its own. Futures have exactly the cure window
-  and forced liquidation that options lack
-  (`src/farmbench/engine/market-system.ts:1249-1456`).
-- Exact fix: record a call with a deadline and enabling tool on the position,
-  refuse/partially cover the debit when cash is short, and liquidate the short
-  at the engine mark after the deadline (reusing
-  `optionSettlementCashFlowCents`).
-- Positive regression: a short with insufficient cash gets a call notice, not a
-  negative balance; an uncured call closes the position.
-- Negative regression: a funded short is charged exactly as today.
+- **Where:** `src/farmbench/engine/market-system.ts#postOptionMarginCalls`
+  (posts `margin` debit / `cash` credit for the full `dueCents` without checking
+  `finance.cashCents`); `src/farmbench/engine/options.ts#optionMarginCallCents`.
+- **Observed:** a short option whose maintenance requirement rises posts the
+  entire shortfall, driving cash negative if the farm cannot pay. Unlike
+  futures (`#enforceFuturesMaintenance` → forced liquidation after 3 days), a
+  short option has no forced-close path: `settle_option` refuses a short before
+  expiry. The farm can therefore sit with negative cash and an open short until
+  expiry, or go bankrupt through the ordinary finance gate.
+- **Fix:** before posting, compare with available cash; if short, either
+  liquidate the short at the engine mark (new `forceSettleOption` branch) or book
+  the unpaid part as `accounts_payable` (mirroring
+  `futuresSettlementEntries`) and surface an enabling tool. Add a unit test for
+  a cash-poor short.
 
-## OP-2 - Options on a deferred expiry are priced off spot (Low)
+## F2 (Low) — Two-argument premium helper still returns the flat catalog rate
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/options.ts:233-296` (underlying from
-  `marketPrice`), `src/farmbench/tools/registry/advanced-systems.ts:930-940`.
-- Why it matters: the underlying is today's spot regardless of the option's
-  expiry, so a deferred option ignores the futures term structure the engine
-  already computes (`src/farmbench/engine/markets.ts:696-741`).
-- Exact fix: price the underlying at the option expiry through
-  `futuresQuoteCents` when the crop has a curve, keeping spot as the fallback.
+- **Where:** `src/farmbench/engine/options.ts#optionPremiumCentsPerUnit` (the
+  `underlyingPriceCents === undefined || daysRemaining === undefined` branch).
+- **Observed:** the named suspect "flat catalog premium" is only true for this
+  fallback; the live `open_option` path passes both arguments. A caller using
+  the short form receives a number that looks like a quote but ignores
+  intrinsic value.
+- **Fix:** rename or tag the fallback (`catalogPremiumOnly: true`), or require
+  the engine close and days for any quote-shaped call.
 
-## OP-3 - Option volatility is a hard-coded default (Low)
+## F3 (Low) — No committed option-settlement artifact
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/options.ts:100` (`volatilityPct ?? 20`),
-  `:322` (mark default 20); caller cannot supply it
-  (`src/farmbench/tools/registry/advanced-systems.ts:975-983`).
-- Why it matters: time value is a major premium component, and the volatility
-  is a code literal with no catalog provenance or calibration band. Open and
-  mark agree, but the number is provisional and unobservable to the agent.
-- Exact fix: publish a per-contract volatility in the options catalog and
-  expose it in `get_options`; add a calibration band.
+- **Where:** `docs/reference/scripted-year-baseline.json` lens set.
+- **Observed:** cash postings are source-verified but no `--seed 1` probe records
+  a short margin call or an exercised long.
+- **Fix:** add a deterministic unit/integration fixture that opens a short,
+  forces a call, and settles at expiry; optionally a paired lens.
 
-## Counts
+## Non-findings (checked, no defect)
 
-Critical 0, High 0, Medium 1, Low 2.
+- Live premium is intrinsic + sqrt-of-time, floored by the catalog rate and
+  standing-adjusted.
+- Time value decays to zero at expiry and is signed by side.
+- Nightly marks persist mark value, P&L and floor from the engine close.
+- Open/settle routes mutate state and post balanced cash; fees are once-keyed.
+- Caller underlying price, exercise flag and volatility are ignored.

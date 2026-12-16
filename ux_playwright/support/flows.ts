@@ -56,6 +56,13 @@ export async function startFarm(
   await expect(
     page.getByRole('heading', { name: 'Run a farm for a year.' }),
   ).toBeVisible();
+  // The start button is server-rendered enabled; a click before the island
+  // hydrates is dropped and the welcome dialog never appears. Astro removes
+  // the `ssr` attribute from an island once it has hydrated.
+  await page
+    .locator('astro-island[component-export="GameScreen"][ssr]')
+    .waitFor({ state: 'detached', timeout: 20_000 })
+    .catch(() => undefined);
   await page
     .getByLabel('Farm name')
     .fill(options.name ?? `UX Acres ${Date.now()}`);
@@ -390,7 +397,7 @@ export async function advanceDay(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Rest…' }).click();
   const sleep = page.getByRole('dialog', { name: 'Sleep' });
   await expect(sleep).toBeVisible();
-  await sleep.getByRole('button', { name: /Next day/ }).click();
+  await sleep.getByRole('button', { name: /Next (day|morning)/ }).click();
 }
 
 /** End the current run through the UI. */

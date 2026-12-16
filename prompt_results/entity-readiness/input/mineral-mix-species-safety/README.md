@@ -1,30 +1,38 @@
-# Mineral mixes and species safety (`mineral-mix`, `sheep-mineral`) - entity readiness audit
+# mineral-mix / sheep-mineral - FarmBench individual-entity readiness audit
 
-Fixed evidence setup: seed **42**, current ruleset (`realism_v1`), opening scenario **standard diversified farm**, horizon **365 days**. Runtime **not re-probed**; all claims are source-derived unless labelled.
+Input group: `mineral-mix` and `sheep-mineral`. Prompt:
+`prompts/plan-prompt/input-11-mineral-mix-species-safety.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-## Overall verdict: **Partially functional**
+## Verdict
 
-- **Technical support: Partial.** Both SKUs exist and are purchasable; the default feed path refuses cattle mineral on sheep; `assessCopperPoisoning` derives a dose-based toxicity from species, product and kg/head; `applyCopperPoisoning` writes health, deaths and a 28-day withdrawal that the sale gate reads; `sheep-mineral` is a clean recovery SKU. Two settlement gaps remain: the minerals action has no same-day dose dedupe, and copper deaths drop herd head/value without the shared livestock write-off entry.
-- **Economic result: Not evidenced.** Both rows are `estimate/low` and no fixed-seed season was run.
+- Overall: **Partially functional**
+- Technical support: both products are distinct catalog rows; cattle mineral on
+  sheep is refused or assessed against the published copper limit; dose-based
+  toxicity changes herd health and records a 28-day withdrawal that blocks sale;
+  `sheep-mineral` is a clean recovery SKU. A same-day dose can be re-applied and a
+  copper death drops herd value without a livestock write-off.
+- Economic viability: **not established**.
 
-## Index
+## Stage index (section 3)
 
-| File | Stage |
-| --- | --- |
-| [stage-01-catalog-identity.md](./stage-01-catalog-identity.md) | 1 catalog identity |
-| [stage-02-purchase.md](./stage-02-purchase.md) | 2 purchase |
-| [stage-03-species-gate.md](./stage-03-species-gate.md) | 3 species gate |
-| [stage-04-toxicity-withdrawal.md](./stage-04-toxicity-withdrawal.md) | 4 toxicity and withdrawal |
-| [stage-05-recovery.md](./stage-05-recovery.md) | 5 recovery |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
-| [verification.md](./verification.md) | Evidence classes, queries, and what was not verified |
+All stages with matrices are in [stages.md](stages.md).
 
-## Headline findings
+| # | Stage | Result |
+|---|---|---|
+| 1 | Catalog identity | fully functional |
+| 2 | Purchase | fully functional |
+| 3 | Species gate | fully functional |
+| 4 | Toxicity and withdrawal | fully functional |
+| 5 | Recovery | partially functional |
 
-| ID | Severity | Finding |
-| --- | --- | --- |
-| MIN-01 | Medium | `manage_livestock action=minerals` re-applies the copper dose on every same-day call: no `copperDoseStampKey` check, so health, deaths and the vet bill repeat while the feed/night paths dedupe. |
-| MIN-02 | Medium | Copper deaths reduce herd head and `valueCents` but post no `livestockWriteOffEntries`, so the `livestock` ledger account is left overstated against herd value; only the vet bill posts. |
-| MIN-03 | Low | Copper composition and species scope live only in the engine `FEED_COMPOSITION_CATALOG`; the catalog rows carry no copper level, so the products' distinctness is not catalog authority. |
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-Counts: 0 Critical / 2 Medium / 1 Low, all **source-verified**. The prompt-note F-01 (no withdrawal/vet stamp under `allowHazard`) is **not re-reported as open**: the current feed path posts the vet entry and stamps withdrawal through `applyCopperPoisoning`.
+## Entity anchors (source-verified)
+
+- `src/farmbench/catalog/data/products/feed.json#mineral-mix`, `#sheep-mineral`.
+- `src/farmbench/engine/livestock-nutrition.ts#COPPER_MG_PER_KG_CATTLE_MINERAL`,
+  `#assessCopperPoisoning`, `#COPPER_TOXICITY_WITHDRAWAL_DAYS`,
+  `#COPPER_DOSING_PER_HEAD_CAP`.
+- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`.

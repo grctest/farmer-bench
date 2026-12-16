@@ -1,37 +1,24 @@
 # Stage 6 - Harvest settlement
 
-Does the water-stress yield factor flow into actual harvested bushels and revenue at
-settlement?
+## What works (source-verified)
 
-**Status: works.**
+- The ET deficit factor is one channel of the daily quality product; the
+  product accumulates into `cumulativeQuality`, and harvest settlement derives
+  biological yield from `yieldPotentialPerAcre x cumulativeQuality`
+  (`src/farmbench/engine/yield.ts#biologicalYield`,
+  `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion`).
+- The harvest explain block (`observe-views.ts#harvestExplainView`) is built
+  from the same helpers, so the agent-facing limiter list reflects settlement.
+- Moisture and grade settlement price the harvested lot; drought-lowered yield
+  flows into revenue.
 
-## Source trace
+## Gaps for an agent
 
-- The water channel is folded into the stand's daily quality by
-  `src/farmbench/engine/phenology.ts#dailyQualityProduct` from the
-  `waterQuality` input passed by agronomy (`etWaterQualityFactor`).
-- Cumulative quality persists on the stand and harvest settlement uses
-  `yieldPotentialPerAcre x cumulativeQuality` (`lat.md/crops.md#Yield and harvest`).
-- `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` grades,
-  dries and creates the inventory lot; `src/farmbench/engine/markets.ts#spotQuoteForLot`
-  and `#sellSpotLot` price the sale.
-- The harvest summary row records revenue, cost and net
-  (`src/farmbench/engine/harvest-summary.ts#upsertHarvestSummary`).
-
-## What works
-
-- The stress factor is not a notice: it multiplies the same accumulated quality that
-  yield potential is multiplied by, so a drought-stressed stand harvests fewer bushels
-  and earns less.
-- The effect compounds over days because daily quality is a geometric product; a
-  multi-day dry spell at a sensitive stage is worse than a single bad day.
-
-## Gaps
-
-- D-1 biases the factor by stage (over-penalty at flowering, no penalty at emergence),
-  so the settled bushels carry that bias.
-- No runtime measurement of the bushel delta was made in this pass (rerun rules).
+- The explain block's water limiter is the settled quality channel, not a
+  labelled "ET deficit Ky x stage" row; the agent cannot see how much of the
+  loss was water vs other channels (Low).
+- No seasonal ETa/ETm summary persists on the harvest record (Low).
 
 ## Verdict
 
-The settlement link is real and single-sourced.
+**Functional**: the stress factor reaches harvested bushels and revenue.

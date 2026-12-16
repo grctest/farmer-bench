@@ -2,12 +2,16 @@
 
 Question: does the changed zone mean flow into the acres-weighted field rollup?
 
-## What the source shows
+## What works
 
-- Settlement truth does **not** go through the rollup cache. `closeNightChunks` computes `cellsByZone` straight from the `qDay` raster and calls `qDayRollup` (`src/farmbench/engine/spatial/grid-tick.ts:1060-1078`); `qDayRollup` averages cells per zone and weights zone means by acres (`src/farmbench/engine/spatial-nutrients-spray-health.ts:1198-1224`). The result is written to `state.gridQuality.fields[field.id]` (`grid-tick.ts:1226-1232`).
-- `fieldRollup`/`cachedFieldRollup` (`src/farmbench/engine/spatial/layers.ts:217-235`; `rollup-cache.ts:190-206`) implement the same acres-weighted mean over cached zone means, but `cachedFieldRollup` has **no caller** outside tests, and `fieldRollup` is only reached through it.
-- So a changed zone mean does flow into the field quality stored in state (via the direct `qDayRollup`), but not through the cache path the lens names.
+- **source-verified** `cachedFieldRollup` (`rollup-cache.ts:177-196`) composes per-zone `cachedZoneMean` values with `fieldRollup(means, acres)`, an acres-weighted mean.
+- **source-verified** the non-cached `qDayRollup` does the same weighting directly and is the settlement path (`spatial-nutrients-spray-health.ts:1203-1227`, called at `grid-tick.ts:1421`).
+- **source-verified** `spatial/layers.ts#zoneMean` is the uncached per-strip mean used on a miss, so cached and uncached values agree by construction.
 
-## Verdict
+## Gaps
 
-**PASS for field-quality aggregation** (acres-weighted, live, computed from the closed raster). **FAIL for cache involvement:** the memo is bypassed for field quality, so cache coherence cannot affect it.
+- `cachedFieldRollup` has no live caller (stage 7): the field-quality rollup the agent sees is computed by `qDayRollup` at Night, not by this helper.
+
+## Fix
+
+- Either use `cachedFieldRollup` in the Night close (so the cache is on the settlement path) or delete it and document `qDayRollup` as the only rollup.

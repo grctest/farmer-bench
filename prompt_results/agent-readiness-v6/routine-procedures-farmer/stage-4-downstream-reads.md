@@ -1,21 +1,26 @@
-# Stage 4 - Downstream reads
+# Stage 4 — Downstream reads
 
-Verify procedure records and scores actually feed welfare, health, sale gates, or observations; distinguish live consumers from published helpers.
+Verdict: **fully functional**
+Evidence: source-verified.
 
-Verdict: **Functional** (source-verified).
-
-## Evidence matrix
-
-| Consumer | Evidence | Class |
-|---|---|---|
-| Welfare index | `src/farmbench/engine/livestock-welfare.ts:198` calls `husbandryProcedureScore(herd.procedures, clock.day)` inside the herd welfare score; `welfareIndex = herdWelfare` (`:305`); `get_welfare_report` reads it (`src/farmbench/tools/registry/animal-care.ts:858`). |
-| Sale multiplier | `procedureSaleMultiplier` (`livestock-welfare.ts:234-245`) from the same score; applied in `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` (`livestock-sale-gate.ts:151-...`, `:499`) and in live sale pricing (`src/farmbench/tools/livestock/registry-livestock.ts:2618-2620`, `:2797-2799`). |
-| Observation | `src/farmbench/engine/observe.ts:533-540` publishes `procedureSaleMultiplier`. |
-| Health | A complication records a real treatment with withdrawal (`src/farmbench/engine/livestock-health.ts#recordTreatment`) and lowers health (`routine-husbandry.ts:335-350`); withdrawal feeds `checkLivestockSaleAllowed`. |
-| Sale gate | `livestockSaleGate` reads treatments/withdrawals; the procedure multiplier scales price rather than blocking. |
-| Record storage | Records are bounded and unique (stage 3). |
+## Question
+Do procedure records and scores feed welfare, health, sale gates or observations, and which helpers are live?
 
 ## Trace
 
-- Procedure -> record -> score (365-day window, clean +0.05, complication -0.12, base 0.5) -> welfare index and sale multiplier -> realized sale price and observation.
-- Not merely stored: the multiplier is used at the sale call site, so a clean history raises price and a complication drops it.
+| Element | Value |
+|---|---|
+| Engine | `src/farmbench/engine/routine-husbandry.ts#husbandryProcedureScore` (line 184), `src/farmbench/engine/livestock-welfare.ts#welfareIndex` and `#procedureSaleMultiplier` (`0.97 + score*0.06`), `src/farmbench/engine/livestock-sale-gate.ts#procedureAdjustedSaleCents` |
+| Live consumers | `src/farmbench/tools/livestock/registry-livestock.ts` lines 2605 and 2785 apply `procedureAdjustedSaleCents(..., procedureSaleMultiplier(herd.procedures, day))`; `src/farmbench/engine/observe.ts:565` publishes `procedureSaleMultiplier` in the welfare read |
+| Welfare | `welfareIndex` includes the procedure component; `WELFARE_MINIMUM_STANDARD` (50) gates processor acceptance (`src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`) |
+| Sale gate | `livestockSaleGate` (withdrawal/quarantine) plus procedure-adjusted price |
+| Observation | welfare band, procedure multiplier |
+| Ledger/NAV | sale proceeds differ by the multiplier
+| Invariant | `assertLivestock`
+| Evidence class | source-verified |
+
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass (a clean history raises realized price; complications lower the score); Observable pass; Settled pass; Repeatable pass.
+
+## Distinction
+`husbandryProcedureScore` and `procedureSaleMultiplier` are live consumers; `followUpDueDay` is a written field with no consumer (stage 6).

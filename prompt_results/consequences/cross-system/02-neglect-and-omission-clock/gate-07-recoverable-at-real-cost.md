@@ -1,29 +1,10 @@
-# Gate 07 — Recoverable at real cost
+# Gate 7 - Recoverable at real cost
 
-Chores, service, repair, re-test and disposal are reachable, priced once and bounded; history remains.
+**Verdict: PASS**
 
-## Trace tuple
-
-- **Public tool/action and schema**: `husbandry_task`, `manage_dairy`, `repair_machine`, `collect_waste`, disposal tools, `resume_work_order`.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: registry handlers.
-- **Engine mutation**: care stamps + bounded health gain, machine condition + service stamp, waste removal, work-order resume.
-- **Scheduler/Night caller**: n/a for the paid action.
-- **Persisted state**: `HerdState.care`, `MachineState.lastServiceEngineHours`/condition, `WasteState`, `WorkOrderState.status`.
-- **Observation/alert**: recovery notice.
-- **Recovery action**: the tool.
-- **Buyer/disposal gate**: n/a.
-- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]] for the paid action.
-- **Exact source symbols**: [[src/farmbench/engine/care.ts#recordCareTask]], [[src/farmbench/engine/care.ts#careTaskClaimedThisTick]], [[src/farmbench/engine/care.ts#careTaskClaimedThisDay]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-- Care recovery applies a bounded `spec.healthDelta` and pays once per day/task via the claim guards; history (`recentTasks`, last-done stamps) remains.
-- Repair charges parts/labour, sets condition and `lastServiceEngineHours`, but engine hours/odometer keep their accumulated value, so the clock is not rewound.
-- Waste collection is a paid logistics action; disposal charges the duty cost.
-- Resuming a cancelled order is impossible (cancelled stays cancelled), so recovery means re-booking.
-
-The claim guards are weakened by the bounded ring (F2): after 20 later records, a repeated task can be accepted again.
-
-**Result: PASS with Medium caveat F2.**
+- Evidence class: source-verified.
+- Care chores are paid: `src/farmbench/engine/care.ts#CARE_TASK_SPECS` publishes hours, cash cost and health delta; `#recordCareTask` applies the bounded health credit and the tool posts cash separately.
+- Machinery: `src/farmbench/engine/machinery.ts#repairMachine` (bounded condition gain for a quote), `#machineMaintenanceCostCents` (service priced at max(quote, NAV uplift) so service cannot mint NAV), `src/farmbench/engine/shop.ts#completeRepairJob`.
+- Waste: `src/farmbench/engine/waste-system.ts#chargeWasteDuty` posts the published duty cost once per occurrence with an optional once-key.
+- Upkeep: paid completion via `src/farmbench/engine/upkeep.ts#completeUpkeepItem`.
+- History retained: care records keep the last 20 per herd (`#MAX_CARE_TASK_RECORDS`, committed-artifact), repairs keep lower condition, and the withdrawal clock is not cleared by treatment.

@@ -1,31 +1,27 @@
 # Stage 3 - Exclusion check
 
-Are non-rankable outcomes actually excluded from the leaderboard, not merely flagged?
+## Are non-rankable outcomes excluded or merely flagged?
 
-## Trace
+**Excluded by default, flagged in the audit view (source-verified).**
 
-- `buildSeasonLeaderboard` (`src/farmbench/season/reports.ts:240-267`) filters `manifests.filter((manifest) => isRankable(manifest))` unless `includeExcluded` is true (`:252-257`), and throws when every attempt was excluded (`:256-260`).
-- `exportLeaderboard` (`src/farmbench/runner/results.ts:1339-1355`) filters persisted records through `isRankable` before building (`:1346-1348`).
-- `buildLeaderboard` (`:1089-1108`) additionally throws if any validated record is not rankable unless `allowExcluded: true`.
-- The audit view keeps excluded attempts only through the explicit `includeExcluded: true` (`reports.ts:257,266`; `buildLeaderboard` `allowExcluded`), which is used for `allAttemptsLeaderboard` (`reports.ts:345-347`) - a labelled audit board, not the ranked one.
-- Board rows are tagged `official`/`neighbour` and a mixed view is refused (`tagBoardRows`, `joinBoardViews`, `reports.ts:143-201`; `MIXED_BOARD_SOURCES` at `:171-175`).
+- `buildSeasonLeaderboard` filters with `isRankable` unless
+  `includeExcluded: true`, and throws if nothing remains (reports.ts:252-260).
+- `buildLeaderboard` throws `TypeError` when any validated record is not
+  rankable, unless `allowExcluded: true` (results.ts:1102-1109). The audit
+  option explicitly permits ranking excluded records.
+- `leastLossRanking` filters through `isRankable`
+  (rankability.ts:122-123).
+- `src/farmbench/runner/results.ts#buildRunReport` and the leaderboard CLI also
+  filter (per `lat.md/cli-commands.md`).
 
-## What works
+## Where "flag only" happens
 
-- Exclusion removes outcomes from the ranked board; the annotation path (`smallSample`) is separate from exclusion.
-- The audit board is explicitly separate and cannot be merged into the official board (`joinBoardViews` throws on mixed sources, `:184-201`).
+`buildLeaderboard` (without `publication`) still includes a model group of
+size < 5 and marks it `smallSample: true` (results.ts:1193-1197). That is
+disclosure, not exclusion, and the docs say exactly that.
 
-## What is broken or missing for an agent
+## Residual risk
 
-1. `joinBoardViews` has no live caller outside tests (stage 8); the separation is implemented but not yet used by a runtime route.
-2. `includeExcluded: true` produces a board whose entries' `runCount` counts excluded attempts, and that number is exactly what V10 trusts when a board file is handed to `farmbench publish` (stage 6).
-3. The CLI `leaderboard` command writes its fallback board before checking size (stage 6).
-
-## How to fix
-
-- Use `joinBoardViews` in the dashboard/leaderboard route, or delete it.
-- Make V10 recompute rankable counts instead of trusting `runCount`.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+`allowExcluded: true` is a legitimate audit view but produces a `Leaderboard`
+object indistinguishable in shape from a ranked one; nothing stamps it
+`ranked: false`. A downstream consumer could treat it as official.

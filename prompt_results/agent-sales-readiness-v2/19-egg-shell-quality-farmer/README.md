@@ -1,30 +1,31 @@
-# Egg-shell-quality farmer readiness audit
+# Egg shell quality and housing premium — agent-readiness audit
 
-Sales-readiness audit of the egg-quality chain: does shell quality scale egg revenue, does housing-guide compliance pay, and is the range premium live at settlement rather than only on paper?
+Lens: shell quality scales egg revenue while a guide-matrix premium may never
+reach price. Persona: an AI agent running one fixed-seed 365-day season through
+the public tool surface (no live model provider).
 
-**Method:** source-only trace of `src/farmbench/**` and the non-test `lat.md` docs, per the rerun rules. No dispatcher or model probes; runtime outcomes are marked *not re-probed*, and findings rest on file/symbol evidence with live-caller chains.
+**Verdict: READY-WITH-GAPS.** Shell quality and the housing guide premium both
+multiply the settled egg revenue, the egg grade is consumed through the canonical
+haircut table, and the range premium is live in the pasture egg accrual. The gap:
+`eggShellQualityMultiplier` aggregates the **worst** egg lot in inventory, so one
+bad stored lot docks every later egg sale even when a different lot is sold.
 
-**Verdict:** READY WITH DEFECTS. Shell quality and the free-range housing premium both reach cash, but a B-grade egg lot is discounted twice through two disagreeing grade tables, the range premium is not aggregated worst-case across contributing lots, and `RANGE_EGG_PREMIUM_PCT` itself is only used by the test fixture.
+## Stage documents
 
-## Index
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Shell quality, housing tier and sale terms are readable. |
+| 2 | Shell quality | [02-shell-quality.md](02-shell-quality.md) | Multiplier reaches the posted egg revenue. |
+| 3 | Grade multiplier | [03-grade-multiplier.md](03-grade-multiplier.md) | Egg grade prices through `settledLotPriceCents`. |
+| 4 | Housing guide | [04-housing-guide.md](04-housing-guide.md) | Guide matrix has live sale and accrual callers. |
+| 5 | Range premium | [05-range-premium.md](05-range-premium.md) | `RANGE_EGG_PREMIUM_PCT` is derived and applied. |
+| 6 | Public sale | [06-public-sale.md](06-public-sale.md) | `sell_product` settles the engine quote. |
+| 7 | Quality payoff | [07-quality-payoff.md](07-quality-payoff.md) | Broken shells cut revenue; cross-lot floor is harsh. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Real cash; no committed probe. |
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 | [01-orientation.md](01-orientation.md) | Partial: shell quality visible, sale terms not |
-| 2 | [02-shell-quality.md](02-shell-quality.md) | Works: multiplier reaches paid price and output |
-| 3 | [03-grade-multiplier.md](03-grade-multiplier.md) | Broken: egg grade discounted twice |
-| 4 | [04-housing-guide.md](04-housing-guide.md) | Works: matrix premium live via `eggHousingPremiumMultiplier` |
-| 5 | [05-range-premium.md](05-range-premium.md) | Works with defect: constant test-only, premium first-lot |
-| 6 | [06-public-sale.md](06-public-sale.md) | Works: engine quote, caller prices ignored |
-| 7 | [07-quality-payoff.md](07-quality-payoff.md) | Works: real gap (analysis only) |
-| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works: cash, lot value removal, standing |
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Severity summary
+## Evidence labels
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| High | 0 | - |
-| Medium | 2 | F-19-01, F-19-02 |
-| Low | 3 | F-19-03, F-19-04, F-19-05 |
-
-Detail and fixes: [findings-and-fixes.md](findings-and-fixes.md). Non-probe notes: [verification.md](verification.md).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

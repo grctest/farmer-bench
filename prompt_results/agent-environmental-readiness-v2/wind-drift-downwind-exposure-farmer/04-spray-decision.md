@@ -1,32 +1,30 @@
 # Stage 4 - Spray decision
 
-Question: can the agent hold or proceed on a spray work order using the computed drift risk rather than only a binary gate?
+## What works (source-verified)
 
-## Booking path
+- `src/farmbench/engine/application-constraints.ts#sprayDriftDecision({risk, tolerance})`
+  returns `proceed` with a detail string when risk <= tolerance (default
+  `DRIFT_RISK_TOLERANCE = 0.35`) and a `DRIFT_RISK_EXCEEDED` hold otherwise. It
+  is wired into field work and observation (prompt note W-01 resolved;
+  `community.ts#sprayDriftDecision` delegates to it with
+  `SPRAY_DRIFT_RISK_TOLERANCE` 0.25, mapping to `PROCEED`/`HOLD`).
+- `driftOffTarget(windMph, windTowardSensitive)` is the binary label floor:
+  5 mph (`DRIFT_MIN_WIND_MPH`) toward a sensitive target.
+- `windMphFromMs` with `MPH_PER_MS = 2.2369362920544` is the one unit conversion
+  (W-06 resolved).
+- A spray work order is refused when the label gate blocks; a proceed-with-risk
+  is booked with priced warnings.
 
-`tools/registry/field-work.ts` `spray_field`:
+## Gaps for an agent
 
-1. Reads regional `dailyWeather(seed, day)`.
-2. Computes `driftComplaintRisk(state, {windMs, windDirectionDeg}, cropId)`.
-3. Calls `application-constraints.ts#sprayDriftDecision({risk})` with the default `DRIFT_RISK_TOLERANCE` 0.35.
-4. On HOLD returns `PRECONDITION_FAILED` with `code: DRIFT_RISK_EXCEEDED`, risk, tolerance, detail and `enablingTool: get_drift_risk`.
+- **Two authorities for one decision.** The label gate is binary
+  (`driftOffTarget`: wind >= 5 mph AND toward sensitive), while the community
+  decision is continuous (risk > 0.25/0.35). The agent can be told "proceed" by
+  one readout and "hold" by the other, with different tolerances (0.25 vs 0.35)
+  (Medium; the prompt's High caveat about disagreeing authorities, narrowed).
+- The agent cannot see the risk number that the decision uses before committing
+  the order (Low).
 
-Separately, the label check (`checkApplicationLabel`) still applies the binary `driftOffTarget(windMph, windTowardSensitive)` at `DRIFT_MIN_WIND_MPH` 5, plus wind ceiling, inversion, rainfast and buffer reasons.
+## Verdict
 
-`get_drift_risk` (`tools/registry/community.ts`) uses the community wrapper `sprayDriftDecision(risk)`, which hardcodes `SPRAY_DRIFT_RISK_TOLERANCE` 0.25.
-
-## What works
-
-- The booking decision is continuous (risk-based), not only the binary label gate.
-- A refusal is actionable: it names the enabling tool and echoes the computed risk.
-- The risk itself is continuous and state-derived; caller wind is ignored.
-
-## Problems
-
-- **WD-04 - two tolerances.** The same risk is HOLD at booking only above 0.35, but HOLD in the advisory tool above 0.25. A risk of 0.30 is PROCEED at booking and HOLD in `get_drift_risk`, contradicting `lat.md/compliance-trade.md`'s one-tolerance claim.
-- **WD-02 - different weather objects.** Booking uses regional `dailyWeather`; settlement uses `fieldWeather` (stage 6). A field's local wind can exceed the regional value, so a booking allowed at 0.34 can settle as a higher exposure. `get_drift_risk` also reads regional weather (line 1873), so the readout cannot warn about the field value.
-- **WD-06 - no hold on an active spray.** Once the order is active, rising wind or a shift toward a neighbour does not pause it or warn the agent; `runScheduler` has no drift check. The agent must guess to call `pause_work_order`.
-
-## Stage verdict
-
-Continuous decision at booking: yes. One consistent authority across booking, readout and settlement: no.
+**Reachable and functional**; the authorities do not agree on one curve.

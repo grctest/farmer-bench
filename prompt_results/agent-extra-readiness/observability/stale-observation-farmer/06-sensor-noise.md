@@ -1,37 +1,22 @@
 # Stage 6 - Sensor noise
 
-Does `sensorNoiseMultiplier` reach an installed sensor and affect the reading's confidence?
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
-## Contract
+## What works
 
-`lat.md/information-programs.md#Sensors and subscriptions`: sensors reduce
-noise on scouting, weather and market signals; the product is clamped to a 0.15
-floor so stacking never drives error to zero.
+- `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` (info-sensors.ts:203) multiplies active sensor multipliers and clamps the product to a 0.15 floor, so stacking hardware never drives error to zero
+  (`lat.md/information-programs.md#Sensors and subscriptions`).
+- It has live callers on the tool path:
+  `src/farmbench/tools/registry/info-economy.ts` (info-economy.ts:679, 982) and
+  the internal helpers at info-sensors.ts:243-264.
+- Installed sensors are validated by `infoNotExpired` (info-sensors.ts:179), so an expired device stops contributing, and `SENSOR_CATALOG` is a closed five-device table with noise 0.5-0.72 and 1,460-3,650-day lifetimes.
 
-## What the source shows (verified)
+## What is broken or missing
 
-- `sensorNoiseMultiplier` (`src/farmbench/engine/info-sensors.ts:185-202`)
-  iterates `activeSensors` (`:156-169`, filtered by `infoNotExpired`), dedupes by
-  `sensorId:fieldId`, multiplies, and clamps to `[0.15, 1]`.
-- Installed-sensor callers: imagery (`src/farmbench/engine/imagery.ts:171-176`
-  via `weatherSensorMultiplier`), advice reads
-  (`src/farmbench/tools/registry/info-advice.ts:546-548,773`), scouting/forecast
-  economy reads (`src/farmbench/tools/registry/info-economy.ts:646,949`) and the
-  weather forecast tool (`src/farmbench/tools/registry/observe.ts:536`).
-- In the imagery path the multiplier feeds `noiseScale`, which scales each
-  index's normal draw and sets
-  `confidence = max(0.1, 1 - noiseScale * 2)` (`imagery.ts:175-194`). A better
-  sensor therefore raises the published confidence of the reading.
+- The multiplier is aggregated farm-wide; it is not reported per reading, so confidence is not attached to a specific advice/imagery value at read time.
+- Sensors reduce noise, but the observation does not state which multiplier produced a given value (provenance).
 
-## Notes (no finding)
+## Fix
 
-- `coverageAcres` is not consulted: a field device covering a fraction of the
-  field applies its multiplier to the whole field
-  (`info-sensors.ts:185-202`).
-- Imagery noise is tightened only by `weather_station` hardware
-  (`info-sensors.ts:234-239`); a `field_sensor` or `market_terminal` does not
-  affect it. That may be intentional (cloud/weather) but is worth confirming.
-
-## Verdict
-
-**Live caller and real effect verified.**
+- Attach the effective multiplier (and contributing sensor ids) to each noisy reading, for example on the info slice's precision label.

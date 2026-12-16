@@ -113,12 +113,23 @@ export interface ProviderKeysView {
   readonly opencode: ProviderKeyView;
 }
 
+/** Editable server connection settings and where each value came from. */
+export interface ServerSettingsView {
+  readonly ollamaBaseUrl: string;
+  readonly ollamaBaseUrlSource: 'environment' | 'dashboard' | 'default';
+  readonly ollamaContextTokens: number | null;
+  readonly ollamaContextTokensSource: 'environment' | 'dashboard' | 'default';
+}
+
 export interface ConfigView {
   readonly dataDir: string;
   readonly seedMode: SeedMode;
   readonly logLevel: LogLevel;
   readonly providerKeys: ProviderKeysView;
   readonly ollamaBaseUrl: string;
+  readonly ollamaBaseUrlSource?: ServerSettingsView['ollamaBaseUrlSource'];
+  readonly ollamaContextTokens?: number | null;
+  readonly ollamaContextTokensSource?: ServerSettingsView['ollamaContextTokensSource'];
   readonly opencodeBaseUrl: string;
   readonly maxParallelRuns: number;
   readonly observability: ObservabilityLevel | null;
@@ -918,6 +929,20 @@ const ProviderIdSchema = Type.Union(
 export const ProviderKeySetSchema = Type.Object(
   { key: Type.String({ minLength: 1, maxLength: 4_096 }) },
   { additionalProperties: false },
+);
+
+/** Body for changing the Ollama address or context from the dashboard. */
+export const OllamaSettingsSetSchema = Type.Object(
+  {
+    baseUrl: Type.Optional(Type.String({ minLength: 1, maxLength: 2_048 })),
+    contextTokens: Type.Optional(
+      Type.Union([
+        Type.Integer({ minimum: 1, maximum: 1_000_000 }),
+        Type.Null(),
+      ]),
+    ),
+  },
+  { additionalProperties: false, minProperties: 1 },
 );
 
 export const JobRequestSchema = Type.Union([

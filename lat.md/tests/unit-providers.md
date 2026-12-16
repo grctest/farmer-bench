@@ -74,9 +74,9 @@ Covers [[tests/unit/providers/provider-contract.test.ts]] with 2 tests.
 
 ## Ollama adapter contract
 
-Verifies Ollama adapter contract: normalizes chat, tool calls, effective context, and preflight; reports unreachable servers with classified listing errors.
+Verifies Ollama adapter contract: normalizes chat, tool calls, context, and preflight; reads show metadata; uses the serving context when unpinned; reports unreachable servers.
 
-Covers [[tests/unit/providers/provider-contract.test.ts]] with 2 tests.
+Covers [[tests/unit/providers/provider-contract.test.ts]] with 4 tests.
 
 ## opencode adapter contract
 

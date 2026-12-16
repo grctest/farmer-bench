@@ -1,78 +1,51 @@
-# Findings and fixes (10 — Zone observability & settlement farmer)
+# Findings and fixes — zone observability and settlement
 
-Severity counts: **2 high, 2 medium, 3 low**. Source-only audit; runtime not re-probed.
+Verdict **READY-WITH-GAPS**: exactly-once zone settlement holds and skips are reported, but the
+refusal channel is inconsistent and the skip notice is not persisted.
 
----
+## F1 [Medium] Zone refusals throw `TypeError` (harness fault)
 
-## HIGH-1 — A zone can be marked complete and emit `ZONE_COMPLETE` without being settled
+- **Where:** `src/farmbench/engine/crop-zones.ts#plantZone` (:471-473), `#harvestZone` (:1212,1225-1237,1240-1242); classified by `src/farmbench/tools/tool-codes.ts#classifyToolError` (tool-codes.ts:912-928) at `src/farmbench/runner/dispatcher.ts:1558`.
+- **Why:** the same conditions are returned as data codes by `planPlantFanout`/`planHarvestFanout`, so an agent's invalid zone action is blamed on the harness.
+- **Fix:** throw `FarmBenchError`/`ToolInputError` with the zone code.
+- **Evidence:** source-verified.
 
-**Evidence.**
-- `src/farmbench/engine/scheduler/index.ts:1137-1167`: for each newly completed zone the loop calls `applyZoneCompletion` and then `applyZoneDECommit`; the commit bit is set regardless of the D/E outcome (`committed = commitZone(committed, zoneId)`).
-- `src/farmbench/engine/scheduler/zone-commit.ts:85-95` always emits `ZONE_COMPLETE` for a committed zone.
-- `src/farmbench/engine/crop-zone-commit.ts:1004-1012` (harvest) returns state unchanged when the zone is not mature or PHI-blocked; the plant guard at `crop-zone-commit.ts:793-801` returns early for an existing stand.
-- `src/farmbench/tools/registry-work-order-harvest.ts:723-725` books `scope.zoneIds` when no zone is harvestable; `registry-work-order-planting.ts:1913` does the same for planting.
+## F2 [Medium] Mixed-field skip notice is not persisted
 
-**Impact.** "Each planted zone settles exactly once" is false in the committed-but-skipped direction, and there is no durable record. The agent sees `ZONE_COMPLETE` and an order that finishes.
+- **Where:** `zone-fanout.ts#mixedFieldNotice` (:148-162) is attached only to the tool result (`registry-work-order-planting.ts:2179-2185`, `registry-work-order-harvest.ts:940-946`).
+- **Why:** the skipped-zone information vanishes from later observations, so a mixed-field skip is only visible in the moment.
+- **Fix:** append it to `state.notices` with a stable id.
+- **Evidence:** source-verified.
 
-**Fix.**
-- Make `applyZoneDECommit` return a result `{ state, settled: boolean, skip?: { code, detail } }`; only call `commitZone`/emit `ZONE_COMPLETE` when `settled`, or emit a `ZONE_SETTLEMENT_SKIPPED` event and persist it in `state.notices`.
-- Do not book zones that failed the plan when **all** zones fail; return the plan's skip lines as a refusal instead of booking everything.
+## F3 [Low] Fanout completeness is the caller's responsibility
 
----
+- **Where:** `zone-fanout.ts#planPlantFanout`/`#planHarvestFanout` (:192-300) iterate only `targetIds`.
+- **Why:** an incomplete caller id list silently omits zones.
+- **Fix:** cross-check against the field's zones and report unplanned ids.
+- **Evidence:** source-verified.
 
-## HIGH-2 — Mixed-field skip notice is ephemeral and can be lost
+## F4 [Low] Zones advance on field-level weather
 
-**Evidence.**
-- `src/farmbench/engine/zone-fanout.ts:155-169` builds the message with head-lined skips.
-- It is attached only to the tool response payload: `src/farmbench/tools/registry-work-order-planting.ts:2185-2189` and `2237`; `src/farmbench/tools/registry-work-order-harvest.ts:944-948` and `969`.
-- It is never appended to `state.notices`, and `MIXED_FIELD_USE_ZONE_TOOL` is not in `NOTICE_TOOL_BY_CODE` (`src/farmbench/engine/observe-alerts.ts:3800-3912`).
+- **Where:** `crop-zones.ts#advanceAllZones` (:824-844) passes one `soilTempC`/`tMinC`/`tMaxC` for all zones.
+- **Why:** zone soil and cell weather exist but do not drive per-zone development.
+- **Fix:** pass per-zone weather derived from zone soil/cell inputs.
+- **Evidence:** source-verified.
 
-**Impact.** A later observation or briefing cannot reconstruct which zones a whole-field order skipped. If the agent's context is compacted, the skips are gone.
+## F5 [Low] Zone detail cell listing mislabels cells
 
-**Fix.**
-- Append a `NoticeState` for the booked order (ids like `NOTICE-MIXED-FIELD-<orderId>`), register the code with an enabling tool (`get_zone_detail`), and include it in the observation notice pipeline.
-- Alternatively persist `zoneResults` on the work order so `get_work_order_status` can replay the skip lines.
+- **Where:** `tools/registry/observability.ts:1310-1324`.
+- **Fix:** derive the zone's real cells.
+- **Evidence:** source-verified.
 
----
+## F6 [Low] No end-to-end multi-zone settlement test
 
-## MEDIUM-1 — Plant settlement rethrows validation failures as a fatal error
+- **Where:** no committed test plants, advances, harvests and settles a multi-zone field end to end.
+- **Fix:** add the fixed-seed probe.
+- **Evidence:** committed-artifact (test inventory).
 
-**Evidence.** `src/farmbench/engine/crop-zone-commit.ts:900-978`: `plantZone`/`replantZone` run inside `try`, and any thrown error becomes `throw new Error('zone commit failed for order ... (plant)')`. `plantZone` throws on `validateZonePlant` errors (`src/farmbench/engine/crop-zones.ts:484-489`), which can appear after booking (planting window, soil temperature, rotation).
+## Verified working
 
-**Impact.** A race between booking and completion aborts the phase tick rather than skipping the zone, breaking the "never refused, fan out per zone" contract.
-
-**Fix.** Catch known `ToolInputError`/validation codes and convert them to a skip result with a durable notice; reserve the fatal throw for truly unexpected errors.
-
----
-
-## MEDIUM-2 — Per-zone observation omits crop identity, readiness and PHI
-
-**Evidence.** `src/farmbench/engine/observe.ts:3718-3737` projects only `id`, `acres`, `standStage`, `gddAccrued`, `gddTarget`, `status`.
-
-**Impact.** The agent cannot verify exactly-once harvest or plan per-zone orders from observation; it must call `get_zone_detail` per field, and nothing in the observation flags a committed-but-unharvested zone.
-
-**Fix.** Add `cropId`, `standStatus`, `harvestReady`, `phiUntilDay`, and a `committed`/`settled` marker per zone to the observation projection (bounded fields), or surface a per-field `zoneSummary`.
-
----
-
-## LOW-1 — `planPlantFanout` validates with `fieldId: 'fanout'`
-
-**Evidence.** `src/farmbench/engine/zone-fanout.ts:234-235`.
-
-**Fix.** Pass the real field id (add it to `PlantFanoutInput`) so validation details are actionable.
-
----
-
-## LOW-2 — Commit loop re-commits after `applyZoneCompletion`
-
-**Evidence.** `src/farmbench/engine/scheduler/index.ts:1137-1155`: `applyZoneCompletion` already returns `order: commitZone(order, zoneId)`, but the caller ignores it and calls `commitZone(committed, zoneId)` again.
-
-**Fix.** Use `result.order` and drop the duplicate commit.
-
----
-
-## LOW-3 — Unknown field still consumes a zone commit
-
-**Evidence.** `src/farmbench/engine/scheduler/zone-commit.ts:62-65` and `105-109`: an unknown field returns state unchanged, but the caller still receives `committed: true` and `commitZone` runs.
-
-**Fix.** Return `committed: false` with a `FIELD_NOT_FOUND` reason so the caller can surface it.
+- **source-verified** the fanout planners dedupe targets and return one outcome line per zone with explicit skip codes (`zone-fanout.ts:192-330`).
+- **source-verified** `advanceAllZones` advances each zone exactly once per agronomy tick (`crop-zones.ts:824-844`; `agronomy.ts:2124`).
+- **source-verified** zone completion is idempotent via `committedZones` and `commitZone` (:64-67; work-orders.ts:1374-1388).
+- **source-verified** each harvested zone mints a uniquely identified lot (`crop-zones.ts:1202+`).

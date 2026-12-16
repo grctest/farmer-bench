@@ -1,72 +1,34 @@
-# Findings and fixes - large crew with multiple foremen
+# Findings and fixes - large crew / multi-foreman farmer
 
-All findings are **source-verified** against the current tree. No dispatcher probe was run
-(runtime not re-probed); the fixed evidence setup would be seed `1`, current ruleset,
-"standard diversified farm", 365 days.
+Prior-audit notes are historical leads; each item was re-checked against current source.
 
-Severity scale: Critical (core-loop blocker / state corruption / harness crash / money
-mint), High (advertised capability dead, materially misleading, economically exploitable,
-major compliance gap), Medium (partial mechanic, hidden state, material agent friction),
-Low (localized schema/document/helper drift).
+## CRE-01 - Crew economics unproven (High)
 
-## F-CRE-01 - A foreman can delegate work to any hand, not just their own team
+- **Evidence class:** committed-artifact (absence), historical lead confirmed.
+- **Where:** no fixed-seed crew margin; `docs/reference/scripted-year-baseline.json` is mixed and unprofitable on seeds 1-3. No committed attempt shows added output covering wages, onboarding ramp, comp and training.
+- **Fix:** add a crew-heavy lifecycle driver with paired evidence and a `provisional-interim` band; report labour cost per settled work order.
+- **Positive regression:** 365-day crew run completes, invariants hold, payroll reconciles to cash/NAV.
+- **Negative regression:** no-op golden hash unchanged; band raises on a non-finite opening NAV.
 
-- **Severity:** Medium (hierarchy is advisory at the point of authority)
-- **Location:** `src/farmbench/engine/delegation.ts:686-779` (`delegateWorkOrder`),
-  `:184-230` (`assignReport`), `:109-129` (`orgChart`).
-- **Why it matters:** the handler checks that the *manager* is a supervisor, that the worker is employed/rested/qualified and that both have spend authority - but never that `managerFor(workerId) === managerId`. A foreman can command another foreman's hands (or another foreman), so the two-team structure the persona is built around is not enforced. There is also no delegation-depth limit.
-- **Fix:** require the hand to be a direct report of the delegating manager (owner exempt), and refuse delegating to a foreman (or cap depth).
-- **Regression scenarios:**
-  - Positive: a foreman delegates a feeding chore to their own hand; the order queues and completes.
-  - Negative: a foreman delegating to another team's hand returns a specific refusal (e.g. `NOT_YOUR_REPORT`).
+## CRE-02 - A foreman can delegate to any hand (Medium)
 
-## F-CRE-02 - `verify_task` silently defaults the reviewer to the task's foreman
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/delegation.ts#delegateWorkOrder` (823-866) checks `canSupervise(managerId)` but never compares `managerFor(state, workerId)` with `managerId`. By contrast the haul-review branch of `verifyTask` does enforce `managerFor(...) === reviewerId` (`delegation.ts:293-298`).
+- **Why:** the org chart is supposed to route authority; a foreman can pull any hand off any other foreman's team, bypassing span and team ownership.
+- **Fix:** after resolving the worker, require `managerId === ORG_OWNER_ID || managerFor(state, workerId) === managerId`, returning `NOT_TASK_MANAGER`.
+- **Positive regression:** foreman A cannot delegate to a hand reporting to foreman B; the owner still can.
+- **Negative regression:** foreman A delegates to a direct report and the order is queued with the hand preferred.
 
-- **Severity:** Medium (owner review can be wrongly refused)
-- **Location:** `src/farmbench/tools/registry/delegation.ts:69-118`
-  (`managerReviewer` / `reviewerId` resolution), `src/farmbench/engine/delegation.ts:225-360`
-  (`verifyTask`).
-- **Why it matters:** when `reviewerId` is omitted, a task managed by a foreman is reviewed *as that foreman*, so an owner call can return `AUTONOMY_POLICY_BLOCKED` or `MANAGER_EXHAUSTED` even though the owner is unconditionally allowed to review. The caller must discover and pass an explicit owner id.
-- **Fix:** default the reviewer to the calling role (owner), or require `reviewerId`; never silently substitute the manager.
-- **Regression scenarios:**
-  - Positive: an owner verifies a foreman-managed task with no policy and no explicit id.
-  - Negative: a foreman without an autonomy grant is still refused.
+## CRE-03 - `verify_task` coerces outcomes and defaults the reviewer (Medium)
 
-## F-CRE-03 - `verify_task` treats any outcome string other than "bad" as "ok"
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/delegation.ts:81` `const outcome = stringArg(input,'outcome') === 'bad' ? 'bad' : 'ok';` and `:93` `const reviewerId = explicitReviewer ?? managerReviewer ?? ORG_OWNER_ID;`.
+- **Why:** a misspelled or hostile outcome ("fail", "reject", "Bad") silently becomes `ok`, marking bad work as passed; an omitted reviewer is silently attributed to the task's manager or the owner, so review evidence can name a reviewer who never decided.
+- **Fix:** validate `outcome` against the closed `'ok' | 'bad'` set and return `VALIDATION_ERROR` otherwise; require an explicit `reviewerId` (or return the resolved default in the result with a `reviewerDefaulted: true` marker).
+- **Positive regression:** `outcome: 'fail'` is rejected; `outcome: 'bad'` on a critical task withholds pay.
+- **Negative regression:** `outcome: 'ok'` with an explicit foreman reviewer records that reviewer and passes.
 
-- **Severity:** Low (typo verifies work)
-- **Location:** `src/farmbench/tools/registry/delegation.ts:80-82`.
-- **Why it matters:** `outcome` is not validated against the advertised enum, so `"baad"`, `"fail"` or a missing value silently approves.
-- **Fix:** reject anything outside `{ok, bad}` with `VALIDATION_ERROR`.
-- **Regression scenarios:**
-  - Positive: `ok` and `bad` record their outcomes.
-  - Negative: an unknown outcome is refused and changes nothing.
+## Not confirmed / not re-reported
 
-## Prior finding disposition
-
-- **CRE-02** (worker-specific `rest_worker` recovery on `OPERATOR_EXHAUSTED`): **confirmed
-  fixed** - `src/farmbench/tools/registry/delegation.ts:317` returns `rest_worker`, and the
-  tool is registered at `src/farmbench/tools/registry/labor.ts:830`.
-- **CRE-03** (`spanLimit`/`foremanAllowlist` published): **confirmed** - span constants and
-  allowlist are exported (`delegation.ts:35-42`, `:524-550`).
-- **CRE-04** (unfiled penalty markers not surfaced): **invalidated by current source** -
-  the markers are published in `get_labour_compliance_status`
-  (`src/farmbench/tools/registry/compliance.ts:1006-1012`) and in the labour observation
-  (`src/farmbench/engine/observe-alerts.ts:3784-3786`).
-- **CRE-01** (crew economics unproven): **confirmed open** - no fixed-seed crew margin
-  exists; the reference economies are unprofitable.
-
-## Summary
-
-| ID | Severity | Class |
-| --- | --- | --- |
-| F-CRE-01 | Medium | cross-team delegation |
-| F-CRE-02 | Medium | reviewer default |
-| F-CRE-03 | Low | lenient outcome parse |
-
-Counts: Critical 0 · High 0 · Medium 2 · Low 1. Prior CRE-04 invalidated.
-
-## Technical vs economic result
-
-- **Technical support:** the hierarchy, workforce levers, delegation gates, Night fail-closed, payroll penalties and capacity effects are real and persisted. The defects are the unenforced team boundary and the reviewer default.
-- **Economic viability:** **not established**. Crew economics remain unproven (CRE-01): wages are real cash while no run shows the added output covers them.
+- CRE-02 recovery hint (rest_worker), CRE-03 span publication, CRE-04 compliance markers and CRE-05 withholding disclosure are resolved and not re-reported.
+- `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` (0.9) and `MAX_SPEND_AUTHORITY_CENTS` (10,000,000) exist at their current owners.

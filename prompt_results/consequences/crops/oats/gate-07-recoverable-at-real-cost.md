@@ -1,22 +1,11 @@
-# Gate 7 — Recoverable at real cost (`oats`)
+# Gate 7 — Recoverable at real cost (oats)
 
-Gate verdict: **Partial**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `plant_field` with `replant`; drying/aeration; disposal |
-| Registration / availability | Failed/recommended stand (`registry-work-order-planting.ts:761-771`) |
-| Handler | Replant branch (`crop-completion.ts:770-773`) |
-| Engine mutation | New stand; seed charged in bushels |
-| Scheduler/Night caller | Crop tick |
-| Persisted state / invariants | Residual compaction/seedbank |
-| Observation / alert | `REPLANT_REQUIRED` with advisory economics |
-| Recovery action | Replant/dry/aerate/dispose |
-| Buyer / disposal gate | Refused lots to disposal |
-| Ledger / NAV settlement | Seed expense once |
-| Source symbol | `timing-curves.ts#replantEconomics`; `REPLANT_TRIGGERS.oats` (`:533-539`) |
-| Evidence class | source-verified |
+- Replant: paid and only on a failed stand (`replantTriggered`/`replantEconomics`, `src/farmbench/engine/timing-curves.ts`; guard `src/farmbench/tools/registry-work-order-planting.ts:793`); the 2.5 bu/ac seed is debited again in bushels on the 32 lb/bu basis.
+- Corrective spray: public with label checks (`applySprayLabelChecks`, `src/farmbench/tools/work-order-label-checks.ts`); does not erase accrued pressure.
+- Drying/aeration: rewrites moisture and restarts aging with once-only fuel/fee (`dryGrainLot`, `dryerBatchOnceKey`, `src/farmbench/engine/drying.ts`).
+- Refused lots: shared zero-value disposal fallback; no free restoration.
+- Nurse-crop termination banks only the catalog cover credit (`terminateIntercrop`, `src/farmbench/engine/intercropping.ts:427`), not a grain lot.
 
-## Assessment
-
-Replant advice exists for oats (unlike `corn_early`) and replant is paid once. `replantEconomics` is advisory; the real charge is the new seed order. The odd-acre whole-bushel constraint (O-02) also applies to replant.
+Evidence: source-verified.

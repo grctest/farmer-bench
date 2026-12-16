@@ -1,22 +1,28 @@
-# Stage 3 - Timed AI
+# Stage 3 — Timed AI
 
-Does Night resolve the recorded 7/10/14-day AI date with conception probability, weather, efficacy, a seeded outcome and a breeding-state mutation - and not before?
+Verdict: **partially functional**
+Evidence: source-verified.
 
-Evidence class: **source-verified**. Runtime **not re-probed**.
+## Question
+Does Night resolve the recorded AI date with conception probability, weather, efficacy, a seeded draw and a breeding-state mutation?
 
 ## Trace
 
-| Gate | Caller | Engine | Seed/stream | Persisted | Observation | Ledger/NAV | Exact symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Night caller | `runNightDomainPasses` (`src/farmbench/engine/labor-system.ts` line 545) | `advanceReproductionNight(state, clock, seed)` with **no `insemination` argument** | - | - | - | - | `src/farmbench/engine/labor-system.ts#runNightDomainPasses` | source-verified |
-| Due check | - | `now >= monthDayToOrdinal(aiDay, aiYearIndex)` else skip | - | - | - | - | `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight` | source-verified |
-| Weather | - | `weatherForRunDay({seed, yearIndex: aiYearIndex, day: aiDay})` | weather stream | - | - | - | same | source-verified |
-| Conception | - | `syncProtocolConception({args:{}, tMaxC})` -> `conceptionProbability({semenSku:'standard', heatDetection:'synchronized', tMaxC})` | - | - | - | - | `src/farmbench/engine/livestock-genetics.ts#syncProtocolConception`, `src/farmbench/engine/livestock-ration.ts#conceptionProbability` | source-verified |
-| Seeded outcome | - | `uniform(seed, 'breeding.conception', aiDay, rngPhaseCoordinate(aiYearIndex,'night','sync_ai',herd.id), 0) < chance * efficacy` | `breeding.conception` (in `RNG_STREAMS`) | - | - | - | same, `src/farmbench/core/rng.ts#RNG_STREAMS` | source-verified |
-| Mutation | - | protocol marked `completed`, `succeeded`; if succeeded and herd still open, `breeding = {status:'bred', daysBred:0, species}` | - | `SyncProtocolRecord`, `herd.breeding` | alert disappears once completed | herd value via breeding | same | source-verified |
-| One-time | - | `if (protocol.completed) continue` | - | - | - | - | same | source-verified |
+| Element | Value |
+|---|---|
+| Night caller | `src/farmbench/engine/labor-system.ts:532` → `advanceReproductionNight(next, clock, seed)` |
+| Engine | `src/farmbench/engine/advanced-reproduction.ts#advanceReproductionNight` (line 232), `src/farmbench/engine/livestock-genetics.ts#syncProtocolConception` (line 877), `#syncProtocolSireSelection` (line 893), `src/farmbench/engine/livestock-ration.ts#conceptionProbability` |
+| Date resolution | `now >= aiOrdinal` using the rolled `aiYearIndex`/`aiDay`, so a protocol can resolve in the next crop year |
+| Chance | `syncProtocolConception({ args: {}, tMaxC, ...(insemination ? { insemination } : {}) }).probability × profile.efficacy`, seeded draw on `breeding.conception` keyed by herd/aiDay |
+| Outcome | protocol marked `completed`, `succeeded`; on success and open breeding, `breeding = { status: 'bred', daysBred: 0, species }` |
+| Persisted state | protocols, breeding
+| Observation/alert | pending/overdue alerts (stage 5)
+| Ledger/NAV | no posting at resolution
+| Invariant | `assertLivestock`
+| Evidence class | source-verified |
 
-## Findings
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled pass; Repeatable pass.
 
-- **F1 (Medium): the live AI path never receives a sire/semen selection.** `advanceReproductionNight`'s optional `insemination` parameter is never supplied (`labor-system.ts` line 545), and the tool has no sire/semen arguments. `syncProtocolSireSelection` (`src/farmbench/engine/livestock-genetics.ts#syncProtocolSireSelection`) therefore always returns `sireId: ''`, `semenSku: 'standard'`, and the nitrogen-tank factor is always 1. The doc claim that conception derives from semen SKU is true only of an unexercised seam.
-- Correct: resolution happens only at/after the AI day (not unconditionally on the next Night); efficacy multiplies the probability; weather is read at the AI date; a natural service in the meantime is not overwritten (`stillOpen`); each protocol completes once.
+## Gap (AR-1)
+The Night caller passes no `insemination` argument, so `syncProtocolSireSelection` is always called with empty args and defaults the sire/semen. A herd manager cannot choose the sire, semen SKU or nitrogen tank level for timed AI even though `syncProtocolConception` accepts them. The genetics helper is therefore advisory-only on the live path.

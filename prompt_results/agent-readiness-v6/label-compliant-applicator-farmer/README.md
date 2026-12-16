@@ -1,31 +1,36 @@
-# Label-compliant applicator farmer - agent-readiness audit
+# Label-compliant applicator farmer — agent readiness audit (v6)
 
-Persona: a label lawyer whose edge is legality - rate, crop, stage, buffer, drift, pollinator, re-entry and resistance checked before any application leaves the tank.
+**Persona:** label lawyer. Edge is legality of every application: rate, crop, stage, buffer, drift, pollinator, re-entry, resistance.
+**Verdict: Partially functional.** Technical support: the label table, public gate, per-zone blocks and downstream PHI/REI/drift consequences are wired; caller-only legal inputs and a default-strict policy contradict the advertised behavior. Economic result: not established (source-only, no authorized probe).
 
-- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, opening fleet, layer herd `H-001`, 40-acre starting lease).
-- Seed: none fixed - no runtime probe was run. Claims are **source-verified** unless marked; runtime **not re-probed**.
+## Audit basis
 
-## Verdict
+- Standard ruleset, default opening, 365-day horizon; no fixed-seed dispatcher probe authorized.
+- Docs: all non-test `lat.md` (structural pass) with targeted compliance-trade, precision-agronomy, crops, community-welfare, environmental-systems, scheduler, machinery-labor, finance, scoring, tool-catalog, tool-plumbing sections; root `README.md`, `CHANGELOG.md`.
+- Trace: `get_crop_protection_label`/`spray_field`/`scout_field` → `createSprayWorkOrder` → `sprayLegalContextWithBuffer` → `checkZoneSprayBlocks`/`checkStandardSprayBlocks` → `applySprayLabelChecks` → activation REI gate → Night/crop settlement → drift/community → ledger.
 
-- Overall: **Partially functional**.
-- Technical support: the label table, the pure checker, the whole-field and zoned gates, REI activation, PHI harvest pricing, drift complaints, resistance and settlement are all wired. But the buffer gate can be switched off by a caller-supplied `bufferM` (LA-1), the effective policy is strict-by-default while the published policy says otherwise (LA-2), per-zone stage checks use the field stage (LA-3), and the annual-rate cap can be beaten by booking two orders before either completes (LA-4).
-- Economic viability: **not established** - no fixed-seed 365-day run. Source arithmetic: label cuts are mostly priced or refused without a direct cash fine at booking; the persona's edge is avoiding the priced consequences (sample-grade harvest, drift standing, resistance), which a run must measure.
+## Stages
 
-## Document index
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Label table | partially functional | [stage-2-label-table.md](stage-2-label-table.md) |
+| 3 | Gate checks | partially functional | [stage-3-gate-checks.md](stage-3-gate-checks.md) |
+| 4 | Zone blocks | partially functional | [stage-4-zone-blocks.md](stage-4-zone-blocks.md) |
+| 5 | Rejection taxonomy | partially functional | [stage-5-rejection-taxonomy.md](stage-5-rejection-taxonomy.md) |
+| 6 | Consequences | fully functional | [stage-6-consequences.md](stage-6-consequences.md) |
+| 7 | Profit and repeatability | partially functional | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
 
-| Document | Stage |
-| --- | --- |
-| `01-orientation.md` | 1 Orientation |
-| `02-label-table.md` | 2 Label table |
-| `03-gate-checks.md` | 3 Gate checks |
-| `04-zone-blocks.md` | 4 Zone blocks |
-| `05-rejection-taxonomy.md` | 5 Rejection taxonomy |
-| `06-consequences.md` | 6 Consequences |
-| `07-profit-and-repeatability.md` | 7 Profit and repeatability |
-| `findings-and-fixes.md` | all |
-| `verification.md` | all |
+## Findings
 
-## Re-audit guard
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| LA-1 | High | Caller-supplied `bufferM` replaces the product label setback instead of being floored by it (prior L-02, still open) | `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks`, `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` |
+| LA-2 | Medium | Tool text says standard is the default and strict is opt-in, but `strictLabelPolicy` returns true when unconfigured and no public setter selects standard | `src/farmbench/tools/work-order-label-checks.ts#strictLabelPolicy` |
+| LA-3 | Medium | Activation rebuilds the legal context from caller args only for harvest day / hours since application; creation derives them from state | `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` |
+| LA-4 | Low | L/acre values flow through fields named lb/acre (`maxRateLbPerAcre`, `rateLbPerAcre`); internally consistent only because all crop-protection products are per-L | `src/farmbench/engine/application-constraints.ts#protectionProductLabel` |
+| LA-5 | Low | Public blocking taxonomy is PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED, plus nine strict extras; the documented four-reason set is incomplete | `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS`, `#STRICT_BLOCKING_LABEL_REASONS` |
+| LA-6 | Low | `bufferM` means "distance to sensitive" in one argument path and "required setback" in another | `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` |
+| LA-7 | Low | `reiEntryOutcome` has no production caller; `reiEntryBlocked`/`reiOverrideConsequence` do | `src/farmbench/engine/crop-interventions.ts#reiEntryOutcome` |
 
-- L-01 (High, prior: strict policy not derived) - **confirmed resolved at current source**: `src/farmbench/tools/work-order-label-checks.ts#strictLabelPolicy` reads `legal.labelPolicy`, then `runConfig.labelPolicy`, and ORs a per-call `strict` flag. New observation: with nothing configured it returns **true**, so standard runs are strict by default - the opposite of the documented opt-in (LA-2).
-- L-02 (High, prior: numeric caller values override state-derived `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays`, `distanceToSensitiveM`) - **partially reproduced**: `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` now prefers the derived value for those four and uses the caller value only as a fallback. However `bufferM` is still caller-only with no engine floor, and the `spray_field` provider schema admits it (LA-1).
+Prior L-01 is resolved (strict policy reads `legal.labelPolicy` then `runConfig.labelPolicy`) with the caveat that nothing configures it. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

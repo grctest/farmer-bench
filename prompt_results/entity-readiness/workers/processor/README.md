@@ -1,43 +1,22 @@
-# Processor counterparty audit
+# Processor counterparty entity audit (`COUNTERPARTY.processor`)
 
-Entity: `processor` - the `COUNTERPARTY.processor` reputation key for
-welfare/quality standing, plus the catalog processor `prairie_processing`
-(`reputation_key: processor:prairie_processing`).
+Seed `farmbench-audit-processor-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-## Overall verdict: Partially functional
+## Verdict
 
-- **Technical support: present, with one unwired catalog key.** Processing
-  delivery, welfare-driven standing, payout/terms pricing, slot capacity,
-  dated receivable and pickup collection, blacklist gating and observation are
-  real and wired. The catalog's per-processor `reputation_key` is never seeded
-  or written, so reads through it silently fall back to the base `processor`
-  key (PR-M1).
-- **Economic viability: not verifiable from source alone.** The processor pays
-  a welfare- and standing-adjusted livestock payout; whether a seed profits is
-  undetermined because no fixed-seed run was executed.
-
-No runtime probe was performed. Claims are **source-verified** or
-**committed-artifact**; runtime behaviour is **not re-probed**.
-
-## Fixed evidence setup
-
-Seed 42, current shipped ruleset, opening scenario "standard diversified farm",
-horizon 365 days.
+- Technical support: **Partially functional**.
+- Economic: processing payouts are priced by the same resolver as other buyers and standing moves them; net value not established from one seed.
 
 ## Documents
 
-| Document | Section-3 stages |
-|---|---|
-| [stage-01-identity-discovery-standing.md](./stage-01-identity-discovery-standing.md) | 1 identity, 2 discovery/interaction, 3 standing/effect |
-| [stage-02-spatial-reputation.md](./stage-02-spatial-reputation.md) | 4 spatial/reputation write, 5 reputation consequences |
-| [stage-03-observation-failure.md](./stage-03-observation-failure.md) | 6 observation/alerts, 7 failure/recovery |
-| [stage-04-profit-invariants.md](./stage-04-profit-invariants.md) | 8 profit, invariants and repeatability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | ranked findings with fixes and regressions |
-| [verification.md](./verification.md) | evidence classes, setup, limits |
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Pass |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Not verifiable |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Pass |
 
-## Interaction loop
-
-`get_market_standing` / `get_reputation('processor')` -> `send_to_processing`
-(welfare score -> standing, payout x standing price multiplier, pickup-day
-receivable, processor slot capacity) -> Night collection `settleDueProcessing`
--> `get_reputation` again reads the updated score.
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

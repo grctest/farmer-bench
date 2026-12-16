@@ -1,20 +1,11 @@
 # Gate 3 — Progressive and bounded (canola)
 
-Verdict: **Partial (source-verified bounds; composition of shatter curves is a concern).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Night tick + harvest. |
-| Handler | `etDeficitYieldFactor`, `shatterLossFactor`, `canolaShatterPct`, `grainNightShrinkLoss`. |
-| Engine mutation | Yield clamped [0,1]; canola shatter clamped 0–25% (`crop-quality.ts:2089`). |
-| Scheduler/Night caller | Harvest branch `crop-completion-harvest.ts:601`, `:1155`. |
-| Persisted state | Lot quantity/grade/moisture. |
-| Observation/alert | Shatter alert. |
-| Recovery | Drying. |
-| Buyer/disposal gate | Severe moisture 13%. |
-| Ledger/NAV | Not traced. |
-| Source symbol | `canolaShatterPct`, `shatterLossFactor`. |
-| Evidence class | source-verified. |
+- Daily quality is a geometric product of stress channels (`src/farmbench/engine/phenology.ts#dailyQualityProduct`).
+- Water stress: `WATER_STRESS_KY.canola = {overall:0.95, flowering:1.2}` (`src/farmbench/engine/yield.ts:206`) through `etDeficitYieldFactor`, stage-mapped at `yield.ts:270-275`.
+- Heat loss bounded by the 30 °C GDD ceiling (`floweringHeatYieldFactor`; `canola.json#gdd.upper_c`).
+- Pod shatter is a bounded late-harvest loss (`shatterLossFactor`, `src/farmbench/engine/timing-curves.ts`).
+- Small-seed storage decay is clamped at 0.95 cumulative (`advanceStoredCropQuality`, `src/farmbench/engine/crop-quality.ts`); wet holding and shrink run at Night (`src/farmbench/engine/market-system.ts:528,665`).
 
-Both the generic `shatterLossFactor` (line 601) and `canolaShatterPct` (line 1155) reduce the canola
-exposure factor, so pod-shatter loss may compose from two curves; see finding C1.
+Evidence: source-verified.

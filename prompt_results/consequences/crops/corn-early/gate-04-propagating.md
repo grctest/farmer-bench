@@ -1,24 +1,13 @@
-# Gate 4 — Propagating (`corn_early`)
+# Gate 4 — Propagating (corn_early)
 
-Gate verdict: **Partial**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Next planting, shared bin/buyer |
-| Registration / availability | Rotation reads `fieldHistory` (`field-history.ts:644-663`) |
-| Handler | `applyPlantCompletion` |
-| Engine mutation | Rotation quality + continuous-corn ceiling (`crop-completion.ts:826-833`; `yield.ts:46-86`) |
-| Scheduler/Night caller | `refinedRotationQualityFactor` (`agronomy.ts:2031`) |
-| Persisted state / invariants | `fieldHistory` (4 seasons), seedbank |
-| Observation / alert | Rotation warnings |
-| Recovery action | Rotate |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | Yield factor |
-| Source symbol | `yield.ts#consecutiveCornSeasons` |
-| Evidence class | source-verified |
+- Rotation: `refinedRotationQualityFactor` (`src/farmbench/engine/crop-quality.ts`) applies consecutive-crop and host-group pressure; `continuousCornYieldFactor` (`src/farmbench/engine/yield.ts:345`) reads prior `corn`/`corn_early` years (the loop accepts both ids, `yield.ts:56`) and penalises a continuous corn sequence.
+- Weed seedbank (`advanceWeedSeedbank`, `weedStageFromSeedbank`) carries to successors on the field.
+- Shared bin: `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts`) prices co-stored heating.
+- Shared machine/crew: scheduled field work consumes capacity, so a breakdown delays other fields.
+- Adjacency alone does not spread (off-farm spread out of scope, `OFF_FARM_SPREAD_SCOPE`).
 
-## Assessment
+Residual gap: no unharvested marker for `corn_early` (markers are keyed by crop id; only pumpkin/dry bean exist), so the unharvested→successor path is absent.
 
-`consecutiveCornSeasons` deliberately counts both `corn` and `corn_early`
-(`yield.ts:50-56`), so the hybrid shares the continuous-corn penalty. Propagation is weakened for
-the same reason as full-season corn: unharvested seasons leave no history row.
+Evidence: source-verified.

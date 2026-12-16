@@ -1,22 +1,9 @@
-# Gate 10 — Repeatable and economical (`soybean`)
+# Gate 10 — Repeatable and economical (soybean)
 
-Gate verdict: **Partial (not re-probed)**
+Verdict: **Partial / Not fully verified.**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Second-season plant/harvest/sell |
-| Registration / availability | Stand clears on harvest |
-| Handler | Same handlers |
-| Engine mutation | History bounded; soil N and seedbank persist |
-| Scheduler/Night caller | Same systems |
-| Persisted state / invariants | Asserted per tick |
-| Observation / alert | Same |
-| Recovery action | Same |
-| Buyer / disposal gate | Same |
-| Ledger / NAV settlement | Same |
-| Source symbol | `tick.ts#runTick` |
-| Evidence class | source-verified structure |
+- Technical support: reviewed guards (replant, duplicate harvest, dryer once-key, credit watermark) fail as rejections rather than throws; no second season was executed, so no harness-fault claim is made.
+- Economic result: 70 bu/ac at 1,150¢/bu plus the 40 lb/ac N credit and +2% successor quality is a coherent positive-margin rotation; no budget was computed.
+- Support cost (owner hours, fuel, wear) is tracked separately from revenue, so a technical pass is not reported as economic success.
 
-## Assessment
-
-A second soybean season is structurally possible and the rotation credit persists in soil. Terminal-state behaviour over a full 365-day run was **not re-probed**.
+Evidence: source-derived; runtime not re-probed.

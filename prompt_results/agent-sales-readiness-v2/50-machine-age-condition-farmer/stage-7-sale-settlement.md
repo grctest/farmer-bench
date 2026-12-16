@@ -1,19 +1,19 @@
 # Stage 7 - Sale settlement
 
-Question: call the machine sale tool; confirm the engine-derived quote is authoritative and a caller-supplied price is rejected.
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/machinery.ts#machineSaleQuoteCents` (1889), `#realisticResaleValueCents` (558), `src/farmbench/tools/registry/machinery.ts` sell path (1343, 1515-1531).
 
 ## What works
 
-- `sell_machine` is registered and dispatches (`src/farmbench/tools/registry/machinery.ts:1475-1483`).
-- Quote: `machineSaleQuoteCents(machine, state.clock)` = `realisticResaleValueCents` (condition once, hours/age, haircut); settlement nets 3% commission + 15,000c transport (`machinery.ts:1512-1517`; `auctionSettlement` 2183-2200).
-- Caller price-like keys are ignored and echoed (`IGNORED_SELL_MACHINE_PRICE_KEYS`, 637-652; 1485-1488); the handler never reads them.
-- Gain/loss vs ledger-capped book is posted, the machine is removed and listings are closed (`machinery.ts:1518-1591`).
-- `MACHINE_IN_USE` blocks a machine bound to a live work order (`machinery.ts:1520-1528`).
+- The direct machine sale quotes through `machineSaleQuoteCents`, which applies condition once, then hours/age, then the published 25% used-equipment haircut - one authority for NAV and the sale.
+- Caller price arguments are not read: the sale handler uses the engine quote and echoes ignored keys (`IGNORED_STRUCTURE_PRICE_ARGS` is the structure sibling; the machinery sale reports `settlementBasis: 'auctionSettlement'`).
+- The sale is refused with `MACHINE_IN_USE` when the machine is bound to a live work order (`machinery.ts:1343`, `:1515`).
 
-## What is broken or missing
+## What is broken
 
-- Caller price is silently ignored rather than rejected (FB-50-03).
+No functional defect. The quote uses calendar age while NAV writes use the hours proxy (stage 5), so a freshly repaired idle machine can show NAV above its own sale quote.
 
 ## Fix
 
-See FB-50-03.
+Share one `asOf` basis as in stage 5.

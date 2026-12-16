@@ -6,6 +6,37 @@
 
 Not supported - the engine fully models chilling accrual, the 600-hour requirement, the jointing/heading gate and the late-planting haircut, and the public observation even publishes a vernalization fraction, but the dashboard shows none of it: a stalled winter stand looks like an ordinary green crop with no bank, no lock reason, no warm-winter alert and no recovery choice.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/60-warm-winter-vernalization-failure-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The winter card shows accrued chilling hours, the crop requirement and the satisfied… | UNEXPECTED FAIL | Error: the farm has fields · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0 (artifact: ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-60-w-075bb-fore-planting-is-committed-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-60-w-075bb-fore-planting-is-committed-/error-context.md) |
+| Warm days are visibly skipped and explained as not counting toward chilling | gap holds | gap: there is no chilling bank readout - the 7 °C cold band and the 15% warm-night share are never shown, so warm days cannot be struck through as skipped (chill-photoperiod.ts:13-20); the warm-night share means a warm winter still accrues 3.6 h a night and can eventually satisfy 600 h (L2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A locked jointing or heading stage names the chilling gate and the hours remaining | gap holds | gap: the Crop desk prints the bare stage word - the engine pins the stand at vegetative but the UI gives no gate, no remaining hours and no recovery prompt (phenology.ts:587-620); the GDD and stage paths use different vernalization fallbacks (V3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The chilling projection is shown as an estimate with a range, or as unavailable when… | gap holds | gap: there is no chilling projection with a range or an honest unavailable state - the weather strip publishes tMax/tMin only, with no normal comparison or projection; the chilling band, rate and hours-per-night are not exposed either (V7) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The winter-survival haircut appears in the harvest preview and the final result | gap holds | gap: the planting-window winter-survival haircut settles silently through the late-planting tiers and the harvest readiness panel never attributes a lower potential to it (timing-curves.ts:326-390; crop-desk.tsx:2054-2140); the haircut is planting-date-only, not weather-driven (V2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw field or crop id appears; the field and seed are pickers with cost and window… | gap holds | gap: no recovery form exists with field and seed pickers showing cost and window - Replant is a generic Plant form prefilled with field_id (field-stand-card.tsx:595-610) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The recovery review shows the seed cost, days left and the expected outcome as a range… | gap holds | gap: there is no recovery review - no seed cost, no days left in the spring window and no expected-outcome range; after a fall planting no spring window is left in a 365-day run (V1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A locked stage names the chilling gate and the hours remaining, and warm skipped days… | gap holds | gap: no locked stage and no skipped warm-day markers exist on the winter card [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest preview shows the winter-survival haircut as its own line, and the… | gap holds | gap: neither a haircut line nor a ranged projection exists in the harvest preview [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the warm-day skip and asserts the chilling count does not rise | gap holds | gap: the chilling count is not rendered at all, so a warm-day skip cannot be observed leaving it unchanged [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The winter card shows accrued chilling hours, the crop requirement and the satisfied…` fails before its gap marker: Error: the farm has fields · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0.
+
+
+
+### Notes
+
+- The Guided Farm renders `1 field · 40 ac`, yet `get_field_status` yields 0 rows through `details['fields'] ?? []`, so `soilTempC` (the chilling input) cannot be read.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the chilling bank before committing to a winter crop: hours accrued, the requirement, the satisfied flag and days skipped as too warm.

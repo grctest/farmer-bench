@@ -1,55 +1,35 @@
-# Seasonal-hiring farmer - agent-readiness audit
+# Seasonal-hiring farmer — agent readiness audit (v6)
 
-Entity: `prompts/scenario-prompts/87-seasonal-hiring-farmer.md`.
-Source audited: current `/workspace/farmer-bench/src/farmbench` on 2026-12-13.
-No dispatcher probe was authorized; runtime behavior is **not re-probed**.
-Claims are **source-verified** unless labelled otherwise.
+**Persona:** peak-season staff manager. Edge is labour-market timing: depth, onboarding ramps, morale/retention, payroll deadlines, emergency cover.
+**Verdict: Partially functional.** Technical support: hiring, ramps, morale reads, payroll, Night quit rolls and the Night emergency caller are wired; caller-controlled hiring economics and notice-only Night emergencies remain. Economic result: not established (source-only, no authorized probe).
 
-## Verdict
+## Audit basis
 
-**Overall: Partially functional.**
+- Standard ruleset, default opening, 365-day horizon; suggested `--seed 1` not probed (no dispatcher probe authorized).
+- Docs: all non-test `lat.md` (structural pass) with targeted machinery-labor, scheduler, community-welfare, environmental-systems, finance, scoring, invariants, tool-domains, tool-catalog, tool-plumbing; root `README.md`, `CHANGELOG.md`.
+- Trace: `get_hire_market` → `hire_worker` → ramp/task planning → morale/quit Night → `pay_payroll`/`payrollPenaltyNight` → `set_labour_reserve`/`resolve_night_emergency` → ledger/NAV.
 
-- **Technical support: partially functional.** The hire market, wage bands,
-  ramp, morale/quit pass, payroll and comp are live and mostly
-  state-derived. But a caller-declared season phase prices hiring instead of
-  the clock, no-show odds remain caller-authored without a market ceiling,
-  and the Night emergency resolver posts no loss or overtime cash.
-- **Economic result: not established.** No fixed-seed season was run.
+## Stages
 
-## Fixed setup
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Market timing | partially functional | [stage-2-market-timing.md](stage-2-market-timing.md) |
+| 3 | Onboarding | fully functional | [stage-3-onboarding.md](stage-3-onboarding.md) |
+| 4 | Morale and retention | fully functional | [stage-4-morale-and-retention.md](stage-4-morale-and-retention.md) |
+| 5 | Payroll | partially functional | [stage-5-payroll.md](stage-5-payroll.md) |
+| 6 | Emergencies | partially functional | [stage-6-emergencies.md](stage-6-emergencies.md) |
+| 7 | Profit | partially functional | [stage-7-profit.md](stage-7-profit.md) |
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon -
-recorded; runtime not re-probed.
+## Findings
 
-## Documents
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| SH-1 | High | Without a named market candidate, caller-authored reliability/no-show values are accepted inside the bands (prior H-02) | `src/farmbench/tools/registry/labor.ts#laborToolEntries` (hire handler), `src/farmbench/engine/labour-management.ts#hireMarketCandidate` |
+| SH-2 | High | The Night emergency caller decrements the bond but posts no overtime, stock/product loss or repair bill, unlike the public resolver | `src/farmbench/engine/labor-system.ts#resolvePersistedNightEmergencies` |
+| SH-3 | High | Caller `seasonPhase` selects surge pricing and pool depth, so peak hiring can be repriced as off-peak while the value is echoed as "ignored" | `src/farmbench/tools/registry/labor.ts#laborToolEntries`, `src/farmbench/engine/labour-management.ts#hireSurgeMultiplier` |
+| SH-4 | Medium | Public `resolve_night_emergency` trusts caller wage/hours for the overtime cost | `src/farmbench/tools/registry/labor.ts#laborToolEntries` |
+| SH-5 | Medium | `set_labour_reserve` earmarks a bond without moving cash, and the Night draw reduces the bond without a cash settlement | `src/farmbench/engine/labour-management.ts#setLabourReserve`, `#resolveNightEmergency` |
+| SH-6 | Low | `pay_payroll` updates `finance.cashCents` by hand after ledger postings | `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` |
 
-| File | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | 1. Orientation |
-| [02-market-timing.md](02-market-timing.md) | 2. Market timing |
-| [03-onboarding.md](03-onboarding.md) | 3. Onboarding |
-| [04-morale-retention.md](04-morale-retention.md) | 4. Morale and retention |
-| [05-payroll.md](05-payroll.md) | 5. Payroll |
-| [06-emergencies.md](06-emergencies.md) | 6. Emergencies |
-| [07-profit.md](07-profit.md) | 7. Profit |
-| [findings-and-fixes.md](findings-and-fixes.md) | all |
-| [verification.md](verification.md) | method and limits |
-
-## Headline findings
-
-- **High SH-01** - `hire_worker` prices surge, pool size and the candidate
-  from a caller-declared `seasonPhase` instead of the clock, and echoes that
-  phase in `ignoredArgs` even though it was used
-  (`tools/registry/labor.ts:362-400, 600-608, 673-696`).
-- **High SH-02** (prior H-02, still open) - with no candidate index, a caller
-  may declare `noShowProb` as low as 0 independently of reliability
-  (`labor.ts:527-578`).
-- **High SH-03** (prior H-01, only partly closed) - a Night caller for
-  `resolveNightEmergency` now exists (`labor-system.ts:570`), but it posts no
-  overtime cash and applies none of the uncovered losses; the public tool
-  does both (`labor.ts:1663-1872`).
-- **Medium SH-04** - the public resolver trusts caller `wageCentsPerHour` and
-  `hoursNeeded` and has no once-key, so a cheap call can clear a covered
-  emergency and repeats duplicate the notice id.
-- **Medium SH-05** - a candidate `index` outside the pool is silently
-  clamped instead of refused (`labor.ts:383-390`).
+Prior H-01 is resolved as a caller (Night invokes the resolver) but its settlement is incomplete (SH-2); H-03 is resolved (ramp days published and consumed). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

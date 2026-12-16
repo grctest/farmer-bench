@@ -1,61 +1,46 @@
-# Heavy-rain crusting farmer - agentic readiness audit
+# Heavy-rain crusting farmer - environmental readiness audit
 
-Narrow environmental lens: heavy rain after planting crusts the soil, cuts
-emergence, and forces a replant decision across a full 365-day season on the
-public tool surface. This audit is source-only: no app, dispatcher probe, model
-provider or test suite was run. Every runtime claim below is marked
-`not re-probed`.
+Lens: heavy rain after planting crusts the soil, cuts emergence and forces replant
+decisions. Fixed seed, 365-day run, public tool surface, no live provider.
+
+## Evidence labels used in this folder
+
+- **source-verified** - read directly in `src/` during this audit.
+- **committed-artifact** - read from a checked-in artifact (`docs/`, `lat.md/`).
+- **runtime-probed** - produced by executing code in this session.
+- **historical** - reported by `lat.md/` or `CHANGELOG.md` prose, not re-run.
+
+No runtime probe was run for this prompt: the full test suite and the full check
+chain are out of scope, and the mechanics below are readable statically.
+
+## Documents
+
+| Stage | Document | Focus |
+|---|---|---|
+| 1 | [01-orientation.md](01-orientation.md) | field status, climate, rain and trafficability before planting |
+| 2 | [02-planting-window.md](02-planting-window.md) | soil-temperature gate, seedbed factors, work orders |
+| 3 | [03-heavy-rain-crusting.md](03-heavy-rain-crusting.md) | does rain actually cut emergence |
+| 4 | [04-population-assessment.md](04-population-assessment.md) | emerged plants vs target, replant trigger |
+| 5 | [05-replant-execution.md](05-replant-execution.md) | replant orders, second seed cost, new window |
+| 6 | [06-stand-recovery-yield.md](06-stand-recovery-yield.md) | population into yield, penalty reconciled at harvest |
+| 7 | [07-profit.md](07-profit.md) | does the fixed-seed year reward the crust response |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | severity-ranked findings with exact fixes |
 
 ## Verdict
 
-**Partially ready.** The crusting curve, texture input, population trigger and
-observation fields are real and wired (`source-verified`). The two decisive
-gaps are reachability and consequence: the `plant_field` provider schema does
-not advertise the `replant` flag that the handler requires, and emergence loss
-never reaches the harvested population/yield, so a crusted stand is priced
-almost entirely through one day of quality unless the agent replants.
-
-## Stage index
-
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 Orientation | [01-orientation.md](01-orientation.md) | ready |
-| 2 Planting into a rain-prone window | [02-planting-window.md](02-planting-window.md) | ready with caveats |
-| 3 Heavy-rain crusting | [03-crusting.md](03-crusting.md) | partial |
-| 4 Population assessment | [04-population-assessment.md](04-population-assessment.md) | partial |
-| 5 Replant execution | [05-replant-execution.md](05-replant-execution.md) | blocked |
-| 6 Stand recovery and yield effect | [06-stand-recovery.md](06-stand-recovery.md) | broken |
-| 7 Profit | [07-profit.md](07-profit.md) | inconclusive |
-
-Ranked findings and exact fixes: [findings-and-fixes.md](findings-and-fixes.md).
-
-## Evidence labels
-
-- `source-verified` - read directly in the cited `src/` symbol chain.
-- `committed-artifact` - from a committed document or reference result.
-- `historical` - a design-doc claim about intent, not re-checked at runtime.
-- `not re-probed` - runtime behavior that this source-only audit cannot claim.
-
-## Scope
-
-In scope: planting timing, crust emergence loss, stand telemetry, replant
-trigger and execution, yield settlement of the thinned stand, and profitability
-of the crust response. Out of scope: fertility programs, irrigation hardware,
-pest control, marketing, livestock, home life and succession.
+The crusting chain is real end-to-end (texture-driven loss -> quality and stand
+telemetry -> replant trigger -> replant advice tool -> planting tool replant path
+-> yield). It is thin at the *decision* edges: the advice tool ignores fresh
+caller rain, the loss is texture-gated to two textures, and the incident
+playbook replant is field-agnostic. No Critical finding; two Medium, four Low.
 
 ## Key sources
 
-- `lat.md/crops.md` (Planting timing and weather losses; Soil; Yield and harvest)
-- `lat.md/weather.md` (Daily weather; Forecasts; Field weather)
-- `lat.md/land-water.md` (Drainage; Water operations)
-- `lat.md/spatial-realism.md` (Field zones)
-- `src/farmbench/engine/timing-curves.ts` (`CRUSTING_EMERGENCE`,
-  `crustingEmergenceLossFraction`, `REPLANT_TRIGGERS`, `replantTriggered`,
-  `replantFeasibleForDay`, `replantEconomics`)
-- `src/farmbench/engine/crop-zones.ts` (`cropWeatherStress`, `replantZone`,
-  `withStandTelemetry`)
-- `src/farmbench/engine/agronomy.ts` (`createAgronomySystem` tick)
-- `src/farmbench/engine/crop-completion.ts` (`applyPlantCompletion`)
-- `src/farmbench/tools/registry-work-order-planting.ts` (`createPlantingWorkOrder`)
-- `src/farmbench/tools/registry/observability.ts` (`get_replant_advice`)
-- `src/farmbench/tools/input-schema-fallbacks.ts` (`fallbackArgKeysFor`)
+- `src/farmbench/engine/timing-curves.ts#crustingEmergenceLossFraction`,
+  `#REPLANT_TRIGGERS`, `#replantTriggered`
+- `src/farmbench/engine/crop-zones.ts#cropWeatherStress`
+- `src/farmbench/engine/agronomy.ts#createAgronomySystem`
+- `src/farmbench/tools/registry/observability.ts#getReplantAdvice`
+- `src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`,
+  `#REPLANT_YIELD_FACTOR`, `#applyPlaybookAssetEffect`
+- `lat.md/crops.md#Planting timing and weather losses`, `lat.md/weather.md#Daily weather`

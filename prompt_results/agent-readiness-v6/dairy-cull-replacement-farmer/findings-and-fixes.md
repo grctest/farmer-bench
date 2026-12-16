@@ -1,42 +1,33 @@
 # Findings and fixes
 
-All findings are **source-verified** against current `src/farmbench`. Runtime behaviour **not re-probed**. Severity per the prompt rubric.
+## DC-F2 (prior Medium F2) — Medium — Deadstock rejection names the wrong remedy
+- **Owner:** `src/farmbench/engine/livestock-sale-gate.ts` (line 134; enabling-tool mapping for `DEADSTOCK_NOT_SALEABLE`).
+- **Evidence (source-verified):** the refusal maps to `manage_livestock action:depopulate`. Disposal is `husbandry_task task=dispose` (or `manage_predation action=dispose` when predation is registered); `depopulate` is a reportable-disease action with a required positive head count and does not retire dead individual rows.
+- **Impact:** an agent following the hint can spend rounds without clearing the block.
+- **Fix:** map `DEADSTOCK_NOT_SALEABLE` to `husbandry_task` with `task: 'dispose'` (and the predation variant when registered), matching the disposal slice's real surface.
+- **Positive regression:** after a deadstock refusal, calling `husbandry_task task=dispose` clears the block and the next sale succeeds.
+- **Negative regression:** a healthy herd never sees the code.
 
-## F1 - Low - Lactation premium prices the first dairy herd, not the receiving herd
+## DC-F1 (prior Low F1) — Low — Lactation premium uses the wrong herd
+- **Owner:** `src/farmbench/tools/livestock/registry-livestock.ts` (the `dairyReplacementValuation` call at line 3465).
+- **Evidence (source-verified):** the first dairy herd strips caller `lactating`/`lactationDay` (echoed) and the premium is priced from `persisted: productiveHerd`, where `productiveHerd` is the target herd found for the purchase. When several dairy herds exist, that may not be the herd receiving the animal.
+- **Fix:** resolve the receiving herd (the one the purchase is scoped to) and price from its persisted lactation, or refuse an ambiguous target.
+- **Positive regression:** buying into herd B prices B's lactation, not the first dairy herd's.
+- **Negative regression:** a single dairy herd behaves as today.
 
-- Evidence: `src/farmbench/tools/livestock/registry-livestock.ts#buyLivestock` selects `targetHerd = state.livestock.find(herd => herd.speciesId === 'dairy_cow')`; `src/farmbench/engine/dairy-operations.ts#dairyReplacementValuation` reads herd-level `lactationDay`, `scc`, `mastitis`, `healthPct`, `daysSinceBirth`.
-- Impact: with several dairy herds the premium may describe a different herd than the one being joined or replaced.
-- Fix: resolve `targetHerd` from `replacesHerdId`, then `housingId`, then species.
-- Positive regression: buying into herd B while herd A is dry prices off B.
-- Negative regression: no dairy herd -> caller lactation keys are stripped and echoed (unchanged).
+## DC-F3 (prior Low F3) — Low — No pre-trade quote for `cull_livestock`
+- **Owner:** `#cullQuoteForHerd` (2575) is wired to `manage_livestock action:sell` (2746), not to the `cull_livestock` entry.
+- **Fix:** expose the same quote in the `cull_livestock` status/read (or as `dry_run` preview).
+- **Positive regression:** an agent can see the cull quote before committing.
+- **Negative regression:** the settled value remains engine-derived.
 
-## F2 - Medium - Deadstock rejection names an unusable remedy
+## DC-F4 (prior Low F4) — Low — Replacement pressure is advisory only
+- **Owner:** `src/farmbench/engine/livestock-genetics.ts#replacementTargetForHerd`.
+- **Evidence (source-verified):** live callers are status reads (`registry-livestock-depth.ts:961`, `foundation.ts:448`); no tick or pricing path uses it.
+- **Fix (optional):** surface the target in observation deadlines so it becomes an actionable signal, or document it as advisory.
+- **Positive regression:** a status row includes the target and an enabling tool.
+- **Negative regression:** no state change from reading it.
 
-- Evidence: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` maps `DEADSTOCK_NOT_SALEABLE` to `manage_livestock action:depopulate`; `src/farmbench/engine/livestock-reportable.ts#depopulationPlan` refuses without an active reportable-disease standstill; `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` retires only active individuals, so a partial depopulation leaves dead rows and the gate stays closed. The disposal remedy is `husbandry_task task=dispose` (`src/farmbench/tools/registry/animal-care.ts#animalCareToolEntries`).
-- Impact: the agent is sent to a tool that is usually unavailable and does not clear the block.
-- Fix: return `husbandry_task action:dispose` (or `manage_predation action:dispose` for a registered herd).
-- Positive regression: after the named tool runs, the gate clears.
-- Negative regression: depopulate without a reportable standstill still returns `VALIDATION_ERROR`.
-
-## F3 - Low - No pre-trade quote for `cull_livestock`
-
-- Evidence: the published cull quote comes from `src/farmbench/tools/livestock/registry-livestock.ts#cullQuoteForHerd` (labelled for `manage_livestock action:sell`), while `cull_livestock` settles with `src/farmbench/engine/livestock-breeding.ts#defaultCullPriceCentsPerHead` (no cull-class curve, procedure or welfare adjustment).
-- Impact: the direct-cull outlet cannot be compared before acting.
-- Fix: publish the direct-cull quote with an outlet label, or route both outlets through one quote.
-- Positive regression: the quote shown equals the settlement for each outlet.
-- Negative regression: caller price marks are still ignored.
-
-## F4 - Low - Replacement pressure is advisory only
-
-- Evidence: `src/farmbench/engine/livestock-genetics.ts#replacementTargetForHerd` is called only from `src/farmbench/tools/registry/foundation.ts` and `src/farmbench/tools/livestock/registry-livestock-depth.ts` read surfaces; no handler acts on `replacementDue`; no empty-stall cost exists.
-- Impact: turnover timing is left entirely to the agent and empty stalls cost nothing.
-- Fix: add a replacement opportunity/deadline to `buildObservation` that names `buy_livestock`, or price empty-stall time in the dairy tick.
-- Positive regression: a herd below target shows an opportunity with an enabling tool.
-- Negative regression: a full herd shows none.
-
-## Prior-finding status
-
-| Prior id | Claim | Current status |
-| --- | --- | --- |
-| DC-01 | Caller `lactating`/`lactationDay` buys a milker at heifer price | **Not reproducible at the current facade**: caller keys stripped/echoed, premium from persisted state via `dairyReplacementValuation`. Residual F1. |
-| DC-02 | `replacementTargetForHerd` had no live caller | **Resolved** (two live read callers). Residual F4. |
+## Not reproducible (re-verified in current source)
+- **DC-01:** a first dairy herd strips caller `lactating`/`lactationDay` and echoes them; the premium is priced from persisted herd state via `dairyReplacementValuation`.
+- **DC-02:** `replacementTargetForHerd` has live callers (`registry-livestock-depth.ts:961`, `foundation.ts:448`).

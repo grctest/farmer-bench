@@ -6,6 +6,32 @@
 
 Partially supported - the field risk strip already shows sunflower's pollination factor, shortfall and bloom-spray hive hazard, the apiary desk lists hive bloom overlap and settlement risk, and the sale lot passport shows moisture, mycotoxin and heating risk; but the hive booking has no bloom deadline or cost preview, the pound-based accounting is not carried through the field flow or the sale family, the Sclerotinia rotation memory is absent, and the Oct 1-Nov 10 harvest window is unread.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/07-sunflower.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 261 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Yield, price and tickets are in pounds and ¢/lb, never bushels | gap holds | gap: F1 - no pound-based yield, price or ticket exists in the field flow, the sale family mislabels a lb lot as "Sell livestock", and scheduleHaul books a pound lot's pounds as bushels (2,200 lb becomes 2,200 bu with a 33,000c handling fee instead of 1,100c) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The hive card shows the pollination boost, cost and bloom deadline | gap holds | gap: F12 - the hive surface stops at a chip: required hives and the enabling tool are unread, with no bloom date, cost or boost preview, and pollination settles only as a price factor that is not disclosed in the harvest report [assertion: Error: expect(locator).toBeVisible() failed] |
+| A bloom spray shows the bee hazard | gap holds | gap: F7 - the bee hazard only appears when the engine publishes a bloom-spray event on the risk strip; no spray dialog warns before commit, and there is no crop-bound fungicide-window alert even though harvest uses the dry-bean window [assertion: Error: expect(locator).toBeVisible() failed] |
+| A dry-bean predecessor raises Sclerotinia pressure visibly | gap holds | gap: F6 - no Sclerotinia surface exists: the shared-host note is only in a dry-bean tool output, the rotation hint never mentions it, and an unharvested sunflower field leaves no successor carryover penalty [assertion: Error: expect(locator).toBeVisible() failed] |
+| A damp lot shows self-heating risk before the sale | gap holds | gap: F8/F5 - the bin strip omits the mycotoxin index, days held and the oilseed self-heating note; heating is only a flag once true, oilseed storage risk uses grain-generic moisture rather than the 8-10% catalog band, and the on-farm dryer refuses pound oilseed lots [assertion: Error: expect(locator).toBeVisible() failed] |
+| Sclerotinia pressure and rotation interval survive the year boundary | gap holds | gap: F6 - no pathogen-pressure or rotation-interval carry line is shown; rotation history is current-run only and the unharvested marker is never written [assertion: Error: expect(locator).toBeVisible() failed] |
+| Hive booking is a bounded stepper with a default, a unit and the cost and boost… | gap holds | gap: there is no hive-booking control on the field page at all - only apiary rows on another desk. [assertion: Error: expect(locator).toBeVisible() failed] |
+| A specialty-oil outlet that cannot take the lot is disabled with its reason in text,… | gap holds | gap: F2 - there is no specialty-oil outlet row and no fallback selector on any sunflower sale surface, and the failed identity-preserved path settles a sunflower lot at zero payable [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every sale receipt shows pounds x ¢/lb and never a bushel conversion | gap holds | gap: F1/F2 - no pound-based sale receipt exists, so pounds x ¢/lb is never shown and the bushel conversion cannot be proven absent. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The pollination boost is labelled an estimate before booking and replaced by settled… | gap holds | gap: F12 - the pollination lift is a settled-looking chip with no estimate label, and no settled pounds replace it after harvest. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The hive card and sale gate have no horizontal overflow at 360 px and are axe… | gap holds | gap: neither the hive card nor the sunflower sale gate exists, so their 360 px reflow and axe state cannot be checked. [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline: field id, stand stage and GDD, plant date, hive arrangement, soil and weeds, Sclerotinia history, seed stock and opening NAV in pounds-based accounting.

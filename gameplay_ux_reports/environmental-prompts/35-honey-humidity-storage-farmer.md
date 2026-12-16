@@ -6,6 +6,37 @@
 
 Partially supported - each hive's stored grade, storage loss, store temperature and humidity and any treatment hold already reach the hive card and detail, but they are single fact rows: there is no honey-house summary, no lot cards, no storage-suitability rows, no extraction planner with kg per worker-day, no persistent hold banner, no storage-effect line on the sale ticket, no weather-to-store link and no season recap.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/35-honey-humidity-storage-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 238 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The honey-house card shows grade, moisture, storage climate and hold status | gap holds | gap: there is no honey-house summary with lots by grade, average moisture or a hold status; moisture is not a hive fact at all, and F35-03 shows moisture and purity latch on the first tick while F35-04 leaves the residue read on a dead field [assertion: Error: expect(locator).toBeVisible() failed] |
+| Storage suitability warns about both humid downgrade and cold crystallization | gap holds | gap: there is no storage room card and no suitability words; the apiary only prints a temperature and humidity pair, never the humid-downgrade or cold-crystallization risk - the engine rules are live (above 30 °C, above 65% humidity, below 10 °C for 90+ days crystallizes, results stage 3) but F35-01 lets caller climate regrade the lots [assertion: Error: expect(locator).toBeVisible() failed] |
+| A residue hold blocks sale and processing, with its source and release date visible | gap holds | gap: the apiary reports only a withdrawal count and a days-left chip; no hold banner names the source treatment or the release date - results stage 5 confirms the sale block is real engine-side (apiarySaleBlocked) but no UI surface shows it, and F35-04 leaves the residue read on a dead field [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sale ticket shows how grade and storage changed the price | gap holds | gap: there is no honey sale ticket; nothing shows grade, moisture, deductions or a storage-effect line on price; F35-01 lets the storage tool raise the lot grade that settles, and F35-05 leaves the catalog note saying no grade degradation is modeled [assertion: Error: expect(locator).toBeVisible() failed] |
+| Daily weather is reflected in the storage climate, or the card says why not | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-35-h-a7294-e-or-the-card-says-why-not-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-35-h-a7294-e-or-the-card-says-why-not-/error-context.md) |
+| Lots, stores, workers, equipment and buyers are pickers; no lot id is a label | gap holds | gap: no lot, store, worker, equipment or buyer picker exists; the apiary has no honey-house form at all, and F35-02 broadcasts one storage climate to every colony and lot [assertion: Error: expect(locator).toBeVisible() failed] |
+| Extraction capacity in kg per worker-day is shown before extract, and the receipt shows… | gap holds | gap: there is no extraction planner; no kg-per-worker-day capacity is shown and no extraction receipt reports kg, grade or capacity used - results stage 2 confirms the engine capacity is real (HONEY_EXTRACTION_KG_PER_WORKER_DAY = 200) but only the generic harvest form exposes it [assertion: Error: expect(locator).toBeVisible() failed] |
+| Storage suitability names both the humid downgrade and the cold crystallization risk… | gap holds | gap: there is no move-to-storage dialog; neither the humid downgrade nor the cold crystallization risk is named before a move, and F35-01 lets the storage tool declare its own climate instead of reading the persisted one [assertion: Error: expect(locator).toBeVisible() failed] |
+| A residue hold is a persistent focusable banner with its source and release date, and… | gap holds | gap: no residue-hold banner exists as a focusable region; the withdrawal chip carries neither source nor release date - the engine hold and sale block are real (results stage 5) but F35-04 reads the residue flag from a dead apiary field [assertion: Error: expect(locator).toHaveCount(expected) failed] |
+| The honey house at 360 px has no horizontal overflow; axe is serious/critical clean… | gap holds | gap: there is no honey sale flow to open, so the 360 px and axe checks can only run over the Apiary desk [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Daily weather is reflected in the storage climate, or the card says why not` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
+
+
+
+### Notes
+
+- 1 test fails at `getByLabel('Weather strip')` because the strip `<div class="pt-1 font-sans" aria-label="Weather strip">` is in the DOM but `hidden` (43 retries, 20 s timeout) inside the collapsed `Run details` `<details>` (farm-summary.tsx:267), so it never appears in the ARIA snapshot.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Honey grade, moisture, storage temperature and humidity, and any residue hold on one card.

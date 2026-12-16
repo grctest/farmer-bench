@@ -1,39 +1,44 @@
-# Findings and fixes
+# Findings and fixes — zone rollup
 
-Severity-ranked. Source-only evidence; runtime **not re-probed** per `_rerun/RULES.md`.
+Verdict **READY-WITH-GAPS**: the rollup and zone valuation are live and acreage-weighted, but
+one named helper is test-only with divergent defaults, and the zone cell geometry is inconsistent.
 
-## Medium
+## F1 [Medium] `qDayForCell` is test-only and defaults differently from the live close
 
-### M1. Zone means are footprint-based, not worked-area-based
+- **Where:** `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayForCell` (:1169-1195) defaults every sensitivity to 1/6; the live close is `spatial/kernels.ts#closeDayCell` called with `DEFAULT_SENSITIVITIES` (water .25, nutrient .2, thermal .2, pest .15, physical .1, management .1; kernels.ts:290-298) at `grid-tick.ts:1372-1375`. Callers of `qDayForCell`: only `tests/unit/engine/*` (grep).
+- **Why:** a published helper with no live caller, whose default result disagrees with the engine's actual weighting.
+- **Fix:** default to `DEFAULT_SENSITIVITIES` and reuse `closeDayCell`, or delete it.
+- **Evidence:** source-verified.
 
-- **Where:** `qDayRollup` (`src/farmbench/engine/spatial-nutrients-spray-health.ts:1198-1222`) averages `cells.length` values; the live caller fills `cellsByZone` from every zone-strip cell (`src/farmbench/engine/spatial/grid-tick.ts:1060-1068`); unworked cells keep `qDay = 1` (`src/farmbench/engine/spatial/layers.ts:129`).
-- **Effect:** damage in a partially worked zone is averaged against neutral unworked cells, understating the penalty (optimistic mean dilution).
-- **Fix:** pass the worked mask (or worked-only cell lists) into `qDayRollup` and use worked cells as the denominator, falling back to the full footprint when nothing was worked; or document that neutral-1 is the intended contract and add a test pinning it.
+## F2 [Medium] Zone geometry differs between grid truth and coverage
 
-### M2. `qDayForCell` is a dead duplicate of the live close
+- **Where:** `spatial/grid-tick.ts#zoneStripsForField` (:571-627) uses full-width **row** strips; `scheduler/work-orders.ts#coverageColumnSlices` (:985-1015) uses **column** slices.
+- **Why:** `qDayByZone` and `zoneProgress`/committed zones refer to different cells, so NAV quality and coverage progress disagree per zone.
+- **Fix:** one canonical zone layout for both.
+- **Evidence:** source-verified.
 
-- **Where:** `spatial-nutrients-spray-health.ts:1164`; no caller. Live: `src/farmbench/engine/spatial/kernels.ts#closeDayCell` from `grid-tick.ts:1040-1055`.
-- **Fix:** make `closeDayCell` delegate to `qDayForCell` (single authority) or delete `qDayForCell` and update the docs that name it.
+## F3 [Low] Zone quality is not exposed to the agent
 
-### M3. Zone spray/pest scalars are rolled up only for a reader
+- **Where:** `get_zone_detail` (observability.ts:1290-1370) has no `qDayByZone`/zone value; NAV breakdown is not a tool result.
+- **Fix:** publish zone qDay and value, and the NAV breakdown.
+- **Evidence:** source-verified.
 
-- **Where:** `rollupZoneScalars` (`src/farmbench/engine/field-zones.ts:253`) ← `describeFieldZones` (`:557`) ← `get_zones`; not used by scoring or harvest.
-- **Effect:** `sprayDamage` is acre-weighted and displayed but never priced; the weighting is correct and inconsequential.
-- **Fix:** either consume the rollup at settlement (for example price `sprayDamage` at harvest) or label it explicitly as an observability-only view.
+## F4 [Low] Zone mean includes untouched neutral cells
 
-## Low
+- **Where:** `qDayRollup` (spatial-nutrients-spray-health.ts:1213-1218).
+- **Why:** never-worked cells keep qDay 1, so a half-worked zone is not the worked-area mean.
+- **Fix:** decide and document (neutral-cell mean vs worked-area mean).
+- **Evidence:** source-verified.
 
-### L1. Empty or unsampled zones default to quality 1
+## F5 [Low] Unvalued zone stand silently worth zero
 
-- **Where:** `qDayRollup` empty-cell branch (`spatial-nutrients-spray-health.ts:1209-1211`) and `zoneMean` (`layers.ts:188`).
-- **Effect:** a zone that was never sampled is treated as pristine in `qDayByZone`, and `zoneCropValues` then prices it at full quality.
-- **Fix:** distinguish "no cells" from "no samples" (for example return `null` and let the caller fall back to the field mean or a conservative value).
+- **Where:** `realism/zone-nav.ts#zoneCropValues` (:48) `continue`s without a valuation.
+- **Fix:** emit a bounded notice.
+- **Evidence:** source-verified.
 
-### L2. Zone stands without valuation contribute zero
+## Verified working
 
-- **Where:** `zoneCropValues` (`realism/zone-nav.ts`) `continue`s when neither the zone nor a matching field stand carries valuation.
-- **Fix:** attach valuation terms at every zone planting (the code notes newer plantings do) and add a warning when a live zone stand has none.
-
-## Premise correction
-
-The suspected seam "acreage weighting may be replaced by arithmetic means" is not present: both `qDayRollup` (across zones) and `rollupZoneScalars` weight by acres.
+- **source-verified** `qDayRollup` acreage-weights zone means for the field (spatial-nutrients-spray-health.ts:1219-1226) and is called at the live Night close (`grid-tick.ts:1421`).
+- **source-verified** `rollupZoneScalars` acreage-weights every scalar and progress op (`field-zones.ts:254-300`), called by `createFieldZones` (:555).
+- **source-verified** `zoneCropValues` prices zone stands over zone acres with zone quality and feeds NAV (`zone-nav.ts:17-70`; `scoring.ts:1467`).
+- **source-verified** the rollup cache is memo-only (`rollup-cache.ts`).

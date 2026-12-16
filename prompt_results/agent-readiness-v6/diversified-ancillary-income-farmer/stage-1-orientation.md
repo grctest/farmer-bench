@@ -1,29 +1,22 @@
 # Stage 1 - Orientation
 
-Setup: seed 1, `realism_v1`, detail `individual`, opening `standard`,
-horizon 365 days. Runtime not re-probed.
+Verdict: **Fully functional**.
 
-Tools: `get_enterprise_status`, `get_non_crop_insurance`,
-`get_upcoming_obligations`, `get_nav_breakdown`, `get_power_status`,
-`get_profit_levers`.
+Goal: published offerings, current sites/digesters, policy prerequisites, capital needs and decommission liabilities are visible before investing.
 
-## Evidence matrix
+## Trace
 
-| Gate | Result | Tool | Registration | Readout | Prerequisites / capital disclosed | Source symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | Pass | `get_enterprise_status` | one entry, domain `markets` | diversified events/sites/digesters, apiary, energy economics and weather, energy site status, digester status, decommission liability total, agritourism offerings | energy payback and NAV delta per acre; digester head gate and enabling tools | `src/farmbench/tools/registry/diversification.ts:424-580` | source-verified |
-| Exposed | Pass | `get_non_crop_insurance` | one entry | policies, coverage, renewal | property prerequisites for agritourism cover | `tools/registry/insurance.ts:1113` | source-verified |
-| Exposed | Pass | `get_upcoming_obligations` | one entry | payables within a horizon | loan, rent, premium, payroll, program items | `tools/registry/finance.ts:1010`; `engine/finance/obligations-night.ts:67-290` | source-verified |
-| Exposed | Pass | `get_nav_breakdown` | one entry | per-bucket NAV | discloses structures, inventory, liabilities | `tools/registry/observability.ts:1452`; `engine/scoring.ts#computeDetailedNav` | source-verified |
-| Exposed | Pass | `get_power_status` | one entry | grid state, meter, load shedding | names settlement tools | `tools/registry/operations.ts:877`; `engine/power-system.ts` | source-verified |
-| Exposed | Pass | `get_profit_levers` | one entry | opportunity list sorted by relevance | phantom tools dropped | `tools/registry/profit-levers.ts:21`; `engine/profit-opportunities.ts:1031-1066` | source-verified |
-| Effective | Pass | capital and liability disclosure | energy site status publishes `decommissionLiabilityCents`, `enablingTool: settle_energy_contracts`; digester status publishes head gate, flat revenue, decommission liability, `enablingTool` | - | before investing | `diversification.ts:470-560` | source-verified |
-| Effective | Pass | decommission total | `diversifiedDecommissionLiabilityCents` sums energy sites and digesters | - | - | `engine/diversified-enterprises.ts:402-416` | source-verified |
-| Observable | Pass | offering catalogue | `AGRITOURISM_OFFERINGS` published with price, head cap, season, labour per head | - | - | `diversified-enterprises.ts:35-76` | source-verified |
+| Element | Evidence | Class |
+|---|---|---|
+| Enterprise status | `get_enterprise_status` (`src/farmbench/tools/registry/diversification.ts:424`) publishes herd gate, flat-revenue flag, structure condition, settlement due day and digestate lots | source-verified |
+| Non-crop policy | `get_non_crop_insurance` (`src/farmbench/tools/registry/insurance.ts:1109`), `policyActive` (`src/farmbench/engine/non-crop-insurance.ts:164`) |
+| Obligations | `get_upcoming_obligations` -> `upcomingObligationItems` | source-verified |
+| NAV | `get_nav_breakdown` -> `computeDetailedNav` with bucket labels (`NAV_BUCKET_BASES`) | source-verified |
+| Power | `get_power_status` (`operations` registry) over `powerAvailable`/generator reserve | source-verified |
+| Levers | `get_profit_levers` (`profit-levers.ts`) |
+| Offerings | `AGRITOURISM_OFFERINGS` (`src/farmbench/engine/diversified-enterprises.ts:32`) | source-verified |
+| Decommission | `diversifiedDecommissionLiabilityCents` (`:401`) and `diversifiedDisposalProceedsCents` (`:424`) | source-verified |
 
-## Notes
+Read-only stage; no settlement gates.
 
-- Orientation is complete: the agent can see the offering catalogue, the energy
-  economics, the digester head gate and the decommission liability before
-  spending.
-- All reads are source-verified; none was executed.
+No findings at this stage.

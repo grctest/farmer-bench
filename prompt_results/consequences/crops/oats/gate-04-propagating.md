@@ -1,22 +1,12 @@
-# Gate 4 — Propagating (`oats`)
+# Gate 4 — Propagating (oats)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Next planting, companion crop, shared bins |
-| Registration / availability | Rotation reads `fieldHistory` (`field-history.ts:644-663`) |
-| Handler | `applyPlantCompletion` |
-| Engine mutation | Rotation quality/pathogen factor (`agronomy.ts:2031`) |
-| Scheduler/Night caller | Agronomy tick |
-| Persisted state / invariants | `fieldHistory` (4 seasons), `weedSeedbank` |
-| Observation / alert | Rotation warnings |
-| Recovery action | Rotate |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | Yield factor |
-| Source symbol | `field-history.ts#rotationAcceptance`; `crop-quality.ts#rotationPathogenPressure` |
-| Evidence class | source-verified |
+- Rotation: oats is in the `sorghum_small_grain` host group (`src/farmbench/engine/crop-quality.ts:1662`), so small-grain pathogen pressure carries between oats, barley and wheat via `refinedRotationQualityFactor`.
+- Weed seedbank: `advanceWeedSeedbank` (`src/farmbench/engine/soil.ts`) → `weedStageFromSeedbank` (`src/farmbench/engine/application-constraints.ts`).
+- Nurse crop: companion competition applies through `intercropFactor` (`src/farmbench/engine/intercropping.ts:494`) for the first 60 days; the companion's N credit is banked on termination (`terminateIntercrop:427`).
+- Shared bin: `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts`).
+- Shared machines/crew: scheduled work consumes capacity.
+- Adjacency alone spreads nothing (`OFF_FARM_SPREAD_SCOPE`).
 
-## Assessment
-
-Rotation memory propagates to the next small grain or rotation crop. The nurse-crop companion seam (`INTERCROP_PROFILES.oats_nurse`, `intercropping.ts:64-70`) is a separate field-level record with its own competition and N credit; it does not mint a second oats grain lot.
+Evidence: source-verified.

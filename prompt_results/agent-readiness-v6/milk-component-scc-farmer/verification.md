@@ -1,32 +1,19 @@
 # Verification
 
-## Method
+## Evidence basis
+- Ruleset `realism_v1`; 365-day horizon; documented `--seed 1`; default opening; detail `individual` by default.
+- Runtime probing: **none**.
 
-- Read the prompt contract plus the relevant `lat.md` docs (livestock systems, dairy/processing, food safety, marketing channels, ledger, tool plumbing/domains/catalog, state seams, invariants, simulation, scoring).
-- Traced the dairy tools through the registry, schema fallback and validation layers into `dairy-operations.ts`, `herd-health-programme.ts`, `livestock-tick.ts`, the livestock sale gate and settlement.
-- Searched every named helper for live callers to separate live mechanics from legacy/advisory ones.
-- No source, test, catalog, configuration or `lat.md` file was modified.
-- No `bun test`, full check chain, dispatcher probe or live model provider was run.
+## What was checked
+- `src/farmbench/engine/dairy-operations.ts` symbol map (lactation 142/153, tank 207/488/507/524/550/635/661/693, components 1145/1155/1259/1389, dry-off 1109/1486, rebreeding 1447, milkAndBlock 779).
+- Collect capacity gate `registry-livestock.ts:1552-1572` and skill factor `:1740`.
+- `src/farmbench/engine/state/invariants-livestock.ts` searched for milk bounds (none).
+- `src/farmbench/engine/calibrated-livestock.ts` dairy constants named via docs and imports.
 
 ## Evidence classes
+- source-verified: all claims.
+- historical: MC-01/MC-02 ids from the prompt.
+- runtime-probed: none.
 
-| Class | Count |
-| --- | --- |
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | prior MC ids only |
-
-## Run parameters
-
-None: no run executed. Context: 365 days / 1,460 ticks (`TICKS_PER_CROP_YEAR`), sole ruleset `realism_v1`, default livestock detail `individual`. Seed/opening herd/NAV not claimed.
-
-## What was not verified
-
-- Runtime cold-chain ticks, dump shares, milking blocks and settlement: **not re-probed**.
-- Persona profitability over 365 days: not established.
-- The exact numeric SCC price grid beyond its source constants: not exercised.
-
-## Environment limits
-
-None; no EIO errors on the paths read.
+## Limits
+No tests, check chain, live provider or dispatcher probe. Economic viability not concluded. Frontend docs out of scope.

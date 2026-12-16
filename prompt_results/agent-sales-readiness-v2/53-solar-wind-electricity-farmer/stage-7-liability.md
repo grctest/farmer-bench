@@ -1,18 +1,18 @@
 # Stage 7 - Liability
 
-Question: does decommission actually debit cash at end of life, or stay an advisory note?
+- Status: **works** for retirement; **broken** for the structure-sale bypass.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/diversified-enterprises.ts#retireDiversifiedEnterprise` (1350), `#diversifiedDisposalProceedsCents` (424), `src/farmbench/tools/registry/structures.ts#structureInUse` (55).
 
 ## What works
 
-- The liability is booked at conversion: 10% of capital to `losses` / `accounts_payable` behind a `decommission-book:` once key (`src/farmbench/engine/diversified-enterprises.ts:726-745`), and NAV reads it through pooled obligations (`lat.md/enterprise-economics.md#Energy lifecycle`; `src/farmbench/engine/scoring.ts#computeNav`).
-- `retireDiversifiedEnterprise` (`diversified-enterprises.ts:1369-1500`) discharges it for cash: it computes disposal proceeds, refuses with `INSUFFICIENT_FUNDS` when cash + proceeds < payable, posts disposal proceeds to cash/other_income, then debits `accounts_payable` and credits `cash` per asset behind a `decommission-discharge:` once key, and removes the site, structure and field seam.
-- It is reachable through `retire_enterprise` (`src/farmbench/tools/registry/diversification.ts:642-720`).
+- `retire_enterprise` (order 644+ in `diversification.ts`, dispatched at `:707`) pays disposal proceeds to cash, discharges each asset's own booked decommission payable once behind `decommissionDischargeOnceKey`, removes sites, structures and the field seam together, and refuses with `INSUFFICIENT_FUNDS` when cash plus proceeds cannot cover the payable (`:1379-1393`).
+- The payable is a real liability in the ledger (booked at conversion), so NPV/NAV carries it even before retirement.
 
-## What is broken or missing
+## What is broken
 
-- **Retirement is all-or-nothing per enterprise.** `assets = target === 'energy' ? current.energySites : current.digesters` retires every site of the target, and the tool exposes no asset id. An agent cannot divest one underperforming site while keeping the rest. See FB-53-02.
-- The decommission payable is shared/pooled, so an asset's discharge is capped by the remaining `accounts_payable` balance; correct, but the per-asset attribution depends on the pooled balance.
+`structureInUse` (`structures.ts:55+`) guards perennial blocks, processing lines, post-harvest lines, inventory, fuel deliveries, housing and work orders, but not energy sites or digesters. The energy installation is an ordinary structure with a 60% resale value, so `sell_structure` can be called on it: the farm recovers 60% of capital, the `EnergySite` keeps earning (settlement defaults a missing structure to condition 100 at `diversified-enterprises.ts:897-898`), and the decommission payable survives. That is a double realization.
 
 ## Fix
 
-See FB-53-02: accept an optional `assetId` and retire only that site (or document the enterprise-level design).
+In `structureInUse`, refuse when `structureId` matches an `energySites` or `digesters` id, with `enablingTool: 'retire_enterprise'` - mirroring the perennial/processing branches.

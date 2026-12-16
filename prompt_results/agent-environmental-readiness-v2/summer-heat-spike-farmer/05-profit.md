@@ -1,42 +1,21 @@
-# Stage 5 - Profit
+# Stage 5 — Profit
 
-Does a fixed-seed spike year settle a real loss versus a counterfactual seed without the
-spike?
+Question: does a fixed-seed spike year settle a real loss versus a counterfactual seed without the spike?
 
-**Verdict: REAL LOSS REACHABLE; NO CONTROLLED COUNTERFACTUAL.**
+## What works
 
-## Mechanism
+- **source-verified** the spike reaches three settled paths at once - flowering yield, livestock heat loss/value, and worker injury probability - so on a spiked seed the year is measurably worse than on a non-spiked one with the same base weather.
+- **source-verified** the draw is deterministic per seed/day, so a paired seed comparison is reproducible.
 
-On a spike day (5% of June-August days, +5-9 C max, +2-3.6 C min):
+## Gaps
 
-- **Crops:** flowering stands accumulate hot days and multiply thermal quality by
-  `floweringHeatYieldFactor` (stage 3), lowering biological yield, harvested lots and NAV.
-- **Livestock:** thermal bands lower intake and gain, raise mortality and heat realized
-  loss cents (stage 4), lowering herd value in NAV.
-- **Workers:** the Night injury rate is multiplied by `heatInjuryFactor` (up to 2.4x at
-  50 C), raising the chance of a paid injury and lost labour.
+- **committed-artifact** no paired lens is published; **source-verified** no lens in
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` isolates a
+  heat-spike arm. The loss is inferred from the paths, not measured.
+- There is no run-config toggle to force or suppress a spike (the prompt's caveat), so a controlled comparison would need an opening-state weather transform or a forced event.
+- A 5% daily probability over 90 summer days makes a spike almost certain somewhere in the summer (about 99%), so "spike vs no spike" is really "which days", not "whether" - a single-seed comparison is noisy.
+- No heat-safety alert means the agent's decisions (rest, shade) are not prompted by the event.
 
-## Why it is not measurable today
+## Fix
 
-The spike is a seed/day draw with no toggle or override. Comparing two seeds changes
-everything else (rain, prices, pests, work windows), so a spike-versus-no-spike difference
-cannot be attributed. There is no paired lens and no run-config flag to disable or fix the
-spike (SHS-03).
-
-## Magnitude caveat
-
-With a 5% daily chance over about 92 summer days, roughly 4-5 spike days per year are
-expected, but the draw is per-day and seed-dependent, so a given seed may see none. The
-uplift is modest (5-9 C), and flowering loss only applies to stands in the flowering stage
-on those days, so the realized loss is smaller than a heat-dome event. The exact cash delta
-is **not re-probed**.
-
-## Fix sketch
-
-Add a `heatSpikeMode` run option (`seeded` default, `off`, `fixed:<upliftC>`), expose it in
-the observation, and add a two-arm lens on one seed that publishes crop yield, livestock
-health and worker injury deltas.
-
-## References
-
-- `lat.md/scoring.md`, `lat.md/community-welfare.md#Animal care`.
+- Add a `heat_spike`/`no_heat_spike` lens pair by transforming the opening state or by exposing a run-config toggle that zeroes `HEAT_SPIKE_PROBABILITY`; publish crop yield, livestock value and injury deltas, and regenerate the reference artifact.

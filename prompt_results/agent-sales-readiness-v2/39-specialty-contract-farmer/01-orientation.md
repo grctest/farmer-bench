@@ -1,42 +1,17 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Do observation and compliance reads expose programme terms, required documents
-and gate state?
+Question: do observation and compliance reads expose programme terms, required documents and gate
+state?
 
 ## What works
 
-- `get_specialty_terms` (`src/farmbench/tools/registry/markets-specialty.ts:765`)
-  returns the full terms row - documents, premium, obligations, traps, unit,
-  slots - for one programme or the id list for all
-  (`markets-specialty.ts:781-804`).
-- `sample_lot` returns the derived `identity` record, the per-gate `gates`
-  object and the `failed` list (`markets-specialty.ts:674-691`), which is the
-  richest pre-sale gate read.
-- Signed specialty deliveries are surfaced as named deadlines with
-  `enablingTool: settle_specialty_contract`
-  (`src/farmbench/engine/observe-alerts.ts:577-592`).
-- Contract documents still outstanding are echoed by
-  `file_specialty_document` as `remaining` (`markets-specialty.ts:614-617`).
+- **source-verified** `get_specialty_terms` returns one programme's full terms or the list of ids (`markets-specialty.ts:765-805`); the terms include documents, approved SKUs, premium, obligations, traps, delivery day/slots, unit and shortfall rate (`specialty-contracts.ts:520-560`).
+- **source-verified** Signed specialty deliveries appear as named deadlines in observation with `settle_specialty_contract` as the enabling tool (`observe-alerts.ts:652-657`), and the marketing view publishes the premium (`observe-views.ts:1661`).
+- **source-verified** Contract documents filed so far are persisted on the contract (`contract.documents`, written by `file_specialty_document`), and the missing list is returned in `MISSING_DOCUMENT` refusals (`markets-specialty.ts:1000-1015`).
 
-## What is broken or missing
+## What is missing for an agent
 
-- **No gate state before sampling.** The terms read lists required documents,
-  but an agent cannot see which gates currently pass for a lot unless it calls
-  `sample_lot`, which also *writes* identity onto the lot and field
-  (`markets-specialty.ts:677-680`). There is no read-only gate preview.
-- **No standing/buyer terms in observation.** The specialty path has no buyer
-  standing readout; the only market standing tool covers
-  `counterpartyStanding` (`src/farmbench/tools/registry/market-channels.ts:441-459`).
-- **`specialtyContractDeadlines` is not the source of the deadline scan.** It is
-  exported (`markets-specialty.ts:102`) but has no caller; `namedDeadlines`
-  reimplements the same loop (`observe-alerts.ts:577-592`), so there are two
-  diverging definitions.
+- **source-verified** There is no read-only per-lot gate state; the only way to see the gates is `sample_lot`, which persists a sample (`markets-specialty.ts:674-690`).
+- **source-verified** Observation does not list required documents or filed documents per contract; the agent must call `get_specialty_terms` and remember the contract state.
 
-## How to fix
-
-1. Add a read-only `get_specialty_identity_status(lotId, programmeId)` that
-   calls `deriveIdentityRecord` + `specialtyIdentityGates` without persisting
-   (or add a `dryRun` flag to `sample_lot`).
-2. Surface pending specialty documents and gate failures in
-   `buildObservation` alongside the deadline scan.
-3. Delete `specialtyContractDeadlines` or make `namedDeadlines` consume it.
+Fix: publish a read-only contract/lot gate report and the missing-document list in observation.

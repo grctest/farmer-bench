@@ -1,32 +1,22 @@
-# Stockperson specialty readiness audit
+# Stockperson specialty entity audit (`stockperson`, minSkill 0.5)
 
-Entity: the `stockperson` production specialty (`WORKER_SPECIALTIES.stockperson`, label "Stock
-handling and health", `minSkill 0.5`) - a capability assigned to a hired worker, never a role
-string, with no wage band of its own. Scope: chores, BCS, FEC/drench, footbath/shear, quarantine,
-movement, deadstock, biosecurity and the herd-health programme, as far as the stockperson touches
-them.
+Seed `farmbench-audit-stockperson-01` · ruleset `standard` · opening scenario `cow-calf herd with one livestock hand` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-**Overall verdict: Partially functional** (technical support). Economic result **not
-demonstrated**.
+## Verdict
 
-- Technical support: **Partially functional.** The specialty definition, 0.5 floor, seam
-  persistence, care-task gating, night-chore gating and named-worker diagnostic gate are real.
-  But the Night standing-duty round executes stockperson care tasks without their cash cost or
-  domain settlement, duties cannot be cancelled, several advertised stockperson duties (BCS,
-  footbath, quarantine, movement) bind no worker at all, and a drench does not clear the persisted
-  FEC burden.
-- Economic result: **Not demonstrated.** No fixed-seed 365-day season was run.
+- Technical support: **Partially functional**.
+- Economic: no separate stockperson band; wages come from the underlying role, treatment costs and avoided losses are priced in the herd systems - profitability not inferred.
 
-Fixed evidence setup: seed **42**, current ruleset, canonical `standard` opening, horizon
-**365 days**. No runtime probe; every claim source-verified unless labelled otherwise.
+## Documents
 
-Stages: [01](stage-01-identity-specialty.md) · [02](stage-02-assignment-working-conditions.md) ·
-[03](stage-03-skills-certifications-training.md) · [04](stage-04-scheduling-capacity-duties.md) ·
-[05](stage-05-task-assignment-review-authority.md) · [06](stage-06-payroll-morale-retention.md) ·
-[07](stage-07-safety-ppe-health.md) · [08](stage-08-performance-coaching-autonomy.md) ·
-[09](stage-09-stockperson-duties-interactions.md) · [10](stage-10-failure-modes.md) ·
-[11](stage-11-observation-status.md) · [12](stage-12-economics-invariants-repeatability.md)
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Pass |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Partial |
 
-Also: [findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
-
-Finding counts: **0 Critical · 1 High · 4 Medium · 4 Low** (STK-01..STK-09).
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

@@ -1,25 +1,11 @@
-# Gate 1 — Triggerable and reachable (`corn_early`)
+# Gate 1 — Triggerable and reachable (corn_early)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `plant_field`, harvest, spray, store, sell |
-| Registration / availability | Hybrid is a catalog crop (`schemas.ts#CROP_IDS` includes `corn_early`); planting gates `registry-work-order-planting.ts:757-796` |
-| Handler | `applyPlantCompletion` (`crop-completion.ts:760`) |
-| Engine mutation | Stand with GDD target 1250 (`crop-completion.ts:1102-1167`) |
-| Scheduler/Night caller | Agronomy tick (`agronomy.ts:1989`) |
-| Persisted state / invariants | `cropStand`, `fieldHistory`, lots |
-| Observation / alert | Replant advice needs a trigger; hybrid has none (`timing-curves.ts:522-580`) |
-| Recovery action | Replant branch exists (`registry-work-order-planting.ts:771-795`) |
-| Buyer / disposal gate | `settledLotPriceCents` → ticket |
-| Ledger / NAV settlement | `computeNav` |
-| Source symbol | `CALIBRATED_PLANTING_WINDOWS.corn_early` (`timing-curves.ts:351-359`) |
-| Evidence class | source-verified |
+- Plant/late-plant: `plant_field` is public (`src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`); `outsideCatalogWindowWarning` (`src/farmbench/tools/work-order-planning.ts:267`) is non-blocking. The hybrid has its own calibrated window `CALIBRATED_PLANTING_WINDOWS.corn_early` = days 105–125 with a 10 °C soil gate (`src/farmbench/engine/timing-curves.ts:321-330`), resolved through `calibratedPlantingCropForCrop`.
+- Frost/chill: `plantingFrostStandFails` (`work-order-planning.ts:356`) and `evaluateCropKillGates` (`src/farmbench/engine/crop-kill-gates.ts`) are shared; a chill/frost at V5–VT is reachable through weather.
+- Disease: `advancePestPressure` runs each tick (`src/farmbench/engine/agronomy.ts:940`); skipping a labelled fungicide is a public omission.
+- No harvest: harvest is agent-initiated (`createHarvestWorkOrder`); the earlier Oct 15 window end is a catalog fact.
+- Damp bin: `store_grain`/`manage_storage` plus `binEntryAllowed` bound to storage state (`src/farmbench/engine/infrastructure-assets.ts:2137`).
 
-## Assessment
-
-Planting, growth, harvest and sale are reachable for the hybrid. The population-based replant
-recommendation is **not** reachable: `cropWeatherStress` calls `replantTriggered` only when
-`hasReplantTriggerForCrop(stand.cropId)` is true (`crop-zones.ts:1603-1612`), and `corn_early` has no
-entry, so a thin hybrid stand never sets `replantRecommended`.
+Persisted state: stand, `infectionPressure`, inventory lot. Observation: field/grain alerts. Recovery: replant, spray, drying. Buyer: `settledLotPriceCents`. Ledger/NAV: `postLedgerEntry`, `computeNav`. Evidence: source-verified.

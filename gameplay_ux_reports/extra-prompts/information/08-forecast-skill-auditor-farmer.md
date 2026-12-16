@@ -6,6 +6,36 @@
 
 Partially supported - the engine already scores weather and price forecasts with MAE, RMSE, bias, Brier and interval coverage, but the dashboard shows only a client-side mean-error table built from records that never carry a resolved value, the weather strip prints a single temperature band, and the one forecast entry is labelled "Submit a price forecast" even though the form accepts all five variables.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/08-forecast-skill-auditor-farmer.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 177 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every forecast shows its source, confidence and age | gap holds | gap: the weather strip prints one temperature band per day but no source chip, confidence word or age chip, and the forecast audit has no per-forecast row with those fields [assertion: Error: expect(locator).toBeVisible() failed] |
+| Weather and price forecasts can both be submitted wherever the docs promise them | gap holds | gap: the forecast entry is labelled "Submit a price forecast" while its variable select mixes weather and price (parseForecastVariable accepts tMaxC, tMinC, precipMm, rainProbability and price), and there is no grouped weather/price picker with units [assertion: Error: expect(locator).toBeVisible() failed] |
+| The calibration report scores every variable the form accepts, or states the gap… | gap holds | gap: the audit lists only topics that already have forecasts and never compares the accepted variable set with the scored set, so it cannot state a scoring gap; FC-02 adds that resolved/actual/error are never written to the forecast records the table reads [assertion: Error: expect(locator).toBeVisible() failed] |
+| A forecast used in a decision is cited on the resulting work order | gap holds | gap: no work order records which forecast informed it - there is no "forecast cited" line on any order card [assertion: Error: expect(locator).toBeVisible() failed] |
+| No variable code, day id or raw tool name appears on the strip, form or report;… | gap holds | gap: the audit table carries a topic word but no unit, and no forecast form publishes farmer words with units [assertion: Error: expect(locator).toBeVisible() failed] |
+| Low and high are bounded, unit-labelled and defaulted from the current interval, and… | gap holds | gap: the forecast entry opens a generic schema form - low/high are not grouped, unit-chipped, bounded or defaulted from the published interval, and no claimed-interval preview is shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| The calibration report lists every accepted variable with either a score or an honest… | gap holds | gap: there is no report row for an accepted-but-unscored variable - the audit omits variables with no forecasts instead of listing them as "not scored" [assertion: Error: expect(locator).toBeVisible() failed] |
+| A submission after the day started is kept as a note, not scored, and the form says so… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--689d6-form-says-so-before-Submit-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--689d6-form-says-so-before-Submit-/error-context.md) |
+| At 360 px the strip and form have no horizontal overflow, targets are 44 px, and axe is… | gap holds | gap: the dock controls are 26-32 px tall, below the 44 px target, and no forecast form exists to open [assertion: Error: every target is at least 44 px tall] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A submission after the day started is kept as a note, not scored, and the form says so…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') resolved to 2 elements:.
+
+
+
+### Notes
+
+- Strict-mode ambiguity in 1 test: `getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions')` resolved to 2 elements - the "Quick actions" card title and the paragraph "No specialist consultations on the books. Book one from the quick actions below." (matches "quick actions" mid-sentence).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Every forecast shows its range, source, confidence and age.

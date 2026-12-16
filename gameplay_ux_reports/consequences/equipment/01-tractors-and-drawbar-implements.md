@@ -6,6 +6,39 @@
 
 Partially supported - the Equipment desk already has a fleet list, a real fuel board with reserve and stranded orders, calibration rows with due dates, consequences and a Calibrate button, a power check, a service marker, a repair quote with order resume and an auction dependency check, but there is no Tractor/Tillage grouped board with mode badges, no hp power gate on the till order, no depth/seedbed planner and no compaction or rooting-depth carry-over card.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/01-tractors-and-drawbar-implements.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 184 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The power-match panel shows required versus available hp before any tillage order is… | gap holds | gap: power match is buried after selection and speaks engine kW against implement kW, never required versus available hp; the till order form carries no power check at all (report; gate 1: hp is enforced only at bind, V5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A breakdown names the blocked order, both affected machines and the recovery action,… | gap holds | gap: the repair section shows a quote (parts, labour, total, downtime) and the next step of a bound order, but it never names the blocked order together with both affected machines and a recovery action, and RepairQuote carries parts, labour, total and days only so no wear history survives the repair (report; V6/V10 pass engine-side, gate 9 once-key) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Depth, speed and soil condition consequences are visible on the field card before the… | gap holds | gap: no tillage depth panel exists - depth and passes are plain form numbers, nothing previews residue, seedbed, compaction or fuel, and the subsoiler 5 kph speed limit is surfaced nowhere in the UI (report; V9 persists the field effects only at completion; F6: deep-rip relief does not require a subsoiler) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Repair keeps wear history and the auction quote reflects the same condition truth | gap holds | gap: no wear history is kept after a repair, and the auction check lists dependent work only - no quote, deduction reasons or lien line reads the same condition truth (report; gate 8 values condition/age/hours correctly but F9: assetDebtHaircutPct never reaches NAV) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Fuel, parts, labour, repair and sale proceeds reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-equipment-01--a1339-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-equipment-01--a1339-concile-once-in-the-ledger-/error-context.md) |
+| Machine and implement fields are pickers over the fleet, and an incompatible mount or… | gap holds | gap: the machine list is a picker, but no pairing is disabled with an hp or mount reason - the power check only runs after selection and the till form has no gate (report; V4/V5 refuse IMPLEMENT_INCOMPATIBLE and underpowered pairings engine-side, but the Guided picker never pre-disables them) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Depth (cm) and speed (kph) are bounded by the implement and tractor, default to the… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByLabel(/depth/i) · Expected: visible · Error: strict mode violation: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByLabel(/depth/i) resolved to 4 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-equipment-01--650ea-n-and-fuel-before-dispatch-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-equipment-01--650ea-n-and-fuel-before-dispatch-/error-context.md) |
+| The repair receipt reconciles to the frozen quote or shows the delta, and keeps the… | gap holds | gap: RepairQuote carries parts, labour, total and days only; no repair receipt reconciles a frozen quote to the settled invoice and none keeps residual wear or condition after (report; gate 9 keeps the repair once-key, but F1: routine service full-heals to condition 100 and erases the wear it should keep) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The fleet board and care wizard fit 360 px without horizontal overflow; axe reports no… | verified | passed end to end |
+| A missing engine value reads "not published", never zero | gap holds | gap: the status row omits spill, lastFireEventId and fuelContaminationPct, and a never-calibrated machine shows an empty map that also means "no routine" (gate 6; F8) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Fuel, parts, labour, repair and sale proceeds reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+- **New truth** - `Depth (cm) and speed (kph) are bounded by the implement and tractor, default to the…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByLabel(/depth/i) · Expected: visible · Error: strict mode violation: getByRole('dialog').filter({ has: getByRole('button', { name: 'Review' }) }).getByLabel(/depth/i) resolved to 4 elements:.
+
+
+
+### Notes
+
+- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
+- `getByLabel(/depth/i)` is a strict-mode violation: 4 elements match - `Decrease Planter depth (in)`, `Planter depth (in)`, `Increase Planter depth (in)` and `Planter depth (in) slider`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Six machines (three tractors, three tillage tools) each showing condition, engine hours, odometer, service clock, calibration ordinal, fuel against reserve and current work-order binding.

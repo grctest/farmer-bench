@@ -6,6 +6,41 @@
 
 Partially supported - the herd page shows a THI number, wind chill, a heat threshold and heat/cold danger flags, and the shelter and microclimate settings exist as engine tools; but there is no thermal-band chip, no heat card with intake, milk and conception lines, no shelter drawer with relief, cost and duration, no fertility heat note, and no heat recap.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/22-livestock-heat-load-farmer.e2e.ts` · 12 expected · 3 unexpected · 0 flaky · 84 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The herd card separates the weather thermal band from the herd's observed heat response | UNEXPECTED FAIL | Error: the herd status carries the weather thermal block · expect(received).toMatch(expected) · Expected pattern: /thermal\|heatThreshold\|heatDanger/ · Received string: "{\"turnId\":\"886bc63e-8606-41f6-a0b7-123de3c2e71b\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-22-l-9ebd9-d-s-observed-heat-response-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-22-l-9ebd9-d-s-observed-heat-response-/error-context.md) |
+| Heat-adjusted intake is visible before feeding, and offered versus consumed reconciles | UNEXPECTED FAIL | Error: expect(received).toContain(expected) // indexOf · Expected substring: "herdRationStatus" · Received string: "{\"turnId\":\"650e9d8d-be95-4a5f-8167-edfb8c7bd840\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" · 102 \| ]); (artifact: ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-22-l-3a051-versus-consumed-reconciles-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-22-l-3a051-versus-consumed-reconciles-/error-context.md) |
+| Shade and cooling show relief, cost and duration before confirmation | gap holds | gap: there is no shelter drawer, and no shade or cooling action previews relief, cost and duration - shelter is an All-tools form with no Guided verb (HL-06: ventilation relief has a setup fee but no operating cost or power gate) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The conception heat impact is attributed only where the engine publishes it; otherwise… | gap holds | gap: the Breeding tab shows the timeline only (and is not offered for the opening poultry herd); no conception chance or heat share is projected, so no "Heat impact unavailable" state exists either (HL-03: three heat-fertility authorities disagree across reproduction paths) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A heat hazard warns while at least one mitigation action is still available | gap holds | gap: alerts appear as a generic block and no heat event card names what mitigation was in place, so no hazard warns beside an available action (HL-04 truncates husbandry notices to three; HL-05 forecast heat alerts use a hardcoded seed and cover only layers/feedlots) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The season recap compares mitigated and unmitigated heat days with their cost | gap holds | gap: the recap has a heat-dome row only - no mitigated versus unmitigated heat days and no cost lines [assertion: Error: expect(locator).toBeVisible() failed] |
+| A shelter or ration change ends in an in-dialog receipt with the herd, action, relief,… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-22-l-96ed4-rrives-separately-labelled-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-22-l-96ed4-rrives-separately-labelled-/error-context.md) |
+| The shelter drawer preselects the herd and paddock, uses bounded unit-labelled steppers… | gap holds | gap: there is no shelter drawer - no herd or paddock preselected, no bounded shade-unit or fan steppers, no read-only water draw [assertion: Error: expect(locator).toBeVisible() failed] |
+| A shelter unit assigned elsewhere is a disabled option naming the other herd, with… | gap holds | gap: no shelter unit picker exists, so an assigned unit cannot appear disabled with the other herd named, and no reassign offers a loss preview [assertion: Error: expect(locator).toBeVisible() failed] |
+| A missing fertility heat share reads "Heat impact unavailable", distinct from a zero… | gap holds | gap: no fertility heat share is rendered at all, so there is no unavailable state to distinguish from a zero penalty or to keep the base chance visible (HL-08: the danger flag stays false through the band where fertility is lost) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Animals desk at 360 px has no horizontal overflow, the shelter drawer is axe… | gap holds | gap: there is no shelter drawer and no band chip, so neither their axe run nor a "weather only" accessible name can be checked [assertion: Error: no serious or critical axe violations] |
+| A test names the behaviour: the ration's offered and consumed figures reconcile on one… | gap holds | gap: the ration card prints one completeness figure and no offered versus consumed pair, so there is no authoritative reconciliation row (HL-02: consumption never falls with heat intake) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The herd card separates the weather thermal band from the herd's observed heat response` fails before its gap marker: Error: the herd status carries the weather thermal block · expect(received).toMatch(expected) · Expected pattern: /thermal|heatThreshold|heatDanger/ · Received string: "{\"turnId\":\"886bc63e-8606-41f6-a0b7-123de3c2e71b\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}".
+- **New truth** - `Heat-adjusted intake is visible before feeding, and offered versus consumed reconciles` fails before its gap marker: Error: expect(received).toContain(expected) // indexOf · Expected substring: "herdRationStatus" · Received string: "{\"turnId\":\"650e9d8d-be95-4a5f-8167-edfb8c7bd840\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" · 102 | ]);.
+- **New truth** - `A shelter or ration change ends in an in-dialog receipt with the herd, action, relief,…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+
+
+
+### Notes
+- 2 tests share one cause: `get_herd_status` returns no `details` - `/thermal|heatThreshold|heatDanger/` and `"herdRationStatus"` are absent from results `[{"ok":true,"name":"get_herd_status"}]`.
+- 1 test (`A shelter or ration change ends in an in-dialog receipt...`) times out clicking `getByRole('dialog').getByRole('button', { name: 'Review' })`: the button is disabled while the `Apply lime` dialog has the required `Tons per acre` field empty and the implement still on `Choose...` (page snapshot).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See heat pressure early: today's maximum and the thermal band on the herd card, separate from the herd's own heat response.

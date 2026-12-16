@@ -1,36 +1,34 @@
-# Feed-hazard auditor farmer - agent-readiness audit
+# Feed-hazard auditor farmer — agent readiness audit (v6)
 
-Persona: a feed-safety screener whose whole edge is refusal - it screens every ration and stored lot, quarantines suspect feed and reformulates around the risk instead of optimising gain, breeding or marketing.
+**Persona:** feed-safety screener. Edge is refusal: flag dangerous rations before health, condition and mortality compound.
+**Assigned prompt:** `prompts/scenario-prompts/77-feed-hazard-auditor-farmer.md`
 
-- Ruleset: `realism_v1` (single mode, 1 m grid, individual livestock detail).
-- Horizon: 365 days / 1,460 ticks / four phases per day.
-- Opening scenario: canonical `standard` opening (layer herd `H-001`, 10,000,000 cents starting cash, 40-acre starting lease) unless a scenario says otherwise.
-- Seed: no seed was fixed for this audit because no runtime probe was run. Every claim below is **source-verified** (or explicitly marked otherwise); runtime behaviour is **not re-probed**.
-- Evidence classes used: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No probe or live provider was run, so no claim here is `runtime-probed`.
+**Verdict: Partially functional.**
+- Technical support: hazardous-lot refusal, assay-derived mold risk, health-factor and mortality wiring are live. Hazard-lot notices are not projected for every hazard class, the hazard-override arguments are not in the exported schema, and the feed-safety disposal path books an inverted entry while copper head loss posts no write-off.
+- Economic result: **not established** (source-only).
 
-## Verdict
+## Audit basis
+- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening, 365 days; detail `individual` by default. No runtime probe.
+- Docs: all non-test `lat.md` files (frontend out of scope), `README.md`, `CHANGELOG.md`.
+- Source: `livestockToolEntries`, `storageToolEntries`, `inputsToolEntries` → `assessFeedHazard` / `feedHazard` / `feedSafetyAssay` → Night `advanceHerdForTick` → storage aging → observation → ledger/NAV → invariants.
 
-- Overall: **Partially functional**.
-- Technical support: the refusal and downgrade core exists end-to-end in source (feed gate, Night active-lot downgrade, storage shrink, sale grade), but the provider schema cannot express several advertised feed controls, the hazard-lot notice is suppressed for the very conditions the Night downgrade reacts to, and the TMR mixer launders hazard labels. See `findings-and-fixes.md`.
-- Economic viability: **not established**. Source-only arithmetic shows hazard costs and mitigation prices are wired to cash, but no fixed-seed 365-day run was authorised, so persona profitability is neither demonstrated nor refuted.
+## Stages
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Triggering | partially functional | [stage-2-triggering.md](stage-2-triggering.md) |
+| 3 | Health cuts | fully functional | [stage-3-health-cuts.md](stage-3-health-cuts.md) |
+| 4 | Condition and mortality | fully functional | [stage-4-condition-mortality.md](stage-4-condition-mortality.md) |
+| 5 | Quarantine and replacement | partially functional | [stage-5-quarantine-replacement.md](stage-5-quarantine-replacement.md) |
+| 6 | Mycotoxin path | fully functional | [stage-6-mycotoxin-path.md](stage-6-mycotoxin-path.md) |
+| 7 | Profit and repeatability | not verifiable (economic) | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) |
 
-## Document index
+## Findings (ranked; detail in [findings-and-fixes.md](findings-and-fixes.md))
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| FH-1 | Medium | `FEED_HAZARD_LOT` has no alert projection, and hazard-lot notices are suppressed for damp, spoiled, wet-holding and copper-flagged lots | `src/farmbench/engine/livestock-depth.ts#feedHazardLotNotice` |
+| FH-2 | Medium | `allowHazard`/`allowIncompleteRation`/`rationPolicy` are read by the feed handler but absent from the exported schema | `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` |
+| FH-3 | Medium | `mix_tmr` launders hazard and quarantine labels into the mixed lot | `src/farmbench/tools/registry/inputs.ts#mix_tmr` |
+| FH-4 | Medium | The feed-safety disposal posts an inverted ledger entry and copper-poisoning head loss posts no livestock write-off | `feedSafetyFollowup` (`registry-livestock-followups.ts`), `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning` |
 
-| Document | Section-3 stage | Focus |
-| --- | --- | --- |
-| `01-orientation.md` | 1 Orientation | feed lot, ration, reserve quality, moisture, wet-holding, mycotoxin, spoilage visibility |
-| `02-triggering.md` | 2 Triggering | `manage_livestock action=feed` schema and hazard outcomes |
-| `03-health-cuts.md` | 3 Health cuts | feed-time penalty, Night downgrade, dairy dumps, notices |
-| `04-condition-and-mortality.md` | 4 Condition and mortality | condition drift, daily mortality, persistence, observability |
-| `05-quarantine-and-replacement.md` | 5 Quarantine and replacement | hold/release/dispose/replace, safe-lot feed, `mix_tmr`, storage dry/aerate |
-| `06-mycotoxin-path.md` | 6 Mycotoxin path | wet holding, heating, spoilage, sample grade, feed and sale use |
-| `07-profit-and-repeatability.md` | 7 Profit and repeatability | second cycle, cost/NAV settlement, technical vs economic split |
-| `findings-and-fixes.md` | all | ranked findings with fixes and regression scenarios |
-| `verification.md` | all | method, docs read, evidence classes, limits |
-
-## Re-audit guard
-
-- F1 (High) - resolved: `FEED_HAZARD_REFUSED` with `hazard`/`assay`/enabling tool and unchanged state. Confirmed at `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock` (feed gate, lines ~720-742).
-- F2 (High) - resolved: `moldRisk` is `max(feedSafetyAssay(lot), caller)` so a clean lot cannot be relabelled to escape the penalty. Confirmed in the same handler (lines ~697-716).
-- F3 (Medium) - resolved: `feedSafetyAction` is in the generated provider key table (`src/farmbench/tools/input-schema-fallbacks.json`, `manage_livestock`) and the tool description names `manage_feed_safety` (`src/farmbench/tools/livestock/livestock.ts:97`). A related Low drift remains as FH-7.
-- F4 (Medium) - still open: `FEED_HAZARD_LOT` has no alert projection. Confirmed: `src/farmbench/engine/observe.ts#buildObservation` (feed-hazard view at line ~511) exposes only quarantined lot ids, and no `FEED_HAZARD` handler exists in `src/farmbench/engine/observe-alerts.ts`.
+Resolved / not reproduced: F1 (`FEED_HAZARD_REFUSED` with hazard/assay/enabling tool and unchanged state), F2 (`moldRisk` is max of assay and caller), F3 (`feedSafetyAction` in the provider key table and named in the tool description). See [verification.md](verification.md).

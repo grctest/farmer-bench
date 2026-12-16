@@ -1,43 +1,32 @@
-# field_zones findings and fixes
+# Findings and fixes — field zones
 
-All findings **source-verified**; no runtime probe.
+Re-derived from commit `04d291f4c`.
 
-## FZ-01 (Medium) - Zone planting ignores the field's soil-class yield ceiling
+## ZONE-A — Medium [source-verified] — `zoneStandPlanterParity` has no live caller
 
-- **Where:** `src/farmbench/engine/crop-zones.ts#plantZone` (516), `#replantZone` (559) pass `soilClassMultiplier: 1`; whole-field planting passes `soilClassYieldMultiplier(field.soilClass)` at `src/farmbench/engine/crop-completion.ts` (808, 1037, 1129).
-- **Why:** a zoned stand on B, B+ or C ground is priced as if the class ceiling were 1.0 (A+), so splitting a field into zones can raise yield potential above the same field planted whole. `SOIL_CLASS_YIELD_MULT` is B+ 0.92, B 0.85 (`src/farmbench/engine/soil-grading.ts:65`).
-- **Fix:** add `soilClassMultiplier` to `ZonePlantInput` and pass `soilClassYieldMultiplier(field.soilClass)` from the zone commit callers; keep the zone `yieldPotentialPct` as the separate 0..200 factor.
-- **Positive regression:** the same field planted whole or in zones has the same class-adjusted potential (zone at 100%).
-- **Negative regression:** a zone at `yieldPotentialPct` 150 is 1.5x the class-adjusted potential and is still bounded at 200.
+- Where: `src/farmbench/engine/crop-zones.ts:576` (exported; grep finds no other reference outside tests).
+- Why: a stand/planter parity check that nothing calls is not an implemented guard; a mismatch between planned and planted zone state can go unnoticed.
+- Fix: call it from `plantZone`/`validateZonePlant` (or the zone commit path) and return a specific rejection; otherwise delete it.
+- Positive regression: a planter width that cannot realize the zone layout is refused with a named code.
+- Negative regression: a valid layout plants unchanged.
 
-## FZ-02 (Medium) - Per-zone soil truth never rolls up to the field soil or NAV
+## ZONE-B — Medium [source-verified] — zone history can lag the merged field view
 
-- **Where:** zone soil writes in `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (`irrigate_run` 1470-1516; `writeZonePlots` 1520-1590); `src/farmbench/engine/field-zones.ts#rollupSoilWeighted` (196-240, no caller); `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (613-661 reads only `field.soil`).
-- **Why:** irrigation and E-kernel spray change one zone's soil; the field soil (and therefore the 8,000¢/acre NAV bucket and trafficability) never sees it. `rollupSoilWeighted` was written for exactly this merge but is dead.
-- **Fix:** roll zone soils into the field soil at a defined seam (after zone commits / at Day boundary) via `rollupSoilWeighted`, or document `zoneSoils` as operational-only and stop treating the roll-up as a contract.
-- **Positive regression:** after watering one zone, the acres-weighted field soil water equals the zone-weighted mean and the NAV soil bucket moves once.
-- **Negative regression:** a field with no zones is unchanged, and a one-zone field's roll-up is exactly the zone soil.
+- Where: `src/farmbench/engine/field-history.ts#mergeFieldZoneHistoriesToField` (latest record per year wins) versus `withZonedHistory` appends.
+- Why: rotation memory read at field level can miss the newest zone season.
+- Fix: merge at read time from the authoritative zone store, or assert equality after every write.
+- Positive regression: a zone harvest is visible to the next planting decision the same season.
+- Negative regression: the four-season cap still drops the oldest entry.
 
-## FZ-03 (Low) - `zoneStandPlanterParity` has no caller
+## ZONE-C — Low [source-verified] — no field/zone mirror invariant
 
-- **Where:** `src/farmbench/engine/crop-zones.ts#zoneStandPlanterParity` (594-616).
-- **Why:** exported parity helper is not called by production code or tests, so planter-settings parity between a zone stand and the requested planter setup is never enforced.
-- **Fix:** call it in the zone plant validation path (or remove it and document the stand fields as authoritative).
-- **Positive regression:** a zone planting with a mismatched target population/depth/down-force is refused or warned.
-- **Negative regression:** matching settings pass unchanged.
+- Where: `src/farmbench/engine/state/invariants-extra.ts:2169` checks zone-series order, dedup and cap, but not that the merged field series equals the zone series.
+- Fix: add the mirror equality check.
+- Positive regression: after a zoned harvest, field and merged zone series agree.
+- Negative regression: a tampered field series fails the sweep.
 
-## FZ-04 (Low) - `field.zoneSpray` has no writer
+## Prompt notes
 
-- **Where:** `src/farmbench/engine/state/field-state.ts` (174); read by `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` (433).
-- **Why:** the per-zone annual-rate and block state consulted by the spray gate is never persisted, so those cuts always see an empty map while `zoneApplicationLogs` carries the real history.
-- **Fix:** write the zone spray plot back on zone spray commit (the `writeZonePlots` path already has the data), or delete `zoneSpray` and read `zoneApplicationLogs`.
-- **Positive regression:** after a zone spray, the per-zone annual rate is visible and a repeat over-cap spray is blocked.
-- **Negative regression:** a first spray is unaffected.
-
-## FZ-05 (Low) - Roll-up helpers are display-only while docs imply settlement
-
-- **Where:** `src/farmbench/engine/field-zones.ts#fieldZonesYieldFactor` (174-189), `#rollupZoneScalars` (253-295), used only by `#describeFieldZones` (556-557); `#plantingRotationQuality` (660-679) has test-only callers while the live authority is `src/farmbench/engine/agronomy.ts` (1992-2005).
-- **Why:** `get_management_zones` shows a yield factor that never settles a lot, and the planting-quality helper is not on the live path. The behavior is not wrong, but the documentation implies these are settlement authorities.
-- **Fix:** label them as readout/test utilities in `lat.md` and cite `zoneCropValues`, `harvestZone` and `zonedRotationPenaltyFactor` as the live authorities.
-- **Positive regression:** a doc/test asserts the live symbols.
-- **Negative regression:** no double application of the zone yield factor appears in NAV.
+- L-05 unwired history helpers: `zoneStandPlanterParity` is one confirmed instance (ZONE-A).
+- L-01 private constants and L-06 are partially confirmed above; no ordering/dedup defect was found in the zone series itself.
+- No fixed-seed economics evidence.

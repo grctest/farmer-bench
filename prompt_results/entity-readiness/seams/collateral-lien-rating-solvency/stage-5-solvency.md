@@ -1,42 +1,24 @@
-# Stage 5 - Solvency
+# Stage 5: Solvency
 
-`applyOverdraftDistress` and the NAV basis agree on a terminal outcome with no
-free cash: the distress fee is a real cash debit, posted once per year, and NAV
-is computed from the ledger.
+Verdict: **Partial** · Evidence class: **source-verified**
 
 ## Evidence matrix
 
-| Attribute | Value | Evidence |
+| Gate | Evidence | Symbol |
 |---|---|---|
-| Distress gate | cash < 0 AND debt >= operating line | source-verified `src/farmbench/engine/credit.ts:579-593` |
-| Day counter | `negativeCashDays >= 3` | source-verified `credit.ts:442-449`, `:591-593`; `src/farmbench/engine/finance/lending-night.ts:183-200` |
-| Fee | 10,000c debit `fines` / credit `cash`, balanced | source-verified `credit.ts:442`, `:596-615` |
-| Once per year | `distress_fee:<yearIndex>` marker | source-verified `credit.ts:448`, `:595-599`, `:624-631` |
-| Rating effect | `applyRatingEvent(rating, 'overdraft')` written inline | source-verified `credit.ts:624-631` (duplicates `applyCreditRatingEvent`, F4) |
-| Notice | `OVERDRAFT_DISTRESS`, enabling tool `get_lender_status` | source-verified `credit.ts:632-649`, `src/farmbench/engine/observe-alerts.ts:3851` |
-| Night caller | `covenantsNight` -> `applyOverdraftDistress` | source-verified `lending-night.ts:155-172` |
-| NAV basis | `computeNav(state).total` reads cash and ledger obligations | source-verified `src/farmbench/engine/scoring.ts:1063-1068`, `:800-880` |
-| Covenant check | uses the same NAV | source-verified `lending-night.ts:167-169` |
+| Exposed | Night distress plus `get_insolvency_status` | `src/farmbench/engine/credit.ts#applyOverdraftDistress` (`:705`); `src/farmbench/tools/registry/observe.ts#observeToolEntries` |
+| Reachable | Negative cash, debt at the line, 10 negative days | `credit.ts:705-731` |
+| Executed | Posts a bounded fee and an overdraft rating event once per year | `credit.ts:732-770` |
+| Effective | `bankruptcyReason` is the single terminal authority | `src/farmbench/engine/scoring.ts#bankruptcyReason` |
+| Observable | Notice plus the read-only insolvency status with liquidation order | `credit.ts:770+`; `lat.md/finance.md#Obligations, tax, and bankruptcy` |
+| Settled | Balanced `fines`/`cash` fee, no free cash | `credit.ts:732-750` |
+| Repeatable | Fee marker per crop year | `credit.ts:721-724` |
 
-## Trace
+## Trace and notes
 
-Each Night: covenants -> operating-line rollover -> overdraft distress. If the
-gate holds and the year marker is absent, the fee posts to the ledger, cash is
-re-read from the ledger, the rating marker is rewritten and a notice emitted.
-`negativeCashDays`/`insolventDays` are then advanced from the post-fee state
-(`lending-night.ts:176-200`) and covenants read `computeNav(...).total`.
+- `bankruptcyReason` returns the first applicable reason in a fixed order (`loan_default`, `payment_failure_cascade`, `insolvent` after three negative-NAV days, `persistent_negative_cash` after five days below -200,000c with debt at the line), shared by snapshots, dispatcher and scoring (`lat.md/finance.md#Obligations, tax, and bankruptcy`).
+- Distress and NAV agree on the terminal outcome because the gate reads the same function; the distress fee itself is a cash debit, not a mint.
+- **F-04 (Low):** the distress fee pushes cash further negative before the bankruptcy gate reads it, so the distress event can accelerate the terminal outcome; documented as a forced-distress fee but worth stating in the readout.
+- Pledge/rating do not feed `bankruptcyReason` directly; they feed NAV and interest, so a downgrade matters only through those channels (F-02).
 
-## Gates
-
-- Exposed: **pass** - Night system.
-- Reachable: **pass** - sustained negative cash at the line.
-- Executed: **pass** - one balanced posting per year.
-- Effective: **pass** - the fee worsens cash and the rating; no cash is created.
-- Observable: **pass** - notice plus lender status.
-- Durable: **pass** - the marker is persisted in the applications seam.
-- Repeatability: **pass** - the year marker means a second Night in the same
-  year cannot compound the fee. CLN-01 (overnight distress-fee compounding)
-  was re-checked: the current path is year-marked and once-only, so no
-  compounding is present (historical caveat not reproduced).
-- Drift note (F4): the rating write is an inline copy of the rating policy
-  rather than a call to `applyCreditRatingEvent`.
+Findings: F-04.

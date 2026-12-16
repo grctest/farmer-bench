@@ -1,21 +1,21 @@
-# Stage 5 - Profit
+# Stage 5 — Profit
 
-Stage question: does a fixed-seed warm wet year show a real bushel loss versus an aerated counterfactual, with the event gate matching the risk predicate?
+Question: does a fixed-seed warm wet year show a real bushel loss versus an aerated counterfactual, with the event gate matching the risk predicate?
 
 ## What works
 
-- The heating loss is a real economic loss on the lot: quantity and value fall, the grade can age, and the realized loss posts to the ledger, so it reaches cash flow and NAV (`src/farmbench/engine/market-system.ts:700-790`; `src/farmbench/engine/scoring.ts:800-810`).
-- The mitigations are priced: aeration fan hours (`src/farmbench/engine/drying.ts:2199-2211`), drying fuel (`src/farmbench/engine/drying.ts#dryerBatchFuelGallons`), bin prep and structure condition multipliers on the loss.
-- The warm-wet inputs are seeded and reproducible: moisture and wet hours are lot state, and the temperature is the recorded reading or a documented provisional.
-- Oilseed lots do take a heavier gate when their handling class is known (`src/farmbench/engine/storage-logistics.ts:1043-1078`).
+- **source-verified** the loss is real and reaches NAV: quantity and value fall, the shrink ledger is balanced, and the grade ages down. A warm wet fixed seed therefore shows a measurable loss.
+- **source-verified** the event gate and the loss predicate share `SILO_HEATING_GRAIN_THRESHOLDS`/`SILO_HEATING_OILSEED_THRESHOLDS`, so they cannot disagree *if* the proposed event is ever wired.
+- **source-verified** mitigation costs are priced, so the comparison "aerate vs. don't" has both arms.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- **No dedicated counterfactual lens exists.** The environmental lens set has no silo-heating or aeration comparison (`src/farmbench/runner/lifecycle-drivers-environmental.ts:774-1522`), so the aerated-vs-unaerated profit delta cannot be evaluated from committed evidence; runtime not re-probed.
-- **The "warm wet year" arm is not actually weather-driven.** Because grain temperature is a constant until the agent acts (SH-3), a warm year and a cool year differ only through moisture/precipitation and wet hours - not through bin warmth - so a paired lens would partly measure the aeration action.
-- **The event gate does not exist.** The `silo_heating` event is a proposal constant only (`src/farmbench/engine/storage-logistics.ts:1123-1144`), and its proposed gate hardcodes 25 C, so "the event gate matches the risk predicate" is satisfied only by the notice path's shared boolean, not by any event roll (SH-4).
-- **The reference scripted year is unprofitable** (`README.md:3`), so no profitable grain baseline is committed either.
+- **source-verified** `SILO_HEATING_EVENT_PROPOSAL` is explicitly "not yet wired into events.ts" - there is no `silo_heating` event in the catalog, so the event gate never runs. The loss is deterministic instead, which is arguably better but means the "event" stage is only a proposal.
+- **committed-artifact** the prompt notes a 1-day condition proxy; **source-verified** no lens in
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` compares
+  aerated vs. non-aerated storage. The counterfactual advantage is inferred.
+- The 25 °C fallback can make aeration look useless (temperature unchanged) or make the loss fire in a cool unprobed bin.
 
-## Verdict
+## Fix
 
-The loss and mitigation economics are real and single-counted; the counterfactual is absent and partly confounded by the constant grain temperature.
+- Wire (or delete) the `silo_heating` event proposal, resolve the temperature from persisted bin/aeration state, and add a `grain_aerated`/`grain_warm_held` lens with a NAV metric.

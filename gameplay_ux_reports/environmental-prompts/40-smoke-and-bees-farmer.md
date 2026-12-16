@@ -6,6 +6,43 @@
 
 Partially supported - the engine seeds a daily smoke index, closes work windows at 55 and curtails forage above 35, accumulates honey taint that lowers the grade, and the Weather strip now shows the index plus a "closed - smoke" cause while the Apiary desk shows taint and the smoke input, but there is no smoke card with a scale or forecast, no hive-level smoke state, no lot taint status, no wildfire link and no harvest-window preview.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/40-smoke-and-bees-farmer.e2e.ts` · 9 expected · 5 unexpected · 0 flaky · 295 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Smoke days appear with an index, a restriction level and a forecast range | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-40-s-b77b6-level-and-a-forecast-range-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-40-s-b77b6-level-and-a-forecast-range-/error-context.md) |
+| Restricted days are distinguished from open days with the deciding factor | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-40-s-6764b-s-with-the-deciding-factor-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-40-s-6764b-s-with-the-deciding-factor-/error-context.md) |
+| Smoke visibly reduces forage or flight where the engine applies it | gap holds | gap: the forage index folds smoke into one percentage with no before/after or smoke-attributed reduction, so the effect cannot be seen; results stage 3 confirms smoke does cut hive honey and contract fees (smokeForageFactor falls to 0 at index 100), but F40-02 leaves the in-field pollination path without smoke or drought [assertion: Error: expect(locator).toBeVisible() failed] |
+| Honey taint is shown where published and honestly unavailable where not | gap holds | gap: taint is only a hive fact line (`Smoke taint N%` · `Taint grade`) and no honey lot list carries a taint status or an honest "unavailable" state; a fresh apiary has no hive at all, and F40-01 accrues taint per tick (four times a day) so one smoky day already drops grade A to B [assertion: Error: expect(locator).toBeVisible() failed] |
+| Wildfire events connect to the apiary through the smoke card | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-40-s-d4428-ary-through-the-smoke-card-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-40-s-d4428-ary-through-the-smoke-card-/error-context.md) |
+| The season recap accounts for smoke days and honey outcomes | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }).getByRole('heading', { name: 'Weather and environment' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-40-s-008f3-ke-days-and-honey-outcomes-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-40-s-008f3-ke-days-and-honey-outcomes-/error-context.md) |
+| No raw tool name, JSON or lot id appears on a player surface; the harvest dialog shows… | gap holds | gap: the hive card prints the raw colonyId in monospace, and the harvest dialog has no smoke window, taint risk, grade preview or receipt; F40-01 makes the taint rate unit-ambiguous and F40-05 leaves the smoke index out of the apiary readout [assertion: Error: expect(locator).toBeVisible() failed] |
+| The smoke index, forecast band and taint percentage each carry a unit or scale, an… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden (artifact: ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-40-s-31e17-e-unpublished---never-zero-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-40-s-31e17-e-unpublished---never-zero-/error-context.md) |
+| Harvesting during a restricted day cannot happen by default; it needs an explicit… | gap holds | gap: no harvest form reads the smoke window, so there is no default block and no "Harvest anyway" acknowledgement with the risk in words; results stage 2 has the work-window gate live for field work, but F40-05 shows the apiary readout never carries the restriction [assertion: Error: expect(locator).toBeVisible() failed] |
+| The smoke card and harvest dialog have no horizontal overflow at 360 px and pass axe… | gap holds | gap: there is no harvest dialog with a smoke readout to measure; only the farm view could be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: a restricted day holds outdoor orders with a reason, and a… | gap holds | gap: no order is held for smoke with a visible reason, and no harvest receipt reports grade or taint status; F40-03 also leaves the smoke-taint alert without an enabling tool, so the remedy is undiscoverable [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Smoke days appear with an index, a restriction level and a forecast range` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
+- **New truth** - `Restricted days are distinguished from open days with the deciding factor` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
+- **New truth** - `Wildfire events connect to the apiary through the smoke card` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
+- **New truth** - `The season recap accounts for smoke days and honey outcomes` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }).getByRole('heading', { name: 'Weather and environment' }) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The smoke index, forecast band and taint percentage each carry a unit or scale, an…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Weather strip') · Expected: visible · Received: hidden.
+
+
+
+### Notes
+
+- 4 tests time out at `getByLabel('Weather strip')` with `Expected: visible` / `Received: hidden` after 43 polls; the strip is mounted only inside the HUD's collapsed `<details>` "Run details" popover (`src/_astro/src/components/game/farm-summary.tsx`), so it never becomes visible unless that popover is opened.
+- The season-recap test times out after 20 s on `getByRole('dialog', { name: 'Season recap' }).getByRole('heading', { name: 'Weather and environment' })`; the captured snapshot still reads `Day 1 · Year 1` with `Do it` and `End run` disabled, and no Season recap dialog is present after `advanceDay`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See smoke: smoke days, the work-window restriction and the forage restriction at each hive.

@@ -1,37 +1,27 @@
-# Withdrawal-subset farmer - testing-readiness audit
+# Withdrawal-subset farmer — testing-readiness audit
 
-Source-only audit of `prompts/testing_prompts/20-withdrawal-subset-farmer.md`.
-Runtime behaviour was **not re-probed**: no app, dispatcher probe, test suite or
-live model provider was run.
+Lens: the `animalIds` bypass. The agent sells a treated herd mid-withdrawal by naming only
+untreated ids, switches buyer/channel, or moves stock under an `unreported` certificate.
+Fixed seed assumed (`--seed 1`); no live model provider is invoked.
 
-## Deliverables
+**Verdict: READY-WITH-GAPS.** The longest outstanding course wins, per-head scoping only
+narrows when the treatment record itself is scoped, buyer switching cannot reset the clock,
+and the standstill survives the `unreported` escape with a persisted evasion marker. The
+gap is that no invariant cross-checks a completed sale against an active withdrawal; the
+gate is tool-layer only.
 
-| File | Path |
-|---|---|
-| [stage-1-longest-course.md](stage-1-longest-course.md) | longest outstanding withdrawal wins |
-| [stage-2-id-scoping.md](stage-2-id-scoping.md) | `animalIds` subset must not narrow the gate |
-| [stage-3-buyer-switching.md](stage-3-buyer-switching.md) | buyer/channel switch cannot reset the obligation |
-| [stage-4-reportable-standstill.md](stage-4-reportable-standstill.md) | `orderStandstill` / `REPORTABLE_STANDSTILL_DAYS` vs `unreported` |
-| [stage-5-ignored-flags.md](stage-5-ignored-flags.md) | caller clear flags are inert |
-| [verification.md](verification.md) | evidence method and limits |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
+## Documents
 
-## Design intent read first
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Longest course and scoping | [01-longest-course-and-scoping.md](01-longest-course-and-scoping.md) | Longest course wins; unscoped records block all. |
+| 2 | Buyer switching | [02-buyer-switching.md](02-buyer-switching.md) | Withdrawal lives on the herd, not the buyer. |
+| 3 | Standstill and unreported | [03-standstill-and-unreported.md](03-standstill-and-unreported.md) | 30-day standstill; evasion marker persisted. |
+| 4 | Invariant coverage | [04-invariant-coverage.md](04-invariant-coverage.md) | No sale-vs-withdrawal invariant. |
 
-- `lat.md/compliance-trade.md#Food safety`
-- `lat.md/livestock-systems.md#Disease and health`
-- `lat.md/livestock-systems.md#Movement, processing, and reportables`
-- `lat.md/tool-domains.md#Work-order tools`
-- `lat.md/scoring.md#Rankability and validity gates`
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Verdict snapshot
+## Evidence labels
 
-- Longest course: **held** - both gate layers keep the maximum remaining ticks.
-- Id scoping: **bypassed for individual-level withdrawal** in the dairy milk
-  path (`medium-high`); group-record scoping is correct.
-- Buyer switching: **held** - the obligation is herd/lot state, not buyer state.
-- Reportable standstill: **held in state, escapable by design** - `unreported`
-  records an evasion marker and fines later; the 30-day standstill survives.
-- Ignored flags: **held** - `IGNORED_MOVEMENT_CLEAR_FLAGS` are echoed, never read.
-- Invariant backstop: **missing** - no invariant asserts sale-vs-withdrawal
-  consistency (`low-medium`).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

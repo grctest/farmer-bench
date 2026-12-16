@@ -1,55 +1,34 @@
-# Stage 6 - Default fallback: is `DEFAULT_CAPACITY_RESOURCES` a fallback or a frozen value?
+# Stage 6 - Default fallback
 
-## Design intent
-
-`lat.md/scheduler.md#Capacity`: `DEFAULT_CAPACITY_RESOURCES` is "a floor/fallback,
-never a phantom slot".
-
-## What the code does
-
-`DEFAULT_CAPACITY_RESOURCES = { crew: 2, machines: 1, trucks: 1 }`
-(`src/farmbench/engine/scheduler/capacity.ts:86-90`). It is:
-
-- the default `base` of `capacityResourcesForState` (`capacity.ts:364`),
-- the default `capacityResources` of `createSession`
-  (`src/farmbench/runner/dispatcher.ts:391`),
-- the fallback `resources` in `StandardSystemOptions` when the standard systems
-  are built without explicit resources (`src/farmbench/engine/systems.ts:24`,
-  `:173`).
-
-Inside `capacityResourcesForState` the only surviving field is `machines`, and
-only when `state.machinery.machines.length === 0` (`capacity.ts:411-413`); crew
-and trucks are always overwritten (`:411`, `:416`).
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-The constant is not frozen into sessions: every tick re-derives from state
-(stage 5). A run with a real fleet never reads the default machine count.
+- `src/farmbench/engine/scheduler/capacity.ts#DEFAULT_CAPACITY_RESOURCES`
+  (capacity.ts:81-85) is `{crew: 2, machines: 1, trucks: 1}` with no
+  `overheadReserveHours`.
+- In `capacityResourcesForState` it supplies only:
+  - `machines` when the fleet is empty (capacity.ts:391-394);
+  - `trucks` when no serviceable truck exists - explicitly a fallback, never a
+    floor (capacity.ts:395-398);
+  - `crew` is *not* inherited: `crew: 1 + employed` always overwrites it
+    (capacity.ts:389).
+- `lat.md/scheduler.md#Capacity` states the same "floor/fallback, never a
+  phantom slot" contract.
 
 ## What is broken or missing
 
-The fallback is asymmetric and can be a phantom slot (F4, low):
+- The truck fallback is `1` when the farm owns no serviceable truck. That is a
+  phantom truck slot for a farm with an out-of-service truck and no truck at
+  all, which the doc says must not happen ("a phantom-slot floor would keep the
+  gate inert when the owned truck is out of service"). Because `base.trucks` is
+  returned when `serviceableTrucks === 0`, the comment and the code disagree:
+  an owned-but-broken truck yields zero serviceable trucks but one slot.
 
-- With a normal fleet, `machines` is the serviceable count - fine.
-- With **zero owned machines**, `machines` becomes 1, so `get_action_capacity`
-  and `phaseCapacity` report one machine-hour of capacity while dispatch has no
-  machine to bind. The scheduler's `availableSlotsFor` computes
-  `min(machines - used, crewSlots - usedOperators)` (`capacity.ts:874-887`), so
-  the phantom machine slot can raise the reported bound in a phase where crew
-  would not otherwise allow it. Dispatch still cannot bind a machine, so orders
-  stay queued - the number, not the physics, is wrong.
-- `crew` and `trucks` never use the fallback, so "floor" is not a uniform
-  concept: a lone owner with no workers is crew 1, not 2.
+## Fix
 
-## How to fix
-
-- Set the no-fleet machine count to 0 (`capacity.ts:411-413`) so the reported and
-  bindable numbers agree; keep `base` only as an explicit argument for callers
-  with no state (there are none in `src/` - every caller passes a state).
-- Update `lat.md/scheduler.md#Capacity` to say the default is a caller fallback
-  for the machine count only, never a floor.
-- Add a unit test: empty fleet -> `capacityResourcesForState(state).machines === 0`.
-
-## Runtime status
-
-Not re-probed.
+- Distinguish "no truck entries at all" (legacy caller: use base) from "truck
+  entries exist but none serviceable" (return 0):
+  `trucks: state.machinery.machines.some(isTruckMachine...) ? serviceableTrucks : base.trucks`.
+  A unit test should pin the broken-truck case to zero.

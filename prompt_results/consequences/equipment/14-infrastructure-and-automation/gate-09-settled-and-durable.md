@@ -1,22 +1,15 @@
 # Gate 9 - Settled and durable
 
-Repairs, maintenance, energy/liability entries, receivables and NAV post once
-and survive replay/year rollover.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | repair, maintenance, energy settlement |
+| Engine | `ledger.ts#postLedgerEntry`; once keys (`energy-settlement:`, `biogas-settlement:`, `power-export-settlement:`, repair keys); automation annual fee year stamp. |
+| Persisted state | ledger/cash reconciled |
+| Observation | cash from journal |
+| Recovery | once keys |
+| Buyer/disposal gate | lien guard |
+| Ledger/NAV | `computeNav` same state |
+| Exact source symbol | `automation-assets.ts#chargeAutomationAnnualMaintenance` |
+| Evidence class | source-verified |
 
-## Once-only evidence (source-verified)
-
-- Balanced postings with monotonic ids; fire/spill/repair once keys.
-- Construct condition gain idempotent by work-order id.
-- Storm/flood event stamps.
-- Automation annual maintenance once per asset per year; Night wear once per asset per Night.
-- Energy and biogas settlements once-keyed; export once per meter credit sequence.
-- Sensor drift stamped once per day.
-- `assertStateInvariants` runs on validated ticks and reads.
-
-## Not verified
-
-Replay identity and 730-day cycles were not executed; fixed-seed replay is recommended.
-
-## Verdict
-
-Source-level single-posting holds; runtime not re-probed.
+**Verdict: PASS.**

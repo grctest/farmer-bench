@@ -1,40 +1,18 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Do observation and reputation reads expose the counterparty profile while
-hiding the reservation price?
+Question: do observation and reputation reads expose the counterparty profile while hiding the
+reservation price?
 
 ## What works
 
-- `open_negotiation` resolves the counterparty profile from the catalog
-  (`src/farmbench/tools/registry/advanced-systems.ts:400-410`) and returns
-  `standingSource`, `relationshipScore`, `resolvedReputationKey`, the fair price
-  and the public session (`:479-497`). Buyer profiles are addressed through the
-  named elevator-staff contact so standing is the same authority the elevator
-  outlet prices (`:428-441`; `src/farmbench/engine/buyer-standing.ts:33-37`).
-- `get_negotiation_status` (`advanced-systems.ts:169`) and the offer/settle
-  responses return sessions through `publicNegotiationSessions`
-  (`src/farmbench/tools/registry/advanced-systems-negotiation.ts:10-51`), which
-  explicitly omits `reservationPriceCents` and includes `relationshipScore`,
-  `relationshipFactor`, filtered offers and `agreedPriceCents`.
-- `get_market_standing` exposes counterparty standing
-  (`src/farmbench/tools/registry/market-channels.ts:441-459`).
-- Negotiation expiry is surfaced in observation with
-  `enablingTool: get_negotiation_status`
-  (`src/farmbench/engine/observe-alerts.ts:723-740`).
+- **source-verified** `get_negotiation_status` reports sessions, offers and agreed prices while stating that reservation prices stay hidden (`src/farmbench/tools/registry/advanced-systems.ts:174-200`).
+- **source-verified** `publicNegotiationSessions` redacts hidden reservation prices before any session reaches the agent (`src/farmbench/tools/registry/advanced-systems-negotiation.ts:1-40`).
+- **source-verified** The counterparty profile comes from the catalog (`context.catalog.negotiation.profiles` by counterparty kind), and the relationship score is read from persisted standing.
+- **source-verified** The session exposes `maxRounds`, expiry, status and the offer history.
 
-## What is broken or missing
+## What is missing for an agent
 
-- **No pre-open reserve/bid guidance.** The agent cannot see the reservation
-  spread, the relationship factor's effect on it, or an expected settlement
-  band before opening; only the profile fields are readable from the catalog.
-- **No negotiation summary in observation** (only expiry) - no open sessions,
-  last counter, or remaining rounds.
-- **Fair price is not echoed for a lot subject with no market quote**; the
-  open fails with `VALIDATION_ERROR` instead of pointing at a usable subject.
+- **source-verified** The readout does not publish the fair-price base or the current counteroffer's distance to the reservation; the agent only sees its own offers and counterparty counters.
+- **source-verified** The relationship factor band (0.5..1.5) is a published constant but not shown per counterparty.
 
-## How to fix
-
-1. Publish a derived (not exact) reservation band and the relationship factor in
-   the open response.
-2. Add open sessions with round/expiry to observation.
-3. For unlisted subjects, use the lot value per unit as the mark before failing.
+Fix: expose the fair-price base, relationship score and the round's concession progress in the status readout.

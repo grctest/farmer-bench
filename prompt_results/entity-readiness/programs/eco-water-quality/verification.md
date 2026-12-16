@@ -1,70 +1,21 @@
-# Verification - `eco-water-quality`
+# Verification record: `eco-water-quality`
 
-How this audit was produced and what was not executed. No runtime probe was
-performed.
+## What was checked and how
 
-## Environment
+- Method: source-first static audit. No `bun test`, no full check chain, no live model provider, no dispatcher probe (none authorized).
+- Evidence frame: seed 1, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed).
+- Labels: **source-verified** for current statements; **historical** only for prior-audit caveats. No **runtime-probed** or **committed-artifact** claim.
 
-- Workspace: `/workspace/farmer-bench`, readable throughout; no EIO.
-- Target folder: `prompt_results/entity-readiness/programs/eco-water-quality/`.
-  The previous run's files were replaced by this audit.
-- Nothing outside the target folder was written.
+## Source files inspected
 
-## Executed
+- `src/farmbench/catalog/data/ecosystem-markets/programs.json:22-38`
+- `src/farmbench/engine/ecosystem-markets.ts` (`ecosystemShortTermProgram` `:68`; `ecosystemPracticeEligible` `:107`; `ecosystemCreditUnits` `:129`; `ecosystemEnrollmentRecord` `:152`; `ecosystemStackingConflict` `:288`; `ecosystemEnrollmentDuplicate` `:302`; `ecosystemEnrollmentRecordForSeason` `:465`; `verifyEcosystemCreditsForYear` `:478`; `verifyEcosystemCreditsFromState` `:557`; `expireEcosystemRecordsForState` `:723`; `ecosystemCreditPaymentCents` `:810`; `ecosystemNavCents` `:821`; `ecosystemPermanenceClawback` `:833`)
+- `src/farmbench/tools/registry/advanced-systems.ts` (`enroll_ecosystem_market` `:1992`; `verify_ecosystem_credits` `:2124`; `settle_ecosystem_credits` `:2206`)
+- `src/farmbench/tools/registry/programs.ts` (`enroll_ecosystem_market_season` `:1512`; `cancel_ecosystem_enrollment` `:1692`)
+- `src/farmbench/engine/state/invariants-advanced-systems.ts:910-965`
+- `src/farmbench/engine/scoring.ts:279-300`
 
-Static reads of `src/farmbench/engine/ecosystem-markets.ts`,
-`src/farmbench/tools/registry/advanced-systems.ts`,
-`src/farmbench/tools/registry/programs.ts`,
-`src/farmbench/tools/registry/records.ts`,
-`src/farmbench/tools/registry/field-work.ts`,
-`src/farmbench/engine/operations-log.ts`,
-`src/farmbench/engine/soil-test.ts`,
-`src/farmbench/engine/scoring.ts`,
-`src/farmbench/engine/compliance.ts`,
-`src/farmbench/engine/state/invariants-advanced-systems.ts`,
-`src/farmbench/catalog/ecosystem-markets.ts` and
-`src/farmbench/catalog/data/ecosystem-markets/programs.json`.
-Caller searches for `programStackingAllowed`,
-`ecosystemStackingConflict`, `filedSoilTestForYear`,
-`ecosystemCreditsNavCents` and `expireEcosystemRecordsForState`.
+## Limits
 
-## Not executed
-
-- `bun test`, the check chain and `lat check` (out of scope per RULES.md).
-- No dispatcher probe, app run or live model provider.
-
-## Documentation note
-
-`lat.md/plan-prompts.md` (cited by the prompt) does not exist in this tree, so
-the audit contract was taken from the prompt itself and the surrounding
-`lat.md` pages.
-
-## Stage coverage
-
-| Prompt stage | Document | Verdict |
-|---|---|---|
-| 1 Catalog identity | `stage-01-catalog-identity.md` | row is the authority; not enumerable |
-| 2 Eligibility | `stage-02-eligibility.md` | practice/crop gate rejects labels |
-| 3 Enrollment | `stage-03-enrollment.md` | season tool shortens the term (EW-02) |
-| 4 Evidence authority | `stage-04-evidence-authority.md` | soil-test + log evidence, no status gate |
-| 5 Payment, permanence, stacking | `stage-05-payment-permanence-stacking.md` | catalog-priced; acre-year key wrong |
-
-## Independent checks
-
-- Duplicate registration: each ecosystem tool appears once.
-- Schema parity: no caller price; no `practiceVerified` argument.
-- Caller-forged values: `loggedActions` must match persisted log entries;
-  `measurementUncertaintyPct` remains caller-controlled (EW-04).
-- Units and integers: units in `lb-N-reduced`, credits to thousandths, payment
-  to whole cents.
-- Invariants: `assertEcosystemRecord` rejects duplicate ids, unknown fields,
-  bad dates and unbounded credits.
-- Repeatability: per-record-year gate repeats; the acre-year key does not
-  (EW-01).
-
-## Overall verdict
-
-**Partially functional.** The evidenced, catalog-priced payment is live; the
-term override, acre-year key, status gate, caller uncertainty and program
-discoverability are material gaps. Economics are not established without a
-runtime probe.
+- No 365-day run proves repeatability; economics are a projection from published rates.
+- The dispatcher path was traced by symbol, not exercised.

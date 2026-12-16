@@ -1,63 +1,27 @@
-# Findings and fixes - combine-settings farmer
+# Findings and fixes - combine settings
 
-All source-verified against current `src/farmbench`. Fixed setup: seed 42,
-ruleset `realism_v1`, scenario `farm-year-1y`, horizon 365 days. Runtime not
-re-probed. Counts: Critical 0, High 0, Medium 1, Low 1.
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-## Medium
+## C32-R1 - Low (latent Medium) - Night combine-loss copy treats percent as fraction
 
-### C32-R2 - Combine settings are penalty-only: no setting can beat the no-settings default, and speed has no work-rate cost
+- **Evidence (SV):** `src/farmbench/engine/machinery-system.ts:1547-1552` computes `rawLoss = combineRotorLossPct(settings)` and uses `lot.quantity * (1 - lossPct)`, but `src/farmbench/engine/machinery.ts#combineRotorLossPct` returns **percent** units (base constant plus 1 per out-of-window setting), so a value of 2 removes 200% and floors the lot at zero. The pass only touches lots whose id is exactly `L-<order.id>` and skips lots already stamped `combineLossApplied`, which is why it is latent: the live harvest path (`crop-completion-harvest.ts:1433`) stamps its lot.
+- **Impact:** if any order ever mints `L-<order.id>` without the stamp, quantity is destroyed. That is state corruption, so the latent severity is Medium rather than cosmetic.
+- **Fix:** divide by 100 in the Night copy (`(1 - lossPct / 100)`) or, better, delete the shadow copy and rely on the harvest stamp, since `hasCombineLossApplied` already enforces single-writer.
+- **Positive regression:** an unstamped `L-<orderId>` lot with a 2% rotor loss keeps 98% of quantity.
+- **Negative regression:** a stamped lot is untouched by the Night pass.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/harvest.ts:355-407`
-  (`combineLossFromSettings`: every branch adds rotor loss or cracked grain);
-  `src/farmbench/tools/registry-work-order-harvest.ts:56-160` (settings persisted);
-  grep over `src/farmbench` shows `groundSpeedKph` has no scheduler hours,
-  work-rate or fuel consumer - only loss, schema, verification and effect data.
-- **Why:** with no cost for a slow pass, the optimal setting is the minimum
-  ground speed with mid-range fan/cylinder/rotor/sieve, or omitting settings
-  entirely (zero setting loss). The persona's "tuning edge" cannot beat the
-  default, so it is a one-sided avoidance exercise rather than a trade-off.
-- **Fix:** tie `groundSpeedKph` to the machine's effective work rate (order
-  hours / done acres per tick) so a slow pass costs calendar time and fixed
-  costs, and make a correct fan/sieve setting reduce a baseline threshing loss
-  so a well-tuned combine can beat the default.
-- **Positive regression:** at low speed a harvest order takes more scheduler
-  hours but lower loss; at high speed fewer hours but higher loss, and a
-  mid-range optimum exists.
-- **Negative regression:** out-of-bounds settings still return
-  `COMBINE_SETUP_OUT_OF_BOUNDS` with no state change.
+## C32-R2 - Medium - Settings are penalty-only and ground speed has no work-rate cost
 
-## Low
+- **Evidence (SV):** `combineLossFromSettings` adds loss only outside windows (`src/farmbench/engine/harvest.ts`); a mid-window setting equals the no-settings default. `groundSpeedKph` is bounded 2-12 by `COMBINE_BOUNDS` but does not change work hours, fuel or wear in the settings math; the operation plan uses implement width and machine physics, not the combine speed setting.
+- **Impact:** the agent cannot trade speed for loss - a faster pass should finish sooner but crack more grain. Tuning is one-sided avoidance, so the persona's edge is capped by the default.
+- **Fix:** price speed into the operation plan (`planOperation` hours) and into rotor/cracked loss, so a higher speed shortens the order but raises dockage.
+- **Positive regression:** 12 kph completes the order in fewer hours than 4 kph and carries a higher cracked-grain dockage.
+- **Negative regression:** 6 kph matches the current default loss and hours.
 
-### C32-R1 - Duplicate combine-loss formula in the machinery Night path is shadowed and has a percent/fraction unit mismatch
+## F32-03 - Low - Settings from the machine are merged with order effectData
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/machinery-system.ts:1582-1586` vs
-  `src/farmbench/engine/harvest.ts:355-407`; guard
-  `machinery-system.ts:1593` (`hasCombineLossApplied`); stamp
-  `crop-completion-harvest.ts:1321`; constants `machinery.ts:1787,1803`.
-- **Why:** harvest lots are always stamped, so the Night path never runs for
-  them; if it did, `COMBINE_ROTOR_LOSS_BASE_PCT / 100` subtracts 0.02
-  percentage points instead of 2, so a calibrated combine would keep ~1.98%
-  rotor loss. Two divergent formulas are a maintenance trap.
-- **Fix:** delete the machinery Night combine-loss block and rely on the
-  harvest settlement stamp, or express it as `lossPct - COMBINE_ROTOR_LOSS_BASE_PCT`
-  (percent) with a shared helper.
-- **Positive regression:** a synthetic unstamped lot with calibrated in-window
-  settings receives zero combine loss.
-- **Negative regression:** an overdue-calibration lot still receives the 2%
-  base loss once in harvest settlement.
-
-## Not findings (checked and refuted)
-
-- V32-01 - settings are admitted by the exported schema and consumed at
-  settlement (`field-work.ts:671-687`, `registry-work-order-harvest.ts:56-160`,
-  `crop-completion-harvest.ts:834-846`).
-- V32-02 - no double count: the harvest stamp makes the machinery copy skip
-  (`machinery-system.ts:1593`).
-- V32-03 - header mismatch refused by default; priced only with
-  `mismatchOverride` (`harvest.ts:483-505`,
-  `registry-work-order-harvest.ts:483-505`).
-- Rock ingestion downtime is cleared by `completeReadyRepairs`
-  (`machinery-system.ts:272,1071`).
+- **Evidence (SV):** `crop-completion-harvest.ts:1041-1050` spreads `harvestMachine?.combineSettings` then `effectData`, so order values win. No validation was found that the merged set is within `COMBINE_BOUNDS` at completion (bounds are checked at `configure_machine`/booking).
+- **Impact:** a persisted machine setting changed outside the configure gate could bypass bounds.
+- **Fix:** clamp the merged settings through `COMBINE_BOUNDS` at completion and report any clamp.
+- **Positive regression:** in-bounds settings are unchanged.
+- **Negative regression:** an out-of-bounds persisted fan is clamped, not accepted.

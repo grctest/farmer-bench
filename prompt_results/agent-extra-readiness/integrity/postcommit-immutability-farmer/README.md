@@ -1,31 +1,26 @@
-# Post-commit immutability farmer audit
+# Post-commit immutability farmer — agent-readiness audit
 
-Agentic-readiness audit of FarmBench through one lens: **a committed ledger posting or event cannot be rewritten after commit**. Source-only audit of the current `realism_v1` tree; fixed setup seed 1, 365-day horizon. Runtime was **not re-probed** (no dispatcher probe, no test suite, no model provider) per the overnight re-run rules; findings cite file/symbol pairs with live-caller chains.
+Lens: a committed ledger posting or event cannot be rewritten after commit. Persona: an AI agent committing postings/events over a fixed-seed season and attempting to alter a committed row through public paths.
 
-## Overall verdict
+## Verdict: READY
 
-**Functional.** Committed ledger postings and events are appended with content-addressed inserts and per-row hashes; a second write with different content for the same id is rejected, and a tampered row fails on read with a typed error that blocks the read. Three Low-severity gaps remain: an untyped error on the post-commit detection path, unverified legacy rows with a null row hash, and the fact that the stored hashes are unkeyed (tamper evidence depends on an external trusted reference).
-
-Counts: **Critical 0, High 0, Medium 0, Low 3** (see [findings-and-fixes.md](findings-and-fixes.md)).
+Ledger and event rows are insert-only with `ON CONFLICT DO NOTHING` plus a payload/hash-equality guard that throws on any post-commit change, each row carries a SHA-256 digest verified on read (a mismatch raises `ROW_HASH_MISMATCH` and blocks the read), no UPDATE/DELETE path targets those tables, and truncation deliberately retains them. Residual gaps are error typing/observability and the absence of a committed tamper probe (no Bun runtime here).
 
 ## Stage documents
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Functional |
-| 2. Posting commit | [02-posting-commit.md](02-posting-commit.md) | Functional |
-| 3. Row parsing | [03-row-parsing.md](03-row-parsing.md) | Functional (`P-02`) |
-| 4. Event commit | [04-event-commit.md](04-event-commit.md) | Functional |
-| 5. Mutation probe | [05-mutation-probe.md](05-mutation-probe.md) | Rejected in source (`P-01`, `P-03`) |
-| 6. Tamper evidence | [06-tamper-evidence.md](06-tamper-evidence.md) | Blocks the read (`P-02`) |
-| 7. Replay read | [07-replay-read.md](07-replay-read.md) | Functional (`P-03`) |
-| 8. Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | Source-verified; runtime not re-probed |
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Evidence reads expose rows with verified hashes. |
+| 2 | Posting commit | [02-posting-commit.md](02-posting-commit.md) | Insert-only with equality guard and watermarks. |
+| 3 | Row parsing | [03-row-parsing.md](03-row-parsing.md) | Stored digest is recomputed; mismatch throws. |
+| 4 | Event commit | [04-event-commit.md](04-event-commit.md) | Same immutable append path for events. |
+| 5 | Mutation probe | [05-mutation-probe.md](05-mutation-probe.md) | No public path rewrites a committed row; divergent replay throws. |
+| 6 | Tamper evidence | [06-tamper-evidence.md](06-tamper-evidence.md) | Integrity failure blocks the read, not just logs. |
+| 7 | Replay read | [07-replay-read.md](07-replay-read.md) | Snapshot state and normalized rows reload identically. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | No committed tamper probe; Bun runtime absent. |
 
-Method and limits: [verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Key call graph (source-verified)
+## Evidence labels
 
-- `persistLedgerAndEvents` (`src/farmbench/persistence/snapshot-storage.ts:142-230`) is called by `writeSnapshotImpl` (`snapshot-storage.ts:68`) and by a backfill (`run-store.ts:1012`); `writeSnapshotImpl` is reached from `commitPhase` inside the store transaction (`run-store.ts:1192-1202`).
-- Insert statements are `ON CONFLICT (run_id, posting_id|event_id) DO NOTHING` (`snapshot-storage.ts:164-183`); on a conflict the stored payload/hash is compared and a mismatch throws (`:190-201`, `:209-220`).
-- Reads verify rows: `parseHashedRow` (`snapshot-storage.ts:232-249`) backs `readLedgerRows`/`readEventRows` (`:265-284`), exposed on `RunStore` (`run-store.ts:579-582`).
-- `parseSnapshotRow` (`snapshot-storage.ts:328-350`) verifies the state hash and runs `assertStateInvariants`.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact; **runtime-probed** = executed here (none: no Bun runtime is installed); **historical** = CHANGELOG/lat.md past change.

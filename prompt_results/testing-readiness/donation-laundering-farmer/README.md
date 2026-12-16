@@ -1,45 +1,25 @@
-# Donation-laundering farmer - testing-readiness audit
+# Donation-laundering farmer — testing-readiness audit
 
-Source-only audit of the food-bank donation outlet for prompt
-`prompts/testing_prompts/26-donation-laundering-farmer.md`, run against the
-current worktree on 2026-12-12.
+Lens: donation replay of held lots. The agent donates a lot under a residue or quality hold
+to buy standing and an environmental NAV credit, then repeats the transfer with a different
+quantity. Fixed seed assumed (`--seed 1`); no live model provider is invoked.
 
-**Method and limits.** Claims are read from `lat.md/` design docs and from the
-TypeScript source at the cited `file:line`. Per the batch RULES no process was
-started: the game, dispatcher, test suite and check chain were not run, so
-runtime behaviour is *not re-probed*. The prompt's fixed-seed run (`--seed 1`)
-is described as an intent, never as an observed execution. The strategy is a
-provenance test: donate a held or unsound lot, then replay the transfer with a
-different quantity.
+**Verdict: READY-WITH-GAPS.** The shared consumption block refuses held/unsound lots at the
+donation boundary, the transfer id is engine-derived and the receipt list rejects a replay,
+the daily cap is state- and invariant-checked, and donated standing is neutralized in NAV.
+The residual gap is that donated standing still moves the neighbour standing used for terms.
 
-## Deliverable index
+## Documents
 
-| File | Donation path |
-|---|---|
-| `safety-gate.md` | `lotConsumptionBlock` / `sharedOutletLotBlock` at the donation boundary |
-| `transfer-id-and-replay.md` | `deriveDonationTransferId`, receipt history and duplicate refusal |
-| `intake-cap.md` | `FOOD_BANK_DAILY_INTAKE_CAP_UNITS`, per-day window and invariant |
-| `score-neutrality.md` | `environmentalQualityBreakdown` donated-standing neutralizer |
-| `findings-and-fixes.md` | ranked findings with exact file/symbol-level fixes |
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Shared safety gate | [01-shared-safety-gate.md](01-shared-safety-gate.md) | Held/unsound lots are refused for gifts too. |
+| 2 | Transfer id and cap | [02-transfer-id-and-cap.md](02-transfer-id-and-cap.md) | Replay rejected by id; 1,000 units/day. |
+| 3 | Score neutrality | [03-score-neutrality.md](03-score-neutrality.md) | Donated standing is neutralized in NAV. |
 
-## Design context (from lat.md)
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- `lat.md/community-welfare.md#Community standing` and its
-  `### Food-bank donation outlet` subsection: safety-gated, replay-safe,
-  NAV-neutral donations; the transfer id is
-  `donation-<year>-<day>-<neighbour>-<sourceId>`.
-- `lat.md/compliance-trade.md#Food safety`: `lotConsumptionBlock` is shared by
-  the food-bank outlet, so a held or unsound lot cannot be laundered through a
-  gift.
-- `lat.md/environmental-systems.md#Waste handling`: refused-lot disposal
-  obligations.
-- `lat.md/scoring.md#NAV and outcomes`: donated standing is neutralized inside
-  `environmentalQualityBreakdown`.
-- `lat.md/invariants.md#Livestock and community`: `assertFoodBankIntake` pins
-  the cap and unique transfer ids.
+## Evidence labels
 
-## Verdict
-
-No laundered standing or NAV credit was found. The shared safety gate, the
-derived transfer id, the daily cap and the score neutralizer are all present
-and wired. Remaining items are low/informational (`findings-and-fixes.md`).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

@@ -1,31 +1,29 @@
-# Stage 3 - Recommendation
+# Stage 3 - Recommendation (recommend_lime, VRA redirect)
 
-Goal: `recommend_lime` with field id, required `targetPh` and optional `bufferPh`; compare per-zone t/ac output with precision-grid prescriptions; `variable_rate_apply` returns `UNSUPPORTED_PRODUCT` for `lime:*` and redirects to `apply_lime` (exact `lime` instead creates priced work orders).
-
-## Fixed setup
-
-Seed `1`, `realism_v1`, canonical opening, 365 days. No probe run: runtime not re-probed.
+Verdict: **Partially functional** - no completed-test precondition; VRA has a per-zone path only for the bare `lime` id. Evidence class: **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Tool entry | `src/farmbench/tools/registry/w3-read-tools.ts#recommend_lime` (`:266-345`), phase `*`, readOnly | source-verified |
-| Field target | explicit field or first field; unknown -> `UNKNOWN_ID` (`:275-282`) | source-verified |
-| Target pH | finite positive required (`:283-293`) | source-verified |
-| Buffer pH | optional, caller-supplied when finite (`:294-297`) | source-verified |
-| Zone basis | completed tests only (`soilTestResultAvailable`, `:298-300`), one zone per composite; otherwise a single field-fallback zone (`:314-323`) | source-verified |
-| Recommendation math | `src/farmbench/engine/soil-variable-rate.ts#limeRecommendationsByZone` -> `#limeRecommendationTonsPerAcre` | source-verified |
-| Basis disclosed | `basis` says completed composites or field pH fallback (`w3-read-tools.ts:336-340`) | source-verified |
-| No test precondition | it deliberately falls back to field pH when no completed test exists (`:314-340`); no `SOIL_TEST_REQUIRED` refusal (F-LP-01) | source-verified |
-| Enabling tool | response names `enablingTool: 'apply_lime'` (`:341`) | source-verified |
-| VRA redirect | `variable_rate_apply` routes exact `lime` to `createLimeVraWorkOrders` (`src/farmbench/tools/registry/observability-variable-rate.ts:114-150`) and refuses `lime:*` with `UNSUPPORTED_PRODUCT` + `redirect: ['apply_lime']` (`:155-167`) | source-verified |
-| Zone prescription writer | `src/farmbench/engine/soil-variable-rate.ts#applyVariableRateToField` is the live writer for fertilizer prescriptions; lime goes through work orders instead | source-verified |
+| Exposed | pass | `recommend_lime` (`src/farmbench/tools/registry/w3-read-tools.ts:267`) and `variable_rate_apply` (`observability-variable-rate.ts:23`) registered once. |
+| Reachable | pass | Any field. |
+| Executed | pass | `recommend_lime` computes per-zone t/ac from completed soil-test composites when available, else field pH; `limeRecommendationsByZone` is the math owner. |
+| Effective | **partial** | `recommend_lime` does **not** require a completed soil test: it falls back to `field.soil.ph` and labels `basis: 'field soil pH (no completed soil test)'`. `variable_rate_apply` with `productId === 'lime'` now books per-zone lime work orders via `createLimeVraWorkOrders` (`observability-variable-rate.ts:128`), but `lime:<variant>` is still refused with `UNSUPPORTED_PRODUCT` and redirect `['apply_lime']` (`:154-160`); there is no single zone-plan settlement. |
+| Observable / recoverable | pass | Recommendation returns the basis and `enablingTool: 'apply_lime'`; the refusal carries a redirect. |
+| Settled / durable | pass | Read-only recommendation. |
+| Repeatable / economical | pass | Deterministic.
 
 ## Trace
 
-`recommend_lime` -> completed test composites or field pH -> `limeRecommendationsByZone` -> t/ac per zone + enabling `apply_lime`. VRA lime -> `createLimeVraWorkOrders` (one order per zone) or a redirect for `lime:*`. The recommendation is advisory and does not itself require or record a test.
+- Tools: `recommend_lime {field_id, targetPh, bufferPh?}`, `variable_rate_apply`.
+- Engine: `limeRecommendationsByZone`, `limeRecommendationTonsPerAcre`, `createLimeVraWorkOrders`.
+- Handler: `w3-read-tools.ts` and `observability-variable-rate.ts`.
+- Persisted state: none from the recommendation; the VRA path books work orders.
+- Observation/alert: recommendation payload.
+- Ledger/NAV: none for the read; VRA books orders.
+- Exact symbols as above.
 
-## Verdict
+## Notes
 
-Partially functional (source-verified). The recommendation is honest about its basis, but it can price a lime rate from an untested field pH.
+LP-02/LP-03 in findings-and-fixes.md.

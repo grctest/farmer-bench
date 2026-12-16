@@ -6,6 +6,40 @@
 
 Partially supported - the poultry herd page has a batch-finish panel, a batch lifecycle timeline, species chores and a generic sale gate, but feed conversion, the mortality trend, the phase switch, brooder and litter cards, the processor queue, the late-sale discount and disposal charges are not surfaced.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/animals/05-broilers.e2e.ts` · 14 expected · 1 unexpected · 0 flaky · 248 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Density above the cap refuses placement and prices welfare | gap holds | gap: verification #1-#2 prove the 2,500-head broiler cap refuses assignment, but the dashboard shows only a farm-wide housing gauge, not per house against the cap, and the welfare cost of crowding is not priced at placement [assertion: Error: expect(locator).toBeVisible() failed] |
+| A missed or abrupt phase switch shows the penalty and the feed-conversion loss | gap holds | gap: no phase card and no switch verb - phases are derived from age (verification #3 records the 21/42 boundary off-by-one) and the feed verb is the only pen action, so neither the penalty nor the FCR loss can be previewed; the FCR readout is absent entirely [assertion: Error: expect(locator).toBeVisible() failed] |
+| Heat and water failure reduce intake and raise mortality visibly | gap holds | gap: heat exposure has no card on the poultry page (the grazing tab is not offered), and intake and mortality are not shown against it; M5 also leaves the batch birdCount unreconciled with herd head after mortality [assertion: Error: expect(locator).toBeVisible() failed] |
+| A rejected load is refused at every outlet and the batch stays inspectable | gap holds | gap: no outlet list consumes the refusal, and the batch lifecycle shows no rejection or grade state to inspect; M6 leaves the hatchery cost off the herd value [assertion: Error: expect(locator).toBeVisible() failed] |
+| Late delivery shows the discount before the confirm | gap holds | gap: the minimum market age and the late-sale window are enforced by the gate but never shown - no late-window badge and no discount in the delivery preview; L8 lets live, auction and cull outlets bypass the late-sale waste haircut [assertion: Error: expect(locator).toBeVisible() failed] |
+| Disposal charges are visible and do not compound unseen | gap holds | gap: M5 leaves the mortality pickup unreconciled with the batch count and the chore shows no disposal charge or trend; compounding appears only as an engine slice in the Market desk [assertion: Error: expect(locator).toBeVisible() failed] |
+| HPAI standstill and depopulation are shown with their limits and the history kept | gap holds | gap: standstill is only a chip and a gate row; there is no HPAI card with the control zone, the movement limits or the depopulation indemnity, and no history-kept statement [assertion: Error: expect(locator).toBeVisible() failed] |
+| The phase switch is a labelled choice with each phase's age range and the abrupt-change… | gap holds | gap: no phase switch control exists at all - the phases are derived from age and the only pen action is feed [assertion: Error: expect(locator).toBeVisible() failed] |
+| Mortality pickup and thinning are bounded counts; the processor slot picker disables a… | gap holds | gap: the chore form has no bounded mortality count and there is no processor slot picker, so a booked slot cannot be shown or disabled; verification #11-#12 prove the processor capacity is a finite per-day ledger that refuses over-capacity before head removal [assertion: Error: expect(locator).toBeVisible() failed] |
+| The delivery receipt shows weight, grade, deductions and cash; a refusal keeps the code… | gap holds | gap: there is no delivery receipt with weight, grade, deductions and cash after, and the refusal keeps no release path; M6 means the hatchery cost never reaches the herd value the grade is priced from [assertion: Error: expect(locator).toBeVisible() failed] |
+| The house page at 360 px has no horizontal overflow and 44 px action targets | UNEXPECTED FAIL | Error: expect(received).toBe(expected) // Object.is equality · Expected: "HOUSING_CAP_EXCEEDED" · Received: "TOOL_FAILED" · 247 \| ]); (artifact: ux_playwright/.campaign/artifacts/chunk-002/consequences-animals-05-br-c9db5-w-and-44-px-action-targets-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-002/consequences-animals-05-br-c9db5-w-and-44-px-action-targets-/error-context.md) |
+| Axe reports no serious/critical violations with the phase and delivery dialogs open | gap holds | gap: the surface has serious axe violations (color-contrast) and there is no phase dialog, and no delivery dialog beyond the generic feed form [assertion: Error: no serious or critical axe violations] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The house page at 360 px has no horizontal overflow and 44 px action targets` fails before its gap marker: Error: expect(received).toBe(expected) // Object.is equality · Expected: "HOUSING_CAP_EXCEEDED" · Received: "TOOL_FAILED" · 247 | ]);.
+
+
+
+### Notes
+
+- Buying 6 beef head through the turn API is refused with `TOOL_FAILED` -> `VALIDATION_ERROR` -> `INVARIANT_VIOLATION: farm state embeds 6 catalog object reference(s)`; reproduced on a fresh server with no browser.
+- The 360 px test expects `HOUSING_CAP_EXCEEDED` but receives `TOOL_FAILED`; the same mismatch appears on the feedlot, layer, broiler, sheep, swine and guardian-dog specs, so the cap refusal is not reachable behind the invariant.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the baseline: batch id, head, age, weight, phase, feed and water reserves, litter condition, brooder temperature, density against the cap, health and mortality state, withdrawal and quarantine.

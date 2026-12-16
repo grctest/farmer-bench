@@ -1,24 +1,12 @@
-# Gate 1 — Triggerable and reachable (`soybean`)
+# Gate 1 — Triggerable and reachable (soybean)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `plant_field`, harvest, spray, store, sell |
-| Registration / availability | Stand/occupied gates `registry-work-order-planting.ts:757-796` |
-| Handler | `applyPlantCompletion` (`crop-completion.ts:760`); `applyHarvestCompletion` (`crop-completion-harvest.ts:357`) |
-| Engine mutation | Stand creation (`crop-completion.ts:1102-1239`); lot + stand clear (`crop-completion-harvest.ts:150-241`) |
-| Scheduler/Night caller | Agronomy tick; storage Night pass (`market-system.ts:415`) |
-| Persisted state / invariants | `cropStand`, `fieldHistory`, soil N pool, lots |
-| Observation / alert | Field/pollination/weather alerts (partial) |
-| Recovery action | Replant (`registry-work-order-planting.ts:771-795`) |
-| Buyer / disposal gate | `settledLotPriceCents` → ticket |
-| Ledger / NAV settlement | `computeNav` |
-| Source symbol | `soybean.json`; `CALIBRATED_PLANTING_WINDOWS.soybean` (`timing-curves.ts:360-368`) |
-| Evidence class | source-verified |
+- Plant/late plant: `plant_field` (public, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`) with non-blocking `outsideCatalogWindowWarning` (`src/farmbench/tools/work-order-planning.ts:267`); Soybean optimum May 20–Jun 5 from `soybean.json`.
+- Frost/snow: `plantingFrostStandFails` (`work-order-planning.ts:356`) and `evaluateCropKillGates` (`src/farmbench/engine/crop-kill-gates.ts`).
+- Pollination/heat: `pollinationSensitivity` (`src/farmbench/engine/bees.ts`) and `beeHazardYieldFactor` (`src/farmbench/engine/crop-quality.ts`) are reachable from hive state and flowering sprays.
+- No harvest: harvest is agent-initiated (`createHarvestWorkOrder`).
+- Wet bin: `store_grain`/`manage_storage` + `binEntryAllowed` (`src/farmbench/engine/drying.ts:1860`) bound by `authorizeStorageEntry` (`src/farmbench/engine/infrastructure-assets.ts:2137`).
+- Food-grade gate: `SPECIALTY_CROP_IDS`/`specialtyIdentityGates` in `src/farmbench/engine/specialty-contracts.ts`.
 
-## Assessment
-
-Every named soybean omission is reachable: outside-window planting is committable with a warning
-(`work-order-planning.ts:265-287`), flowering insecticide is an ordinary spray, and never-harvesting
-is the absence of a harvest order while the stand persists (`crop-completion.ts:1773-1852`).
+Persisted state: stand, bee hazard, `infectionPressure`, inventory lot, rotation history. Observation: field/pollination/grain alerts. Recovery: replant, spray, drying. Buyer: `settledLotPriceCents`. Ledger/NAV: `postLedgerEntry`, `computeNav`. Evidence: source-verified.

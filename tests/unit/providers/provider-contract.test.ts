@@ -161,6 +161,49 @@ describe('Ollama adapter contract', () => {
     expect((await provider.preflight()).ok).toBe(true);
   });
 
+  test('reads context and tool support from show without overstating a pin', async () => {
+    const provider = new OllamaProvider('http://127.0.0.1:11434', {
+      effectiveContextTokens: 8192,
+      client: {
+        chat: async () => ({}),
+        list: async () => ({
+          models: [{ name: 'pinned' }, { name: 'plain' }],
+        }),
+        show: async ({ model }) =>
+          model === 'pinned'
+            ? {
+                capabilities: ['completion', 'tools'],
+                serving_context_length: 65_536,
+                model_info: { 'llama.context_length': 4_096 },
+              }
+            : {
+                capabilities: ['completion'],
+                parameters: 'temperature 0.7\nnum_ctx 2048',
+              },
+      },
+    });
+    expect(await provider.listModels()).toEqual([
+      { id: 'pinned', contextTokens: 4096, supportsTools: true },
+      { id: 'plain', contextTokens: 8192, supportsTools: false },
+    ]);
+  });
+
+  test('falls back to the serving context when no pin is set', async () => {
+    const provider = new OllamaProvider('http://127.0.0.1:11434', {
+      client: {
+        chat: async () => ({}),
+        list: async () => ({ models: [{ name: 'served' }] }),
+        show: async () => ({
+          capabilities: ['completion', 'tools'],
+          serving_context_length: 32_768,
+        }),
+      },
+    });
+    expect(await provider.listModels()).toEqual([
+      { id: 'served', contextTokens: 32768, supportsTools: true },
+    ]);
+  });
+
   test('reports unreachable servers with classified listing errors', async () => {
     const provider = new OllamaProvider('http://localhost:11434', {
       client: {

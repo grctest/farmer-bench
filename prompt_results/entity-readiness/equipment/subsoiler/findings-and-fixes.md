@@ -1,55 +1,42 @@
-# Findings and fixes: Subsoiler (`subsoiler`)
+# Findings and fixes - The subsoiler (subsoiler)
 
-Ranked by severity. Every finding cites current source.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## Medium
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| SUB-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| SUB-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
 
-### COLD-EXPOSURE-CAP: six-night annual cap absent
+## SUB-USED-NAV - Used purchase mints NAV far below its price
 
-- Evidence: `src/farmbench/engine/machinery.ts:1700-1704`;
-  `src/farmbench/engine/machinery-system.ts:2667-2687`.
-- Fix: persist and enforce six charged nights per year. Positive: the 7th night
-  charges nothing. Negative: the 6th still charges.
+**Severity:** Medium  
+**Status:** Open
 
-### USED-BASIS: used subsoiler NAV is under half its price
+**Claim.** A used unit costs 472500c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 900000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 195750c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-- Evidence: used 472,500¢; `realisticResaleValueCents`
-  (`src/farmbench/engine/machinery.ts:1189-1213`) and `appraisalResaleCents`
-  (`src/farmbench/engine/transaction-friction.ts:127-142`): 900,000 × 0.58 =
-  522,000; wear 0.4 + age 0.1 → ×0.5 = 261,000; ×0.75 = **195,750¢**.
-- Fix: price used listings from the appraisal basis. Positive: used NAV ≈ paid
-  price minus a stated margin. Negative: no used flip mint.
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-## Low
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-### COLD-WEAR-VALUE: prompt says cold wearFactor 2; source says 4
+**Regression scenarios.**
 
-- Evidence: `COLD_WEAR_MULTIPLIER` `src/farmbench/engine/machinery.ts:206`;
-  `src/farmbench/engine/machinery-system.ts:454-456`.
+- Positive: Buying a used unit at 472500c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-### UPTAKE-CLAIM-NUANCE: the crop benefit is the soil-grading factor, not uptake
+## SUB-COLD-CAP - No annual cap on cold-exposure condition loss
 
-- Evidence: `src/farmbench/engine/soil-grading.ts:549-551` consumed at
-  `src/farmbench/engine/crop-completion-harvest.ts:700`; no water/nutrient
-  uptake reader of `rootingDepthCm`/`deepCompaction` exists.
+**Severity:** Medium  
+**Status:** Open
 
-### TRAFFIC-REFUSAL-VS-QUEUE: untrafficable field is refused, not queued
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-- Evidence: `src/farmbench/tools/registry/field-work.ts:195-205`.
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-## Stage verdict summary
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-| Stage | Verdict |
-|---|---|
-| 1 Identity/acquisition | Functional |
-| 2 Compatibility | Functional |
-| 3 Field conditions | Functional |
-| 4 Settings/depth/calibration | Functional |
-| 5 Capacity/fuel | Functional (TRAFFIC-REFUSAL-VS-QUEUE) |
-| 6 Wear/service | Functional (COLD-WEAR-VALUE) |
-| 7 Repair | Functional |
-| 8 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
-| 9 Crop interaction | Functional (UPTAKE-CLAIM-NUANCE) |
-| 10 Resale/NAV | Functional (USED-BASIS) |
-| 11 Failure/recovery | Functional |
-| 12 Profit/repeatability | Not verifiable |
+**Regression scenarios.**
+
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
+
+Back to the [pack index](README.md).

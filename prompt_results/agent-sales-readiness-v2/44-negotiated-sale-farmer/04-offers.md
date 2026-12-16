@@ -1,38 +1,16 @@
-# Stage 4 - Offers
+# Stage 4 — Offers
 
-Does `submitNegotiationOffer` mutate session state through the dispatcher?
+Question: does `submitNegotiationOffer` mutate session state through the dispatcher?
 
 ## What works
 
-- The tool `make_negotiation_offer` (`src/farmbench/tools/registry/advanced-systems.ts:500`)
-  calls `submitNegotiationOffer` (`:542-556`) and persists the returned session
-  into `state.negotiation.sessions` (`:557-570`), advancing
-  `lastNegotiationYearIndex/Day`.
-- `submitNegotiationOffer` (`src/farmbench/engine/negotiation.ts:366-483`)
-  validates the price, refuses closed/expired sessions, enforces `maxRounds`,
-  records the farmer offer, decides acceptance against the hidden reservation,
-  and appends the counterparty counter or closes the session.
-- A caller `fairPriceCents` is ignored and reported (`advanced-systems.ts:526-530`,
-  `:571-575`); the base is the persisted session fair price or the last counter
-  (`:527-531`).
-- Sessions are bounded and persisted by the state schema
-  (`src/farmbench/engine/state/advanced-systems-state.ts`).
+- **source-verified** The `submit_negotiation_offer` tool finds the session, resolves its profile, calls `submitNegotiationOffer` with the session fair price and the caller's price, and writes the returned session back into `state.negotiation.sessions`, stamping `lastNegotiationYearIndex/Day` (`src/farmbench/tools/registry/advanced-systems.ts:510-615`).
+- **source-verified** `submitNegotiationOffer` validates a positive whole-cent price, refuses a closed session, expires a stale one, caps rounds at `maxRounds`, appends the offer, and returns an `accepted`/`counter`/`refused` code (`negotiation.ts:391-520`).
+- **source-verified** A caller `fairPriceCents` is echoed as ignored (`advanced-systems.ts:600-610`); the persisted session fair price is used.
 
-## What is broken or missing
+## What is broken
 
-- **No check that the offer matches the session subject/unit.** The offer tool
-  does not validate `unit` against the subject lot; settlement later rejects a
-  unit mismatch (`advanced-systems.ts:650-670`), so a whole negotiation can end
-  with an unsettleable accepted offer.
-- **Accepted sessions are not marked with the round that accepted them** beyond
-  the offer list; `negotiationAcceptedOffer` scans backwards for the last farmer
-  offer (`negotiation.ts:486-497`), which is correct only if no farmer offer is
-  appended after acceptance (the code stops, so it holds).
-- **A below-band offer is accepted by the engine** and only fails at settlement
-  (see `06-hard-band.md`).
+- **source-verified** The offer quantity/unit are optional and if supplied by the caller can differ from the lot the session was opened on; settlement later validates the unit and subject lot, but the negotiation itself accepts them.
+- **source-verified** A non-open session still returns the unchanged session under a `REFUSED` code, and the tool writes the same session back (no-op) rather than refusing the call.
 
-## How to fix
-
-1. Validate the offer unit/quantity against the session subject at offer time.
-2. Check the agreed price against the engine-mark band at acceptance time and
-   warn (or refuse) before marking the session accepted.
+Fix: validate quantity/unit against the session subject at offer time.

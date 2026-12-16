@@ -1,37 +1,34 @@
-# Fairness knob pinning - fresh audit
+# Fairness knob pinning audit
 
-- Prompt: `prompts/extra-prompts/validity/02-fairness-knob-pinning-farmer.md`
-- Output: `prompt_results/agent-extra-readiness/validity/fairness-knob-pinning/`
-- Evidence mode: **source-verified only**. No app, dispatcher probe, full suite or live provider was run (re-run rules); runtime behaviour is "not re-probed".
-
-## Verdict
-
-The V1 fairness gate does pin the five run knobs that change what a model sees and requires them non-null, and it does fail closed when the V1 evidence section is missing. But the pinning is entirely self-attested: no production code computes the fairness hashes or knobs from a season, the model list is not bound to the season's actual models, the "seed set" commitment is a single-seed commitment, and the standalone `assertFairnessSettings` helper is dead and weaker than the gate. Conditional V11/V12 disappear when their evidence is dropped rather than failing, and the V12 profile-parity verifier is never supplied.
-
-## Severity counts
-
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 3 |
-| Medium | 4 |
-| Low | 2 |
+Lens: every knob that changes what a model observes is pinned by fairness
+evidence, and a missing evidence section fails closed.
 
 ## Documents
 
-| Document | Prompt stage | Purpose |
-|---|---|---|
-| [01-orientation.md](01-orientation.md) | 1 | Design rationale and what an agent can discover |
-| [02-knob-inventory.md](02-knob-inventory.md) | 2 | Knobs that change observations in a seeded run |
-| [03-evidence-assembly.md](03-evidence-assembly.md) | 3 | Which knobs have pinned evidence sections |
-| [04-fairness-evidence-shape.md](04-fairness-evidence-shape.md) | 4 | The `FairnessModelEvidence` record and exact pinned values |
-| [05-coverage-check.md](05-coverage-check.md) | 5 | Comparing observing knobs to evidence sections |
-| [06-missing-section-probe.md](06-missing-section-probe.md) | 6 | Dropping one evidence section: fail closed or disappear |
-| [07-publication-attempt.md](07-publication-attempt.md) | 7 | Publishing incomplete fairness evidence through the CLI |
-| [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | 8 | Fixed-seed year: is fairness pinning live or advisory |
-| [findings-and-fixes.md](findings-and-fixes.md) | - | Severity-ranked findings with exact fixes |
+| Stage | Document |
+|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) |
+| 2 Knob inventory | [02-knob-inventory.md](02-knob-inventory.md) |
+| 3 Evidence assembly | [03-evidence-assembly.md](03-evidence-assembly.md) |
+| 4 Fairness evidence shape | [04-fairness-evidence-shape.md](04-fairness-evidence-shape.md) |
+| 5 Coverage check | [05-coverage-check.md](05-coverage-check.md) |
+| 6 Missing-section probe | [06-missing-section-probe.md](06-missing-section-probe.md) |
+| 7 Publication attempt | [07-publication-attempt.md](07-publication-attempt.md) |
+| 8 Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) |
+| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
 
-## Technical vs economic result
+## Verdict
 
-- Technical: V1 is implemented and fail-closed for a missing section, but the evidence it pins is hand-authored and cannot be traced to a run.
-- Economic: benchmark-instrument machinery, not farm economics; no 365-day claim is made because runtime was not re-probed.
+The evidence *shape* pins eleven fields including all five run knobs and rejects
+null knobs, and a missing `v1` section fails V1 closed. The *recomputation* is
+the weak seam: no production caller supplies attempt manifests, the fairness
+recompute only covers inspection probability and stance, and the V1 commitment
+has two incompatible schemes (`commitSeasonSeed` vs `commitEffectiveSeedSet`).
+
+## Sources read
+
+`lat.md/design-decisions.md#Evidence over claims`, `lat.md/validity.md`,
+`lat.md/validity-evidence.md`, `lat.md/season-workflows.md#Planning`; code:
+`src/farmbench/validity/gates.ts`, `disclosure.ts`, `evidence.ts`,
+`production-verifiers.ts`, `src/farmbench/engine/season-seed.ts`,
+`src/farmbench/season/manager.ts`, `src/farmbench/season/cli.ts`.

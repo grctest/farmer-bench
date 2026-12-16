@@ -1,34 +1,22 @@
-# Flower cutting crew readiness
+# Flower cutting crew entity audit (`flower_cutter` specialty / cut_flowers harvest)
 
-Entity: the `flower_cutting_crew` - the hired/owner working capacity that cuts `cut_flowers` and `sunflower_flowers`.
+Seed `farmbench-audit-flower-crew-01` · ruleset `standard` · opening scenario `flower field with one hired hand` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-Fixed evidence setup (recorded, never executed in this audit): seed `42`, ruleset `realism_v1`, canonical standard opening, horizon 365 days. Runtime behaviour is **not re-probed**: no dispatcher probe or model call was authorized in this unattended batch.
+## Verdict
 
-## Overall verdict
+- Technical support: **Not functional (the live harvest path does not bind the cutter specialty)**.
+- Economic: per-cut hours and pay are posted, but the crew that earns them is not gated by the cutter specialty, so the labour economics are attached to an unreachable qualification.
 
-**Partially functional** (technical support), with three High findings.
+## Documents
 
-- **Technical support: Partially functional.** The `flower_cutter` specialty now exists (`WORKER_SPECIALTIES`), per-cut hour booking exists (`postFlowerCutLabour`, `flowerCutHoursForAcres`), flower PPE exists (`cut_gloves`), and wages/fatigue flow through the worker record. But the live flower harvest is booked as operation `harvest`, which maps to `machine_operator`, so the cutter specialty never qualifies it (FCC-01); the per-cut posting checks neither specialty, skill nor availability (FCC-02); and the harvest completion falls back to a cash charge and completes even with no crew or PPE (FCC-03).
-- **Economic result: Not verifiable from source alone.** No run was executed; the source proves the gates and the double-charge structure, not realized profit.
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Fail |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Partial |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable |
 
-## Files
-
-- [stage-1-identity-hiring.md](./stage-1-identity-hiring.md)
-- [stage-2-qualification.md](./stage-2-qualification.md)
-- [stage-3-availability-reliability.md](./stage-3-availability-reliability.md)
-- [stage-4-per-cut-hours-binding.md](./stage-4-per-cut-hours-binding.md)
-- [stage-5-fatigue-recovery-overtime.md](./stage-5-fatigue-recovery-overtime.md)
-- [stage-6-ppe-heat-safety.md](./stage-6-ppe-heat-safety.md)
-- [stage-7-wage-posting.md](./stage-7-wage-posting.md)
-- [stage-8-task-delegation-observation.md](./stage-8-task-delegation-observation.md)
-- [stage-9-crop-implement-completion.md](./stage-9-crop-implement-completion.md)
-- [stage-10-failure-modes.md](./stage-10-failure-modes.md)
-- [stage-11-profit-invariants-repeatability.md](./stage-11-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](./findings-and-fixes.md)
-- [verification.md](./verification.md)
-
-## Finding summary
-
-Critical 1 (FCC-03) / High 2 (FCC-01, FCC-02) / Medium 4 (FCC-04, NEW-01, FCC-07, FCC-08) / Low 3 (FCC-05, FCC-06, FCC-09).
-
-Note: the prompt's implementation notes say no flower-cutting specialty exists; current source **does** define `flower_cutter` (`src/farmbench/engine/workforce.ts:44`), so that premise is corrected here. The remaining absence is the operation mapping, not the specialty.
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

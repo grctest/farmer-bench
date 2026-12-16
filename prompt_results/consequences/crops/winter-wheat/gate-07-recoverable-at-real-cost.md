@@ -1,22 +1,11 @@
-# Gate 7 — Recoverable at real cost (`winter_wheat`)
+# Gate 7 — Recoverable at real cost (winter_wheat)
 
-Gate verdict: **Partial**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `plant_field` with `replant`; Feekes-timed spray; drying/aeration; disposal |
-| Registration / availability | Failed/recommended stand (`registry-work-order-planting.ts:761-771`) |
-| Handler | Replant branch (`crop-completion.ts:770-773`) |
-| Engine mutation | New stand; paid seed |
-| Scheduler/Night caller | Crop tick |
-| Persisted state / invariants | Residual compaction/seedbank |
-| Observation / alert | `REPLANT_REQUIRED` with advisory economics |
-| Recovery action | Replant/spray/dry/dispose |
-| Buyer / disposal gate | Refused lots to disposal |
-| Ledger / NAV settlement | Seed once |
-| Source symbol | `crop-completion.ts#fungicideSprayedAtHead` (`:1283-1307`) |
-| Evidence class | source-verified |
+- Replant: paid, only on a failed stand (`replantTriggered`/`replantEconomics`, `src/farmbench/engine/timing-curves.ts`; guard `src/farmbench/tools/registry-work-order-planting.ts:793`). Replanting after winterkill costs seed and field work again.
+- Feekes-timed spray: public `spray_field` with label checks (`applySprayLabelChecks`, `src/farmbench/tools/work-order-label-checks.ts`); reduces but does not erase `blightPressure`/DON risk.
+- Drying/aeration: rewrites lot moisture and restarts aging with once-only fuel/fee (`dryGrainLot`, `dryerBatchOnceKey`, `src/farmbench/engine/drying.ts`).
+- Straw is only recovered at harvest (`crop-completion-harvest.ts:574-585`); a failed stand mints no straw lot.
+- Refused grain takes the shared disposal fallback; no free restoration.
 
-## Assessment
-
-Replant, head-timed fungicide and drying are reachable and charged. Recovery from a **missed harvest window** is not possible except by terminating the stand; that is the key limit. [Enhanced: on the default zoned path there is no window to miss - zoned harvest is not window-checked - so this limit applies to the whole-field path.]
+Evidence: source-verified.

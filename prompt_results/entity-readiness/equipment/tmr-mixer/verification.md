@@ -1,35 +1,38 @@
-# Verification - `tmr_mixer`
-
-## Method
-
-- Source-only audit of `/workspace/farmer-bench`, tracing the prompt's named symbols from the catalog row through `mix_tmr` -> ration lot -> herd ration/complete evaluation -> milk path -> ledger/NAV/invariants.
-- No `bun test`, no full check chain, no live model provider, no dispatcher probe (RULES.md; no operator authorisation).
-- No source, tests, catalogs, configuration or `lat.md/` were modified; writes were limited to this target folder and `_rerun/completed.log`.
-
-## Evidence classes
-
-- **source-verified**: read from current source symbols named in each stage doc.
-- **committed-artifact**: none used.
-- **runtime-probed**: none; runtime behaviour is "not re-probed".
-- **historical**: none used to establish current status.
-
-## Frame
-
-Ruleset `realism_v1`, 365-day horizon, four phases per day, canonical opening (`buildStartingState`, `src/farmbench/engine/scenario.ts`). No seed drawn because no run was executed.
+# Verification - The TMR mixer wagon (tmr_mixer)
 
 ## What was verified
 
-- `tmr_mixer` catalog row (specialist T1, 3,500,000/1,800,000/78,000, 7-day lead, `construct`, 5 L/h, null tank).
-- `mix_tmr` single registration, machine selection and refusal codes, component consumption, fuel/wear posting, persisted `tmr-ration` lot with components, 7-day top-dress.
-- `evaluateRation` completeness multipliers consumed by the herd path; `fedTMR` 1.1 milk multiplier; `dailyMilkKg`/`dairyTankTick`.
-- 180-day `tmr_mixer` calibration debit; per-machine wear/service/breakdown/repair/lay-up/cold; resale/auction/NAV.
-- The wagon fuel dead-end (TMR-F01): catalog null tank, 100 L fallback, `refuel` `POWER_UNIT_REQUIRED`.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## What was not verified
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-- Any runtime behaviour or the wagon's 365-day economics.
-- The whole dairy, herd health and milk marketing beyond the ration's direct effect.
+## Source and corpus inspected
 
-## Environment
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-No EIO or mount errors were encountered for this prompt's paths.
+Pack-specific source inspected:
+
+- `src/farmbench/catalog/data/equipment.json (tmr_mixer)`
+- `src/farmbench/engine/machinery.ts`
+- `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`
+- `src/farmbench/engine/dairy-operations.ts#dailyMilkKg`
+- `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`
+
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
+
+Back to the [pack index](README.md).

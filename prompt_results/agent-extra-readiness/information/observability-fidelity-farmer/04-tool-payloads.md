@@ -1,54 +1,18 @@
 # Stage 4 — Tool payloads
 
-Do tool results and payloads carry the same values at every fidelity level?
+Question: do tool results and payloads carry the same values at every fidelity level?
 
-## Mutation payloads: yes
+## What works
 
-`runner/dispatcher.ts#invokeToolInternal` (lines 969-980) computes `result` from
-`invokeToolCore`, then calls `observationWithSessionContext(session, name, result.data, …)`.
-That helper returns `data` unchanged unless `findTool(name)` is a read-only tool
-(`runner/dispatcher-transcript.ts:69-70`). `isReadOnlyTool` returns false for an explicit
-`readOnly: false` before the `get_` prefix rule (`tools/registry-types.ts:128-131`), and
-`get_advice` is the only registry entry with `readOnly: false`
-(`tools/registry/info-advice.ts:243`). Therefore every mutating result (including cash
-charges, work-order activation, `end_phase`) is identical at every fidelity level.
+- `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` projects **read-only** tools only: `if (tool === undefined || !isReadOnlyTool(tool)) return data;` (source-verified, line ~66). Mutation payloads (including the paid `get_advice`, declared `readOnly: false`) are identical across levels.
+- The projection never feeds back into `result.state`; the envelope carries the projected copy while the committed state is separate (`dispatcher.ts` lines 1043–1061).
 
-## Read payloads: projected, but inconsistently
+## What is broken or missing
 
-`applyAgentObservability` (`runner/observability.ts:342`) projects read-only results:
+- Read-tool payloads deliberately differ by level (`applyAgentObservability`), which is the documented policy (`lat.md/providers.md#Fidelity and perturbation`) but contradicts the naive "tool payloads never change" reading of this lens. Recorded as a scope clarification, not a defect.
+- At `noisy`, object fields named in `NOISY_NUMERIC_KEYS` are scaled even when `noisyScalars` is false (`projectValue` lines 435–446), so the option name does not describe the actual switch (F4).
+- `missing` drops records from a fixed key set but leaves sibling totals untouched, so an agent can subtract the visible sum from a total to infer how many records were dropped (F5).
 
-- `noisy` scales numbers whose object key is in `NOISY_NUMERIC_KEYS` (soilWaterMm,
-  soilTemperatureC, gddAccrued, healthPct, feedReserveKg, waterReserveL) and, only when the
-  caller passes `noisyScalars`, every finite numeric leaf. The dispatcher does not pass
-  `noisyScalars` (`runner/dispatcher-transcript.ts:72-80`), so most numbers are exact.
-- `delayed` strips arrays under keys `notices`, `postings`, `events`, `transcript`,
-  `activity` whose entries carry `day === currentDay` (`observability.ts:283-289`,
-  `withoutCurrentDay`, `isCurrentDayRecord`). Records without a `day` field are kept.
-- `missing` drops entries from any array whose leaf key is in `MISSING_RECORD_KEYS`
-  (fields, herds, workOrders, notices, inventory, lots, alerts, deadlines, …)
-  (`observability.ts:292-315`), and appends a root `observability` note. It does **not**
-  correct sibling totals; the note says so explicitly ("sibling totals remain as originally
-  reported", `observability.ts:455-461`).
-- `memory`-domain reads protect `entries`, `sections`, `scratchpad` from `missing`
-  (`dispatcher-transcript.ts:77-79`).
+## Evidence
 
-`get_observation` is handled separately through `applyObservability`, so at one level the
-two entry points can disagree: e.g. at `missing` the main observation keeps `alerts` while
-`applyAgentObservability` drops `alerts` from other read payloads; at `delayed` the main
-observation filters alerts by expiry while the generic projection leaves alerts untouched
-and instead strips current-day arrays. See F2.
-
-## Defects
-
-- **F5:** `get_advice` is a paid read (`readOnly: false`), so its entire payload is exempt
-  from projection; at `noisy`/`delayed`/`missing` it returns exact truth. That is a fidelity
-  bypass for the one read an agent explicitly pays for.
-- **F8:** `toolViewFor` recomputes `readOnly` as `tool.readOnly === true || name.startsWith('get_')`
-  (`tools/registry.ts:1019`), ignoring the explicit false, so the shared `ToolView` reports
-  `get_advice` as read-only even though the dispatcher does not. The only in-repo consumer is
-  a length assertion (`tests/unit/zz-todo-v3-contracts.test.ts:155`), so this is a latent
-  inconsistency, not a live projection bug.
-- No fidelity-derived value reaches a mutation payload, alert or settled field: the
-  projection happens after the handler and its output is only returned to the agent.
-
-**Runtime not re-probed.**
+- Source-verified: `dispatcher-transcript.ts` lines 60–100; `observability.ts` lines 342–467.

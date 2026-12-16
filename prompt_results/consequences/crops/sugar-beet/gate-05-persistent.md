@@ -1,18 +1,13 @@
-# Gate 5 — Persistent
+# Gate 5 — Persistent (sugar_beet)
 
-Run identity: seed 1, standard, 730-day horizon for year-boundary claims. Runtime not re-probed.
+Verdict: **Partial (source-derived; not re-probed).**
 
-| State | Survives | Evidence |
-|---|---|---|
-| Rotation history | Persisted field history; 3-year interval | `crop-quality.ts:1645` |
-| Plow obligation | Marker in field history, resumed by scheduler | `field-history.ts:788`, `scheduler/carry-over.ts#plowObligationResumeDecision` |
-| Clamp state | `storedYearIndex`/`storedDay` drive elapsed across year boundary | `crop-quality.ts:394` |
-| Sample lot grade | Lot grade persisted; regrade only by Night decay | `crop-quality.ts:1567` |
-| Receivables | Ledger posting | `engine/ledger.ts#postLedgerEntry` |
+Survives:
+- The `cropStand` survives Day-365 rollover (clock-only rollover; no `cropStand` clearing) and blocks replanting unless failed (`src/farmbench/tools/registry-work-order-planting.ts:793`).
+- The plow obligation persists as `sugar_beet_plow_due` in field history and gates a paused follower plant (`src/farmbench/engine/field-history.ts:786`; `src/farmbench/engine/scheduler/carry-over.ts#plowObligationResumeDecision`).
+- Rotation pressure, clamp state, sample lots and receivables persist.
 
-**Gap (Medium):** a stand left unharvested across the year boundary is
-[Enhanced: not recorded as a planting row - no caller writes one - so]
-`hasUnharvestedHistoryMarker` returns false and no carryover fitness penalty
-applies (`field-history.ts:711`). Contrast pumpkin/dry bean (`:696`), whose
-markers also cannot fire while no row without yield exists.
-**Verdict: partially pass.**
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`field-history.ts:689`) has no `sugar_beet` entry; an unharvested beet year writes no unharvested marker (the plow marker applies to a harvested season).
+
+Evidence: source-verified.

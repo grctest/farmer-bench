@@ -1,36 +1,16 @@
-# Gate 3 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-**Gate verdict: PASS for efficacy, contamination, resistance, drift, wear and
-hazard bounds; FAIL on the shared service full-heal.**
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | repeated same-mode passes; repeat unclean changeover; leave product in storage |
+| Engine | `application-constraints.ts#resistanceStampAfterPass`, `#RESISTANCE_ACCRUAL_PER_SAME_MODE_PASS`, `#crossFieldResistanceUplift`; `sprayer-hygiene.ts#recordContamination` (0.06-0.14 per hit, cap 0.2), `#storageEfficacyFactor` (floor 0.5), `#contaminationFactor`; `agronomy-spray-efficacy.ts#sprayEfficacyForField` (haircut capped 0.5). |
+| Clamps | contamination cap 0.2; storage efficacy floor 0.5; efficacy haircut cap 0.5; resistance persisted 0..1 (invariant `assertFieldChemicalState`). |
+| Persistence | resistance/carryover/contamination survive the season. |
+| Observation | field resistance readout, alerts. |
+| Recovery | machine cleanout, mode rotation, storage rotation. |
+| Buyer/disposal gate | residue refusal. |
+| Ledger/NAV | cleanout 4,000c; legal rinsate 1,500c; illegal fine 25,000c on a 0.25 draw. |
+| Exact source symbol | `sprayer-hygiene.ts#recordContamination`; `application-constraints.ts#resistanceStampAfterPass` |
+| Evidence class | source-verified |
 
-## Bounded quantities (source-verified)
-
-| Quantity | Formula | Clamp |
-|---|---|---|
-| Sprayer over-apply | `UNCALIBRATED_SPRAY_OVERAPPLY_PCT = 0.15` | 15% |
-| Overlap waste | `LAPSED_OVERLAP_WASTE_PCT = 0.075` without RTK | 7.5% |
-| Sprayer fuel uplift | `UNCALIBRATED_SPRAYER_FUEL_UPLIFT_PCT = 0.05` | 5% |
-| Contamination efficacy debit | `0.06 + U(0..0.08)` per hit, 45% hit | ≤ `CONTAMINATION_EFFICACY_CAP = 0.2` |
-| Residue refusal threshold | > 0.1 | strict |
-| Storage efficacy | halves every 180 days past expiry | ≥ 0.5 |
-| Resistance | per same-mode pass + cross-field uplift | published accrual |
-| Drift deposit | geometry-based deposition factor | ≥ exposure floor |
-| Wear per tick | `min(5, hours × wearFactor × 0.1 × weather)` | 5 |
-| Breakdown | [[src/farmbench/engine/machinery.ts#machineBreakdownProbability]] | 0.6 combined |
-| Boom-spill records | capped 24 | bounded |
-
-All settlement amounts are rounded integer cents; efficacy factors are rounded
-to 1e-3 or 1e-4.
-
-## Bounded-reset check
-
-- **FAIL (shared F1):** `runScheduledMaintenance` heals the sprayer to condition
-  100 and clears `outOfService` at the flat service fee
-  ([[src/farmbench/engine/machinery-system.ts#createMachinerySystem]]).
-- Cleaning is bounded: it clears one machine's residue and that machine's
-  contamination map, leaving other machines' field debits intact
-  ([[src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer]]).
-
-## Evidence
-
-Source-verified. Seeded outcomes: **not re-probed**.
+**Verdict: PASS.**

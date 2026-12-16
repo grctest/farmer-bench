@@ -1,43 +1,26 @@
-# Verification
+# Verification - FSA insolvency-recovery farmer
 
-## Method
+## Recorded inputs
 
-1. Read the named docs: `information-programs.md` (Insolvency and support),
-   `finance.md` (Obligations, tax, and bankruptcy; Ledger), `scoring.md`
-   (NAV and outcomes), `finance-night.md`, plus `README.md` and `CHANGELOG.md`.
-2. Re-derived from source first: `src/farmbench/engine/fsa.ts` (read in full),
-   `src/farmbench/engine/scoring.ts` (`bankruptcyReason`,
-   `terminalSettlementPayout`), `src/farmbench/season/attempt.ts`
-   (`terminalSettlementPosting`), `src/farmbench/tools/registry/finance.ts`
-   (`get_insolvency_status`, `get_fsa_payment`), `src/farmbench/runner/dispatcher.ts`
-   and `src/farmbench/runner/invoke-guards.ts` (freeze).
-3. Searched every named helper for callers and checked both read and effectful
-   paths.
+Seed `121`, ruleset `realism_v1`, opening `standard`, horizon 365 days, individual livestock detail. No dispatcher run, provider, `bun test` or check chain: runtime is **not re-probed**, and no insolvency day was produced.
 
-## Evidence classes
+## Symbols confirmed in current source
 
-| Claim | Class |
-| --- | --- |
-| Priority order, recovery walk, discharge math, freeze, posting caller | source-verified |
-| Identical hashes on replay | NOT CLAIMED - not re-probed |
-| Runtime insolvency day / payout | NOT CLAIMED - not re-probed |
+| Symbol | Location |
+|---|---|
+| `bankruptcyReason` and the four reason strings | `src/farmbench/engine/scoring.ts:1779-1792` |
+| `isInsolvent`, `liquidationPriority`, `debtDischarge`, `insolvencyRecovery` | `src/farmbench/engine/fsa.ts:189,212,227,257` |
+| `terminalSettlementPayout` | `src/farmbench/engine/scoring.ts:1691` |
+| `get_insolvency_status` (read-only) | `src/farmbench/tools/registry/finance.ts:1770` |
+| `terminalSettlementPosting` and its only caller | `src/farmbench/season/attempt.ts:159,582` |
+| Terminal freeze predicate | `src/farmbench/runner/invoke-guards.ts:17`; `src/farmbench/runner/dispatcher.ts:1286,1724` |
 
-## Not re-probed
+## What the source establishes
 
-No test suite, full check chain, dispatcher probe or live model provider was
-run. The audit frame (seed `farmbench-audit-121`, standard ruleset, standard
-opening, 365 days) is declared for a future probe, not executed. No insolvency
-trigger was reached or claimed.
+- The terminal basis, liquidation priority, discharge and mutation freeze are implemented with one bankruptcy authority.
+- The settlement posting is reachable only from the season harness.
 
-## Environment
+## What the source cannot establish
 
-- No EIO was encountered.
-- `rg` is unavailable; the built-in grep tool was used.
-- `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`
-  and `navigation.md` are absent from this checkout's `lat.md/`; treated as the
-  post-remediation doc set.
-
-## Scope
-
-Agentic farming operations only; no source, test, catalog, config or `lat.md/`
-file was modified.
+- The exact insolvency day or recovery amount for a seed, since no run was executed.
+- That a dispatcher run survives to the terminal state without harness faults.

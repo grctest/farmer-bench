@@ -1,28 +1,11 @@
-# Gate 03 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-Severity and clocks worsen with exposure under published clamps; no unbounded integer and no arbitrary reset.
+**Verdict: PARTIAL**
 
-## Trace tuple
+- Evidence class: source-verified.
+- Progression clocks exist and clamp: `src/farmbench/engine/soil.ts#advanceWeedSeedbank` clamps 0..1; `#decayHerbicideCarryover` clamps 0..1 with a 0.5/day ceiling; `src/farmbench/engine/care.ts#careStatus` caps feed penalty at 2/day and water at 3/day; `src/farmbench/engine/machinery.ts#applyMachineWear` caps wear at 5 points/pass.
+- Integer settlement: money helpers go through `src/farmbench/core/money.ts#roundHalfEvenRatio` and `src/farmbench/engine/ledger.ts#postLedgerEntry`.
+- **Gap F-01-01 (Medium)**: the deep-compaction carryover disclosed to the agent is not applied to state. `src/farmbench/engine/soil-grading.ts#DEEP_COMPACTION_ANNUAL_PERSISTENCE` (0.9) is used only inside `#deepCompactionCarryover`, whose only caller is the read-only `src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts`. `field.deepCompaction` is written only by tillage/harvest (`src/farmengine/crop-operations.ts:1920` equivalent `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`, `src/farmbench/engine/crop-completion-harvest.ts`) and priced by `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`, so a 365-day rollover never applies the published 0.9/year decay. The alert data is stamped `settlementInput: true` while its carried factor has no settlement writer.
+- **Gap F-01-03 (Medium)**: the per-tick cap on waste-spill liability is stamped once per spill per crop year, not per tick. `src/farmbench/engine/waste-system.ts#wasteLiabilityStamp` keys on `(spillId, yearIndex)`, and `#advanceWasteNightTick` passes `alreadyPostedCents: 0` to `#wasteNightLiabilityAccrualCents`, so a liability above `#WASTE_NIGHT_LIABILITY_CAP_CENTS` (50,000) never accrues its remainder within that year even though the published comment describes accrual "across ticks".
 
-- **Public tool/action and schema**: all state-changing tools plus every Night tick.
-- **Registration / availability**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler / engine mutation**: progression helpers below.
-- **Scheduler/Night caller**: `agronomy`, `livestock`, `storage` paths in [[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]].
-- **Persisted state**: `FieldState.weedSeedbank`, `FieldState.herbicideCarryover`, `FieldState.compaction`, `HerdState.missedMilkings`, `InventoryLotState.wetHoldingHours`, `InventoryLotState.qualityGrade`.
-- **Observation/alert**: [[src/farmbench/engine/observe-alerts.ts#namedDeadlines]] (deadline horizon).
-- **Recovery action**: dry, treat, till/terminate, cleanup.
-- **Buyer/disposal gate**: [[src/farmbench/engine/drying.ts#effectiveGradeForLot]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
-- **Exact source symbols**: [[src/farmbench/engine/soil.ts#advanceWeedSeedbank]], [[src/farmbench/engine/soil.ts#decayHerbicideCarryover]], [[src/farmbench/engine/soil-grading.ts#compactionUplift]], [[src/farmbench/engine/livestock-tick.ts#advanceHerdForTick]], [[src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-- Soil pressures are clamped to 0..1 by the invariant hub: [[src/farmbench/engine/state/invariants.ts#assertFieldChemicalState]] bounds `weedSeedbank`, `herbicideCarryover` and work-order-derived `sprayResistance`. Progression is monotone under exposure and decays under cover/herbicide half-life.
-- `wetHoldingHours` advances by elapsed hours and refuses non-finite growth (`storage-logistics.ts:830-852`); the lot's `wetHoldingLimitHours` is a published bound.
-- `missedMilkings` increments on a missed milking and is reset only by a completed milking ([[src/farmbench/engine/livestock-tick.ts]]), not by an arbitrary caller flag.
-- `healthPct` is 0..100 and enforced by [[src/farmbench/engine/state/invariants-livestock.ts#assertLivestock]].
-
-No unbounded counter or arbitrary reset was found in the audited seams. Care-stamp arithmetic has a bounded-input caveat (F4): a future or partial stamp disables rather than worsens the penalty.
-
-**Result: PASS with Low caveat F4.**
+No unbounded integer or arbitrary reset was found in the sampled clocks.

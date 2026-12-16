@@ -1,80 +1,55 @@
-# Findings and fixes - 36 roll cancel force majeure farmer
+# Findings and fixes — roll cancel force majeure
 
-Severity-ranked, source-verified findings. **No runtime probe was run in this batch.** See [verification.md](verification.md).
+Verdict **READY-WITH-GAPS**: the three tools are live and settle real cash, but in-band fee overrides weaken the published rates.
 
-Counts: **1 High, 4 Medium, 2 Low, 0 Critical.**
+## F1 [Medium] In-band caller fee override is honoured
 
----
+- **Where:** `src/farmbench/engine/marketing-contracts.ts#contractRollOutcome` (`:1540-1555`),
+  `#contractCancelOutcome` (`:1608-1621`); tools pass `feeCentsPerUnit`/`cancelFeeCents`
+  (`advanced-systems.ts:1425`, `:1760`).
+- **Why:** a caller can pick the cheapest fee inside `CONTRACT_FEE_BANDS`, so the published fee is not
+  authoritative; only out-of-band overrides are ignored.
+- **Fix:** ignore every caller fee override and report it in `ignoredArgs`.
+- **Evidence:** source-verified.
 
-## High
+## F2 [Medium] Roll silently re-prices non-HTA contracts to spot
 
-### R36-01 - Rolling a min-price contract overwrites its floor with spot
+- **Where:** `src/farmbench/tools/registry/advanced-systems.ts:1430-1520`.
+- **Why:** `rollPriceCents = spotPriceCents` rewrites the contract price; the delta is only projected
+  (`spreadSettled: false`). No capacity/slot check is made for the new delivery day.
+- **Fix:** require explicit `acceptReprice: true` plus a delivery-slot capacity check.
+- **Evidence:** source-verified.
 
-- **Evidence class:** source-verified (live-caller chain).
-- **Evidence:** a `min_price` contract stores its clamped floor in `priceCentsPerUnit` at signing (`src/farmbench/engine/marketing-contracts.ts:565-591`) and settles at `max(priceCentsPerUnit, deliverySpot)` (`:1131-1132`). `roll_forward_contract` sets the new price to the current spot for every non-priced-HTA variant (`src/farmbench/tools/registry/advanced-systems.ts:1360-1362`) and writes it back (`:1426-1431`). Its `structuredPayoffCents` is computed from the old floor (`:1457-1464`).
-- **Why it matters:** the agent pays the min-price premium for a floor (`marketing-contracts.ts:623-655`) and loses it by rolling - silently, while the result reports the old floor's payoff. A lower market after the roll means no floor protection.
-- **Exact fix:** keep the floor in its own field (or skip re-pricing for `min_price` and `basis`, as priced HTA already skips), and compute the reported payoff from the stored contract.
-- **Positive regression:** rolling a min-price contract with a falling market keeps `max(floor, spot)` at settlement and the reported payoff matches.
-- **Negative regression:** the roll fee still posts exactly once.
+## F3 [Low] Cancel buyback ignores buyer terms
 
----
+- **Where:** `src/farmbench/engine/marketing-contracts.ts#contractCancelOutcome` (`:1623-1626`).
+- **Why:** uses the flat 15 c adder, unlike settlement shortfall which scales by
+  `(2 - termsMultiplier)`.
+- **Fix:** share one buyback price helper.
+- **Evidence:** source-verified.
 
-## Medium
+## F4 [Low] Denied force-majeure claim names no enabling tool
 
-### R36-02 - The roll re-prices at spot, not at the delivery-day quote
+- **Where:** `src/farmbench/tools/registry/advanced-systems.ts:1950-1970`.
+- **Why:** the agent gets status/detail but not the tool that would fix it.
+- **Fix:** add `enablingTool: file_force_majeure` (or `schedule_inspection`) when denied.
+- **Evidence:** source-verified.
 
-- **Evidence class:** source-verified (live-caller chain).
-- **Evidence:** the tool description says "at the engine delivery-day quote" (`advanced-systems.ts:1314-1315`), but the new price is `marketPrice(...)` (spot) (`:1334`, `:1360-1362`); no term-structure helper is used.
-- **Why it matters:** rolling a plain forward forfeits its `FORWARD_PREMIUM_BPS` premium unless spot has risen; the "captured spread" is a spot reset, not a deferred-delivery quote.
-- **Exact fix:** price the new delivery with `futuresQuoteCents` for the new delivery day (the helper already exists in `markets.ts`), or document the roll as a spot reset.
-- **Positive regression:** the rolled price equals the delivery-day quote used elsewhere for the same crop/day.
-- **Negative regression:** a priced HTA still keeps its lock.
+## F5 [Low] Helpers price but do not own the state transition
 
-### R36-03 - A roll can move delivery earlier
+- **Where:** `marketing-contracts.ts#contractRollOutcome`, `#contractCancelOutcome`;
+  `advanced-systems.ts` handlers.
+- **Why:** the tool re-derives the contract patch, so the helper's outcome and the persisted contract
+  can drift.
+- **Fix:** return the patch from the helper and apply it once.
+- **Evidence:** source-verified.
 
-- **Evidence class:** source-verified (live-caller chain).
-- **Evidence:** the tool validates only `deliveryDay` 1..365 (`advanced-systems.ts:1410-1421`); it accepts the current day or an earlier one although the description says "roll ... to a later delivery" (`:1315`).
-- **Why it matters:** an agent can accelerate settlement (and the shortfall/default clock) while paying a roll fee.
-- **Exact fix:** require the new absolute delivery day to be strictly after the stored one.
-- **Positive regression:** an earlier day returns `VALIDATION_ERROR` with unchanged state.
-- **Negative regression:** a later day still rolls.
+## Verified working
 
-### R36-04 - One force-majeure filing relieves the whole farm permanently
-
-- **Evidence class:** source-verified (scan plus live-caller chain).
-- **Evidence:** `fileForceMajeureRecord` is the only writer of `state.forceMajeure` (`marketing-contracts.ts:239-301`) and nothing clears or dates it (reference scan). The claim gate reads it with no contract, crop or field scope (`advanced-systems.ts:1853-1867`), so one filing satisfies `weatherRecord` for every future claim in the run.
-- **Why it matters:** force majeure becomes a permanent farm-wide relief lever; each relieved contract only pays the cancellation fee at delivery.
-- **Exact fix:** stamp and expire the filing by event window, and scope evidence to the contract's crop/fields.
-- **Positive regression:** a claim outside the event window is denied.
-- **Negative regression:** a claim with an active recorded event is still granted.
-
-### R36-05 - The relief fee is deferred cash with no payable, and relief locks the contract
-
-- **Evidence class:** source-verified (live-caller chain).
-- **Evidence:** `claim_force_majeure` posts nothing; the fee posts in `settleDueForwardContracts` when the relieved contract is due (`marketing-contracts.ts:1022-1081`). A relieved contract is no longer `open`, so roll/cancel refuse it (`advanced-systems.ts:1326-1332`, `:1672-1678`).
-- **Why it matters:** if the run ends before the delivery day, the relief fee is never paid; meanwhile the agent cannot exit the contract. There is no payable to observe or settle.
-- **Exact fix:** post the fee (or an explicit payable) at claim time and document the lock.
-- **Positive regression:** the fee is visible in cash/payable immediately after a granted claim.
-- **Negative regression:** a denied claim still posts nothing.
-
----
-
-## Low
-
-### R36-06 - HTA and basis lock fee bands are quoted but never charged
-
-- **Evidence class:** source-verified (scan plus live-caller chain).
-- **Evidence:** the menu publishes `hta_lock`/`basis_lock` (`marketing-contracts.ts:57-90`; observation `src/farmbench/engine/observe-views.ts:1330-1335`), but `priceHtaContract` (`marketing-contracts.ts:725-828`) and basis signing (`:592-599`) post nothing; the fee helpers have no posting caller.
-- **Why it matters:** the quoted fee bands overstate the cost of those variants and no ledger records them.
-- **Exact fix:** post the fees behind once keys or remove the rows.
-- **Positive regression:** pricing an HTA posts exactly one lock fee (or the menu omits it).
-- **Negative regression:** a second `price_hta` is still refused.
-
-### R36-07 - No 365-day evidence
-
-- **Evidence class:** source-verified (checked-in artifact plus test source).
-- **Evidence:** `docs/reference/scripted-year-baseline.json` (seed 1, 365 days) has no roll/cancel/force-majeure scenario; unit tests cover the tools but were not run in this batch.
-- **Why it matters:** the full-season claim is not regression-protected.
-- **Exact fix:** add the probe in [stage-07-dispatcher-probe.md](stage-07-dispatcher-probe.md) to the reference year.
-- **Positive regression:** the artifact records one roll, one cancel and one relief with their cash deltas.
-- **Negative regression:** existing reference scenarios stay unchanged.
+- **source-verified** All three helpers have live registry callers.
+- **source-verified** Roll fees and cancel spread/fee are posted as balanced ledger entries with
+  insufficient-funds refusals.
+- **source-verified** A priced HTA cannot be re-priced by a roll.
+- **source-verified** Force-majeure evidence is read from recorded state; caller booleans and caller
+  tick counts are ignored and echoed.
+- **source-verified** A granted claim marks the contract relieved and the reconciliation later posts cash.

@@ -6,6 +6,36 @@
 
 Partially supported. The Info desk's Sources tab lists subscription plans and owned terms with expiry, days left and a lag-reduction chip, plus an expiring warning, but there is no delivery timeline, no reading receipt, no cancel or visit action, and no way to compare a paid read with the free one.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/04-subscription-timeliness-farmer.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 177 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every delivered reading shows its source, confidence, age and lag | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--66bed-rce-confidence-age-and-lag-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-029/extra-prompts-information--66bed-rce-confidence-age-and-lag-/error-context.md) |
+| The subscription and visit fees appear as real cash debits in the balance sheet | gap holds | gap: the subscription and visit debits are real ledger entries (payCash, info-economy.ts:515-519; info-advice.ts:627-646), but finance-desk.tsx has no subscription or visit rows, so they are folded into a vague total instead of itemised [assertion: Error: expect(locator).toBeVisible() failed] |
+| A subscribed reading that does not change the value is labelled as unchanged, not… | gap holds | gap: no reading is ever compared with the free read, so nothing can be labelled "unchanged from the free read" [assertion: Error: expect(locator).toBeVisible() failed] |
+| Cancelling a plan is a plain action with the final charge visible | gap holds | gap: the subscription shelf offers only Subscribe - there is no Manage/Cancel control and no final-charge line [assertion: Error: expect(locator).toBeVisible() failed] |
+| No plan id, report id or raw tool name appears on the shelf, timeline or receipt; plans… | gap holds | gap: the "Your subscriptions" rows print the raw subscription id in monospace (info-desk.tsx:1660) and there is no delivery timeline or receipt where plans are picked by card; SUB-01/SUB-02 show the read metadata is not yet exact either [assertion: Error: expect(locator).toHaveCount(expected) failed] |
+| The visit count is bounded and defaulted, the fee is display-only with a currency unit,… | gap holds | gap: the shelf shows a price with a currency unit, but there is no visit-count input and no preview block with cash after and the first delivery day [assertion: Error: expect(locator).toBeVisible() failed] |
+| A late delivery is badged with the promised and actual day, and the fee is still shown… | gap holds | gap: no delivery is tracked against a promised day, so a late badge with promised and actual day cannot exist [assertion: Error: expect(locator).toBeVisible() failed] |
+| A plan with no published lag shows an honest date-only state instead of "0 days" | gap holds | gap: a plan without a published lag prints nothing (or "term not published") - the honest "does not publish a lag, delivery shown as a date" state does not exist [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the timeline and dialogs have no horizontal overflow, targets are 44 px, and… | gap holds | gap: Farm office buttons are 26-32 px tall, below the 44 px target, and there is no delivery timeline or subscribe dialog to open [assertion: Error: every target is at least 44 px tall] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Every delivered reading shows its source, confidence, age and lag` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements:.
+
+
+
+### Notes
+
+- Strict-mode ambiguity in 1 test: `getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads')` resolved to 3 elements - the "Advice reads" heading, the "No active advice reads. Ask a source for advice t…" empty state, and the flags note "Flags that could apply to a field: none published. No knowledge flag changes these bands today: flags tighten the published error band of advice reads only." - both paragraphs match on "advice reads" mid-sentence.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Each subscription card states its delivery rhythm, lag in days, visit cost and the fidelity it claims.

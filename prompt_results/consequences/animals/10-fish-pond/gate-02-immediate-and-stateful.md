@@ -1,27 +1,18 @@
 # Gate 2 - Immediate and stateful
 
-The first material effect must change persisted `FishPondState`, fish counts, ration,
-water stamps, notices, inventory or liability.
+Prompt `10-fish-pond` | Evidence: **source-verified**; no runtime probe.
 
-## Complete trace tuple
+Trace tuple:
 
-| Element | Value |
-|---|---|
-| Public tool/action and schema | `stock_fish_pond`, `manage_fish_pond`, `harvest_fish_pond`, `sell_fish` |
-| Registration/availability predicate | Pond exists; stocked for care/harvest; fish lot for sale |
-| Handler | `stockFishPond`, `careForFishPond`, `aerateFishPond`, `treatFishPond`, `repairFishPond`, `harvestFishPond`, `sellFish` |
-| Engine mutation | Stocking writes `fingerlings`, `stockedYearIndex/Day`, `growthDays 0`, `healthPct 100`, `survivalPct 100`, `ration 'plan'`; care writes `healthPct +10`, `lastCare*`, `ration`; Night writes `fingerlings`, `healthPct`, `survivalPct`, `growthDays`, `oxygenPct`, `diseasePressurePct`, `waterDeliveredLToday`, `waterShortagePct`, `conditionPct` |
-| Scheduler/Night caller | `advanceAquacultureNight` |
-| Persisted state | `extendedSystems.aquaculture.ponds[]`, inventory fish lot, ledger |
-| Observation/alert | `POND_CARE` notice, `POND_MORTALITY`, `POND_OXYGEN_ALERT`, `POND_DISEASE_ALERT` |
-| Recovery action | Care, aeration, treatment, repair |
-| Buyer/disposal gate | Not yet - this gate ends at the persisted mutation |
-| Ledger/NAV settlement | Stocking debits `livestock` and credits `cash`; care debits `feed`; aeration `fuel`; treatment `veterinary`; mortality posts `losses`/`cash` |
-| Exact source symbol | `animal-enterprises.ts#stockFishPond` (:1202-1281), `#advanceAquacultureNight` (:807-1095) |
-| Evidence class | source-verified |
+- **Tool/action**: skip care, set ration `over`/`under`, curtail water.
+- **Engine mutation**: `src/farmbench/engine/animal-enterprises.ts#advanceAquacultureNight`
+  updates `healthPct` (+3 cared, -2 not, -3 over-ration, -resourceStress*5, -diseaseStress,
+  clamped 30..100), `survivalPct` (floor 40), `fingerlings`, `growthDays` (0.5 for `under`),
+  `waterShortagePct`, `waterDeliveredLToday`, `oxygenPct`, `diseasePressurePct`, structure
+  `conditionPct`, and posts mortality disposal cents.
+- **Persisted**: all pond fields plus structures and the ledger.
+- **Observation**: water shortage, oxygen, disease, mortality, health and care notices.
+- **Recovery**: paid care/aeration/treatment/repair.
+- **Ledger/NAV**: disposal cost, feed cost, structure write-down.
 
-## Assessment
-
-**Pass.** Every trigger writes persisted pond state and a real ledger leg. The
-Night mortality writes integer deaths back into `fingerlings` and posts disposal
-cents, and the oxygen/disease/water stamps persist on the pond.
+Result: **PASS**.

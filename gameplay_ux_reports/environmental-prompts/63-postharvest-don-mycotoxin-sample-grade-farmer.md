@@ -6,6 +6,43 @@
 
 Partially supported. The engine computes the mycotoxin index from bin state, forces sample grade at every outlet, and prices the dockage once on the ticket, and the index reaches the lot passport and market quality detail, but the sale flow never shows it, there is no bin-climate card, and the field DON risk is not carried onto the lot view.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/63-postharvest-don-mycotoxin-sample-grade-farmer.e2e.ts` · 12 expected · 3 unexpected · 0 flaky · 292 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The lot card shows moisture, temperature, wet-holding hours, field DON risk and the… | gap holds | gap: there is no lot card - the passport lists moisture and wet hours but no grain temperature, no field DON risk band and no mycotoxin index meter with the sample-grade threshold marked; F63-2: a harvested lot has no grain temperature, so the gate prices 20 C while the storage readout and Night pass assume 25 C, and F63-7: no readout publishes donRiskPct beside the index [assertion: Error: expect(locator).toBeVisible() failed] |
+| Crossing the threshold forces sample grade at every outlet, regardless of a caller label | UNEXPECTED FAIL | Error: POST /sessions/101968a8-d685-406a-b7da-16bdf1212e59/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_27a6abeb-17da-4131-922b-2de5b003267d","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_spot","message":"Unknown argument priceCents"}]}} · expect(received).toBe(expected) // … (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-63-p-9f48b-gardless-of-a-caller-label-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-63-p-9f48b-gardless-of-a-caller-label-/error-context.md) |
+| The sale ticket shows the dockage and reaches cash once | gap holds | gap: the guided sale shows one estimated settlement ticket; there is no dockage line for a sample-grade lot and no receipt reconciling the dockage against cash; F63-6: the settlement ticket's mycotoxin dockage line has no production caller, so the penalty reaches cash only through the grade [assertion: Error: expect(locator).toBeVisible() failed] |
+| A cool, dry bin counterfactual is visible in the history or comparison | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-63-p-b0a39--the-history-or-comparison-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-63-p-b0a39--the-history-or-comparison-/error-context.md) |
+| Hardcoded or stale readouts are labelled with their source and time, or shown as… | gap holds | gap: a lot without a moisture read prints an em dash, with no source, timestamp or unavailable state; F63-2: the same lot is priced at 20 C by the sale gate but 25 C by the storage readout, and F63-7: the index inputs (DON, temperature, coefficient source) are not published beside it [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or outlet id appears on the sale surface; the outlet is a picker… | gap holds | gap: there is no outlet picker at all - the sale channel is a button list and counterparties print raw ids such as CP-1 [assertion: Error: expect(locator).toBeVisible() failed] |
+| The target moisture and temperature are bounded, unit-labelled and defaulted; the fan… | gap holds | gap: there is no bin climate dialog with target moisture and temperature inputs, their bounds, units or a live fan cost; F63-2: aeration is the only writer of grain temperature, and its persisted equilibrium target is the only climate metadata the lot carries [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sale preview shows grade, dockage and net beside the best alternative before… | gap holds | gap: the guided sale previews one channel with a price ladder; no grade, dockage, index or alternative-outlet comparison is shown, and there is no receipt; F63-1: the sales readout computes the index at a hardcoded 20 C without the catalog profile, so the number shown would not even match the profile-aware grade beside it [assertion: Error: expect(locator).toBeVisible() failed] |
+| The index is labelled an estimate everywhere it appears with its inputs and read time;… | gap holds | gap: where a mycotoxin index appears at all it is a bare number in the lot passport, with no estimate label, inputs or sensor read time; F63-7: donRiskPct, grainTemperatureC and the coefficient source are not published beside the index [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the meter and outlet comparison do not overflow horizontally, targets are 44… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-63-p-34c59-sale-dialog-open---overflow/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-63-p-34c59-sale-dialog-open---overflow/error-context.md) |
+| At 360 px the meter and outlet comparison do not overflow horizontally, targets are 44… | gap holds | gap: the shared button size is h-8 (32 px), below the 44 px touch target, and the index meter and outlet comparison do not exist to measure [assertion: Error: every action target is at least 44 px tall] |
+| A test names the behaviour: a lot over the threshold is sample grade at every outlet… | gap holds | gap: the sample-grade gate and the once-only dockage are engine behaviour with no player surface - no banner, outlet comparison or settlement receipt shows them to a student; the gate itself is real and shared at every grain outlet (stage 4), but F63-5 lets the spot cap disagree with it on co-storage contagion and F63-6 leaves the ticket dockage line uncalled [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Crossing the threshold forces sample grade at every outlet, regardless of a caller label` fails before its gap marker: Error: POST /sessions/101968a8-d685-406a-b7da-16bdf1212e59/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_27a6abeb-17da-4131-922b-2de5b003267d","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_spot","message":"Unknown argument priceCents"}]}} · expect(received).toBe(expected) // ….
+- **New truth** - `A cool, dry bin counterfactual is visible in the history or comparison` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `At 360 px the meter and outlet comparison do not overflow horizontally, targets are 44…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Axe with the sale dialog open: the single blocking violation is `scrollable-region-focusable: Scrollable region must have keyboard access`.
+- The `Season recap` dialog never opened: `getByRole('dialog', { name: 'Season recap' })` is absent from the accessibility tree after `advanceDay` (`element(s) not found`, 20 s timeout) and the snapshot shows no dialog.
+- `sell_spot` called with `priceCents` is rejected as an invalid tool call (HTTP 400, `TURN_INVALID`, `Unknown argument priceCents`), so the `CALLER_PRICING_IGNORED` tool result the spec reads is never returned.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A lot card with moisture, temperature, wet-holding hours, field DON risk as a band and the mycotoxin index on a meter with the sample-grade threshold marked.

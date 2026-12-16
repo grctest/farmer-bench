@@ -1,64 +1,36 @@
-# Skid loader (`skid_loader`) - individual-entity readiness audit
+# The skid loader (skid_loader) - entity readiness audit
 
-- Prompt: `prompts/plan-prompt/equipment-09-skid-loader.md`
-- Entity: the single `skid_loader` machine "Skid loader", loader tier T1.
-- Evidence base: **source-only** audit of the current tree. No `bun test`, no full check chain, no live model provider, no dispatcher probe (no operator authorisation).
-- Fixed frame: ruleset `realism_v1`, 365-day horizon, four phases per day, canonical opening (`buildStartingState`, `src/farmbench/engine/scenario.ts`). No seed drawn.
-- Evidence labels: **source-verified**, **committed-artifact** (none), **runtime-probed** (none), **historical** (none used).
+**Overall verdict: Partially functional**
 
-## Overall verdict
+| Result | Summary |
+|---|---|
+| Technical support | Construct capability, attachment gating, structure repair coupling, wear, service, repair, lay-up, auction and recovery are source-wired; attachment ownership is not checked at configure. |
+| Economic viability | Not established: a used purchase mints NAV about 59% below its 1,575,000c price and no fixed-seed construction year was executed. |
 
-**Partially functional.**
+One machine entity: `skid_loader`, tier T1, 5 L/h, 70 L tank, `construct`, absent from the opening fleet. Its output is fixed-asset resilience (structure condition and resale), audited only where a loader-bound construct job depends on it. No runtime probe was performed.
 
-The construction loop is real: the loader is a T1 catalog machine with `construct`, a 0-day lead, 5 L/h from a 70 L tank, attachments as persisted configured states, loader-bound construct work orders that change structure condition/resale, and `repair_structure` that consumes that completed job and clears linked bin/silo failure (0.25 spoilage step). One Medium gap (attachments are catalog labels with no ownership check) plus the shared cold-exposure/documentation Lows keep it below fully functional, and the economics are not established without a run.
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Low 1, Medium 3.
 
-### Technical-support result
+## Stage index
 
-Partially supported. Stages 1-4, 6-7, 9-11 pass their source-verifiable gates; stage 5 is functional with a Low capacity-rounding note; stage 8 is partial (no hard six-exposure cap; dead `layUpRequested` branch); stage 12 is **not verifiable**.
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-### Economic result
+## Companion documents
 
-**Not established.** No fixed-seed run. Catalog arithmetic: 3,000,000 c new / 1,575,000 c used / 67,500 c lease per month, 0-day lead, 5 L/h, 70 L tank. Whether structure condition preserved by the loader repays the capital is a runtime question.
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-## Stage matrix
 
-| # | Stage | Verdict | Gates that fail or are unproven | Evidence class |
-|---|---|---|---|---|
-| 1 | Identity, catalog and acquisition | Fully functional | none | source-verified |
-| 2 | Work enabled and compatibility | Partially functional | attachment ownership not enforced (Medium) | source-verified |
-| 3 | Best/worst field conditions | Fully functional | none (Low: cold multiplier 4, not 2) | source-verified |
-| 4 | Settings and calibration | Fully functional | none | source-verified |
-| 5 | Operation, capacity, refuelling | Fully functional | none | source-verified |
-| 6 | Wear, service and breakdown | Fully functional | none | source-verified |
-| 7 | Repair and parts | Fully functional | none | source-verified |
-| 8 | Winter lay-up and cold start | Partially functional | no hard 6-exposure cap; `layUpRequested` branch unreachable | source-verified |
-| 9 | Interaction with storage/handling | Fully functional | none | source-verified |
-| 10 | Resale, auction and NAV | Fully functional | none | source-verified |
-| 11 | Failure modes and recovery | Fully functional | none | source-verified |
-| 12 | Profit, invariants, repeatability | Not verifiable | economic gate unproven | source wiring only |
-
-## Top findings
-
-1. **SKL-F01 Medium** - `configure_machine` accepts any catalog attachment ID (e.g. `skid_loader_blade`) without requiring it to be an owned, delivered fleet asset; the catalog prices attachments as machines. `src/farmbench/tools/registry/machinery-configure.ts` (attachment resolution).
-2. **SKL-F02 Low** - Cold-season wear multiplier is 4, not the prompt's 2. `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`.
-3. **SKL-F03 Low** - No hard six-exposure annual cap on cold exposure. `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure`.
-4. **SKL-F04 Low** - `applyMachineLayUp` hard-codes `automatic = true`, making its `layUpRequested` branch unreachable. `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`.
-
-Full detail: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
-
-## Deliverables
-
-- [stage-01-identity-catalog-acquisition.md](stage-01-identity-catalog-acquisition.md)
-- [stage-02-work-enabled-compatibility.md](stage-02-work-enabled-compatibility.md)
-- [stage-03-field-conditions.md](stage-03-field-conditions.md)
-- [stage-04-settings-calibration.md](stage-04-settings-calibration.md)
-- [stage-05-operation-capacity-refuelling.md](stage-05-operation-capacity-refuelling.md)
-- [stage-06-wear-service-breakdown.md](stage-06-wear-service-breakdown.md)
-- [stage-07-repair-parts.md](stage-07-repair-parts.md)
-- [stage-08-winter-layup-cold-start.md](stage-08-winter-layup-cold-start.md)
-- [stage-09-storage-handling.md](stage-09-storage-handling.md)
-- [stage-10-resale-auction-nav.md](stage-10-resale-auction-nav.md)
-- [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md)
-- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)

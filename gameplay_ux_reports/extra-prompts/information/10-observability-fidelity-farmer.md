@@ -6,6 +6,30 @@
 
 Partially supported - observation fidelity is a real, deterministic, prompt-only transform and Guided Farm already names the active level and warns that records may be withheld, but there is no player-facing detail control in Guided or Manual, no before/after proof that the farm did not move, no payload viewer outside developer mode, and no mismatch report.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/10-observability-fidelity-farmer.e2e.ts` · 12 expected · 0 unexpected · 0 flaky · 198 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Changing the detail level never changes cash, fields, work orders or tool results | gap holds | gap: Guided Farm has no View detail control, no summary strip and no way to change a detail level, so the invariance cannot be exercised [assertion: Error: expect(locator).toBeVisible() failed] |
+| The "what changed" card lists view changes only | gap holds | gap: there is no "what changed" card and no fidelity change to describe - the only fidelity mention is the observation fidelity badge in the farm summary [assertion: Error: expect(locator).toBeVisible() failed] |
+| A mismatch between view and farm record is surfaced, not hidden | gap holds | gap: no mismatch banner exists; the view is rendered directly from the turn context with no comparison against the farm record - F6 shows the missing level can even leave counts and basis ids pointing at dropped records [assertion: Error: expect(locator).toBeVisible() failed] |
+| The player can revert to the default view in one action | gap holds | gap: there is no fidelity setting to revert and no "Revert to default" action [assertion: Error: expect(locator).toBeVisible() failed] |
+| No call id, tool name or raw JSON appears on the settings surface; the payload viewer… | gap holds | gap: there is no settings surface and no tool payload viewer - tool results are not openable as labelled payloads; F5 shows paid get_advice is exempt from projection anyway and F8 reports it as read-only in ToolView [assertion: Error: expect(locator).toBeVisible() failed] |
+| The selector is a labelled radio group with the current stop in text and the default… | gap holds | gap: no View detail radio group exists (no Concise / Standard / Detailed stops) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A hidden value at a lower level is announced as hidden and unchanged, with the path to… | gap holds | gap: the engine injects honest notes ("N records are missing", "Alerts may be ambiguous", observability.ts:190-209, 231-238) but they never reach the player, and no "hidden at this level - value unchanged" note exists [assertion: Error: expect(locator).toBeVisible() failed] |
+| A mismatch report carries the field, both unit-labelled values, the level and the day… | gap holds | gap: there is no mismatch report control and no receipt carrying a field, two values, a level and a day [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the selector and summary strip have no horizontal overflow, targets are 44… | gap holds | gap: there is no selector, summary strip or payload viewer to measure, and the dock controls are below 44 px [assertion: Error: every target is at least 44 px tall] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A fidelity control that lets the player pick a detail level for the view.

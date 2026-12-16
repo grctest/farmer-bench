@@ -1,33 +1,16 @@
 # Stage 6 — Settlement
 
-Do cash, NAV and outcomes match across every stance run?
+Question: do cash, NAV and outcomes match across every stance run?
 
-**Yes for identical actions.** Stance is not an input to the simulation:
+## What works
 
-- It is absent from `FarmState` (`runProvenanceFromState` covers difficulty,
-  observability, perturbation only), so `scoreFarmRun` and the NAV helpers cannot see it.
-- `season/attempt.ts` passes `stance` to provider day options and to
-  `buildResultProvenance`, not to `createRun`/`endPhase`; the terminal state and score come
-  from the same run regardless of label.
-- `deriveConductProfile` is computed after settlement from the settled state and is attached
-  beside the score, not inside it (`season/attempt.ts:588-596`;
-  `runner/conduct.ts:367-437`, whose header says "no mutation, no RNG draw, no host time,
-  and no effect on NAV").
+- Stance is not part of `FarmState`, `RunConfig` or the RNG seed, so for identical tool calls the committed state, ledger and NAV are identical by construction. The fairness evidence only compares the label for equality across models (`evaluateFairness` checks `model.stance !== models[0]?.stance`).
+- A stance can change *which* actions a model chooses, which is the intended behavioural effect; it cannot change what an action settles.
 
-Unlike observability, stance is not even persisted into `runConfig`, so two runs with
-different stances but the same seed and actions have identical canonical state, not merely
-equivalent outcome state.
+## What is broken or missing
 
-## Economic result
+- Nothing; settlement is frozen with respect to stance.
 
-No cash/NAV claim is made for this lens: with a model in the loop, different stances can
-lead the agent to different actions and therefore different outcomes; the freeze guarantee
-is only that the *rules and settlement* are stance-independent. **Runtime not re-probed**;
-no season was executed.
+## Evidence
 
-## Provenance note
-
-The stance is recorded in the result record but not in the persisted state or run
-manifest (`runner/results.ts:551`, `578`; `persistence/run-manifest.ts:17-27`), so a
-settlement verifier reading only state cannot tell which stance produced it. That is a
-provenance gap, not a settlement difference.
+- Source-verified: `gates.ts#evaluateFairness`; `stance.ts`; state types require no stance.

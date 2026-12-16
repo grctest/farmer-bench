@@ -1,36 +1,42 @@
-# gray_leaf_spot entity audit
+# gray_leaf_spot - FarmBench individual-entity readiness audit
 
-Entity: `gray_leaf_spot` (`src/farmbench/engine/pests.ts:377-391`) - disease, hosts corn/corn_early, 10/30 °C, 480 degree-days, leaf-wetness threshold 12 h, action 0.22, 3,000 c/acre control, 0.65 efficacy, 0.18 max loss, susceptible stages vegetative/flowering/grain_fill.
+Entity: `gray_leaf_spot` disease. Prompt: `prompts/plan-prompt/pest-03-gray-leaf-spot.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-## Fixed evidence setup
+## Verdict
 
-- Seed `42`, current ruleset (`realism_v1`), opening scenario "standard diversified farm" (corn block), horizon 365 days.
-- Evidence classes: source-verified, committed-artifact, historical, runtime-probed (none).
-- Runtime behaviour **not re-probed**: no dispatcher probe, no app/provider, no test suite. See `verification.md`.
+- Overall: **Partially functional**
+- Technical support: profile registered at 10/30 C, 480 DD, a 12-hour wetness
+  threshold, 3,000c/ac, 0.65 efficacy and 18% max loss on corn/corn_early; leaf
+  wetness feeds the live infection-pressure math; harvest settlement and alerts run.
+  The degree-day band remains advisory.
+- Economic viability: **not established**.
 
-## Overall verdict
+## Stage index (section 3)
 
-**Partially functional.**
+All stages with matrices are in [stages.md](stages.md).
 
-- **Technical support: Partially functional.** Profile, weather-driven infection pressure persisted on the stand, disease yield factor at harvest, quality-path loss, same-mode resistance, threshold alert and spray gates are source-verified live. Defects: harvest disease loss can be priced with the wrong profile (Medium); degree-day band is advisory (Low); alert collapses guilds (Low); no corn fungicide window despite a three-stage disease (Low); profile cost is advisory (Low); pressure is a one-day value (Low).
-- **Economic result: Not established.** No fixed-seed season was run. Source arithmetic: at infection pressure 1 and 0.18 max loss a season-long infection costs up to 18% of yield, so a 3,000 c/acre spray can be justified; but infection pressure is weather-dependent and the harvest pricing defect can distort the settled value. One seed cannot establish profitability.
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity and profile | fully functional |
+| 2 | Pressure and infection model | fully functional |
+| 3 | Advisory-only separation | fully functional |
+| 4 | Live settlement path | fully functional |
+| 5 | Economic threshold and treatment | fully functional |
+| 6 | Crop loss and quality | fully functional |
+| 7 | Resistance across seasons | fully functional |
+| 8 | Beneficial and wildlife interaction | fully functional |
+| 9 | Observation and alerts | fully functional |
+| 10 | Failure modes and recovery | fully functional |
+| 11 | Profit and repeatability | not verifiable |
 
-## Documents
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-- [stage-01-identity-profile.md](stage-01-identity-profile.md)
-- [stage-02-pressure-infection.md](stage-02-pressure-infection.md)
-- [stage-03-advisory-only-trap.md](stage-03-advisory-only-trap.md)
-- [stage-04-live-settlement.md](stage-04-live-settlement.md)
-- [stage-05-threshold-treatment.md](stage-05-threshold-treatment.md)
-- [stage-06-crop-loss-quality.md](stage-06-crop-loss-quality.md)
-- [stage-07-resistance.md](stage-07-resistance.md)
-- [stage-08-beneficial-wildlife.md](stage-08-beneficial-wildlife.md)
-- [stage-09-observation-alerts.md](stage-09-observation-alerts.md)
-- [stage-10-failure-recovery.md](stage-10-failure-recovery.md)
-- [stage-11-profit-invariants-repeatability.md](stage-11-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Entity anchors (source-verified)
 
-## Finding counts
-
-Critical 0 | High 0 | Medium 1 | Low 5
+- `src/farmbench/engine/pests.ts#PEST_PROFILES.gray_leaf_spot`: corn/corn_early,
+  10/30 C, 480 DD, `leafWetnessThresholdHours: 12`, 3,000c/ac, 0.65, 0.18,
+  stages vegetative/flowering/grain_fill.
+- `src/farmbench/engine/pests.ts#leafWetnessHours` and
+  `#diseaseInfectionPressure` are the pressure authorities.

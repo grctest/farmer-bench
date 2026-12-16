@@ -1,47 +1,40 @@
 # Stage 1 - Orientation
 
-What the agent can read before committing seed: field trafficability, soil
-temperature, recent rainfall, crust telemetry, population and replant advice.
+What the agent must be able to see before planting into a rain-prone window:
+recent rain, soil temperature, soil water/trafficability and a forecast.
 
-## What works
+## What works (source-verified)
 
-- `get_field_status` returns a `FieldObservation` that carries
-  `trafficable`, `trafficableSourceTick`/`trafficableAsOf` and
-  `soilTemperatureC` (`src/farmbench/engine/observe.ts:960-991`,
-  projected at `src/farmbench/engine/observe-views.ts:2742-2744`). The agent
-  can therefore see the two gates that matter for planting after rain.
-  `source-verified`.
-- A standing crop's `crustLossPct`, `crustRain48hMm` and
-  `replantRecommended` are projected next to the stand
-  (`src/farmbench/engine/observe-views.ts:3235-3243`), and
-  `emergedPlantsPerAcre`/`targetPlantsPerAcre` are carried by the same
-  telemetry (`src/farmbench/engine/crop-zones.ts:1796-1814`).
-  `source-verified`.
-- `get_replant_advice` is a read-only `observe` tool (order 1.95) that returns
-  crop, planting day, emerged plants, target, `targetSource`, `crustLossPct`,
-  `replantRecommended`, `replantFeasible` and the enabling tool
-  (`src/farmbench/tools/registry/observability.ts:2741-2823`).
-  `source-verified`.
-- Work-window assessment combines smoke, lightning and field trafficability
-  and is exposed by `manage_work_windows`
-  (`lat.md/weather.md#Work windows`; `src/farmbench/engine/work-windows.ts`).
-  `historical` + `source-verified` for the registry entry.
+- `get_field_status` (`src/farmbench/tools/registry/observability.ts#getFieldStatus`)
+  publishes the field record: soil texture, moisture, temperature, crop stand and
+  the persisted `rainMmLast24h` accumulator written on the Night agronomy pass
+  (`src/farmbench/engine/agronomy.ts#createAgronomySystem`,
+  `nextFieldRainAccumulator` at line 1565).
+- Trafficability is derived from the same soil state by
+  `src/farmbench/engine/soil.ts#soilTrafficabilityReason` (`frozen` below 2 C,
+  `saturated` at the field-capacity/WFPS threshold, else `trafficable`), and
+  `isTrafficable` is a thin wrapper. The observation carries the per-field flag.
+- Forecasts are bounded, seeded views: `src/farmbench/engine/weather.ts#forecastWeather`
+  requires a horizon of 0-7 days and perturbs truth with
+  `forecastErrorScale = 0.05 + 0.12 * horizonDays`; uncertainty bands come from
+  `forecastInterval` / `forecastWeatherWithConfidence` and are published as
+  p10/p50/p90 by `src/farmbench/engine/observe-alerts.ts#publishedForecastBand`.
+- `get_climate` (`src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`)
+  reads the active climate regime and its bounded history.
 
-## Gaps
+## Gaps for an agent
 
-- Trafficability is only as fresh as the last agronomy pass; the observation
-  publishes `trafficableAsOf` so an agent can tell, but nothing blocks a
-  planting order on a stale value beyond the order-time
-  `soilTrafficabilityReason(field.soil)` check
-  (`src/farmbench/tools/registry-work-order-planting.ts:832-842`).
-- Recent rainfall is only visible indirectly (stand `crustRain48hMm`,
-  `seasonPrecipMm`). There is no first-class field rain gauge read in the
-  observation, so an agent that has not yet planted has no crust-relevant rain
-  history for the field. `source-verified` (absence in `observe-views.ts`).
+- `rainMmLast24h` is only written on the Night pass; during morning/afternoon the
+  field record can lag today's rain. The crust accumulator compensates by
+  decaying the persisted value (`crop-zones.ts#cropWeatherStress` line 1835:
+  `prior * 0.875 + dayRainMm / 4` per phase), but that decay is an approximation,
+  not a measured 48h total (see findings, Low).
+- Trafficability is advisory in orientation: the agent sees it, but nothing in
+  the readout tells it which deterministic post-rain day the field reopens.
+  `src/farmbench/engine/tile-drainage.ts#drainageTrafficabilityGain` is the real
+  driver when tile exists, and it is not projected beside the flag.
 
-## Agent consequence
+## Verdict
 
-Orientation is usable: the agent can see trafficability, temperature and, once
-a stand exists, the crust/population picture. It cannot pre-score a rain-prone
-window from field rain history alone; it must use the forecast
-(`lat.md/weather.md#Forecasts`) and the planting-date curve.
+Orientation is **exposed and functional**. It is incomplete on fresh-rain
+precision, not broken.

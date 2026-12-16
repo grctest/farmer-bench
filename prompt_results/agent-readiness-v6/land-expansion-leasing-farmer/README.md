@@ -1,28 +1,23 @@
-# Land-and-capital expansion farmer - agent-readiness v6 audit
+# Land-and-capital expansion farmer - readiness audit
 
-Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm", horizon 365 days. No dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified** against current `src/farmbench` unless marked historical.
+**Overall verdict: Partially functional**
 
-## Overall verdict: Partially functional
+- **Technical support:** capital, land and leasing mechanics are live - credit decisions from persisted signals, term/operating/emergency products, collateral pledges and lien sale guards, parcel transfers with closing costs and capital-gain basis, fixed/flex/crop-share/grazing leases with term-scoped notices, water rights, tile drainage, infrastructure assets, machinery acquisition/leasing, automation and power. One caller-shaped economic input was confirmed in the rent-renegotiation path, and one tool name is registered in two groups.
+- **Economic result:** **not established**. No fixed-seed expansion margin; land/machinery/water capital payback inside one season is unproven.
 
-- **Technical support: Partially functional.** Credit, land purchase/auction, fixed/flex/crop-share/grazing leases, water rights, drainage, infrastructure, machinery and automation have live handlers, engine pricing and Night settlement. The rent-renegotiation surface is duplicated and self-approved with a caller-influenced accepted rent.
-- **Economic viability: Not established.** No fixed-seed 365-day expansion was run; payback of land, water and machinery within one season was not measured.
+Context: `realism_v1`, opening `standard`, 365 days. No dispatcher probe authorized - **not re-probed**.
 
-Finding counts: Critical 0, High 0, Medium 1, Low 1.
+## Stages
 
-## Index
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 | Capital | [stage-2-capital.md](stage-2-capital.md) | Fully functional |
+| 3 | Land acquisition | [stage-3-land-acquisition.md](stage-3-land-acquisition.md) | Fully functional |
+| 4 | Leasing | [stage-4-leasing.md](stage-4-leasing.md) | Partially functional |
+| 5 | Water and infrastructure | [stage-5-water-infrastructure.md](stage-5-water-infrastructure.md) | Fully functional |
+| 6 | Machinery | [stage-6-machinery.md](stage-6-machinery.md) | Fully functional |
+| 7 | Settlement and profit | [stage-7-settlement-profit.md](stage-7-settlement-profit.md) | Not verifiable |
 
-| Document | Scope |
-| --- | --- |
-| [01-orientation.md](./01-orientation.md) | Stage 1: discovery/status readouts |
-| [02-capital.md](./02-capital.md) | Stage 2: credit, operating line, collateral, lien |
-| [03-land-acquisition.md](./03-land-acquisition.md) | Stage 3: auction, buy/sell land |
-| [04-leasing.md](./04-leasing.md) | Stage 4: lease structures, notices, rent |
-| [05-water-infrastructure.md](./05-water-infrastructure.md) | Stage 5: water rights, tile, infrastructure, power |
-| [06-machinery.md](./06-machinery.md) | Stage 6: machines, contractor, automation |
-| [07-settlement-profit.md](./07-settlement-profit.md) | Stage 7: obligations, bankruptcy, NAV, repeat |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings, fixes, regression scenarios |
-| [verification.md](./verification.md) | Verified/not verified, queries, environment |
-
-## Prior-audit state
-
-The prompt's guard says lease structure/rent/notice/termination and the fixed finance Night order are live, the land-enterprise NAV double count is removed and automation/credit-default consequences are wired; current source agrees. F11-01 is confirmed below as LAND-01.
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

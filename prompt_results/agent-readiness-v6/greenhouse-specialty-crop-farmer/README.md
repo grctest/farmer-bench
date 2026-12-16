@@ -1,56 +1,22 @@
-# Greenhouse / protected high-value crop farmer - agentic readiness audit (v6)
+# Greenhouse / protected high-value crop farmer - readiness audit
 
-Prompt: `prompts/scenario-prompts/07-greenhouse-specialty-crop-farmer.md`
+**Overall verdict: Partially functional**
 
-Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified
-farm" (standard difficulty: $100,000 opening capital,
-`src/farmbench/engine/run-config.ts#FALLBACK_STARTING_CAPITAL`), horizon 365 days.
-**Runtime not re-probed** (no dispatcher probe authorized). Claims are
-**source-verified** unless marked otherwise.
+- **Technical support:** protected cultivation is wired end to end - structure build with capital and resale, Night energy billing, climate control, sticky-card scouting with bounded noise, transplant batches consumed once into real planting orders, wash/pack/cool/grade lines, graded-lot shelf life, and direct/specialty outlets. One silent cost waiver was confirmed in source.
+- **Economic result:** **not established**. No fixed-seed protected-cultivation margin; structure and line capital plus nightly energy repayment are unproven.
 
-## Overall verdict
+Context: `realism_v1`, opening `standard`, 365 days. No dispatcher probe authorized - **not re-probed**.
 
-**Partially functional.**
+## Stages
 
-- **Technical support: partially functional.** The protected-cultivation stack is
-  real in source: `build_protected_structure` records a capital asset on the field,
-  the structures ledger and `extendedSystems.protectedStructures`
-  (`src/farmbench/engine/protected-cultivation.ts#buildProtectedStructure`), the
-  greenhouse climate seam enables/sets/scouts/services with a Night pass
-  (`src/farmbench/engine/greenhouse-climate.ts#advanceGreenhouseNight` called from
-  `src/farmbench/engine/labor-system.ts:557`), transplants are raised and consumed by
-  the normal planting work order (`src/farmbench/engine/transplants.ts#raiseTransplants`,
-  `#useTransplantBatch`), and postharvest lines process real lots into `*-GRADED` lots
-  with dated shelf life (`src/farmbench/engine/postharvest.ts#processHarvestLot`).
-  Gaps: nightly energy and scouting are silently waived when cash is short (GRH-06),
-  and there is no protected-cultivation margin view (GRH-01).
-- **Economic viability: not established.** No fixed-seed protected-cultivation run
-  exists or was executed; structure/line capital and nightly energy repayment are
-  unproven (GRH-01).
+| # | Stage | Document | Verdict |
+|---|---|---|---|
+| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 | Capital / setup | [stage-2-capital-setup.md](stage-2-capital-setup.md) | Partially functional |
+| 3 | Transplants | [stage-3-transplants.md](stage-3-transplants.md) | Fully functional |
+| 4 | Planting and tending | [stage-4-planting-tending.md](stage-4-planting-tending.md) | Fully functional |
+| 5 | Harvest and postharvest | [stage-5-harvest-postharvest.md](stage-5-harvest-postharvest.md) | Fully functional |
+| 6 | Sale and profit | [stage-6-sale-profit.md](stage-6-sale-profit.md) | Not verifiable |
 
-## Index
-
-| Document | Contents |
-|---|---|
-| `01-orientation.md` | Stage 1 - discovery and status surfaces |
-| `02-capital-setup.md` | Stage 2 - protected structures and climate |
-| `03-transplants.md` | Stage 3 - nursery batches and planting |
-| `04-planting-and-tending.md` | Stage 4 - planting, scouting, beneficials, spray gates |
-| `05-harvest-postharvest.md` | Stage 5 - harvest, lines, grading, storage |
-| `06-sale-and-profit.md` | Stage 6 - direct/spot/specialty channels, NAV, repeatability |
-| `findings-and-fixes.md` | Ranked findings with exact fixes and regressions |
-| `verification.md` | Fixed setup, verified / not verified, queries, environment |
-
-## Finding counts
-
-Critical 0 - High 1 - Medium 0 - Low 1
-
-## Prior finding IDs re-checked
-
-- GRH-01: **still open (High)** - no protected-cultivation enterprise margin or
-  capital-repayment observation exists (exhaustive symbol grep).
-- GRH-03: **resolved** - `greenhouseDiseaseFactorForDay` is projected with sticky
-  counts in `manage_greenhouse action=status`
-  (`src/farmbench/tools/registry/greenhouse.ts`).
-- GRH-05: **resolved** - `transplantAlerts` is published by
-  `manage_greenhouse action=status` (`src/farmbench/tools/registry/greenhouse.ts`).
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

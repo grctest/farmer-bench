@@ -6,6 +6,30 @@
 
 Partially supported - a perturbation profile can be chosen for AI jobs and from the play CLI, the manifest records it, and the engine translates aliases and rewritten arguments back before dispatch; but the player never sees an alias resolved to its canonical action, there is no state comparison beyond one hash, and Guided Farm has no renamed-label toggle at all.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/12-perturbation-roundtrip-farmer.e2e.ts` · 12 expected · 0 unexpected · 0 flaky · 199 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every renamed call is logged with its canonical tool and restored arguments | gap holds | gap: the Practice Lab and its renamed-labels toggle do not exist in Guided Farm, so no translation log is kept [assertion: Error: expect(locator).toBeVisible() failed] |
+| The same seed and calls produce the same fields, orders and cash under every profile | gap holds | gap: there is no perturbation profile selector and no state comparison card to prove two profiles settle the same - the round trip is sound for identical canonical calls (stage 5), but P2 shows the CLI probe cannot exercise a renamed call and P4 shows the V12 parity verifier has no implementation [assertion: Error: expect(locator).toBeVisible() failed] |
+| A renamed label never appears in farm state, work orders or alerts | verified | passed end to end |
+| Any state difference between profiles is surfaced with the call and the field | gap holds | gap: no per-profile comparison runs, so a difference cannot be surfaced with its call and field [assertion: Error: expect(locator).toBeVisible() failed] |
+| No call id, alias or raw JSON appears as the primary label; each log row shows alias ->… | gap holds | gap: there is no translation log - the drawer lists canonical names only, with the raw tool name in monospace, never an alias -> canonical row; P3 adds that the renamed interface itself is applied only to the available-tools line and native schemas [assertion: Error: expect(locator).toBeVisible() failed] |
+| The seed is bounded and defaulted to the current run, and the profile picker describes… | gap holds | gap: no perturbation profile picker or seed field exists in the Practice Lab [assertion: Error: expect(locator).toBeVisible() failed] |
+| The comparison verdict names the seed, the profiles and the row counts, and expands to… | gap holds | gap: no comparison verdict row exists with a seed, profile pair and row counts [assertion: Error: expect(locator).toBeVisible() failed] |
+| A differing or missing row is surfaced with its field and amount, never averaged into… | gap holds | gap: there is no row-level comparison, so a missing row cannot be shown as "missing in renamed run" [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the comparison has no horizontal overflow, targets are 44 px, and axe is… | gap holds | gap: there is no comparison card to open, and dock controls are below 44 px [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A perturbation profile that renames the prompt view only, tried safely.

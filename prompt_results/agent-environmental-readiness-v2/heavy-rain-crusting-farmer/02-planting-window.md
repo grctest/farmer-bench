@@ -1,51 +1,37 @@
 # Stage 2 - Planting into a rain-prone window
 
-The soil-temperature gate, the planting-date curve, trafficability and the
-work-order binding path for `plant_field`.
+## What works (source-verified)
 
-## What works
+- `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES` fixes per-crop optimum
+  days and early/late yield slopes; `#CALIBRATED_PLANTING_WINDOWS` and
+  `#calibratedPlantingCropForCrop` supply the calibrated window, and
+  `#calibratedPlantingSoilTempGate(cropId, soilTempC)` is a hard boolean gate
+  against `minSoilTempC` (throws `RangeError` for an unknown crop or non-finite
+  temperature).
+- `src/farmbench/tools/work-order-planning.ts#plantingWindowsForCrop` converts the
+  window to run days with `minSoilTempC`, `finalPlantingRunDay` and late tiers;
+  `#plantingWindowDeadlines` emits `planting_window` deadlines naming
+  `enablingTool: 'plant_field'`.
+- `plant_field` books a planting work order through
+  `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`
+  (zoned variant `createZonedPlantingWorkOrder`), binds machine and operator on
+  activation (`src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`),
+  and posts seed expense once at dispatch
+  (`src/farmbench/engine/scheduler/index.ts#runScheduler`).
+- Cold seedbeds are reported and reduce predicted germination; the whole-field
+  and zoned tools reject only a zero predicted seed quality
+  (`lat.md/crops.md#Planting timing and weather losses`, source-verified in the
+  planting tool).
 
-- `CALIBRATED_PLANTING_WINDOWS` fixes per-crop optimum windows and soil gates
-  (corn 10 C, soybean 10 C, spring grain 4 C, potato 7.2 C)
-  (`src/farmbench/engine/timing-curves.ts:334-415`), and
-  `calibratedPlantingSoilTempGate` is the single gate read
-  (`src/farmbench/engine/timing-curves.ts:453-465`). `source-verified`.
-- Cold seedbeds warn and reduce predicted germination instead of refusing;
-  the zone path mirrors the field vocabulary `cold_seedbed:<C>C`
-  (`src/farmbench/engine/crop-zones.ts:368-383`; whole-field warning at
-  `src/farmbench/tools/registry-work-order-planting.ts:1390-1405`).
-  `source-verified`.
-- Planting-date yield loss is settled from `CALIBRATED_PLANTING_WINDOWS`
-  through `calibratedPlantingYieldFactor` and folded into the stand's
-  `plantingFitness` at completion
-  (`src/farmbench/engine/crop-completion.ts:815-831`). `source-verified`.
-- A residual-herbicide plant-back wait is enforced against the last completed
-  spray (`carryoverPlantBackDays`), and mechanical weeding does not restart it
-  (`src/farmbench/tools/registry/field-work.ts:319-339`;
-  `src/farmbench/engine/application-constraints.ts`). `source-verified`.
-- Untrafficable fields are refused by default with `FIELD_NOT_TRAFFICABLE` and
-  the reason string from `soilTrafficabilityReason`
-  (`src/farmbench/engine/soil.ts:463-474`;
-  `src/farmbench/tools/registry-work-order-planting.ts:832-842`);
-  `trafficOverride` is exposed in the provider schema through
-  `COMMON_TOOL_ARG_KEYS` (`src/farmbench/tools/input-schema-fallbacks.ts:1457`).
-  `source-verified`.
-- `seed_units` is a required-argument alternative, so the provider schema does
-  advertise it (`src/farmbench/tools/registry.ts:450-454`). `source-verified`.
+## Gaps for an agent
 
-## Gaps
+- The soil-temperature gate and the crust risk are not joined: a field can pass
+  the 10 C gate and still be one rain event from 20-35% emergence loss. The
+  planting readout does not price that forward risk (see 03).
+- No tool surfaces "rain in the next 48h" as a planting hazard beside the gate;
+  the agent must infer it from the forecast band itself.
 
-- The soil-temperature gate is advisory for planting; only zero predicted seed
-  quality refuses. That is intentional (`lat.md/crops.md#Planting timing and
-  weather losses`) but means an agent can book a corn plant at 6 C soil and
-  only see a warning.
-- Nothing on the order path prices the 48-hour crust risk of the *forecast*
-  window. The agent must infer it from `get_climate`/forecast reads; the
-  planting tool has no crust-risk refusal or warning. `source-verified`
-  (absence in `registry-work-order-planting.ts`).
+## Verdict
 
-## Agent consequence
-
-The window mechanics are live and deterministic. The crust decision is left
-entirely to the agent's forecast reasoning - which is the intended skill - but
-the tool surface gives no crust-specific feedback at booking time.
+Planting is **exposed, reachable and functional**; the weather-risk join is a
+design gap, not a wiring failure.

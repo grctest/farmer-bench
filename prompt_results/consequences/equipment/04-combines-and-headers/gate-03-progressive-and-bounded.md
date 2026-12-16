@@ -1,31 +1,16 @@
-# Gate 3 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-**Gate verdict: PASS for harvest loss/dockage/damage bounds; FAIL on the shared service full-heal and on the tank counter cap.**
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | repeated harvest at extreme settings; repeated stony harvest |
+| Engine | `harvest.ts#combineLossFromSettings` (rotor loss capped 25%, cracked capped 0.5), `#clampHarvestLossPct`; `machinery-system.ts#applyCombineLoss` (loss = raw - base when calibrated); `machinery.ts#combineRotorLossPct` (cap 12 pct base), `#crackedGrainDockPct` (cap 4 pct); `machinery-system.ts#headerBreakageHazard` (cap 0.25); `soil-grading.ts#stoneDamageProbability` (0.1 per load, cap 0.3). |
+| Clamps | every magnitude above is bounded; moisture loss via `harvest-moisture.ts#moistureCoupledHarvestLossPct` (0.4/pt above safe, 0.5/pt below shatter, 0.3/day delay). |
+| Persistence | cracked/loss stamps ride the lot. |
+| Observation | notice per order/day. |
+| Recovery | settings correction before the next pass; drying. |
+| Buyer/disposal gate | dockage follows the lot. |
+| Ledger/NAV | lot value written once. |
+| Exact source symbol | `harvest.ts#combineLossFromSettings`; `machinery-system.ts#applyCombineLoss` |
+| Evidence class | source-verified |
 
-## Bounded quantities (source-verified)
-
-| Quantity | Formula | Clamp |
-|---|---|---|
-| Rotor loss from settings | speed > 7 kph: `(speed−7)×0.9`, > 10 adds `(speed−10)×1.2`; fan/rotor/sieve penalties | 0..25% |
-| Cracked grain | tight concave, high fan/rotor | 0..0.5 |
-| Dockage | `round(price × cracked × 0.5)` | price-scaled |
-| Lodging loss | `min(6, lodged × 0.08)` | 6%
-| Header mismatch | 18% field loss + 5% dockage | fixed |
-| Base rotor loss | 2% when combine calibration overdue | 2% |
-| Moisture-coupled loss | [[src/farmbench/engine/harvest-moisture.ts#moistureCoupledHarvestLossPct]] | published band |
-| Stone damage | probability by stone load; 8,500c × stones + 1–6 condition points | bounded |
-| Rock ingestion | 25,000c + 2 days | fixed |
-| Header break hazard | [[src/farmbench/engine/machinery.ts#headerBreakageHazard]] | 0.25 |
-| Wear | `min(5, hours × wearFactor × 0.1 × weather)` | 5 |
-
-## Bounded-reset check
-
-- **FAIL (shared F1):** `runScheduledMaintenance` restores condition 100 and
-  clears `outOfService` at a flat fee
-  ([[src/farmbench/engine/machinery-system.ts#createMachinerySystem]]).
-- **FAIL (P4-02):** the tank counter is capped at capacity, but the minted lot is
-  not; the cap is a truncation of the counter, not a bounded loss of grain.
-
-## Evidence
-
-Source-verified. Seeded outcomes: **not re-probed**.
+**Verdict: PASS** with a magnitude note (F-04-02).

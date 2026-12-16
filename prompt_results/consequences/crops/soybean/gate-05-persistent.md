@@ -1,24 +1,13 @@
-# Gate 5 — Persistent (`soybean`)
+# Gate 5 — Persistent (soybean)
 
-Gate verdict: **Partial**
+Verdict: **Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Year boundary, terminate, replant |
-| Registration / availability | No annual stand reset at boundary (`crop-completion.ts:1773-1852`) |
-| Handler | `advanceFieldCrop` |
-| Engine mutation | Stand kept; special cases only perennial/flower (`:1796-1820`) |
-| Scheduler/Night caller | Agronomy tick |
-| Persisted state / invariants | Stand, soil N, seedbank, lots |
-| Observation / alert | No soybean unharvested alert (`observe-alerts.ts:1063-1066`) |
-| Recovery action | `terminate_crop` (`crop-completion.ts:1703-1713`) |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | No writedown on terminate |
-| Source symbol | `field-history.ts#UNHARVESTED_HISTORY_MARKERS` |
-| Evidence class | source-verified |
+Survives:
+- The `cropStand` survives Day-365 rollover (clock-only rollover; no `cropStand` clearing), and an existing stand blocks replanting unless failed (`src/farmbench/tools/registry-work-order-planting.ts:793`).
+- N credit is banked once per crop-year (`legumeNCreditForCrop`, `src/farmbench/engine/crop-zones.ts:1505`); rotation history is the last four seasons (`src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS`/`refinedRotationQualityFactor`).
+- Pathogen pressure, seedbank, lot grade/moisture and debts persist.
 
-## Assessment
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:689`) has no `soybean` entry, so a never-harvested soybean year writes no carry-over marker and the successor's `unharvestedCarryoverFitnessFactor` is exactly 1. The prompt's "unharvested stand must not become a phantom credit" check passes only in the sense that no credit is minted; the promised horizon marker is missing.
 
-Soil N, seedbank, pathogen history and lot condition persist. The named unharvested marker does not
-exist for soybean, and the planting-row helper is uncalled, so a failed soybean rotation has no
-marker penalty.
+Evidence: source-verified.

@@ -6,6 +6,41 @@
 
 Partially supported. The Night pass really does shrink, regrade and notice unprotected root lots on a sub-zero night, and the Storage desk shows clamp condition, temperature and storability, but no frost alert, exposure estimate, protection dialog or grade history exists in Guided Farm.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/62-root-crop-frost-cellar-loss-farmer.e2e.ts` · 10 expected · 3 unexpected · 0 flaky · 179 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The cellar card shows each lot's temperature, protection condition, quantity and grade… | UNEXPECTED FAIL | Error: root lots are published as their own rows · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false (artifact: ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-62-r-81309--grade-before-a-cold-night-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-62-r-81309--grade-before-a-cold-night-/error-context.md) |
+| The frost night is shown with a forecast band and an estimated loss per lot | UNEXPECTED FAIL | Error: POST /sessions/a13407e5-493d-4f9a-a08e-771911d05d30/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_64a766ba-ac5f-47cc-9d41-ab0d300bc9fb","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"get_weather_forecast","message":"Unknown argument days"}]}} · expect(received).toBe(expected… (artifact: ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-62-r-4f461--an-estimated-loss-per-lot-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-62-r-4f461--an-estimated-loss-per-lot-/error-context.md) |
+| Protection changes the persisted condition and measurably reduces the settled loss | gap holds | gap: there is no protection action wired on the lot, so neither the persisted clamp condition nor a reduced settled loss can be observed (storage-desk.tsx:611-625; storage.ts:273-362); protection is a label that skips the frost write regardless of the recorded cellar temperature, and the readings are free caller claims (RC-4, RC-5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The night applies the loss once and regrades the lot, with the cause in the lot history… | gap holds | gap: there is no grade history with cause and no applied-once loss line - the lot carries only its current grade and the notice has no before/after or lot link (crop-quality.ts:480-534); the writer is real, but one capped 5% night cannot reach the 10% grade step (RC-8) and the lot write has no once-key (RC-7) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The regraded lot prices at the lower grade on the sale ticket, and any… | gap holds | gap: no sale ticket attributes a frost regrade, and no protected-versus-exposed comparison states whether the engine ran it (market-depth.tsx:107-213); the only paired lenses are standing-crop proxies, so no root-storage counterfactual exists (stage 5) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The protection dialog uses a lot picker and a cover-type select; the heat target is… | gap holds | gap: there is no protection dialog with a lot picker, cover-type select or a bounded heat target in °C - the paid cover cost is fixed at 1,200 cents and only appears after the call (storage.ts:275) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The night's loss estimate is visibly distinct from the morning's settled tonnes and… | gap holds | gap: no estimate-versus-settled distinction exists, and an unread lot temperature is simply omitted, which reads as safe rather than unknown (lot-quality.ts:449-459) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The protection receipt stays in the dialog after confirm, and the deal - loss avoided… | gap holds | gap: no protection receipt exists, and the loss-avoided-versus-cost deal is never shown before Confirm [assertion: Error: expect(locator).toBeVisible() failed] |
+| The lot rows at 360 px do not overflow horizontally, the Protect button is 44 px, and… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-62-r-327d4-clean-with-the-dialog-open-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-025/environmental-prompts-62-r-327d4-clean-with-the-dialog-open-/error-context.md) |
+| A test names the behaviour: covering a clamp before a cold night changes the persisted… | gap holds | gap: clamp covering does not exist on the lot, so the persisted condition change and the lower settled loss cannot be demonstrated; a protected label does skip the frost write in the engine (stage 4), but the label is free by default and unlinked to temperature [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The cellar card shows each lot's temperature, protection condition, quantity and grade…` fails before its gap marker: Error: root lots are published as their own rows · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false.
+- **New truth** - `The frost night is shown with a forecast band and an estimated loss per lot` fails before its gap marker: Error: POST /sessions/a13407e5-493d-4f9a-a08e-771911d05d30/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_64a766ba-ac5f-47cc-9d41-ab0d300bc9fb","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"get_weather_forecast","message":"Unknown argument days"}]}} · expect(received).toBe(expected….
+- **New truth** - `The lot rows at 360 px do not overflow horizontally, the Protect button is 44 px, and…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- `get_storage_status` is the tool behind `root lots are published as their own rows`: `rootLots` is not an array (`Array.isArray` is `false`), while the Storage desk renders `Storage status`.
+- The forecast failure is a rejected tool argument: `get_weather_forecast` does not accept `days` (`Unknown argument days`), so the seven-day band cannot be read, and the internal tool name and argument are exposed in the API error text.
+- Axe's blocking list holds one entry inside the Farm office Storage dialog: `label-content-name-mismatch: Elements must have their visible text as part of their accessible name`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A cellar readout per lot: temperature, clamp/store condition, quantity and grade, with the frost exposure threshold shown before a cold night.

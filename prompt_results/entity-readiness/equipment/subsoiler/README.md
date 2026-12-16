@@ -1,45 +1,36 @@
-# Entity audit: Subsoiler (`subsoiler`)
+# The subsoiler (subsoiler) - entity readiness audit
 
-Overall verdict: **Partially functional**.
-Technical support: the subsoiler is a real T1 tractor-drawn deep-tillage implement.
-A validated deep pass reduces persisted deep compaction, raises rooting depth,
-adds draft fuel and reaches harvest settlement through the soil-grading factor.
-Gaps: cold-exposure annual cap, cold-wear value drift, and the brief's
-water/nutrient-uptake claim is not the actual mechanism. Economic viability:
-**not established** (source-only audit).
+**Overall verdict: Partially functional**
 
-## Scope and method
+| Result | Summary |
+|---|---|
+| Technical support | Power gate, deep-till depth/spacing validation, draft fuel uplift, deep-compaction relief, wear, repair, lay-up, auction and recovery are source-wired; cold exposure is uncapped. |
+| Economic viability | Not established: a used purchase mints NAV about 59% below its 472,500c price, and high-draft diesel makes profitability unproven. |
 
-- Entity: `subsoiler`, 3 m, 5 kph working speed, 150 hp requirement, `till`, T1,
-  7-day lead.
-- Evidence classes: **source-verified**, **committed-artifact**,
-  **runtime-probed** (none), **historical**.
-- Declared replay identity (not executed): seed
-  `farmer-bench-audit-subsoiler`, ruleset `standard`, opening scenario
-  `default` (40-acre starting lease), horizon 365 days.
+One machine entity: `subsoiler`, T1 tractor-drawn tillage implement, `till`, 150 hp required, 3 m, 7-day lead, absent from the opening fleet. No runtime probe was performed.
+
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Medium 2.
 
 ## Stage index
 
-| # | Stage | Document | Verdict |
-|---|-------|----------|---------|
-| 1 | Identity, catalog and acquisition | stage-01-identity-catalog-acquisition.md | Functional |
-| 2 | Work enabled and compatibility | stage-02-work-enabled-compatibility.md | Functional |
-| 3 | Best and worst field conditions | stage-03-field-conditions.md | Functional |
-| 4 | Settings, depth and calibration | stage-04-settings-depth-calibration.md | Functional |
-| 5 | Operation, capacity, buffers, refuel | stage-05-operation-capacity-buffers-refuel.md | Functional (TRAFFIC-REFUSAL-VS-QUEUE) |
-| 6 | Wear, service and breakdown | stage-06-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
-| 7 | Repair and parts | stage-07-repair-parts.md | Functional |
-| 8 | Winter lay-up and cold start | stage-08-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
-| 9 | Interaction with the crop enterprise | stage-09-crop-enterprise-interaction.md | Functional (UPTAKE-CLAIM-NUANCE) |
-| 10 | Resale, auction and NAV | stage-10-resale-auction-nav.md | Functional (USED-BASIS) |
-| 11 | Failure modes and recovery | stage-11-failure-modes-recovery.md | Functional |
-| 12 | Profit, invariants and repeatability | stage-12-profit-invariants-repeatability.md | Not verifiable |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
-Verification record: [verification.md](verification.md).
+## Companion documents
 
-## Blockers
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-- None that stop the deep-till loop in source.
-- Economic viability (draft fuel and wear vs. compaction relief) is unproven
-  without a fixed-seed run.
+

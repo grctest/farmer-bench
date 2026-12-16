@@ -1,42 +1,21 @@
 # Verification - bin and silo steward
 
-## Fixed setup
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-- Seed: 42 (recorded; no run executed)
-- Ruleset: `realism_v1` (sole ruleset)
-- Opening scenario: default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty)
-- Horizon: 365 days
-- Runtime: **not re-probed**
+## Performed (source-only)
 
-## What was verified (source-verified)
+- Read the prompt in full and the shared context docs.
+- Resolved named symbols with grep: `storageToolEntries`, `getStorageStatus`, `grainStorageRiskReadout`, `binPrepSpoilageMultiplier`, `BIN_PREP_COST_CENTS`, `createMarketSystem`, `storageCapacityAvailable`, `binMixingDecision`, `transferGrainLot`, `rootQuantityCwt`, `aerateGrainLot`, `aerationEquilibriumMoisturePct`, `advanceWetHoldingClocks`, `grainNightShrinkLoss`, `siloHeatingRisk`, `failedStorageSpoilageFactor`, `advanceStoredCropQuality`, `grainGradeAfterAging`, `settlementGradeAfterStorage`, `logisticsToolEntries`, `elevatorMoistureDisposition`, `inspectionDefectReveal`, `settledLotPriceCents`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`, `assertBinEntryState`.
+- Read `binPrepSpoilageMultiplier`, the prep handler and `transferGrainLot`.
 
-| Query | Result |
-| --- | --- |
-| `read storage-logistics.ts:140-200, 340-360, 520-780, 770-1000, 1040-1240` | root conversions, prep constants, bait, prep stamp/multiplier, capacity, wet clocks, transfer, mixing decision |
-| `read storage.ts:814-1010, 1698-1742, 1861-2078, 2402-2706` | prep gates, aerate wiring, move path, store grain gates |
-| `grep binMixingDecision src/` | only `storage.ts:2672` (store path) |
-| `grep binPrepSpoilageMultiplier src/` | only `market-system.ts:634` |
-| `grep baitStoragePests` | tool path `storage.ts:2359` |
-| `read market-system.ts:600-760` | Night shrink, prep/failed/mixing multipliers, aging/grade hand-off |
-| `read infrastructure-assets.ts:1200-1300` | failed storage multiplier, failed kinds, stamps |
-| `read crop-quality.ts:1218-1330` | stored quality aging writer |
-| `grep advanceStoredCropQuality` | caller `agronomy.ts:2150` |
-| `grep grainGradeAfterAging/settlementGradeAfterStorage` | callers `market-system.ts:714-727` |
-| `read drying.ts:2140-2270` | aeration bounds, equilibrium, conservation, ledger |
+## Not performed
 
-## What was not verified
+- No dispatcher probe, fixed-seed run, live provider or full check chain (no operator authorization).
+- No runtime success claimed.
 
-- Registry/schema/dispatcher parity for `manage_storage`, `store_grain`, `aerate`.
-- Exact storage-age threshold values and the full grade-table arithmetic.
-- Elevator settlement internals (queue, drying credit, dockage) beyond owner existence.
-- Any 365-day run or repeated storage cycle.
+## Reproduce
 
-## Environment limitations
-
-- None encountered (no mount EIO on any path read).
-
-## Evidence summary
-
-- 0 Critical, 0 High, 2 Medium (BIN-01, BIN-02), 2 Low (BIN-03, BIN-04).
-- Overall verdict: **Partially functional**.
-- Economic result: **not verifiable** without an authorized fixed-seed run.
+```sh
+sed -n '670,705p' src/farmbench/engine/storage-logistics.ts
+sed -n '915,955p' src/farmbench/engine/storage-logistics.ts
+```

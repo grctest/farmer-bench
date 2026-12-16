@@ -1,94 +1,55 @@
-# Findings and fixes
-
-Severity-ranked. Source-verified unless marked. Runtime at seeds 1/2/3 and
-365/730 days: **not re-probed**.
+# Findings and fixes - grain storage and drying
 
 ## Resolved since prior audit
 
-| Prior id | Prior claim | Current adjudication | Evidence |
-|---|---|---|---|
-| FB-EQ06-01 | Dust cleanup unreachable (if prior) | **Still open** (P6-01) | [[src/farmbench/engine/infrastructure-assets.ts#cleanStorageStructure]] no caller |
-| FB-EQ06-02 | Dryer service/derate unreachable (if prior) | **Still open** (P6-02) | [[src/farmbench/engine/infrastructure-assets.ts#serviceDryer]] no caller |
-| FB-EQ06-03 | Entry authorization wrapper unused | **Still open but not a gap**: live safety is `binEntryAllowed` in [[src/farmbench/engine/bin-entry.ts#performBinEntry]] | P6-03 |
+None (no prior equipment audit).
 
-Prior ids are re-adjudicated by claim; prior text is not proof.
+## Open findings
 
----
+### F-06-01 - High - Dryer service is unreachable (helper-only seam)
 
-## P6-01 (High) — Dust-sweep cleanup is unreachable, so a refused bin can never be made safe
+- File/symbol: `src/farmbench/engine/infrastructure-assets.ts#serviceDryer`
+  (15,000c, `DRYER_SERVICE_COST_CENTS`) and `#dryerServiceAdjustedBatch`.
+- Caller chain: none. A repo-wide search finds the definitions only; no tool,
+  Night pass, test or script calls them. `src/farmbench/tools/registry/storage.ts#dryerIsServiced`
+  refuses a batch when `dryer.outOfService === true` or condition is 0.
+- Before/after: a dryer in an out-of-service/zero-condition state permanently
+  refuses `dry_batch`; the paid service that would restore it cannot be invoked.
+- Ledger/NAV: the 15,000c repair never posts; the dryer asset is stranded.
+- Fix: expose a `manage_storage action=service_dryer` (or repair-tool) handler
+  calling `serviceDryer`, or call it from the Night storage pass when the dryer
+  is due; add the enabling tool to the refusal data.
+- Regressions:
+  - Negative: dryer out of service -> `dry_batch` refused with enabling
+    `manage_storage service_dryer`.
+  - Positive: service it for 15,000c -> next batch runs, condition restored,
+    second service on the same tick cannot double-charge.
 
-- **Evidence:** source-verified.
-- **Location:** [[src/farmbench/engine/infrastructure-assets.ts#cleanStorageStructure]]
-  (no caller); [[src/farmbench/engine/infrastructure-assets.ts#storageDustStatus]];
-  `STORAGE_DUST_CLEANUP_COST_CENTS = 7_500`; explosion notice in
-  [[src/farmbench/engine/infrastructure-assets.ts#applyStorageExplosion]].
-- **Cause:** the only writer of `lastDustSweepYearIndex/Day` is
-  `cleanStorageStructure`, and no tool exposes it; `manage_storage` has no dust action.
-- **Consequence:** storing wet grain raises dust to the 60 refusal threshold permanently. Entry is refused, the explosion roll runs every Night, and the notice's recovery instruction cannot be followed.
-- **Exact fix:** add a `manage_storage {action:'clean_bin'}` (or infrastructure action) that calls `cleanStorageStructure`, charges 7,500c once per day/structure, and stamps the sweep.
-- **Positive regression:** a dust-refused bin is cleaned for 7,500c; the refusal clears for 7 nights and the explosion roll drops.
-- **Negative regression:** a same-day second clean charges nothing; a clean bin is refused without a charge.
+### F-06-02 - Medium - Confined-space gate assumes safe air and never considers crusted grain
 
-## P6-02 (Medium) — Dryer service and derate have no caller
+- File/symbol: `src/farmbench/engine/bin-entry.ts#resolveBinEntrySafety`.
+- Caller chain: `bin_entry` and `manage_storage action=enter_bin` ->
+  `resolveBinEntryInput` -> `resolveBinEntrySafety` -> `performBinEntry`.
+- Before/after: with no persisted probe reading, `oxygenPct` defaults to
+  `BIN_ENTRY_SAFE_OXYGEN_PCT` (21) and `sources.oxygen` says
+  `engine_safe_air_default`; `crustedGrain` is the literal `false` regardless
+  of input, and caller values are ignored and echoed.
+- Ledger/NAV: a hazardous but unmeasured bin can be entered; crust collapse risk
+  is never priced.
+- Fix: default a missing probe to a fail-closed unknown (require a reading or a
+  paid test), and derive `crustedGrain` from persisted lot/bin state (e.g. a
+  listed bin flag or storage status) rather than a literal.
+- Regressions:
+  - Negative: bin with no probe reading -> entry refused or requires a paid
+    oxygen test.
+  - Positive: persisted safe reading + harness + standby observer -> allowed;
+    a crusted bin stays refused until bridged/cleared.
 
-- **Evidence:** source-verified.
-- **Location:** [[src/farmbench/engine/infrastructure-assets.ts#serviceDryer]],
-  [[src/farmbench/engine/infrastructure-assets.ts#dryerServiceAdjustedBatch]];
-  `DRYER_SERVICE_COST_CENTS = 15_000`; refusal in `dryBatch`
-  (`dryerIsServiced`).
-- **Cause:** no tool calls the service and no tool acquires a dryer asset; `state.dryer` exists only in imported/persisted state.
-- **Consequence:** a persisted dryer at zero condition/out of service blocks drying with an instruction (`repair_infrastructure_asset`) that does not reach it.
-- **Exact fix:** expose the service through the infrastructure repair tool (or a `manage_storage {action:'service_dryer'}`) and post the 15,000c quote once.
-- **Positive regression:** a broken dryer can be serviced for 15,000c and `dry_batch` succeeds.
-- **Negative regression:** a serviceable dryer is refused without a charge; a replay does not double-post.
+### F-06-03 - Low - Bin-prep freshness is shorter than a crop year
 
-## P6-03 (Low) — `authorizeStorageEntry` is a duplicate, unused entry authority
-
-- **Evidence:** source-verified.
-- **Location:** [[src/farmbench/engine/infrastructure-assets.ts#authorizeStorageEntry]]
-  (no caller) vs [[src/farmbench/engine/bin-entry.ts#performBinEntry]].
-- **Consequence:** no behavioral gap; entry safety is live. The duplicate can drift from the live gate.
-- **Exact fix:** route `enter_bin` through it or delete it.
-- **Positive regression:** one authority reports the refusal reasons.
-- **Negative regression:** removing the duplicate changes no outcome.
-
-## P6-04 (Low) — `siloHeatingRiskLots` is unused
-
-- **Evidence:** source-verified.
-- **Location:** [[src/farmbench/engine/storage-logistics.ts#siloHeatingRiskLots]]
-  (no caller); the per-lot [[src/farmbench/engine/storage-logistics.ts#siloHeatingRisk]]
-  is consumed by market-system and drying.
-- **Exact fix:** delete the batch helper or use it for the multi-lot gate.
-- **Positive regression:** the multi-lot gate matches the per-lot results.
-- **Negative regression:** deletion changes no seeded outcome.
-
-## P6-05 (Low) — Dryer plan reports fuel in litres while the engine settles gallons
-
-- **Evidence:** source-verified.
-- **Location:** `resolveDryer` (`fuelLitresPerBu = 0.02`) versus
-  [[src/farmbench/engine/drying.ts#dryerBatchFuelGallons]] (gallons per bu per point).
-- **Consequence:** `DryerBatchPlan.fuelLitres` is ~3.785× the settled gallon estimate; it is not used for settlement, but a reader can be misled.
-- **Exact fix:** compute the plan in gallons (or convert once) and label units.
-- **Positive regression:** plan fuel equals settled fuel for the same batch.
-- **Negative regression:** the settled fee/fuel postings are unchanged.
-
-## P6-06 (Low) — Heat-damage path is guard-only from public tools
-
-- **Evidence:** source-verified.
-- **Location:** [[src/farmbench/engine/drying.ts#effectiveDryingAirTempC]];
-  [[src/farmbench/engine/drying.ts#dryingHeatDamageApplies]].
-- **Cause:** the effective air temperature defaults to the 60 °C ceiling, and no public tool can raise a persisted dryer setting above it.
-- **Consequence:** public drying cannot overheat grain; the heat-damage consequence is reachable only from imported state. That is a correct guard, recorded so it is not mistaken for missing behavior.
-- **Exact fix:** none required; keep the ceiling.
-- **Positive regression:** a persisted setting above 60 °C applies a bounded heat share and `heat_damaged` grade.
-- **Negative regression:** caller `dryingTempC` is ignored and cannot exceed the ceiling.
-
----
-
-## Severity counts
-
-| Severity | Count | Ids |
-|---|---|---|
-| High | 1 | P6-01 |
-| Medium | 1 | P6-02 |
-| Low | 4 | P6-03, P6-04, P6-05, P6-06 |
+- File/symbol: `src/farmbench/engine/storage-logistics.ts#BIN_PREP_FRESH_DAYS` (180).
+- Before/after: prep done in autumn is stale before the next autumn, so the
+  spoilage multiplier reverts mid-cycle.
+- Fix: document the half-year intent or lengthen to the storage cycle.
+- Regressions: Negative: prep in fall, store next fall -> multiplier lost.
+  Positive: prep within the window -> multiplier applies.

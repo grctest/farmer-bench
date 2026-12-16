@@ -6,6 +6,33 @@
 
 Partially supported. The Nursery card already shows the seeded night low with its band, a health x night-cold establishment estimate, the frost gate and the warm-window alternative, and the engine consumes a batch exactly once; but the hand-off is the generic action form with a prefilled batch id and no night choice, there is no Hold verb, no in-dialog receipt, and the settled population and warm counterfactual are honestly declared not published.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/71-transplant-chill-establishment-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 271 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The batch card shows readiness, plugs, night temperature and the window | gap holds | gap: the nursery card has no batch on a starter farm; when a batch exists it shows readiness, plugs, "Tonight" and the window as separate rows rather than one batch card with a night temperature and its band; TCE-02: the chill factor is computed only inside the hand-off after the batch is consumed, so no pre-plant night read is published [assertion: Error: expect(locator).toBeVisible() failed] |
+| Establishment is derived from the night weather, not a caller-supplied bonus | gap holds | gap: establishment is shown only as a per-batch gauge labelled "health x night cold"; the hand-off dialog never shows the derivation, so nothing proves the caller cannot supply a bonus; TCE-01: the factor resolves a parallel regime instead of the run's persisted climate, and TCE-05: it is stepwise on tMinC only [assertion: Error: expect(locator).toBeVisible() failed] |
+| One hand-off consumes one batch exactly once | gap holds | gap: no hand-off dialog shows the one batch and its field, and no completed hand-off is kept on the card to prove a batch cannot be planted twice; TCE-06: the engine has no direct one-consumption guard - only the pending planting order makes a double hand-off indirect [assertion: Error: expect(locator).toBeVisible() failed] |
+| The stand population and quality effect appear after hand-off | gap holds | gap: the stand reconciliation shows population against target only when a transplant credit exists, and there is no quality effect line; TCE-03: on default zoned fields the positive bonus is applied at 1/100 scale, and population reaches yield but not grade [assertion: Error: expect(locator).toBeVisible() failed] |
+| The recap shows a warm-window counterfactual | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-71-t-92e01-warm-window-counterfactual-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-027/environmental-prompts-71-t-92e01-warm-window-counterfactual-/error-context.md) |
+| Forecast uncertainty and unpublished values are shown honestly | gap holds | gap: no batch exists to carry a night band, so the uncertainty range ("°C (80%)") is never rendered; the card's honest not-published notes only appear once a batch is raised; TCE-04: the chill uses regional weather, not the destination field's frost pocket [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or batch id appears in the hand-off dialog; batch and field are… | gap holds | gap: there is no hand-off dialog; batch cards print the raw batch id in mono and the button opens a generic tool form, not batch and field pickers [assertion: Error: expect(locator).toBeVisible() failed] |
+| The night is chosen from candidate nights with low bands, and the establishment figure… | gap holds | gap: the night is not chosen at all - the hand-off form takes a date field - and the establishment gauge carries no unit-labelled percentage with an estimate label outside an existing batch; TCE-02: the settlement always reads the current clock day, so waiting for a warmer night is advice the dialog cannot act on [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dialog compares tonight with the warm window before Confirm, and the receipt… | gap holds | gap: the batch card compares tonight with the warm window, but the hand-off dialog does not, and no receipt repeats the night low and the settled stand; TCE-02: the warm window is a read-only line, not a selectable night [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the dialog has no horizontal overflow, Confirm and Hold are 44 px, and axe is… | gap holds | gap: there is no hand-off dialog to open, no Hold button, and the shared button size is h-8 (32 px), below 44 px [assertion: Error: every target is at least 44 px tall] |
+| A test names the behaviour: a frost night lowers the persisted establishment, one… | gap holds | gap: no hand-off can be made in the UI, so a frost night cannot lower a persisted establishment and the stand card cannot pair the factor with the population; the engine does apply the factor to population and health (stage 3), but TCE-03 dilutes the bonus on zoned fields [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The recap shows a warm-window counterfactual` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A batch read: readiness, plug count, age, night temperature and the planting window before hand-off.

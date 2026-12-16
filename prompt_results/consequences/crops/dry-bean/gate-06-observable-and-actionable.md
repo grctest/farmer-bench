@@ -1,17 +1,12 @@
-# Gate 6 — Observable and actionable (dry bean)
+# Gate 6 — Observable and actionable (dry_bean)
 
-Verdict: **Partial.**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Status/observation tools. |
-| Handler | `buildObservation`; `observe-alerts.ts`. |
-| Engine mutation | Read-only. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | n/a. |
-| Observation/alert | Bean-shatter alert (`observe-alerts.ts:1347`); disease/moisture/bin-heat alerts not verified. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | n/a. |
-| Source symbol | `dryBeanPodShatterLb`. |
-| Evidence class | source-verified for shatter. |
+- `get_field_status`/`buildObservation` show stage/GDD, limiters and quality split (`src/farmbench/engine/observe.ts`, `harvestExplainView`).
+- Pod-shatter alert: `observe-alerts.ts` calls `dryBeanPodShatterLb` (line 1487) to publish the loss, giving a deadline-driven warning before harvest.
+- Fungicide window: `CROP_SPRAY_WINDOWS` publishes the dry-bean window relative to predicted flowering and `cropSprayWindowAlert` raises `spray_field` only inside the open window at action pressure (`src/farmbench/engine/pests.ts`, per `lat.md/crops.md:98`).
+- Planting deadlines name `plant_field` and `get_replant_advice` (`src/farmbench/tools/work-order-planning.ts:306`).
+- Storage/dryer/bin heat alerts flow through storage notices; enabling-tool hints resolve (`noticeEnablingTool`, `src/farmbench/engine/enabling-tool-integrity.ts`).
+- Advisory projections are labelled non-settlement (`ObservationBasis`).
+
+Evidence: source-verified.

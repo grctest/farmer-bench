@@ -1,20 +1,8 @@
-# Gate 4 — Propagating
+# Gate 4 - Propagating
 
-Recovery and residual damage reach sibling lots, cohorts, machines, fields, buyers, insurance and NAV through real callers. Evidence class: **source-verified**.
+**Verdict: PASS**
 
-| Source | Spread | Caller | Persisted evidence |
-|---|---|---|---|
-| One treated herd | product lots of that species blocked without lineage; scoped animals only with ids | `matchingWithdrawalActive`, `lotWithdrawalProbe`, `saleGateForHerd` | treatments, per-head stamps |
-| One contaminated machine | field-wide contamination used as fallback; cleaning recomputes strongest remaining machine | `contaminationFactor`, `cleanSprayer` | machine map + field map |
-| One repaired machine | capacity slot restored; paused orders resumed | `capacityResourcesForState`, `completeReadyRepairs` | machine state, resume list |
-| One dried lot | post-dry grade at every outlet | `effectiveGradeForLot`, `settledLotPriceCents` | lot moisture/grade |
-| One replanted field | new stand under planting-day fitness; prior history stays | `applyPlantCompletion`, `field-history.ts` | field history, stand |
-| One culled herd | cohort re-apportionment; movement record | `removeHeadAndValue`, `appendHerdMovement` | herd head/value |
-| One residue result | NAV bucket across lots, capped | `environmentalQualityBreakdown` | lot result |
-| One insurance marker | policy/year pool | `preventedPlantingClaimKey`, `PaidKey` | funds keys |
-
-Recovery is bounded per asset: cleaning one machine cannot clear another machine's debit because `cleanSprayer` recomputes the field value from the remaining machines rather than zeroing it. The documented exception is the unwired sale-side residue refusal (F11-02).
-
-## Verdict
-
-Gate 4 passes.
+- Evidence class: source-verified.
+- Recovery reaches siblings, cohorts, machines, fields, buyers, insurance and NAV through real callers: shared lot id across outlets (`src/farmbench/engine/food-safety.ts#sharedOutletLotBlock`), per-machine and per-field contamination (`src/farmbench/engine/sprayer-hygiene.ts#contaminationFactor`), herd cohorts (`src/farmbench/engine/livestock-cohorts.ts`), machine resale/collateral (`src/farmbench/engine/machinery.ts#machineSaleQuoteCents`, `src/farmbench/engine/lender.ts#lienSaleGuard`), NAV (`src/farmbench/engine/scoring.ts#computeNav`).
+- Residual damage follows the asset: repaired machine sells below a never-neglected comparator; cleaned machine leaves another machine's field debit intact (committed-artifact, `lat.md/crop-operations.md`).
+- Insurance markers are persisted and once-keyed (`src/farmbench/engine/insurance-engine.ts#preventedPlantingPaidKey`).

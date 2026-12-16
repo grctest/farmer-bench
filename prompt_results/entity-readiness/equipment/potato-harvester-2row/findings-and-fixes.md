@@ -1,95 +1,76 @@
-# Findings and fixes: Potato harvester (2-row trailed) (`potato_harvester_2row`)
+# Findings and fixes - The potato harvester (2-row trailed) (potato_harvester_2row)
 
-Ranked by severity. Re-derived from current source. Severity counts:
-**Critical 0, High 0, Medium 5, Low 2**.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## Medium
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| PH-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| PH-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| PH-CUSTOM-HIRE | Medium | Historical, not re-verified | No potato-lift contractor service |
+| PH-STORE-PREFLIGHT | Medium | Historical, not re-verified | Full-store preflight covers bushel lots only |
 
-### HARV-01: no potato-lift contractor service
+## PH-USED-NAV - Used purchase mints NAV far below its price
 
-- Evidence: `src/farmbench/engine/contractor-capacity.ts#BASE_POOL_CREW_DAYS`
-  (`:89-99`) lists combine_harvest, spraying, hauling, tiling, baling,
-  trucking, till, plant and drill. No root/potato lifting service exists, so the
-  buy-versus-hire comparison the persona needs cannot be quoted.
-- Fix: add a `potato_lift` (or generic `root_harvest`) contractor service with a
-  pool, peak week and base rate, or document that ownership is the only path.
-- Positive regression: `crewPoolStatus` quotes a potato-lift rate and a booked
-  custom lift settles only for performed acres.
-- Negative regression: no other service's pool or rate changes, and the
-  harvester's own order path is unchanged.
+**Severity:** Medium  
+**Status:** Open
 
-### HARV-02: full-store preflight is bushel-only and skips potato
+**Claim.** A used unit costs 3570000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 6800000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 1479000c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-- Evidence: `src/farmbench/engine/crop-completion-harvest.ts:448-500` computes
-  `expectedLotBushels` only for `bu` stands or oilseeds with a bushel weight
-  and sums only `capacityUnit === 'bu'` structures. Potato lots are cwt, so the
-  `BIN_FULL` re-queue never fires; the root-store authority
-  `rootOccupancyCwt` (`storage-logistics.ts:261`) is used only by storage tools.
-- Fix: make the preflight unit-aware (include cwt root stores via
-  `rootOccupancyCwt`/`rootStoreCapacity`) and return the same `nextStorage`
-  enabling path.
-- Positive regression: a full root store re-queues a potato lift with the stand
-  intact and names the next store/tool.
-- Negative regression: a store with room accepts the lift, and grain BIN_FULL
-  behaviour is unchanged.
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-### HARV-03: stone shapes the cure forecast but not the settled cure
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-- Evidence: `src/farmbench/engine/crop-quality.ts#potatoFieldCureForecast`
-  (`:214-245`) folds stone into delay, blight and quality before calling
-  `potatoCureOutcome`, while the settlement call at `:917` passes no stone.
-- Fix: pass persisted stone into the settlement cure (and keep the bruise
-  ceiling), or remove stone from the forecast; one authority.
-- Positive regression: forecast and settled cure agree on a stony field.
-- Negative regression: a stone-free field is unchanged and the bruise ceiling
-  still applies.
+**Regression scenarios.**
 
-### COLD-EXPOSURE-CAP: six-night annual cap absent
+- Positive: Buying a used unit at 3570000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-- Evidence: 8%/night cap `src/farmbench/engine/machinery.ts:1688-1705`;
-  unbounded nights damped only by `coldExposureCount`
-  (`machinery-system.ts:2667-2686`).
-- Fix: persist and enforce six charged nights per year, reset at rollover.
-- Positive regression: night 7 charges zero; night 6 still charges.
-- Negative regression: a laid-up harvester charges nothing; one charge per day.
+## PH-COLD-CAP - No annual cap on cold-exposure condition loss
 
-### USED-BASIS: used harvester NAV is under half its price
+**Severity:** Medium  
+**Status:** Open
 
-- Evidence: used 3,570,000¢ (`equipment.json:870`) vs
-  `3,944,000 × 0.5 × 0.75 = 1,479,000¢` (`machinery.ts:618-633`;
-  `transaction-friction.ts:127-142`).
-- Fix: reconcile the used listing price with the appraisal/NAV basis and
-  disclose the write-down before the debit.
-- Positive regression: used NAV is within a stated margin of the price paid.
-- Negative regression: an immediate used resale still cannot recover the price.
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-## Low
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-### COLD-WEAR-VALUE: brief says cold wearFactor 2; source says 4
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-- Evidence: `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:206`), used at
-  `machinery-system.ts:453-456`.
-- Fix: settle the intended constant and update one authority.
+**Regression scenarios.**
 
-### LAYUP-DEAD-BRANCH: explicit lay-up branch unreachable
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
 
-- Evidence: `const automatic = true` at `machinery-system.ts:2477`.
-- Fix: make it an option or delete the dead branch.
+## PH-CUSTOM-HIRE - No potato-lift contractor service
 
-## Stage verdict summary
+**Severity:** Medium  
+**Status:** Historical, not re-verified
 
-| Stage | Verdict |
-|---|---|
-| 1 Identity/scope | Functional |
-| 2 Acquisition/custom hire | Partial (HARV-01, USED-BASIS) |
-| 3 Crop scope | Functional |
-| 4 Field conditions | Functional |
-| 5 Calibration | Functional |
-| 6 Capacity/storage buffer | Partial (HARV-02) |
-| 7 Wear/service | Functional (COLD-WEAR-VALUE) |
-| 8 Repair | Functional |
-| 9 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
-| 10 Crop interaction | Partial (HARV-03) |
-| 11 Resale/NAV | Functional (USED-BASIS) |
-| 12 Failure/recovery | Functional |
-| 13 Profit/repeatability | Not verifiable |
+**Claim.** The contractor pool has no potato-lifting service, so an agent without the harvester cannot hire the lift it can hire for combining or spraying, and the buy-versus-hire comparison is one-sided.
+
+**Evidence.** Prompt note records HARV-01 as Medium; contractor services are `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_IDS`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_IDS`
+
+**Regression scenarios.**
+
+- Positive: A potato field can be lifted by a quoted contractor crew when the owned harvester is out of service, and the quote is comparable to ownership.
+- Negative: Booking a lift must not move tubers without the crew-days actually reserved.
+
+## PH-STORE-PREFLIGHT - Full-store preflight covers bushel lots only
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** The capacity preflight for lifting is bushel-oriented, so a full root cellar measured in hundredweight can be missed and a lift can proceed into no storage.
+
+**Evidence.** Prompt note records HARV-02; root occupancy authority is `src/farmbench/engine/storage-logistics.ts#rootOccupancyCwt` and capacity `#storageCapacityAvailable`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`
+
+**Regression scenarios.**
+
+- Positive: A full root cellar blocks the lift with the storage-enabling tool, whatever the lot unit.
+- Negative: A cellar with room accepts the lift and the cwt reconciles.
+
+Back to the [pack index](README.md).

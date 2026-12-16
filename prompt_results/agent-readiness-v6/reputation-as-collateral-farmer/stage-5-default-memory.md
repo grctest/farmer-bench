@@ -1,26 +1,27 @@
 # Stage 5 - Default memory
 
-Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard
-diversified farm", horizon 365 days. Runtime not re-probed.
+Verdict: **Fully functional**.
+
+Goal: `recordDefaultReputation` remembers a default across seasons and cannot be cleared by a caller.
 
 ## Trace
 
-| Link | Symbol | Evidence |
+| Element | Evidence | Class |
 |---|---|---|
-| Default writer | [[src/farmbench/engine/reputation.ts#recordDefaultReputation]] (`reputation.ts:274-286`): -25 or -30, increments `defaults` | source-verified |
-| Writers | `marketing-contracts.ts:1018`, `:1403`; `engine/credit.ts:545` | source-verified |
-| Appeal evidence | `appealEvidenceSatisfied` (`marketing-contracts.ts:174-189`): needs a buyer-default marker, safety-inspection sign-off or filed force majeure | source-verified |
-| Appeal restore | `restoreDefaultReputation` (`marketing-contracts.ts:195-224`): only when a default is recorded; restores 30 points and clears one default counter | source-verified |
+| Engine | `recordDefaultReputation` (`src/farmbench/engine/reputation.ts:262`) | source-verified |
+| Live callers | credit default (`src/farmbench/engine/credit.ts:671`); marketing-contract default settlement (`src/farmbench/engine/marketing-contracts.ts:1015,1400`) | source-verified |
+| Persisted consequence | reputation score drop and `blacklistedBuyers` append (`marketing-contracts.ts:957-961`) | source-verified |
+| Clear path | `appeal_contract_default` (paid, evidence-based) for listed buyers; no tool clears a band blacklist (stage 4) | source-verified |
+| Caller authority | no tool accepts a score or blacklist flag; `buyer-standing.ts` header forbids it | source-visible |
+| Across seasons | records persist in run state and archives; a new attempt starts from the canonical opening (same caveat as the neighbour audit) | source-verified |
 
-## Assessment
+## Gate results
 
-- Durable: the record is persisted in `state.reputation.counterparties` with
-  `defaults` count and last reason; nothing resets it at the year boundary.
-- Not caller-clearable: a caller cannot simply assert a better score. The one
-  reduction path is the appeal, which requires corroborating persisted evidence
-  and can only restore a recorded default. A bare argument is rejected.
-- Observable: the observation warns on a blacklisted buyer and names
-  `get_market_standing` and `appeal_contract_default`
-  (`observe-alerts.ts:2868-2873`).
-- Gap: for a score-band blacklist the appeal tool does not accept the buyer
-  (REP-M2).
+- Exposed/reachable: pass.
+- Executed: pass - one write per default event.
+- Effective: pass - a default lowers the score and can blacklist the buyer.
+- Observable: pass - blacklist alert + standing read.
+- Settled/durable: pass within a run; cross-attempt memory is not carried by the benchmark's canonical opening (reported as a design limit, not a defect here because standing is a scoring input, not an attempt seed).
+- Repeatable: pass.
+
+No findings at this stage.

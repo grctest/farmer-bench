@@ -6,6 +6,31 @@
 
 Partially supported - the Info desk already prices subscriptions and advisor terms, and each information purchase leaves an inbox entry that can carry the NAV after the call, but there is no information shop for sensors, scouting or trials, no way to tag a decision with the purchase that informed it, and no season ledger that reads spend against a settled delta or a baseline run.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/09-information-roi-farmer.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 177 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The value estimate is visibly descriptive and cannot spend money | gap holds | gap: there is no Info shop and no value-estimate strip, so no estimate is separated from a purchase control [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every purchase has a receipt with its price and output | gap holds | gap: information purchases have no receipt card carrying both the price and the output summary; IR-04 shows the value readout prices only existing trials, not a new trial design [assertion: Error: expect(locator).toBeVisible() failed] |
+| At least one purchase can be traced to a decision and a settled outcome | gap holds | gap: no purchase is linked to a decision or to a settled delta - advice reads carry no "used in" line; the engine does have one real chain (paid scouting writes the spray-gate record) but IR-01 shows the free scout_field walk satisfies the same gate and IR-02 shows the trial decision has no consumer [assertion: Error: expect(locator).toBeVisible() failed] |
+| When no return can be computed, the ledger says so instead of inventing one | gap holds | gap: there is no season ledger for information spend, so there is no "ROI not computed" state in this desk (the Integrity desk has a separate advisory ledger) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No purchase id, tool name or raw JSON appears in the shop, receipt or ledger; items… | gap holds | gap: the information records list prints raw record ids in monospace and there is no shop, receipt or ledger to read items by name and output [assertion: Error: expect(locator).toBeVisible() failed] |
+| The value estimate is visually and semantically separate from the Buy control and… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-030/extra-prompts-information--001fa-rol-and-cannot-spend-money-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-030/extra-prompts-information--001fa-rol-and-cannot-spend-money-/error-context.md) |
+| The price is unit-labelled and the deal (price, cash after, expected output) is… | gap holds | gap: no information purchase dialog shows price, cash after and expected output, and no receipt repeats a settled price [assertion: Error: expect(locator).toBeVisible() failed] |
+| The decision trail shows purchase -> decision -> settled delta, and each link opens its… | gap holds | gap: there is no decision trail linking a purchase to a decision and a settled delta - the advice read shows only its estimate [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the shop and ledger have no horizontal overflow, targets are 44 px, and axe… | gap holds | gap: Farm office buttons are 26-32 px tall, below the 44 px target, and no Info shop or ledger dialog exists [assertion: Error: every target is at least 44 px tall] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The value estimate is visually and semantically separate from the Buy control and…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Quick actions') resolved to 2 elements:.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - An Info shop where each purchase shows its price and the kind of decision it can inform.

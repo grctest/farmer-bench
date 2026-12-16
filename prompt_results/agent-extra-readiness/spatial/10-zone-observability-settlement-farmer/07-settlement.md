@@ -1,20 +1,19 @@
 # Stage 7 — Settlement
 
-Question: drive `applyZoneCompletion`; is the per-zone commit idempotent with no double-counted settlement?
+Question: driving `applyZoneCompletion`, is the per-zone commit idempotent with no double-counted settlement?
 
-## What the source shows
+## What works
 
-- `applyZoneCompletion` (`src/farmbench/engine/scheduler/zone-commit.ts:66`) throws unless the zone is complete, returns the identical state/order when `committedZones` already contains the zone (`zone-commit.ts:75-77`), applies the C-owned proportional effect, and returns `commitZone(order, zoneId)` plus a `ZONE_COMPLETE` event.
-- `commitZone` is idempotent (`src/farmbench/engine/scheduler/work-orders.ts:1372-1384`), and `newlyCompletedZones` only yields zones crossing 100% between snapshots (`work-orders.ts:1355-1365`), so the commit loop (`src/farmbench/engine/scheduler/index.ts:1137-1167`) cannot re-commit a zone in a later tick.
-- C-owned proportional effects compose exactly to the legacy multiplier: each zone applies `legacy^(zoneAcres/orderAcres)` normalised by the covered fraction (`zone-commit.ts:99-121`), and the product over all zones is `legacy^1`.
-- The legacy whole-field completion is skipped for zoned C-owned ops (`scheduler/index.ts:2513-2525`) and for zoned D/E ops (`scheduler/index.ts:2604-2648`), preventing double application.
+- **source-verified** `scheduler/zone-commit.ts#applyZoneCompletion` returns unchanged state when `committedZones` already includes the zone (`zone-commit.ts:64-67`), and `work-orders.ts#commitZone` returns the identical order reference on a repeat (:1374-1388).
+- **source-verified** the proportional field effect composes to the legacy multiplier at 100% and normalizes headland (`zone-commit.ts:100-110`), and integral ops fire only on the final zone.
+- **committed-artifact** idempotency and composition are tested (`tests/unit/engine/work-orders-zones.test.ts:158-175,266-299`).
+- **source-verified** the live caller commits per zone in the scheduler loop (`scheduler/index.ts:1146-1192`).
 
 ## Gaps
 
-- For D/E ops `applyZoneCompletion` commits the bit and emits `ZONE_COMPLETE` **before** `applyZoneDECommit` runs; if the D/E commit skips, the bit stays set (see `04-plant.md`, `06-harvest.md`). The idempotency guarantee protects against double settlement but also prevents a later retry.
-- The commit loop ignores the `order` returned by `applyZoneCompletion` and calls `commitZone` again (`scheduler/index.ts:1140-1148`); harmless but redundant.
-- `applyZoneCompletion` commits the bit even when the field is unknown ("Unknown fields leave state unchanged (bit still commits)", `zone-commit.ts:62-65`), so a vanished field can consume a zone without effect.
+- The zone completion is committed twice by the live caller (idempotent, but redundant; see the zone-commit audit).
+- An incomplete zone throws `TypeError` (`zone-commit.ts:62-64`), classified as a harness fault.
 
-## Verdict
+## Fix
 
-**PASS** for no double-counting (bits + legacy-skip guards). **Partial** for exactly-once settlement: the bit is a "commit attempted" marker, not a "settled" marker, so a skipped settlement is permanently consumed.
+- Assign `committed = result.order` once and throw a domain error for an incomplete zone.

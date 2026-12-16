@@ -1,42 +1,16 @@
 # Stage 2 — Advice shaping
 
-Does `advisorAdvice` weight advice by standing without exposing hidden truth?
+Question: does `advisorAdvice` weight advice by standing without exposing hidden truth?
 
-## Live caller chain
+## What works
 
-`engine/advisories.ts#advisorAdvice` is called by the free-guidance branch of `get_advice`:
+- `src/farmbench/engine/advisories.ts#advisorAdvice` computes the standing band (taking the more severe of the caller band and the derived one), selects `STANDING_WEIGHT` (good 1, watch 1.25, poor 1.5) and returns `standingWeight` with a qualifier line (source-verified, lines 66–115).
+- It reads only cash, field count and standing - no hidden engine truth - and returns no `truth` field.
 
-`tools/registry/info-advice.ts#infoAdviceToolEntries` → handler
-(`info-advice.ts:273`) → `standingRating(...)` (`378-382`) → `advisorAdvice({cashCents,
-fieldCount, standing})` (`383-388`) → payload fields `advice`, `lines`, `standing`,
-`appliedWeighting` (`389-405`).
+## What is broken or missing
 
-It is also re-exported publicly (`public/engine.ts:275`). So the prompt's suspicion that it
-has "no non-test caller" is false: it has one live tool caller.
+- The weight is applied to nothing. The advice `lines` are built from `cashBand(cashCents)` (clear/tight/short) and the qualifier string; `standingWeight` is a returned number only. A band change from good to poor alters the qualifier sentence ("weight 1.50") but no other line, threshold or value (F1).
 
-## What "weighting" does
+## Evidence
 
-`STANDING_WEIGHT = {good: 1, watch: 1.25, poor: 1.5}` (`advisories.ts:53-57`) is used only
-in the qualifier sentence:
-
-- good: "normal credit terms apply";
-- watch: "confirm credit headroom before committing cash";
-- poor: "prioritize repayment and tighten discretionary spend";
-- each interpolates `weight.toFixed(2)` (`advisories.ts:85-91`).
-
-The returned `standingWeight` is copied into the payload as `appliedWeighting`
-(`info-advice.ts:392`). No numeric advice value, source accuracy, error band, recommendation
-set or price is multiplied by the weight. The other advice lines come from `cashBand`
-alone (`advisories.ts:92-105`).
-
-## Truth
-
-`advisorAdvice` reads only cash, field count, debt/line and an optional standing band. It
-never reads hidden `truth` and its output contains none.
-
-## Finding
-
-The "weighting" is a label formatted into prose. An agent reading `appliedWeighting` cannot
-act on it differently from a label. See A1 in findings-and-fixes.md.
-
-**Runtime not re-probed.**
+- Source-verified: `advisories.ts` lines 54–115.

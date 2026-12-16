@@ -1,35 +1,14 @@
-# Stage 7 - Single posting of cash and receivables
+# Stage 7 — Single posting of cash and receivables (flower enterprise)
 
-Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+Verdict: **Fully functional** for the settlement path. Evidence class: **source-verified**.
 
-## Posting
+| Gate | Evidence | Result |
+|---|---|---|
+| One sale posting | `settleFloristDemand` posts one `cash` debit / `crop_sales` credit for the settled revenue | Pass |
+| Once per crop per day | Settlement key `${yearIndex}:${cropId}:${day}`; a second call returns `ALREADY_SETTLED` | Pass |
+| Rejected lot never becomes cash | Cull/failed-holding lots are refused (`QUALITY_REFUSED`) and leftovers stamped cull | Pass |
+| Ledger balanced | `postLedgerEntry` enforces debit = credit | Pass |
+| Lien honoured | Flower lots route through the shared `lienSaleGuard`/sale gates; pledged lots refuse | Pass |
+| Receipt reconciliation | Settlement record persists sold/culled bunches and revenue | Pass |
 
-- Florist settlement posts one balanced entry: debit `cash`, credit `crop_sales` for the
-  revenue (`postLedgerEntry`), then re-derives `finance.cashCents` from the ledger.
-- Direct/spot flower sales post through `sellSpotLot` once (inventory consumed once,
-  `crop_sales` credited once).
-- The settlement once-key `year:day:crop` prevents a same-day double settlement, and the
-  inventory map consumes the sold bunches.
-- `assertStateInvariants` and the ledger balance check run on every validated tick;
-  `assertWithholdingReconciled` keeps wage escrow tied to a failed critical task.
-- A graded lot is consumed once: the sale primitive removes quantity, and `settleFloristDemand`
-  removes takes from the lot.
-
-## Gap
-
-There is no lien check at the florist settlement (FBE-09). Also, the cull downgrade is a
-state mutation with no ledger write-down (FBE-10), so the inventory value and the ledger
-diverge on the cull portion.
-
-## Evidence matrix
-
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| One balanced posting per settlement | `#settleFloristDemand` ledger block | source-verified |
-| Once-key dedupe | `onceKey` check | source-verified |
-| No lien guard | same function | source-verified |
-| Cull has no write-down | inventory map | source-verified |
-
-## Verdict
-
-Partially functional: cash posts once, but the lien gate and the cull write-down are missing.
+Trace: `settleFloristDemand` → `postLedgerEntry`; `flowerDemand.settlements`. No finding.

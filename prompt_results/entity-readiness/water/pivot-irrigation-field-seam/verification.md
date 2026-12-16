@@ -1,45 +1,23 @@
-# Verification - pivot / water right / field seam
+# Verification and limits — pivot × water-right × field seam
 
-## Fixed evidence setup
-- Seed: 42
-- Ruleset: current (standard)
-- Opening scenario: "standard diversified farm"
-- Horizon: 365 days
-- Runtime: **not re-probed** - no dispatcher probe authorized, no `bun test`,
-  no full check chain, no live model provider.
+## Checked
 
-## Read first
-All non-test `lat.md/*.md` (especially `land-water.md`, `precision-agronomy.md`,
-`tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `scoring.md`,
-`finance-night.md`, `invariants.md`) plus root `README.md` and `CHANGELOG.md`.
+- `src/farmbench/engine/water-operations.ts#servicePivot`; `src/farmbench/engine/water-rights.ts` (`checkIrrigationFeasibility`, `ensureFieldWater`, `pivotUniformityFactor`, `applyIrrigateCompletion`, `fieldWaterBudgetView`); `src/farmbench/engine/variable-irrigation.ts#settleVariableIrrigation`, `#withIrrigationSettlement`, `#setVariableIrrigation`; `src/farmbench/tools/registry/field-work-irrigation-gates.ts`; `src/farmbench/engine/scoring.ts#computeNav`; shared `lat.md/` documents.
+- No repository file outside this output folder was written.
 
-## Verified from source
-- `checkIrrigationFeasibility` (`engine/water-rights.ts:643-779`) rejects
-  burst/no-right/saturated/bare-below-wilting/acreage/volume/well-capacity with
-  non-destructive codes; shared by irrigate/schedule/fertigation through
-  `assertIrrigationOrderGates` (`tools/registry/field-work-irrigation-gates.ts:32-143`).
-- `applyIrrigateCompletion` (`water-rights.ts:1670-2035`) is the settlement
-  writer: one right increment, one irrigation event and one utilities/cash
-  posting; zone settlement via `settleVariableIrrigation`
-  (`engine/variable-irrigation.ts:100-124`) and `MAX_VRI_ZONES`.
-- `pivotUniformityFactor` (`water-rights.ts:907-925`), `servicePivot`
-  (`engine/water-operations.ts:633-696`), machinery capability refusal
-  (`engine/scheduler/machine-capability.ts:111-128`).
-- `fieldWaterBudgetView` (`water-rights.ts:2118-2194`) is read-only and called
-  by `get_field_status` (`tools/registry/observability.ts:637`).
-- Water-right NAV `scoring.ts:369`, `:413-428`, `:850`; no pivot NAV bucket.
+## Not run
 
-## Could not verify
-- Dispatcher success of each action (no runtime probe).
-- Realized yield/economic effect of the seam (needs a run).
-
-## Commands
-`grep -rn "<symbol>" src/farmbench --include=*.ts` for every named helper;
-direct reads of `engine/water-rights.ts`, `engine/water-operations.ts`,
-`engine/variable-irrigation.ts`, `engine/sensor-irrigation.ts`,
-`engine/scoring.ts`, `tools/registry/{water,water-operations,field-work,observability,machinery-logistics}.ts`,
-`tools/registry-work-orders.ts`, `engine/scheduler/machine-capability.ts`.
+- No `bun test`, check chain, model provider or dispatcher probe (no operator authorization). Runtime **not re-probed**. Persona record: seed `1`, default ruleset, `standard` opening scenario, 365-day horizon.
 
 ## Evidence classes
-source-verified: all stage claims and findings. committed-artifact: none.
-runtime-probed: none. historical: none relied on.
+
+| Class | Used |
+|---|---|
+| source-verified | All stage claims and findings |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | Prompt notes SEAM-01..SEAM-03, SF-01..SF-03, WF-01 (cross-checked) |
+
+## Confidence
+
+High on SEAM-03 (no NAV bucket) and the view/writer split; medium on SEAM-01 (depends on whether the gate persists the resolved state) and SEAM-02; low on economics.

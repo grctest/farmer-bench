@@ -1,15 +1,12 @@
-# Gate 7 — Recoverable at real cost
+# Gate 7 — Recoverable at real cost (sugar_beet)
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Recovery | Reach | Bounded / once-only | Evidence |
-|---|---|---|---|
-| Replant a thin stand | `REPLANT_TRIGGERS.sugar_beet` deadline 125 | Trigger only below 23,000 plants/ac | `timing-curves.ts:575` |
-| Re-schedule defoliation | No work-order kind in schema; priced scope-reject variant | n/a | `crop-completion-harvest.ts:1143` |
-| Careful re-lift | Re-lift uses lifter scope; breakage only when unscoped | Priced at lift | `crop-completion-harvest.ts:1146` |
-| Clamp protection | `protect_clamp` → `protectClampPaid` | 1,200 ¢ once; `PRECONDITION_FAILED` if already protected; no free value restore | `storage.ts:150`, `:173` |
-| Sort / feed diversion | Feed outlet via inventory consumption | Once per lot | `engine/market-sale-paths.ts` |
-| Next-season plow | Obligation marker | Charged once | `field-history.ts:791` |
+- Replant: paid and only on a failed stand (`replantTriggered`/`replantEconomics`, `src/farmbench/engine/timing-curves.ts`; guard `src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Re-schedule defoliation / careful re-lift: public work-order actions; tare/breakage already stamped cannot be undone.
+- Clamp protection: `protectClampLot` (`src/farmbench/engine/crop-quality.ts:2557`) charges `PROTECT_CLAMP_COST_CENTS` once for a bounded outcome (`protectClampPaid`, `src/farmbench/tools/registry/storage.ts`).
+- Sorting/feed diversion: shared disposal fallback for refused lots.
+- Next-season plow: mandatory paid obligation (`PLOW_OBLIGATION_HISTORY_MARKERS.sugar_beet`).
+- Recovery never restores full value for free.
 
-Protection raises storability by +0.1 capped at 0.95 and sets condition
-`protected`; it does not restore already-lost sugar/tare. **Verdict: pass (source-verified), except the enabling-tool drift noted in Gate 6.**
+Evidence: source-verified.

@@ -1,57 +1,30 @@
-# Perennial orchard / vineyard farmer - agent-readiness audit
+# Perennial orchard/vineyard farmer - v6 readiness audit
 
-Entity: `prompts/scenario-prompts/17-perennial-orchard-vineyard-farmer.md`.
-Source audited: current `/workspace/farmer-bench/src/farmbench` (read-only).
+Prompt: `prompts/scenario-prompts/17-perennial-orchard-vineyard-farmer.md`.
 
-## Fixed setup
+## Recorded setup
 
-| Item | Value |
-| --- | --- |
-| Seed | `1` (planned; no run executed) |
-| Ruleset | `realism_v1` |
-| Detail | `individual` |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
-| Horizon | 365 days / 1,460 ticks |
-| Evidence | source-only; runtime **not re-probed** |
+- Seed: `17`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual`.
+- Persona: perennial block establishment, care, yield, monetization and exit within one scored year.
+- Runtime: **not re-probed** - no dispatcher run, no provider, no test suite.
 
-## Verdicts
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
-**Overall: Partially functional (boundary-limited by design).**
+## Overall verdict
 
-- **Technical support: supported in source, runtime not re-probed.** All eight
-  block tools are registered once; establishment is a priced, NAV-bearing
-  structure; care windows are wrap-aware and annual; harvest/sale/exit are
-  live and caller-price-resistant.
-- **Economic result: not established, and structurally out of reach for
-  apple/grape/peach/cherry within one scored year.** Bearing ages are 3-5
-  years against a 1-year horizon, so only the strawberry profile can monetize
-  in-window. The code discloses this (`noMonetizationPath`,
-  `paybackBeyondHorizon`) rather than hiding it (F17-01).
+- Technical support: **Partially functional**. The block tool group, windows, NAV structure and sale/exit paths are implemented, but a new apple/grape/peach/cherry block cannot bear inside the one-year horizon (F17-01), so the persona is a structural dead end except for the one-year strawberry profile.
+- Economic result: **Not established** for multi-year blocks by arithmetic impossibility; the strawberry profile is provisional-priced.
 
 ## Documents
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | 1 Orientation |
-| [stage-2-establishment.md](stage-2-establishment.md) | 2 Establishment |
-| [stage-3-annual-care.md](stage-3-annual-care.md) | 3 Annual care |
-| [stage-4-yield-path.md](stage-4-yield-path.md) | 4 Yield path |
-| [stage-5-monetization.md](stage-5-monetization.md) | 5 Monetization |
-| [stage-6-exit.md](stage-6-exit.md) | 6 Exit |
-| [stage-7-profit-boundary.md](stage-7-profit-boundary.md) | 7 Profit and boundary |
-| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings |
-| [verification.md](verification.md) | evidence and limits |
-
-## Headline findings
-
-- **F17-01 (High, preserved)** - bearing ages (apple 4, grape/peach 3,
-  cherry 5) push first harvest past the scored horizon for a young block;
-  only strawberry (bearing age 1) has an in-horizon sale outlet.
-- **PB-01 (Medium)** - thinning below the target crop load has no yield
-  effect: `harvestBlock` never scales yield by `cropLoadPct`; only
-  overloading is penalized.
-- **PB-02 (Low)** - the block establishment occupancy guard omits the
-  intercrop, pasture and protected-structure checks that the fish-pond guard
-  applies.
-- **PB-03 (Low)** - the "bears within horizon" disclosure uses
-  `yearsToBearing <= 1`, treating a block one year from bearing as in-horizon.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Establishment | [stage-2-establishment.md](stage-2-establishment.md) | Fully functional |
+| 3 Annual care | [stage-3-annual-care.md](stage-3-annual-care.md) | Fully functional |
+| 4 Yield path | [stage-4-yield-path.md](stage-4-yield-path.md) | Fully functional |
+| 5 Monetization | [stage-5-monetization.md](stage-5-monetization.md) | Fully functional for bearing blocks |
+| 6 Exit | [stage-6-exit.md](stage-6-exit.md) | Fully functional |
+| 7 Profit and boundary | [stage-7-profit-boundary.md](stage-7-profit-boundary.md) | Not established (F17-01) |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | 1 High (F17-01 retained) |
+| - | [verification.md](verification.md) | Symbols checked and limits |

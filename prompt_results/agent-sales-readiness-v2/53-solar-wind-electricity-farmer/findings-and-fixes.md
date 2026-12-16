@@ -1,40 +1,43 @@
-# Findings and fixes - 53 solar-wind-electricity farmer
+# Findings and fixes - solar/wind electricity
 
-| id | Severity | Title |
-|---|---|---|
-| FB-53-01 | Medium | Annual energy settlement has no due-day gate; full-season revenue can be collected on day 1 |
-| FB-53-02 | Low | Enterprise retirement is all-or-nothing; no per-site divestiture |
-| FB-53-03 | Low | `navDeltaCentsPerAcre` is an advisory one-year projection echoed as if it were NAV |
+Severity: Critical / High / Medium / Low. Every finding cites a file/symbol pair and caller chain. No runtime probe was executed; probe convention `--seed 1`.
 
----
+## Medium
 
-## FB-53-01 - Medium - Annual energy settlement has no due-day gate; full-season revenue can be collected on day 1
+### F53-1 - Energy installation can be sold as an ordinary structure while the site keeps earning
+- `src/farmbench/tools/registry/structures.ts#structureInUse` (`:55-140`) has no branch for energy-site or digester structure ids.
+- `src/farmbench/tools/registry/structures.ts#sell_structure` therefore sells the `EnergySite` structure (resale 60% of capital, `diversified-enterprises.ts:764`) for cash.
+- `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` reads `structureById.get(site.id)` and defaults a missing structure to condition 100 (`:897-898`), so revenue continues; the decommission payable also remains until `retire_enterprise`.
+- Effect: double realization of the asset (structure cash + continued revenue) with the liability still on the books.
+- Fix: in `structureInUse`, refuse ids in `state.extendedSystems.diversified.energySites`/`digesters` with `enablingTool: 'retire_enterprise'`.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (855-940: `due` checks only `lastSettledYearIndex` and the once key); `#energySeasonSolarMjTotal` (825-845 sums days 1..365); tool `src/farmbench/tools/registry/diversification.ts:261-300` (no day argument, computes the full season regardless of `state.clock.day`).
-- **Why:** on day 1 an agent can collect the entire year's metered solar/wind revenue computed from the whole season's weather, before that weather has occurred. This is a timing/advance exploit and it makes the "daily weather" link observationally misleading (the agent is paid for future days). It also conflicts with the four-phase clock: revenue is not tied to elapsed production.
-- **Exact fix:** settle only elapsed days - `energySeasonSolarMjTotal(state.clock.day, ...)` for solar and a wind mean over elapsed days - or add a published settlement due day (e.g., year end) and reject early settlement with `SETTLEMENT_NOT_DUE`/`enablingTool`. Keep the once key per site-year.
-- **Positive regression scenario:** settling on day 1 returns a due error or a small elapsed-day revenue; settling after day 365 pays the full season once.
-- **Negative regression scenario:** a second settlement in the same year still returns `ALREADY_SETTLED`.
+### F53-2 - Settlement pays a full 365-day season regardless of installation day
+- `ENERGY_SETTLEMENT_DAYS = 365` (`diversified-enterprises.ts:280`); `settle_energy_contracts` sums days 1..365 (`diversification.ts:270-279`; fallback `:882`) and keys once per site-year (`:954`).
+- A site converted on day 364 can settle immediately for a whole year of solar/wind resource.
+- Fix: prorate by elapsed days since `site.installedDay`, or require the site to have been installed for the settlement window.
 
----
+## Low
 
-## FB-53-02 - Low - Enterprise retirement is all-or-nothing; no per-site divestiture
+### F53-3 - Weather failure silently falls back to clear-sky curve
+- `diversification.ts#regimeWeatherForDay` (`:60-74`) catches and returns `undefined`, and `energySeasonSolarMjTotal` substitutes `fallbackClearSkySolarMj` (`diversified-enterprises.ts:826-839`) without disclosure.
+- Fix: carry a `weatherSource: 'state' | 'fallback'` flag into the settlement data.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/diversified-enterprises.ts#retireDiversifiedEnterprise` (1369-1390: `assets` is every energy site or every digester); `src/farmbench/tools/registry/diversification.ts#retire_enterprise` (642-720: target only, no asset id).
-- **Why:** an agent cannot retire one bad site while keeping a good one, so the only decommission path liquidates the whole enterprise. That blocks portfolio management the conversion tool allows (multiple sites).
-- **Exact fix:** accept an optional `assetId`/`siteId` and retire only matching assets (keeping the pooled-payable discharge per asset), or document that retirement is intentionally enterprise-level.
-- **Positive regression scenario:** retiring one site leaves the others earning and removes only its structure/field seam.
-- **Negative regression scenario:** retiring without an asset id keeps the current enterprise-wide behavior.
+### F53-4 - Manual-only annual settlement with no due notice
+- Only the `settle_energy_contracts` tool calls `settleEnergyContracts`; no Night/lifecycle caller and no alert exists (the shortfall note is document-only, `:1041-1063`).
+- Fix: raise a settlement-due alert/notice with `enablingTool: 'settle_energy_contracts'`.
 
----
+### F53-5 - Energy capital posted to `equipment` while the asset is a structure
+- `convertFieldToEnergy` (`:713-722`) debits `equipment`; the asset is a structure worth 60% of capital.
+- Fix: debit a structures/energy-asset account.
 
-## FB-53-03 - Low - `navDeltaCentsPerAcre` is an advisory one-year projection echoed as if it were NAV
+### F53-6 - Two price authorities (contract literal vs catalog tariff)
+- `ENERGY_ECONOMICS` is a code literal (`:83-91`) while settlement prices at `catalogPowerPrices().buyCentsPerKwh` (`:905`).
+- Fix: move the contract rates into the catalog or document the difference.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/diversified-enterprises.ts#energyNavDeltaCentsPerAcre` (382-397), used in the conversion response (780-800); NAV prices the structure and payable separately (`src/farmbench/engine/scoring.ts#collectRawSums`, `#computeNav`; `lat.md/enterprise-economics.md#Energy lifecycle`).
-- **Why:** the projection adds one year of revenue to resale minus capital and decommission - it is not a NAV delta and has no settlement consumer. An agent could mistake it for the scored effect of conversion.
-- **Exact fix:** rename the response field to `projectedFirstYearMarginCents` (or compute the true NAV delta from structure resale + payable), and keep the projection out of NAV-labelled fields.
-- **Positive regression scenario:** the conversion response reports a projection label and the actual NAV change is available from `get_nav_breakdown`.
-- **Negative regression scenario:** the underlying economics constants are unchanged.
+## Passing checks (no finding)
+
+- `convertFieldToEnergy` is a real mutation with ledger postings and once keys (`:639-801`).
+- Decommission is a booked payable, discharged once by `retire_enterprise` (`:1350-1445`, `diversification.ts:644-707`).
+- Solar radiation and wind readings have live settlement callers (`diversification.ts:270-279`).
+- Caller price/quantity keys ignored on export (`diversification.ts:105-107`).
+- Export share prevents double payment of the same kWh (`diversified-enterprises.ts:906-926`, `:1006-1008`).

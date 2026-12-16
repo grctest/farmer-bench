@@ -1,54 +1,36 @@
-# Entity audit: Beet defoliator + lifter set (`beet_defoliator_lifter`)
+# The beet defoliator + lifter set (beet_defoliator_lifter) - entity readiness audit
 
-Overall verdict: **Partially functional**.
+**Overall verdict: Partially functional**
 
-Technical support: the set is a real T3 tractor-drawn specialist `harvest`
-machine with a single catalog identity, a 42-day lead, cash/lease/used
-acquisition, a T3 certification gate, an exact `[sugar_beet]` crop scope
-enforced at activation, a lifting-window refusal at buy and lease, a
-sugar/tare quality settlement, a persisted 10-30 day clamp hold with frost
-protection, and the shared wear/service/repair/lay-up/resale machinery. Gaps:
-unsigned beet still sells at a 0.8× fallback rather than being contract-gated,
-the full-clamp preflight is bushel-only, the six-night cold-exposure cap is
-absent and used NAV is far below the price. Economic viability: **not
-established** (source-only audit).
+| Result | Summary |
+|---|---|
+| Technical support | `[sugar_beet]` scope gate, lifting-window refusal, sugar/tare grading, clamp capacity, wear, repair, lay-up, auction and recovery are source-wired; the co-op contract gate and full-clamp preflight are partial. |
+| Economic viability | Not established: a used purchase mints NAV about 59% below its 4,462,500c price, the 42-day lead is the longest in the catalog, and no fixed-seed beet year was executed. |
 
-## Scope and method
+One machine entity: `beet_defoliator_lifter`, specialist T3 tractor-drawn harvester, `harvest`, crop scope `[sugar_beet]`, 200 hp required, 3 m, 2.5 ac/h, 42-day lead, absent from the opening fleet. The co-op contract, clamp and frost protection are in scope only as lifting depends on them. No runtime probe was performed.
 
-- Entity: `beet_defoliator_lifter` ("Beet defoliator + lifter set"), T3,
-  specialist, tractor mount, 200 hp required, 3 m, 2.5 ac/h, capability
-  `harvest`, crop scope `[sugar_beet]`, purchase 8,500,000¢, used 4,462,500¢,
-  lease 191,250¢/month, 42-day lead.
-- Evidence classes: **source-verified**, **committed-artifact**,
-  **historical**. **runtime-probed**: none.
-- Declared replay identity (recorded, not executed): seed
-  `farmer-bench-audit-beet-lifter`, ruleset `standard`, opening scenario
-  `default`, horizon 365 days.
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Medium 4.
 
 ## Stage index
 
-| # | Stage | Document | Verdict |
-|---|-------|----------|---------|
-| 1 | Identity, catalog and discovery | stage-01-identity-catalog-discovery.md | Functional |
-| 2 | Acquisition: cash, lease, 42-day lead and used | stage-02-acquisition-cash-lease-lead-used.md | Functional (USED-BASIS) |
-| 3 | Work enabled, crop scope and compatibility | stage-03-work-enabled-crop-scope-compatibility.md | Functional |
-| 4 | Best and worst field conditions | stage-04-field-conditions.md | Functional |
-| 5 | Settings and calibration | stage-05-settings-calibration.md | Functional |
-| 6 | Operation, capacity, clamp buffer and refuel | stage-06-operation-capacity-clamp-buffer-refuel.md | Partial (BEET-02) |
-| 7 | Wear, service and breakdown | stage-07-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
-| 8 | Repair and parts | stage-08-repair-parts.md | Functional |
-| 9 | Winter lay-up and cold start | stage-09-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
-| 10 | Interaction with the crop enterprise | stage-10-crop-enterprise-interaction.md | Partial (BEET-01) |
-| 11 | Resale, auction and NAV | stage-11-resale-auction-nav.md | Functional (USED-BASIS) |
-| 12 | Failure modes and recovery | stage-12-failure-modes-recovery.md | Functional |
-| 13 | Profit, invariants and repeatability | stage-13-profit-invariants-repeatability.md | Not verifiable |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
-Verification record: [verification.md](verification.md).
+## Companion documents
 
-## Blockers
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-- None that stop the lift/clamp loop in source.
-- The co-op contract is not a hard marketing gate, so the "contract-only"
-  persona path is softer than described.
-- Economic viability is unproven without a fixed-seed 365-day run.
+

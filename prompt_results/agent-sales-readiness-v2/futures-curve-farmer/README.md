@@ -1,43 +1,32 @@
-# Futures-curve farmer - agent sales readiness audit
+# Futures curve — agent-readiness audit
 
-Lens: every futures entry uses spot regardless of expiry, so a term structure
-or carry trade is impossible. Fixed evidence setup: seed 1 (`--seed 1`),
-current ruleset, standard opening scenario, horizon 365 days. Runtime is **not
-re-probed**; every claim is source-verified.
+Lens: every futures entry quotes an expiry-specific term structure, but carry
+value must still reach a realized sale. Persona: an AI agent running one
+fixed-seed 365-day season through the public tool surface (no live model
+provider).
 
-## Overall verdict
+**Verdict: READY-WITH-GAPS.** Entry, marks and settlement all share one
+expiry-aware quote (`futuresQuoteCents` + carry + seasonal ratio), so a deferred
+contract really prices differently from spot. The gaps: there is no atomic roll
+action and no expiry-aware futures fee (`CONTRACT_FEE_BANDS` governs marketing
+contracts, not exchange trades).
 
-**Functional.**
+## Stage documents
 
-- Technical result: the named suspect seam is stale. `buy_futures` prices
-  entries through `futuresQuoteCents`, which applies the delivery day's own
-  seasonal factor and a linear carry per day to expiry
-  (`src/farmbench/tools/registry/markets.ts:1146-1156`,
-  `src/farmbench/engine/markets.ts:696-741`,
-  `FUTURES_CARRY_BPS_PER_DAY = 0.6` at `:137`). `FuturesPosition` stores
-  `expiryDay`/`expiryYearIndex` (`markets.ts:102-104`), the Night mark prices
-  the stored expiry (`markets.ts:750-777`,
-  `src/farmbench/engine/market-system.ts:1964-1996`), `get_futures_curve`
-  publishes a term structure (`src/farmbench/tools/registry/quotes.ts:147-200`),
-  and `roll_futures` closes the near leg at its mark and opens the deferred
-  leg at the curve quote, reporting the captured spread
-  (`src/farmbench/tools/registry/advanced-systems.ts:1474-1645`).
-- Economic result: curve and carry value are real and settle through balanced
-  postings. Residual defects: futures position ids can duplicate after a
-  close, and the curve rows do not name the contract year they price.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_futures_curve` publishes per-expiry quotes. |
+| 2 | Entry price | [02-entry-price.md](02-entry-price.md) | `buy_futures` prices the expiry quote, not spot. |
+| 3 | Position fields | [03-position-fields.md](03-position-fields.md) | Expiry is stored and read at settlement. |
+| 4 | Deferred quote | [04-deferred-quote.md](04-deferred-quote.md) | Seasonal ratio plus 0.6 bps/day carry. |
+| 5 | Fee bands | [05-fee-bands.md](05-fee-bands.md) | Flat 1 bp exchange fee; no expiry-aware fee. |
+| 6 | Roll and carry | [06-roll-and-carry.md](06-roll-and-carry.md) | Carry is realizable by shorting the deferred; roll is two calls. |
+| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | No caller curve price is accepted. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Carry settles in cash; no committed probe. |
 
-Counts: Critical 0, High 0, Medium 1, Low 2 (see
-[findings-and-fixes.md](findings-and-fixes.md)).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Files
+## Evidence labels
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-entry-price.md](stage-2-entry-price.md)
-- [stage-3-position-fields.md](stage-3-position-fields.md)
-- [stage-4-deferred-quote.md](stage-4-deferred-quote.md)
-- [stage-5-fee-bands.md](stage-5-fee-bands.md)
-- [stage-6-roll-carry.md](stage-6-roll-carry.md)
-- [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
-- [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

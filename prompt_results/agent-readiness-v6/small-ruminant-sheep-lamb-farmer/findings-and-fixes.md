@@ -1,45 +1,16 @@
-# Findings and fixes
+# Findings and fixes - small-ruminant sheep/lamb farmer
 
-All findings are **source-verified**; no runtime probe was run.
+Source-only audit; no runtime probe.
 
-## F12-03 - Medium - Direct drench bypasses the catalog product/species rules, uses a literal withdrawal and has no once-guard
+## No new findings reproduced
 
-- **Where:** `src/farmbench/tools/livestock/registry-livestock-parasites.ts#handleParasiteActions:106-189`
-  versus `src/farmbench/engine/herd-work.ts#runDrenchDecision:474-615`.
-- **What:** the mustered session validates `TREATMENT_PRODUCT_RULES` by product
-  and species, enforces one completion per session, and stamps the catalog
-  `defaultWithdrawalTicks`. The direct `manage_livestock action=drench` path:
-  - accepts any non-empty `product` string (no catalog rule, no species check);
-  - hard-codes `withdrawalTicks = 48` (two days), which is shorter than the
-    catalog default (e.g. 56) and can release meat/milk for sale early;
-  - has no once-per-day/per-phase guard and no shared marker with the mustered
-    path, so repeated direct calls each post 1,500c and append treatments, and a
-    direct drench after a mustered session double-treats the mob.
-- **Fix:** route the direct drench through the same product rule lookup and
-  withdrawal derivation as `runDrenchDecision` (or a shared
-  `drenchHerd(...)` helper), and add a per-herd/per-day claim stamp shared by
-  both paths.
-- **Positive regression:** `manage_livestock action=drench product=<catalog id>`
-  stamps the catalog withdrawal, and a second call on the same herd/day returns
-  `PRECONDITION_FAILED` with no ledger posting.
-- **Negative regression:** a mustered drench session and a following direct
-  call in the same day cannot both append a treatment; a product not licensed
-  for sheep returns `PRODUCT_SPECIES_MISMATCH`.
+The seven-stage loop was re-checked against current source. F12-01 (species-chore Night wiring) and F12-02 (shear care stamp) are not reproduced:
 
-## Resolved since the prior audit
+- `advanceSpeciesChoresNight` (`src/farmbench/engine/species-husbandry.ts:937`) runs from the shared Night pass in `src/farmbench/engine/labor-system.ts`.
+- `shearWool` (`src/farmbench/engine/animal-enterprises.ts:266`) and the husbandry shear path (`src/farmbench/engine/livestock-husbandry.ts:2021`) both guard on `woolLastShearYearIndex`, so one clip per crop year is shared and `shearReliefActive` (`:1795`) reads the same stamp.
 
-- **F12-02** - `shearWool` now calls `recordCareTask(state, herdId, 'shear',
-  clock)` before `applyWoolClip`, and the care task stamps
-  `lastShearYearIndex`/`lastShearDay` (`src/farmbench/engine/care.ts:573-577`),
-  which are exactly the fields `shearReliefActive` reads
-  (`src/farmbench/engine/livestock-husbandry.ts:1811-1821`).
-- **F12-01** (species-chore Night wiring) is confirmed: `runNightDomainPasses`
-  calls `advanceSpeciesChoresNight` (`src/farmbench/engine/labor-system.ts:55`).
+Residual risks for the next runtime probe (not findings):
 
-## Notes
-
-- The wool clip is one authority shared by `shearWool` and the `husbandry_task`
-  shear path (`applyWoolClip`), keyed by the herd year index and the
-  `WOOL-<year>-<herd>` lot id, so a replay cannot mint a second lot.
-- Economic viability is **not assessed**: it requires a fixed-seed 365-day run,
-  which this source-only audit did not perform.
+- The housing cap table is duplicated between the engine (`src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS`) and the buy-side registry by design; `divergentHerdCapacitySpecies` is a build-time assertion surface with no gameplay caller.
+- `MOVEMENT_RECORD_CAP` (`src/farmbench/engine/livestock-cohorts.ts`) is a legacy constant with no callers; `HERD_MOVEMENT_CAP` in `src/farmbench/engine/livestock-movements.ts` is the live bound.
+- Whether the sheep enterprise clears feed, shearing and disease costs in one season needs a fixed-seed dispatcher run.

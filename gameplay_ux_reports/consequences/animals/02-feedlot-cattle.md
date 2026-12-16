@@ -6,6 +6,43 @@
 
 Partially supported - the feedlot pen page carries a ration readout, reserve meters, weight and market-readiness rows, grazing and heat rows and an ordered sale gate, but the ration builder, pen-condition and ammonia card, respiratory spread panel, processor queue, slot picker and disposal economics have no dashboard surface.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/animals/02-feedlot-cattle.e2e.ts` · 13 expected · 2 unexpected · 0 flaky · 243 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The pen card shows intake, condition and disease severity declining before mortality | gap holds | gap: Gate 6 (Partially functional) - the pen card has no intake or disease-severity trend (condition is one current gauge, MetricGauge draws one value and one bar) and L-03 leaves per-head hunger tiers unpublished, so the slope before the cliff is unteachable [assertion: Error: expect(locator).toBeVisible() failed] |
+| A short ration or abrupt phase switch shows the gain penalty and persists until… | gap holds | gap: the phase switch is only a read-only notice after the fact (the switch clock), with no gain penalty preview and no mix/switch verb in the Guided catalog [assertion: Error: expect(locator).toBeVisible() failed] |
+| One respiratory case is traced to pen-mates and to the shared bunk and water on the… | gap holds | gap: Gate 4 (Partially functional) and L-02 - spread is invisible: contact factors live only in the engine, the shared-water factor is never passed (withinHerdContactFactor accepts it but the call site omits it), and the Health tab shows flat alert text naming no pen-mates, bunk or water point [assertion: Error: expect(locator).toBeVisible() failed] |
+| A withdrawn steer is refused at the processor with a coded reason and a release path | gap holds | gap: the refusal is not processor-specific and carries no release path - the remedy for a withdrawal is absent, and certificate, traceability and buyer test read "not checked" [assertion: Error: expect(locator).toBeVisible() failed] |
+| A double-booked processor slot refuses the second booking instead of overwriting it | gap holds | gap: Gate 8 (Pass with two low-severity gaps) keeps the slot ledger engine-side - there is no processor queue or slot picker in the dashboard, capacity stays in livestock-processing.ts and the delivery form is a bare pickup-day number [assertion: Error: expect(locator).toBeVisible() failed] |
+| Disposal charges are visible nightly and do not silently compound | gap holds | gap: Gate 9 (Pass with one open settlement defect) - the pen has no disposal card, carcass count or compounding charge; M-02 compounds unconditionally and M-03 prices every death at the newest death's lateness; the clock and its preview appear only as a raw engine slice in the Market desk [assertion: Error: expect(locator).toBeVisible() failed] |
+| Recovery is charged once and residual damage stays on the pen record | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-002/consequences-animals-02-fe-eb4e7-ge-stays-on-the-pen-record-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-002/consequences-animals-02-fe-eb4e7-ge-stays-on-the-pen-record-/error-context.md) |
+| The ration dialog uses component inputs with the phase need beside each, bounded and… | gap holds | gap: no ration-mixing verb exists in the Guided catalog - feed is the only pen action and it carries no component inputs, no phase need and no current-mix defaults [assertion: Error: expect(locator).toBeVisible() failed] |
+| A delivery receipt shows head, price, commission, yardage and cash after, and a refusal… | gap holds | gap: the refusal receipt names no release path, and there is no delivery receipt with head, price, commission, yardage and cash after [assertion: Error: expect(locator).toBeVisible() failed] |
+| The processor slot picker disables an already-booked slot and shows its booking | gap holds | gap: no processor slot picker exists, so a booked slot can neither be shown nor disabled [assertion: Error: expect(locator).toBeVisible() failed] |
+| The pen page at 360 px has no horizontal overflow and 44 px steppers | UNEXPECTED FAIL | Error: expect(received).toBe(expected) // Object.is equality · Expected: "HOUSING_CAP_EXCEEDED" · Received: "TOOL_FAILED" · 288 \| ]); (artifact: ux_playwright/.campaign/artifacts/chunk-002/consequences-animals-02-fe-41fc8-verflow-and-44-px-steppers-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-002/consequences-animals-02-fe-41fc8-verflow-and-44-px-steppers-/error-context.md) |
+| Axe reports no serious/critical violations with the ration, health and processor… | gap holds | gap: the surface has serious axe violations (color-contrast) and there is no ration dialog and no processor dialog; only the generic feed tool form opens [assertion: Error: no serious or critical axe violations] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Recovery is charged once and residual damage stays on the pen record` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog') · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The pen page at 360 px has no horizontal overflow and 44 px steppers` fails before its gap marker: Error: expect(received).toBe(expected) // Object.is equality · Expected: "HOUSING_CAP_EXCEEDED" · Received: "TOOL_FAILED" · 288 | ]);.
+
+
+
+### Notes
+
+- Buying 6 beef head through the turn API is refused with `TOOL_FAILED` -> `VALIDATION_ERROR` -> `INVARIANT_VIOLATION: farm state embeds 6 catalog object reference(s)`; reproduced on a fresh server with no browser.
+- The 360 px test expects `HOUSING_CAP_EXCEEDED` but receives `TOOL_FAILED`; the same mismatch appears on the feedlot, layer, broiler, sheep, swine and guardian-dog specs, so the cap refusal is not reachable behind the invariant.
+- The recovery test failed before its gap marker: the farm office dialog never appeared.
+- `Recovery is charged once and residual damage stays on the pen record` fails inside `startFarm`: the welcome `getByRole('dialog')` never appears after `Start farming` (20 s timeout at `../support/flows.ts:72`) and the snapshot stays on the landing form (`Run a farm for a year.`, `No sessions yet.`); later tests in this spec start their farms.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the baseline: head, average weight, days on feed, phase, ration components, bunk and trough space, water reserve, pen condition, density against the cap, manure load, thermal band, programme coverage, withdrawal and quarantine.

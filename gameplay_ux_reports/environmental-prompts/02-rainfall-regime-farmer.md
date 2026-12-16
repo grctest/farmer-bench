@@ -6,6 +6,39 @@
 
 Partially supported - the Weather strip now renders the regime chip, the wet/dry run with its day count and p(wet tomorrow), the work-window verdicts and a 7-day grid that labels every row estimate or settled and says when uncertainty is not published, and the Field environment board shows season rain against the regional normal per field; but the strip is buried inside Run details, there is no Rain book, spell timeline or month-by-month anchor comparison, no 7-day field rain block, the plan queue is not joined to weather-paused orders, and the recap reduces the regime to four rows that pair the wettest field's total with one field's gap.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/02-rainfall-regime-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 218 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The Rain book shows the wet/dry run, season-to-date rain and the anchor gap with an… | gap holds | gap: there is no Rain book - the run chip lives inside Run details, season rain is only on the Field desk, and the anchor gap is never shown beside the regional normal with an estimate label; the gap itself is biased low because the generator mean is 805 mm against the 959 mm Ames anchor (H-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every forecast row shows uncertainty, or an explicit unavailable state when the engine… | gap holds | gap: only three forecast days carry an engine band, and a band-less day shows the bare abbreviation "band n/p" instead of an explicit unavailable chip on that row; the forecast tool rows also omit isWetDay, pWetTomorrow and the wet/dry streak the truth already carries (H-2) [assertion: Error: expect(locator).toContainText(expected) failed] |
+| A wet run visibly pauses fieldwork and a dry run visibly reopens it with the reason… | gap holds | gap: the strip prints one day of work-window verdicts with a cause word, but no pause/resume history tied to a wet or dry run and no reason per run; work windows gate on smoke, lightning and trafficability only, never on the rain forecast [assertion: Error: expect(locator).toContainText(expected) failed] |
+| The recap reconciles the season's outcome against the realized rain, not only the… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-013/environmental-prompts-02-r-0c04c-rain-not-only-the-forecast-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/environmental-prompts-02-r-0c04c-rain-not-only-the-forecast-/error-context.md) |
+| When a regime, band or confidence value is not published, the UI says so instead of… | gap holds | gap: the strip explains missing bands in a footnote, but there is no per-value "not published" state for regime or confidence - the Rain book that would carry them does not exist; get_weather_forecast drops the wet/dry band and streak even though forecastWeather has isWetDay and pWetTomorrow (H-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears in the Rain book or plan queue; fields are… | gap holds | gap: the Field desk lists the field as the raw engine id F-001, and there is no Rain book or plan queue to list it by name [assertion: Error: the tool name "get_grid_status" must not appear] |
+| Every rain figure carries mm and an estimate or settled tag, and the anchor gap always… | gap holds | gap: the anchor gap reads "behind the regional normal" without the words "compared with regional normal", and the regional normal value itself is never printed; the gap is also biased because MONTHLY_NORMALS total 805 mm against the 959 mm Ames anchor (H-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A queued order shows the window it claimed and the outlook it used before Confirm, and… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByText('Add chores to run several in one round.') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-013/environmental-prompts-02-r-91590-ps-the-waiting-state-after-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-013/environmental-prompts-02-r-91590-ps-the-waiting-state-after-/error-context.md) |
+| A wet run visibly pauses an order and a dry run visibly resumes it, with the reason in… | gap holds | gap: the journal records turn receipts, not wet-run pauses or dry-run resumes with the run reason; work orders carry pausedReason on the Work Orders desk but the plan entries the player staged are not joined to it [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: a forecast row without a published band shows the… | gap holds | gap: a band-less day shows the bare abbreviation "band n/p" instead of an unavailable chip, and the mm figure on the same row carries no uncertainty state; DayCell renders the band for minimum temperature only even when a precipitation band exists [assertion: Error: expect(locator).toContainText(expected) failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The recap reconciles the season's outcome against the realized rain, not only the…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+- **New truth** - `A queued order shows the window it claimed and the outlook it used before Confirm, and…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByText('Add chores to run several in one round.') · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The day-advance helper timed out because the Sleep dialog's button reads `Next morning`, not `Next day`; `support/flows.ts` now accepts both, and the test runs to its expected gap (re-verified in a one-test rerun).
+- The text `Add chores to run several in one round.` is not shown before a queued order.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A Rain book on the Weather strip: wet/dry run chip, run length, rain this week, season-to-date rain and the gap to the regional normal, each tagged settled or estimate.

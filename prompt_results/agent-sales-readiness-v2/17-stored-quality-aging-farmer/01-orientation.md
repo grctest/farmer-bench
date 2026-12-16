@@ -1,24 +1,22 @@
-# Stage 1 - Orientation: stored days, current grade and expected degradation before the decision
+# Stage 1 — Orientation
 
-## What the loop needs
+**Question:** does `buildObservation` show stored days, current grade and expected
+degradation before the agent decides?
 
-An agent deciding when to sell a stored lot should see, from observation: the lot's current grade, how long it has been stored, its cumulative storage loss, and what grade it will fall to (and roughly when) if held. Design intent: `lat.md/crops.md` ("Crop quality and rotation memory"), `lat.md/season-workflows.md`.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/observe-views.ts` publishes per-lot quality factors, grade and `priceSourceId`; the sales slice includes `cropQualityOutlook`.
+- `get_storage_status` (`src/farmbench/tools/registry/observability.ts`) publishes moisture, bin temperature, wet-holding hours/limit, mycotoxin risk, silo heating risk, `nextDaySpoilagePct` and `storageSensitive` per lot.
+- `get_inventory` returns lot grade, quantity, moisture and `storedDay`.
+- `get_quality_schedule` (`tools/registry/quotes.ts`) gives the grade haircut table.
+- Storage aging is also surfaced by `manage_storage action=bin_prep_status` (pest exposure) and storage alerts.
 
-- Saleable lots (`src/farmbench/engine/observe-views.ts:860-951`): grade, moisture, test weight, protein, mycotoxin risk, wet-holding hours, spot quote, `traceable`.
-- Storage slice (`src/farmbench/engine/observe-views-slices.ts:159-226`): stored lots publish `grade`, `wetHoldingHours`, `mycotoxinRiskIndex`, `sampleGradeSuspected`, `siloHeatingRisk`, and an `enablingTool`. Root lots additionally publish `storability`, `curingDays`, `storageLossPct`, holding temperature/RH (`observe.ts:421-457` publishes clamp days and loss for root/sugar-beet/potato).
-- Grain age is computed in `observe.ts` only for root-quality rows (lines 431-436); there is no equivalent `storedDays` or `storageLossPct` for bushel grain in either slice.
-- Expected degradation helpers exist (`src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays`, `#advanceStoredCropQuality`) but are not projected into observation.
+## Verdict
 
-## What works
+**Works.** The agent can see the current grade, storage age and likely decay
+before deciding. No gap.
 
-Current grade and risk are visible, and the spot quote reflects the current grade, so the agent can see *today's* value.
+## Evidence
 
-## What is broken or missing
-
-The agent cannot see how long the lot has been stored, its cumulative loss share, or the projected next grade for grain (F-17-02). It must remember storage dates itself or re-derive them from harvest records.
-
-## Fix
-
-Add `storedDays`, `storageLossPct` and `projectedGrade` (via `grainGradeAfterStorageDays` at +30/+60/+120 days) to stored grain rows and saleable lots in `observe-views-slices.ts`.
+Source-verified: `engine/observe-views.ts`, `tools/registry/observability.ts`,
+`tools/registry/quotes.ts#quotesToolEntries`.

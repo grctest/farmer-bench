@@ -6,6 +6,37 @@
 
 Partially supported - a Greenhouse houses card on the Field desk already shows mode, setpoint, humidity against target, disease factor, degree-hours and sticky/release counts, but the 78% mould threshold, energy rate, mode preview, scouting sample language, release dialog and nightly receipt are absent, and a short-cash heating night is silently not heated.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/57-greenhouse-climate-ipm-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 223 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The house card shows mode, inside humidity with the 78% threshold, controller status… | UNEXPECTED FAIL | Error: the greenhouse profile is published · expect(received).toBeDefined() · Received: undefined · 75 \| Record<string, unknown> (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-57-g-8c75c--and-tonight-s-energy-rate-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-57-g-8c75c--and-tonight-s-energy-rate-/error-context.md) |
+| A mode change previews its humidity and energy effect as estimates and posts a settled… | gap holds | gap: there is no mode preview with humidity/energy estimates and no settled nightly receipt - the per-mode blend formula and energy factor are engine-side only (greenhouse-climate.ts:291-307,448-469); the night energy charge fails open when cash is short (G2) and the base structure energy is charged on top of the climate energy (G3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Scouting shows a range labeled as a sample, and a release reduces pest pressure with… | gap holds | gap: scouting is a bare integer with no range, "sample" note or cost, and a release is a count with no species picker, stock, cost or pressure reduction (field-desk.tsx:410-412; greenhouse-climate.ts:527-609); a release is priced on whole-field acres (G7) and scouting is free when cash is short (L3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A short-cash heating night is reported honestly on the receipt, never silently absorbed | gap holds | gap: chargeGreenhouseEnergy silently returns the unchanged state when cash is short, so the house does not heat and nothing says so - there is no receipt line (greenhouse-climate.ts:310-320; G2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Forged or invalid mode arguments are refused with a plain reason | gap holds | gap: there is no mode-change form in the desk, so an invalid mode argument is never refused in the player surface - the engine validates it only behind the generic specialist form (greenhouse-climate.ts:167-213) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool argument appears; the mode is a labelled three-way control and the release… | gap holds | gap: there is no three-way mode control and no release dialog with a species picker and bounded count - the only mode input is a raw field in the generic form [assertion: Error: expect(locator).toBeVisible() failed] |
+| Each mode option shows its humidity, temperature and energy estimate before it is set | gap holds | gap: mode options carry no per-option humidity, temperature and energy estimates - only a mode badge after the fact; the engine energy is 400 vent / 2,400 heat / 800 closed cents scaled by weather (stage 1/2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The night ends in a receipt with settled energy, mould hours and degree-hours, and a… | gap holds | gap: there is no nightly receipt with settled energy, mould hours and degree-hours - the card shows only running totals (field-desk.tsx:348-437), and the degree-hour accumulator never resets so the heat-carry pressure saturates (G1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every number carries a unit and the 78% threshold is a labelled line plus a number; a… | gap holds | gap: the gauge measures against the player target, not the engine 78% mould threshold, so the threshold is never drawn - and a short-cash night has no receipt line (greenhouse-climate.ts:28; G2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the closed-house damp night and asserts the humidity path and vent option… | gap holds | gap: there is no humidity path chart and no vent option, so a closed-house damp night cannot be shown - the night really does blend outside RH and can drift past 78% (stage 3), but no path or hours-above count is published [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The house card shows mode, inside humidity with the 78% threshold, controller status…` fails before its gap marker: Error: the greenhouse profile is published · expect(received).toBeDefined() · Received: undefined · 75 | Record<string, unknown>.
+
+
+
+### Notes
+
+- `get_protected_structure_status` does publish `profiles: PROTECTED_STRUCTURES` including `greenhouse` (crop-animal-expansion.ts:245), but `profiles` is a nested object and is dropped from `details` (sessions/manager.ts:337-350), so `profiles['greenhouse']` is `undefined` and the covered-acres and energy-rate assertions never run.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - One house card: mode, inside temperature and humidity, controller state, the mould threshold and tonight's energy rate.

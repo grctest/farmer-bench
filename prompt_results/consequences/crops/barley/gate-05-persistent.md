@@ -1,19 +1,12 @@
 # Gate 5 — Persistent (barley)
 
-Verdict: **Not verified (year boundary not re-probed).**
+Verdict: **Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Year rollover. |
-| Handler | `assertStateInvariants`. |
-| Engine mutation | Rotation pressure, stubble/straw residue, hot-bin state, grade loss persist. |
-| Scheduler/Night caller | `runTick`. |
-| Persisted state | `fieldHistory`, lots, receivables. |
-| Observation/alert | n/a. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | Receivables. |
-| Source symbol | `assertStateInvariants`. |
-| Evidence class | source structure only. |
+Survives:
+- The `cropStand` survives Day-365 rollover (clock-only rollover; no `cropStand` clearing) and blocks replanting unless failed (`src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Rotation pressure, stubble/straw residue, hot-bin state, malting-grade loss and receivables persist.
 
-No silent reset found in the code read; the 365/730-day replay was not executed.
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:689`) has no `barley` entry, so an unharvested barley year writes no carry-over marker and the successor's `unharvestedCarryoverFitnessFactor` is 1.
+
+Evidence: source-verified.

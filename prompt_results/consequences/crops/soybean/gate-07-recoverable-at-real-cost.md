@@ -1,23 +1,11 @@
-# Gate 7 — Recoverable at real cost (`soybean`)
+# Gate 7 — Recoverable at real cost (soybean)
 
-Gate verdict: **Partial**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `plant_field` with `replant`; drying/aeration; disposal |
-| Registration / availability | Failed/recommended stand (`registry-work-order-planting.ts:761-771`) |
-| Handler | Replant branch (`crop-completion.ts:770-773`) |
-| Engine mutation | New stand; seed charge |
-| Scheduler/Night caller | Crop tick |
-| Persisted state / invariants | Residual compaction/seedbank |
-| Observation / alert | `REPLANT_REQUIRED` with advisory economics |
-| Recovery action | Replant/dry/aerate/dispose |
-| Buyer / disposal gate | Refused lots to disposal |
-| Ledger / NAV settlement | Seed once |
-| Source symbol | `timing-curves.ts#replantEconomics` |
-| Evidence class | source-verified |
+- Replant is paid and only on a failed stand (`replantTriggered`/`replantEconomics`, `src/farmbench/engine/timing-curves.ts`; guard `src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Corrective spray is public with label checks (`applySprayLabelChecks`, `src/farmbench/tools/work-order-label-checks.ts`) and does not erase accrued pressure.
+- Drying/aeration rewrites the lot moisture copy and restarts aging with once-only fuel/fee (`dryGrainLot`, `dryerBatchOnceKey`, `src/farmbench/engine/drying.ts`).
+- Refused lots go through the shared zero-value disposal fallback; no free full-value restoration.
+- The N credit is banked once per crop-year, so a terminated failed stand cannot be re-claimed by replanting the same year (single-shot watermark).
 
-## Assessment
-
-Replant and post-harvest recovery are reachable and charged. `replantEconomics` is advisory; the
-real charge is the new seed order.
+Evidence: source-verified.

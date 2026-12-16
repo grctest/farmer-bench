@@ -1,16 +1,9 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 — Repeatable and economical (alfalfa)
 
-Run identity: seed 1 (2, 3), standard, 730-day horizon. Runtime not re-probed.
+Verdict: **Partial / Not fully verified.**
 
-- Alfalfa is a multi-year stand: cuts repeat each season while stand age decays
-  to the 0.65 floor (`crop-quality.ts:592`).
-- A follower after alfalfa gets the +2% quality credit unless it is canola
-  (`crop-quality.ts:633`).
-- Rotation interval 3 years (`crop-quality.ts:1649`).
-- Guard paths fail safely: failed stand refused by `forageSourceMatches`
-  (`forage.ts:127`); minimum termination age 30 days (`intercropping.ts:93`);
-  minimum residual 800 kg/ha after graze (`intercropping.ts:102`).
-- Support cost is separate: base price 15,000¢/t spot reference
-  (`alfalfa.json:46`) with contract fallback.
+- Technical support: guards (replant, duplicate harvest per cut, termination) reviewed to fail as rejections, not throws; no second or third season was executed, so no harness-fault claim.
+- Economic result: 6 t/ac at 15,000¢/t across four cuts, with stand age decaying annual value toward the 0.65 floor; without a contract settlement takes the 0.8 fallback. No budget was computed.
+- Support cost (owner hours, cutting/baling, fuel, lime) is tracked separately from revenue.
 
-A 365-day run reaches terminal state (cuts in months 5/6/8/9). **Verdict: pass (source-verified; not re-probed).**
+Evidence: source-derived; runtime not re-probed.

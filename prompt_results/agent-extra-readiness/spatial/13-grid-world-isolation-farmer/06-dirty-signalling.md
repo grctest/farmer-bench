@@ -2,17 +2,16 @@
 
 Question: does a tick or zone commit bump only the owning world's cache version and clear its entries?
 
-## What the source shows
+## What works
 
-- `markRollupDirty(cache, reason)` bumps the **passed** cache only: `version += 1`, `bumps += 1`, `entries.clear()` (`src/farmbench/engine/spatial/parallel/rollup-cache.ts:92-99`).
-- Tick-end invalidation is world-scoped: `markRollupDirty(options.world?.rollupCache ?? globalRollupCache, ...)` (`src/farmbench/engine/spatial/grid-tick.ts:1351-1355`).
-- Zone-commit invalidation is **not** world-scoped: `notifyZoneCommits(committedZones)` (`src/farmbench/engine/scheduler/index.ts:1169`) iterates every live cache in the module registry and marks each dirty (`rollup-cache.ts:223-231`, `liveRollupCaches` at `70-78`).
-- So session A's zone commit bumps session B's cache version, increments B's `bumps` and clears B's warmed entries.
+- **source-verified** `markRollupDirty(cache, reason)` bumps only the passed cache's `version`/`bumps` and clears its entries (`rollup-cache.ts:79-85`).
+- **source-verified** `applyGridTickToState` bumps `options.world?.rollupCache ?? globalRollupCache` at tick end with reason `tick:<phase>:<day>` (`grid-tick.ts:1755-1763`), i.e. the session's own cache when a world is supplied.
 
-## Impact
+## Gaps
 
-No value can be stale or wrong (invalidation is conservative), but the isolation claim "bump only the owning world's cache" is false, cache telemetry in B is polluted by A, and B pays recompute costs caused by A. For a benchmark that reports `cache.bumps` to the agent, this is cross-run interference.
+- **Zone commits bump every live cache.** `notifyZoneCommits(committedZoneCount)` iterates `liveRollupCaches()` and calls `markRollupDirty` on each (`rollup-cache.ts:210-214`), because the scheduler holds no session reference. Session B's cache version therefore changes because session A committed a zone - an observable cross-session interaction, though it only causes recomputation, never wrong values.
+- `liveCaches` accumulates WeakRefs and is never pruned, so the registry grows with every cache ever created.
 
-## Verdict
+## Fix
 
-**FAIL for scoped invalidation.** Tick bumps are scoped; zone-commit bumps are broadcast.
+- Pass the owning world's cache (or a world id) into `notifyZoneCommits` from the scheduler context, and prune dead WeakRefs in `liveRollupCaches`.

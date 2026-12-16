@@ -1,48 +1,45 @@
-# Findings and fixes
+# Findings and fixes — overhead reserve capacity
 
-Severity-ranked. Every finding cites a file/symbol pair with its live-caller chain. Runtime probes were not run in this batch (see [verification.md](verification.md)).
+Verdict **READY-WITH-GAPS**: the reserve and slot caps really bound dispatch, but the capacity
+report is not a free-slot report.
 
-## Summary
+## F1 [Medium] `get_action_capacity` overstates free operator slots and hides truck binding
 
-| ID | Severity | Finding |
-| --- | --- | --- |
-| F1 | Medium | `get_action_capacity` does not report net operator or truck slots |
-| F2 | Low | `schedulableCrewSlots` has no dispatch caller and disagrees with `crewSlotsAfterReserves` |
-| F3 | Low | `DEFAULT_CAPACITY_RESOURCES.crew/trucks` are never used by `capacityResourcesForState` |
-| F4 | Low | `capacityTruthView.dispatchSlots` counts bound ids without dedupe |
+- **Where:** `src/farmbench/tools/registry/scheduler.ts#get_action_capacity` returns `schedulableCrew: crewAfterReserve.slots` (:215-220,270) and `trucks: resources.trucks` (:271) without subtracting bound operators or trucks. Contrast `schedulableMachines` (:244-247), which nets `boundMachines`. The real caps are `registry-work-order-activation.ts:1017-1065` (`boundOperatorIds`) and `scheduler/index.ts:1261-1266` (`boundTruckSlots`).
+- **Why:** an agent planning from the report can over-book operators/trucks and get late queues.
+- **Fix:** report `freeOperatorSlots = max(0, slots - boundOperatorIds(holdingOrders).length)` and `freeTruckSlots = max(0, resources.trucks - boundTruckSlots(holdingOrders, state))`.
+- **Evidence:** source-verified.
 
-Counts: Critical 0, High 0, Medium 1, Low 3.
+## F2 [Low] `schedulableCrewSlots` does not enforce any slot cap
 
----
+- **Where:** `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots` (:759-772). Internal callers: none (only public re-exports at `public/engine.ts:806`, `public/engine-operations.ts:142`).
+- **Why:** the name/doc imply a machine/truck cap it never computes; the real cap is elsewhere.
+- **Fix:** rename to `crewSlotsAfterOverheadReserve` or implement and call the real cap.
+- **Evidence:** source-verified (grep of callers).
 
-## F1 - Capacity report omits live operator and truck bindings (Medium)
+## F3 [Low] Per-phase reserve parameter is never used
 
-**Evidence.** `get_action_capacity` (`src/farmbench/tools/registry/scheduler.ts:192`) reports `schedulableCrew: crewAfterReserve.slots` (`:295`) and `trucks: resources.trucks` (`:289`) but never subtracts bound operators or bound trucks; only machines are netted (`boundMachines`/`schedulableMachines`, `:220-232`, `:290-294`). Dispatch uses `availableSlotsFor(effectiveResources, usedMachineIds.size, usedOperatorIds.size, bookingCrewSlots)` (`engine/scheduler/index.ts:1253-1257`) and a separate truck gate `boundTruckSlots(workingOrders, state) >= truckSlots` (`:1242-1247`; initial `truckSlotsInUse` at `:804-805`). `availableSlotsFor` is `max(0, min(machines - usedMachines, crewSlots - usedOperators))` (`engine/scheduler/capacity.ts:668-683`).
+- **Where:** `capacity.ts#overheadReserveHoursForState(state, phase = 'field')` (:514-516); every caller passes only `state` (`scheduler/index.ts:708`, `registry/scheduler.ts:213`, `herd-work.ts:227`).
+- **Why:** the per-phase reserve table is dead and every phase gets the 'field' reserve.
+- **Fix:** pass `clock.phase` or remove the parameter.
+- **Evidence:** source-verified.
 
-**Impact.** With one hand already bound, the tool still reports one schedulable crew slot while dispatch has zero; with the owned truck bound, the tool shows `trucks: 1` while truck work queues. The agent over-commits orders and sees them queue as `phase_capacity`.
+## F4 [Low] Queue outcome looks like success
 
-**Fix.** In `get_action_capacity`, compute `usedOperators = boundOperatorIds(state.workOrders).length`, `usedTrucks = boundTruckSlots(state.workOrders, state)`, then publish `dispatchSlots: availableSlotsFor(resources, boundMachines.size, usedOperators, crewAfterReserve.slots)`, `boundTrucks`, `truckSlotsFree: max(0, resources.trucks - usedTrucks)`.
+- **Where:** `registry-work-order-activation.ts:1053-1065` returns `code: 'OK'` with `queuedReason`.
+- **Why:** agents keying on `ok` believe the order is running.
+- **Fix:** return a distinct `QUEUED` code and an estimated dispatch phase.
+- **Evidence:** source-verified.
 
-## F2 - Two slot helpers, one dispatch truth (Low)
+## F5 [Low] `DEFAULT_CAPACITY_RESOURCES` merge precedence is undocumented
 
-**Evidence.** `schedulableCrewSlots` (`engine/scheduler/capacity.ts:700-713`) returns `max(1, effectiveCrew - 1)` under a positive reserve. Its only references are barrel exports (`public/engine.ts:803`, `public/engine-operations.ts:142`); dispatch uses `crewSlotsAfterReserves` (`index.ts:735`), which keeps all crew slots while hours remain (`capacity.ts:685-693`). `lat.md/scheduler.md#Capacity` still presents `schedulableCrewSlots` as the slot conversion.
+- **Where:** `capacity.ts#DEFAULT_CAPACITY_RESOURCES` (:62-66) merged by `capacityResourcesForState`; used bare at `herd-work.ts:212`, `observe-views.ts:2104,5304`.
+- **Fix:** document precedence and use a zero baseline for pure derivation.
+- **Evidence:** source-verified.
 
-**Impact.** External callers and readers get a different bound than the engine applies; it is advisory-only.
+## Verified working
 
-**Fix.** Remove it or implement it as `crewSlotsAfterReserves(...).slots` combined with `availableSlotsFor`.
-
-## F3 - Defaults are not a baseline for crew or trucks (Low)
-
-**Evidence.** `capacityResourcesForState` (`capacity.ts:362-433`) sets `crew: 1 + employed` and `trucks: serviceableTrucks` unconditionally; only `machines` reads `base` (`:412-414`). `DEFAULT_CAPACITY_RESOURCES = { crew: 2, machines: 1, trucks: 1 }` (`:86-90`) and the interface comment at `:79-85` describe a baseline.
-
-**Impact.** Documentation drift; no wrong behaviour (a no-truck farm correctly gets zero truck slots).
-
-**Fix.** Correct the comment/docs, or read `base.crew`/`base.trucks` when the state has no people/fleet.
-
-## F4 - `dispatchSlots` counts non-unique bound ids (Low)
-
-**Evidence.** `capacityTruthView` passes `boundMachineIds(state.workOrders).length` and `boundOperatorIds(state.workOrders).length` (`capacity.ts:1003-1008`) into `availableSlotsFor`. The id arrays are not deduplicated (`engine/scheduler/work-orders.ts:1761-1785`), while dispatch builds Sets before counting (`index.ts:1267-1270`).
-
-**Impact.** If two orders ever hold the same machine/operator id, the readout reports fewer free slots than dispatch. Defensive inconsistency only.
-
-**Fix.** Wrap both in `new Set(...)` in `capacityTruthView`.
+- **source-verified** the overhead reserve is state-derived (workers, assets, livestock, duties, automation) and deducted per phase in the scheduler, activation and herd paths (capacity.ts:514-545,598-633; scheduler/index.ts:708-711; activation.ts:1019-1030).
+- **source-verified** machine/attachment exclusivity and operator saturation queue orders (activation.ts:1029-1065).
+- **source-verified** truck slots cap dispatch (`boundTruckSlots`, scheduler/index.ts:1261-1266).
+- **source-verified** the capacity tool reuses production derivation functions (scheduler.ts:199-270).

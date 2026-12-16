@@ -1,44 +1,21 @@
-# Stage 5 - Profit
+# Stage 5 — Profit
 
-Does a fixed-seed season show a real cost of heavy grazing versus rest plus drench, with
-withdrawal respected at sale?
+Question: does a fixed-seed season show a real cost of heavy grazing versus rest plus drench, with withdrawal respected at sale?
 
-**Verdict: REAL COST AND WITHDRAWAL REACHABLE; NO PAIRED LENS; REST ARM IS WEAK.**
+## What works
 
-## Mechanism
+- **source-verified** the load raises realized loss and lowers yield, and rest lowers the load, so on a fixed seed heavy continuous grazing is worse than rotation. Drenching is a real paid treatment with a withdrawal period enforced at sale (`withdrawalTicksRemaining`, the sale gate).
+- **source-verified** the FEC→drench→withdrawal programme is reachable, and the drench efficacy bands (0.95 targeted, 0.45 blind repeat, 0.6 blind with refugia) make the choice consequential.
 
-On the same seed, a paddock grazed repeatedly accumulates 0.05 load per graze day (capped
-at 1). The assigned herd then pays
-(`src/farmbench/engine/livestock-tick.ts`, lines 840-947):
+## Gaps
 
-- up to 25% lower intake (`intakeFactor = 1 - 0.25 * load`), which lowers gain and yield;
-- up to 0.3 health/day;
-- up to 0.0001 mortality share per load point;
-- a realized-loss cents notice.
+- **source-verified** drenching never lowers the *pasture* load - only the animal's treatment response - so the pasture stays contaminated and the same herd reinfects itself. A rest-plus-drench strategy therefore gets only half its intended benefit.
+- **source-verified** the FEC draw does not read the paddock load (`fecTargetEpg` is derived, but the actual egg count is seeded independently of it), so the agent's diagnostic cannot confirm which paddock is hot.
+- **committed-artifact** no paired grazing lens exists; **source-verified** no lens in
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` compares
+  continuous with rotational grazing.
+- A fixed seed's season length and weather decide pasture growth; one seed proves little.
 
-So heavy grazing has a real economic cost. Resting, however, only relieves it once: the
-nightly rest clock does not decay load (GRL-01), so the "rest plus drench" arm cannot
-actually lower load after the first week. Drench costs 1,500 cents and raises health by
-`efficacy * 2` but does not touch the paddock load (GRL-06).
+## Fix
 
-Withdrawal is respected: drench records a 48-tick (registry) or product-default (herd-work)
-withdrawal and sale paths check `checkLivestockSaleAllowed`. The registry drench sells
-`withdrawalTicks: 48` in its data, while herd-work uses the product rule (56+), a
-consistency gap worth noting.
-
-## Why it is not measurable out of the box
-
-There is no paired lens that runs one seed with heavy continuous grazing and another with
-rotation plus drench, publishing load, health and value deltas. Because the rest arm is
-broken, a fair comparison is impossible today anyway. This is GRL-07.
-
-## Caveats
-
-- The exact cash delta depends on species, head, paddock load, market day and treatment
-  timing and is **not re-probed**.
-- At load 1 the marginal cost is bounded (intake 0.75), so the load cap limits the downside
-  rather than making heavy grazing catastrophic.
-
-## References
-
-- `lat.md/environmental-systems.md`, `lat.md/scoring.md`.
+- Let a drench action reduce the paddock load of the grazed paddock (refugia-aware), tie the FEC draw to the paddock load, and add a `graze_continuous`/`graze_rotational` lens with a NAV metric.

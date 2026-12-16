@@ -1,28 +1,26 @@
 # Stage 6 - Spray interplay
 
-Verify sprays expire releases as advertised and that avoided REI, drift, resistance, coverage, and fuel costs are real rather than narrative.
-
-Verdict: **Partially verified** (source-verified; no runtime probe).
+Verdict: **Fully functional**. Evidence class: **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Exposed | `spray_field` work orders and `release_beneficials` are both registered field-work actions. | source-verified |
-| Executed | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` removes current-year releases when the applied product is broad-spectrum: `broadSpectrumInsecticide = productId.startsWith('insecticide-')`, then keeps releases only when `releasedYearIndex !== year` or `untilDay < day` (`crop-operations.ts:1099-1119`). | source-verified |
-| Effective | The same handler also clears greenhouse release records and the counter on a broad-spectrum insecticide (`crop-operations.ts:1120-1128`), matching `greenhouseDiseaseFactor`'s reduction (`greenhouse-climate.ts:214-227`). | source-verified |
-| Avoided costs (REI) | The spray path stamps a real REI (`rei: { untilTick, untilDay, untilYearIndex }`, 12 h, `crop-operations.ts:1096-1136`), and entry inside it is gated by `src/farmbench/engine/crop-interventions.ts#reiEntryOutcome`. | source-verified |
-| Avoided costs (label/drift/resistance/coverage) | `src/farmbench/engine/application-constraints.ts#checkApplicationLabel` enforces label rates and duplicate-pass rules; drift penalties and same-mode resistance accrue in agronomy (`fieldMoaResistance`, resistance stamps). Efficacy losses are priced by `sprayCoverageEfficacy`. | source-verified |
-| Fuel | Spray passes are work orders that consume machine fuel through the normal scheduler/completion path. | source-verified |
-| Recovery | A blown label or duplicate spray is rejected before posting; drift is a penalty, not a crash. | source-verified |
+| Exposed | pass | `spray_field` / spray work orders registered once. |
+| Reachable | pass | Requires a sprayable stand and label-legal product.
+| Executed | pass | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` (lines 1091-1117) filters out this year's active releases when the product id starts with `insecticide-`, and clears greenhouse release records on a covered field.
+| Effective | pass | A broad-spectrum insecticide ends the suppression window, so the agent cannot spray and keep the beneficial benefit. Prior-year/expired releases are kept (correctly dead).
+| Observable / recoverable | pass | Status reflects the surviving releases after the pass.
+| Settled / durable | pass | The field record persists the pruned list.
+| Repeatable / economical | pass | Releasing after the spray starts a new cycle.
 
 ## Trace
 
-- Spray completion -> `applySprayWorkOrder` -> field mutation drops targeted releases and stamps REI/plant-back -> `fieldMoaResistance` and `sprayControlRecently` feed later pest settlement.
-- A release is never re-priced after a spray; the agent must re-release (paid again), which is the intended cost of switching back to biologicals.
-- The expiry is narrower than the doc comment "expire on spray": only products whose id starts `insecticide-` expire releases; herbicides and fungicides leave beneficials active. The catalog's insecticide id is `insecticide-generic` (`src/farmbench/catalog/data/products/crop_protection.json`), so the naming convention is the gate.
+- Engine: `applySprayWorkOrder`, `survivingBeneficials`, REI stamping.
+- Persisted state: `field.beneficials`, greenhouse `beneficialReleaseRecords`.
+- Ledger/NAV: spray costs; avoided REI/drift/fuel only by not spraying.
+- Exact symbols as above.
 
 ## Notes
 
-- No source path was found that refunds or credits the release cost after a spray; the agent bears the full loss. That is an economic risk, not a defect.
-- Whether a fixed-seed season can show a net gain from avoiding sprays is not established without a run (stage 7).
+No defect found. The "avoided costs" are real because the spray path itself prices REI, drift, resistance, coverage and fuel; the release path substitutes a cash release fee.

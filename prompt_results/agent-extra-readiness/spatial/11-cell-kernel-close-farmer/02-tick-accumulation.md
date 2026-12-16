@@ -2,18 +2,15 @@
 
 Question: do M/A/E/N ticks feed all six channels and the unweighted thermal fallback arrays per cell?
 
-## What the source shows
+## What works
 
-- `accumulateQualityTick` (`src/farmbench/engine/spatial/kernels.ts:240`) adds the six clamped channel samples (water, nutrient, thermal×GDD, pest, physical, management), plus `thermalUnweighted` and `thermalCount`; `plain` weight +1 and `thermal` weight + max(0, gddTick) per call.
-- Live caller: `updateDirtyChunks` in `src/farmbench/engine/spatial/grid-tick.ts:719-920`, which computes the per-cell water/nutrient/thermal/pest/physical/management samples and calls `accumulateQualityTick` for every cell of every dirty chunk, then folds the results into `entry.field.runningDayQ`, `tickWeight`, `tickWeightThermal`, `thermalUnweighted` and `thermalCount` (`grid-tick.ts:906-920`).
-- The six `q*` raster layers are written only by the opt-in reserved-kernel seam (`lat.md/spatial-realism.md#Grid truth`); the close reads the running accumulators, not those rasters.
+- **source-verified** `updateDirtyChunks` processes every cell of every dirty chunk and calls `accumulateQualityTick` (`kernels.ts:206-227`), which adds all six channels to the running sums, adds `thermalQuality * gddTick` to the thermal sum, adds `thermalQuality` to `thermalUnweighted`, and increments `plain` weight and `thermalCount`. The unweighted thermal sum/count are persisted per cell (`grid-tick.ts:1168-1170`).
+- **source-verified** `applyGridTickToState` runs on M/A/E ticks and the Night tick closes instead (see stage 3).
 
-## The GDD slice mismatch
+## Gaps
 
-`gddTick` is `max(0, (tMin+tMax)/2 − base) / 4` (`grid-tick.ts:832-838`), i.e. a quarter of the day's GDD per accumulating tick. But Night never calls `updateDirtyChunks`: the Night branch closes and `continue`s (`grid-tick.ts:1210-1260`). Only M/A/E accumulate, so a day contributes three quarters of its GDD to `gddAccum`, `runningDayQ.thermal` and `tickWeightThermal`.
+- **Night does not accumulate.** The Night branch closes the day and `continue`s before `updateDirtyChunks` (`grid-tick.ts:1584-1609`), so each cell accumulates on 3 ticks per day, while the per-tick nutrient demand divides the annual total by `GRID_TICKS_PER_YEAR` = 1460 (`grid-tick.ts:1020-1034`). Over a full year the grid therefore applies 1095/1460 = 75% of the modeled annual demand and takes 75% of the intended quality samples.
 
-The nutrient demand slice has the same shape: `totals.nitrogenKgHa / GRID_TICKS_PER_YEAR` (`grid-tick.ts:786-795`, `GRID_TICKS_PER_YEAR = TICKS_PER_CROP_YEAR = 1460`, `grid-tick.ts:144`) is applied on 1,095 ticks per year, not 1,460.
+## Fix
 
-## Verdict
-
-**Partial.** All six channels plus both fallback arrays are fed, but the per-tick slices assume four accumulating ticks per day while only three run. Thermal **means** are unaffected (same numerator/denominator), but cumulative GDD and nutrient uptake are 25% under the documented budget.
+- Either scale the per-tick demand by the actual processing cadence (`PHASES_PER_DAY - 1`) or process cells on the Night tick too (before closing), so the 1460-tick divisor matches the number of kernel applications.

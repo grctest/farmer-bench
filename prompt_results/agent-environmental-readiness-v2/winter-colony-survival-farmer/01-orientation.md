@@ -1,34 +1,16 @@
-# Stage 1 - Orientation: strength, stores, queen and mites before winter
+# Stage 1 - Orientation
 
-Verdict: **WORKS**.
+## What works (source-verified)
 
-## Evidence
+- `get_apiary_quality` reports colony strength, feed/water reserves, queen status, mite load, winter risk and storage issues through `apiaryObservationProjection`; `get_bee_treatment_guard` reports withdrawal windows.
+- Observation alerts include low water, forage dearth and starvation-adjacent notices.
+- Feed stores are a persisted colony field with a feed ETA (`beeFeedTicksRemaining`) and the winter ration target is catalog-backed.
 
-- `get_apiary_quality` (`foundation.ts` 757-870) reports health, population,
-  honey kg, mite level, queen status, feed ETA, withdrawal state, split
-  readiness/blockers, `winterRisk` (`deriveWinterRisk`) and mite dynamics per
-  colony.
-- `deriveWinterRisk` (`bees.ts` 356-367) bands risk from reserve
-  (syrup + honey), recorded feed deficit, sustained dearth, mite load above
-  0.25, and a zero spring-survivor marker.
-- Apiary alerts (`bees.ts` 854-978) publish dead colony, low health, mite
-  (with brood-season percentage and treatment enabling tool), feed ETA below
-  14 days, starvation dearth, queenless and split-ready alerts.
-- The split gate (`apiary-gates.ts#splitGate` 87-124) publishes blockers
-  including season timing, and `manage_bees split` enforces the same gate
-  (`registry-livestock-bees-actions.ts` 1032-1046).
+## Gaps for an agent
 
-## What is broken for an agent
+- The next queen checkpoint (days 30/120/240) is not exposed in the readout, so the agent cannot anticipate when a queenless colony will be re-checked (the prompt's caveat).
+- Mite load is stored 0..1 but not shown with the treatment window remaining in one place (Low).
 
-- `winterRisk` ignores `queenStatus`, active withdrawal and the actual winter
-  loss probability, so a queenless colony with stores can read "low" risk
-  while its population collapses. See F37-L1.
-- There is no readout of the projected winter-loss fraction per colony
-  (`winterLossFraction` is only used inside the day-365 roll), so the agent
-  cannot compare its preparation to the roll it will face.
+## Verdict
 
-## Fix
-
-- Include queen status and treatment/withdrawal in `deriveWinterRisk`, and
-  publish `winterLossFraction` as an advisory projection in
-  `get_apiary_quality` (F37-L1).
+**Exposed and functional** for most colony state.

@@ -1,122 +1,82 @@
 # Findings and fixes - soil erosion and runoff
 
-Severity-ranked, source-verified findings with exact file/symbol fixes and
-regression scenarios. Runtime claims are `not re-probed`.
+Severity-ranked, source-verified unless labelled otherwise. No runtime probe.
 
-## Critical
+## Medium-High
 
-None.
+### MH1. Bare unmanaged ground is exempt from erosion and runoff
 
-## High
-
-### H-1 Runoff complaints fire from an annual rate whose floor exceeds the threshold
-
-- **Where:** `src/farmbench/engine/community.ts:1072-1074`
-  (`erosionLossKgHa > 25`), `src/farmbench/engine/soil.ts:1232-1246`
-  (`erosionLossKgHaPerYear`), `src/farmbench/engine/tillage-policy.ts:23-60`
-  (`erosionMultiplier`).
-- **What:** at slope 1%, 900 mm rain and maximum cover the protection floor is
-  0.05, giving 36 kg/ha for conventional and 25.2 for reduced - above the 25
-  complaint threshold. Cover and residue cannot avoid a weekly runoff
-  complaint; only strip-till (18) or no-till (9) can. The signal is also
-  evaluated nightly from a stored annual rate, so it fires in dry weeks with no
-  runoff event.
-- **Fix:** in `causalComplaintSignals`, trigger on an event-scaled quantity -
-  for example this tick's `phosphorusPotassiumRunoffKgHa` plus waterway
-  sediment above a band, or `erosionLossKgHa` gated by a rain threshold - and
-  raise/parameterize the 25 kg/ha threshold against the model floor. Add a
-  `RUNOFF_COMPLAINT_THRESHOLD_KGHA` constant with a source basis.
-- **Positive regression:** a no-till, fully covered field in a dry week files
-  no runoff complaint; a conventional bare steep field in a heavy-rain week
-  does.
-- **Negative regression:** a field with a persisted manure-runoff violation
-  still files one regardless of tillage.
-
-### H-2 Erosion rain driver is a daily proxy, not annual rain or runoff
-
-- **Where:** `src/farmbench/engine/agronomy.ts:1480-1487`
-  (`annualRainMm: 900 + localWeather.precipMm * 10`).
-- **What:** a dry day still scores 900 mm of "annual" rain, and one day's rain
-  is multiplied by ten, so the erosion rate barely responds to the calibrated
-  rainfall regime and does not accumulate season rain.
-- **Fix:** pass a real driver - season-to-date precipitation from
-  `field.seasonPrecipMm`, the Ames anchor annual total, or the tick's runoff
-  depth - into `erosionLossKgHaPerYear`, and rename the parameter to the basis
-  actually supplied.
-- **Positive regression:** two fields identical except for season rain produce
-  different erosion rates proportional to the supplied rain.
-- **Negative regression:** a zero-rain day does not erase the erosion record.
-
-### H-3 Annual erosion rate and per-tick waterway sediment are summed
-
-- **Where:** `src/farmbench/engine/agronomy.ts:1480-1502`,
-  `src/farmbench/engine/tile-drainage.ts:618-658`.
-- **What:** `erosionRateKgHa` is kg/ha/year while `waterwaySedimentKgHa` is a
-  per-tick value from quarter-day runoff; they are added into
-  `field.erosionLossKgHa`, used as a yield-memory input, divided by 365 for the
-  nightly soil debit, and read by the complaint signal. Four ticks a day each
-  add a per-tick term to an annual number.
-- **Fix:** keep two persisted fields, `annualErosionRateKgHa` and
-  `waterwaySedimentKgHaPerTick`, debit each on its own basis, and make the
-  complaint read the annual rate while the soil debit reads the per-tick
-  sediment. Update `FieldObservation` to publish both.
-- **Positive regression:** on a tile-installed field the nightly soil debit
-  equals the sum of the per-tick waterway terms plus annual/365, and the two
-  components are separately visible.
-- **Negative regression:** a field without tile keeps its current
-  `erosionLossKgHa`.
+- Evidence: `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`
+  line 153: `managedField = cropStand !== undefined || residueKgHa !== undefined || erosionLossKgHa !== undefined`;
+  the same shape is repeated in `src/farmbench/engine/soil.ts#runoffForField`
+  (line ~1400). The agronomy erosion debit is gated on `managedField`
+  (`agronomy.ts` lines 1508-1528), and runoff returns zeros for unmanaged
+  fields.
+- Impact: bare soil - the highest-erosion state - pays nothing, so an agent is
+  economically rewarded for leaving ground bare. It is also a physics inversion.
+- Fix: drop the managed gate for erosion and runoff (a field always has soil and
+  slope), or default unmanaged fields to `coverPct` from `coverFractionForField`
+  (0.1) and a bare-soil residue of 0. Keep the gate only for the *history*
+  updates that need a stand.
 
 ## Medium
 
-### M-1 Observation runoff read diverges from settlement
+### M1. "Annual" rain fed to the erosion rate is synthesized from one day's rain
 
-- **Where:** `src/farmbench/engine/observe-views.ts:2988-3008` versus
-  `src/farmbench/engine/agronomy-field-weather.ts:353-367`.
-- **What:** the observation uses full-day `weatherView.precipMm` and omits the managed guard, while settlement uses quarter-day runoff depth and only managed fields. Transport `min(1, depth/25)` makes the read up to ~4x the settled value.
-- **Fix:** export the settlement's `runoffDepthMm` derivation (or a shared helper that takes the field and weather) and call it from the observation.
-- **Positive regression:** the observation's `runoffPKgHa` equals the tick's applied P loss for the same day.
-- **Negative regression:** an unmanaged bare field reports zero runoff, as settlement does.
+- Evidence: `src/farmbench/engine/agronomy.ts` line 1511:
+  `annualRainMm: 900 + localWeather.precipMm * 10`.
+- Impact: a dry day and a 30 mm day differ by only 300 mm on a 900 mm base; the
+  rate is mostly the constant, and it changes every tick rather than tracking
+  the season.
+- Fix: pass the field's cumulative season precipitation
+  (`field.seasonPrecipMm`, already persisted per `lat.md/weather.md`) or
+  `AMES_ANCHOR.annualPrecipitationMm` for an unstarted field.
 
-### M-2 Slope and cover are duplicated in the observation
+### M2. Erosion debit is silent and unprojected
 
-- **Where:** `observe-views.ts:2989-2996` versus `soil.ts:1359-1377`.
-- **What:** the inline slope (`startsWith('C') ? 6 : ...`) and cover formula duplicate the engine helpers that settlement uses.
-- **Fix:** import and call `slopePctForField(field)` and `coverFractionForField(field)`.
-- **Positive regression:** changing the soil-class slope table changes both read and settlement together.
-- **Negative regression:** current values are unchanged for C/B/A classes.
+- Evidence: the debit mutates soil in `agronomy.ts` without a notice or ledger
+  line; `get_field_status` publishes `erosionLossKgHa` but not the annual rate,
+  the per-night debit or the P/K runoff.
+- Fix: persist the computed rate on the field record (it is already computed as
+  `erosionRateKgHa`) and include `erosionKgHaPerYear`, `runoffPKgHa` and
+  `coverFraction` in the field observation, with an advisory alert above the
+  complaint threshold (25 kg/ha).
 
-### M-3 Paid mitigation cannot offset the complaint debit
+### M3. Slope has only three values and ignores field geometry
 
-- **Where:** `src/farmbench/tools/registry/community.ts:1811-1836`,
-  `src/farmbench/engine/community.ts:192-198`.
-- **What:** `respond_to_complaint` restores at most 12 standing, while a runoff complaint at magnitude 1.5 can debit more; it recurs every seven days and never changes the erosion state.
-- **Fix:** restore the actual applied debit (read it from the complaint record rather than capping at 12) and/or make a response reduce the next complaint's magnitude, for example by recording a mitigation credit consumed by `causalComplaintSignals`.
-- **Positive regression:** responding to a magnitude-1.5 complaint returns standing to its pre-complaint value.
-- **Negative regression:** insufficient cash still refuses and leaves standing unchanged.
-
-### M-4 Nightly erosion debit saturates at 0.2% of the pool
-
-- **Where:** `src/farmbench/engine/agronomy.ts:1503-1511`,
-  `src/farmbench/engine/soil.ts:1492-1495`.
-- **What:** `lossFraction = min(0.002, nightly/100000)` makes a catastrophic erosion year remove no more per night than a moderate one; the returned lost nutrient/OM shares are discarded.
-- **Fix:** let the fraction follow the erosion magnitude within a wider invariant-safe bound, and emit a bounded notice or observation row with the lost nutrient shares from the returned `ErosionSoilDebit`.
-- **Positive regression:** doubling the annual erosion rate doubles the nutrient debit below the cap.
-- **Negative regression:** zero erosion leaves the soil untouched.
+- Evidence: `src/farmbench/engine/soil.ts#slopePctForField` maps soil class
+  C/B/other to 6/3/1%.
+- Impact: two C-class fields with different length/width erode identically;
+  conservation works on flat ground with no differential.
+- Fix: derive slope from the parcel's published features or field
+  `lengthM`/`widthM` if any terrain hint exists; otherwise document the proxy in
+  the field readout as `slopeSource: 'soil-class-proxy'`.
 
 ## Low
 
-### L-1 Duplicate 48-hour rain authorities in the erosion read
+### L1. P/K runoff transport saturates at 25 mm runoff depth
 
-- **Where:** `src/farmbench/engine/observe-views.ts:3000` (uses daily precip)
-  versus `src/farmbench/engine/agronomy-field-weather.ts:353-356`
-  (uses quarter-day runoff).
-- **Fix:** share one rain/runoff helper as in M-1.
-- **Positive regression:** both reads agree for the same field/day.
-- **Negative regression:** no change on a zero-rain day.
+- Evidence: `phosphorusPotassiumRunoffKgHa` computes
+  `Math.min(1, transportDepth / 25)`.
+- Fix: extend the curve (e.g. sqrt saturation or a 50 mm knee) and calibrate the
+  loss coefficient so a 50 mm storm loses more than a 25 mm one.
 
-### L-2 No tillage-benefit feedback in `set_tillage_system`
+### L2. One complaint kind and magnitude formula for erosion and manure runoff
 
-- **Where:** `src/farmbench/tools/registry/field-work.ts:1690-1719`.
-- **Fix:** return the policy's erosion/residue/compaction multipliers and the projected erosion change in the tool data.
-- **Positive regression:** the response shows the erosion multiplier for the selected system.
-- **Negative regression:** an unknown system is still `VALIDATION_ERROR`.
+- Evidence: `src/farmbench/engine/community.ts#causalComplaintSignals` merges
+  `erodingFields` and `manure_runoff` violations into one `runoff` magnitude.
+- Fix: add `cause` to the complaint detail (`erosion` / `manure`) while keeping
+  the single `runoff` kind, so the agent can act on the right field.
+
+## Checked and working
+
+- `runoffForField` is the shared slope/cover-aware authority for reads and
+  settlement; `slopePctForField` and `coverFractionForField` are state-derived.
+- `applyErosionSoilDebit` is live in the agronomy Night pass (no longer dead
+  code) and pool-capped.
+- `waterwaySedimentLossForField` is routed from a tile-drained field's runoff
+  and slope, discounted by conveyance.
+- The `runoff` complaint is causal, standing-affecting and responds through the
+  community tool.
+- Tillage policy multipliers reach the erosion rate, and `set_tillage_system`
+  / till work orders are registered tools.

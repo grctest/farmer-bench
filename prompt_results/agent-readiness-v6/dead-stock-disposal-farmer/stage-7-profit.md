@@ -1,24 +1,19 @@
-# Stage 7 - Profit
+# Stage 7 — Profit
 
-How do prompt, late, compost, renderer, buried and neglected disposal compare through charges, disease, standing, cash and NAV?
+Verdict: **not verifiable** economically; **partially functional** technically
+Evidence: source-verified; no runtime probe.
 
-Evidence class: **source-verified** unit economics only. **No 365-day run was executed**, so no NAV, seed or profitability claim is made. Economic viability: **not established**.
+## Question
+Do prompt, late, compost, renderer, buried and neglected disposal differ through charges, disease, standing, cash and NAV?
 
-## Source-verified unit economics
+## What source proves
+- Late disposal compounds nightly toward a 30,000-cent cap (when the run flag is on) and the flat late fine is 15,000 cents; prompt disposal clears the clock and avoids both.
+- Disposal method and hygiene feed disease introduction, which raises health loss and mortality (write-offs).
+- Both public disposal handlers clear the same shared duty, so a prompt agent is rewarded with no compounding.
+- Deadstock is refused at every sale outlet, so there is no illicit recovery of value.
 
-| Path | Cost (cents) | Reachable? | Other consequences | Exact symbol |
-| --- | --- | --- | --- | --- |
-| Husbandry render (default) | 5,000 | yes | records duty; clears dead rows; late fine if late | `src/farmbench/tools/registry/animal-care.ts` lines 724-731, 733-751 |
-| Husbandry compost | 1,500 | **no** (F2: method not expressible) | needs bedding <= 30 days | same, lines 695-723 |
-| Predation render | 1,800 | **no** (F1) | records duty; diseaseFactor 0.75 | `src/farmbench/engine/predation.ts#DISPOSAL_METHODS`, `#chooseDisposalMethod` |
-| Predation compost | 400 | **no** (F1) | diseaseFactor 0.85 | same |
-| Predation bury | 600 | **no** (F1) | diseaseFactor 1 | same |
-| Late fine | 15,000 | yes, at the disposal call | -2 health points | `LATE_DISPOSAL_FINE_CENTS`, `animal-care.ts` |
-| Night compounding | 2,250 first charge, cap 30,000 | yes | neighbour complaint, enteric outbreak risk | `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge` |
-| Neglect | 0 disposal cost | yes | compounding + complaint + outbreak; dead rows keep the sale gate blocked | same |
+## What source cannot prove
+The NAV difference across disposal strategies on a fixed seed within 365 days. Requires an authorized fixed-seed run; none performed. No reference profitability assumed.
 
-## Assessment
-
-The economically rational disposal method (predation compost, 400) is unreachable and the only working method (husbandry render, 5,000) is the most expensive non-neglected one - 12.5x the cheapest engine price and 2.8x the engine's own renderer price. The late fine (15,000) dominates every method cost. Compounding is real but effectively a single 2,250-cent charge per death (F4), so the marginal penalty for leaving carcasses is weak relative to the 15,000 late fine.
-
-These are structural economics, not a profitability result. Persona profitability needs a fixed-seed 365-day `realism_v1` run, which this audit did not execute.
+## Technical repeatability
+Repeat mortality/disposal cycles work; compounding is once-keyed per movement and capped.

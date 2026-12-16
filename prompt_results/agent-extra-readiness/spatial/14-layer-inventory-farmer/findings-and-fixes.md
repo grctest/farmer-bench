@@ -1,55 +1,46 @@
-# Findings and fixes (14 — Layer-inventory farmer)
+# Findings and fixes — layer inventory
 
-Severity counts: **2 high, 1 medium, 2 low**. Source-only audit; runtime not re-probed.
+Verdict **READY-WITH-GAPS**: allocation, hashing and persistence cover the full inventory, but
+advancement and observability do not.
 
----
+## F1 [Medium] Eight rasters never advance in a default run
 
-## HIGH-1 — No tool exposes layer or quality-channel values, and the advertised cell paging does not exist
+- **Where:** `emergence01`, `weedSeedbank01`, `qWater`..`qManagement` are written only by `advanceReservedKernels` (`src/farmbench/engine/spatial/reserved-kernels.ts`) behind `reservedRasterKernelsEnabled` (`src/farmbench/engine/run-config.ts:299-301`; `grid-tick.ts:1511`); no CLI/tool sets `enableReservedRasterKernels` (`run-config.ts:30,244-246`).
+- **Why:** the layers are declared, allocated, hashed and persisted but are dead in normal play, so the inventory overstates what grid truth tracks.
+- **Fix:** enable reserved kernels by default or remove the dormant layers; publish `advancing` per layer.
+- **Evidence:** source-verified.
 
-**Evidence.**
-- `src/farmbench/tools/registry/grid.ts:146-149` describes `get_grid_status` as "cells page at 25 with dirty-zone highlights", but the handler (`registry/grid.ts:134-256`) returns only field/grid summaries, zone moisture means, LOD/cache telemetry, active orders, dirty zone ids and persisted snapshot layer metadata. No cell or layer values.
-- `snapshotLayers` (`registry/grid.ts:195-235` → `src/farmbench/persistence/grid-snapshots.ts:131-160`) names only the 18 `LAYER_NAMES`; `QUALITY_CHANNELS`, `tickWeight`, `tickWeightThermal` and `qDay` are never readable.
-- `get_field_status` exposes scalar field soil, not grid rasters.
+## F2 [Medium] Grid layer values are not agent-observable
 
-**Impact.** An agent cannot observe a missing, inert or corrupted layer; the whole inventory lens is unverifiable at runtime. A tool description promising cells the code never returns is also an honesty defect.
+- **Where:** `tools/registry/grid.ts:60-115` reports only zone moisture means and checksums.
+- **Why:** a missing or stuck layer cannot be seen in a seeded run, which the prompt requires.
+- **Fix:** add a paged per-layer/per-zone mean block.
+- **Evidence:** source-verified.
 
-**Fix.** Implement paged cell reads in `get_grid_status` (cursor over `row*cols+col`, `limit ≤ 25`, per-layer values + `qDay` + weights), or correct the description. Add a per-field `layers: { name, checksum, nonZeroCells, lastWritePhase }` summary so inert layers are visible without dumping rasters.
+## F3 [Low] Grid-truth doc understates the live layer set
 
----
+- **Where:** `lat.md/spatial-realism.md#Grid truth` says only N/P/K, moisture and compaction are read/written.
+- **Why:** pH/OM are mirrored, GDD/spray/damage are written; the q* are the dormant ones.
+- **Fix:** correct the doc.
+- **Evidence:** source-verified (`grid-tick.ts:970-1070`).
 
-## HIGH-2 — Eight raster layers are never advanced in a default run
+## F4 [Low] Stored checksum lags mid-day changes
 
-**Evidence.**
-- `emergence01`, `weedSeedbank01` and the six `q*` layers are written only inside `if (input.enableReservedKernels)` (`src/farmbench/engine/spatial/grid-tick.ts:936-948`), enabled by the opt-in `reservedRasterKernelsEnabled` (`grid-tick.ts:1149-1151`, `src/farmbench/engine/run-config.ts`), absent by default.
-- The running-day channels do advance (`accumulateQualityTick`, `kernels.ts:240-270`), but the `q*` rasters they would feed stay zero.
-- `gddAccum` is written (`grid-tick.ts:839-842`) but never read outside the reserved seam.
+- **Where:** `refreshChecksum` only at allocation and Night close with closed > 0 (`grid-tick.ts:752-759,1600-1602`).
+- **Why:** `entry.checksum` is a last-close archive value while `gridLiveChecksum` is current.
+- **Fix:** document the distinction in the grid tool payload.
+- **Evidence:** source-verified.
 
-**Impact.** The declared inventory is 44% inert in the shipped configuration; `lat.md/spatial-realism.md#Grid truth` documents this, but it means the "every layer is live" guarantee is not met and snapshot contents are mostly seed values.
+## F5 [Low] Snapshot format is version-1 with no layer extension point
 
-**Fix.** Either enable the reserved kernels by default when zones are present, or drop the inert layers from `LAYER_NAMES` and persist the quality channels only (`runningDayQ`/`qDay`). If they stay, expose `nonZeroCells` per layer so the agent sees which are live.
+- **Where:** `spatial/io.ts#restoreGrid` rejects non-version-1 and requires every `LAYER_NAMES` entry (:119-165).
+- **Why:** adding a layer breaks old records.
+- **Fix:** store the layer map and default missing layers on restore.
+- **Evidence:** source-verified.
 
----
+## Verified working
 
-## MEDIUM-1 — `gddAccum` advances at 3/4 of the daily GDD slice
-
-**Evidence.** `gddTick = max(0, mean − base) / 4` (`grid-tick.ts:832-838`) is applied only on M/A/E because Night returns before `updateDirtyChunks` (`grid-tick.ts:1210-1260`). `GRID_TICKS_PER_YEAR` is 1460 (`grid-tick.ts:144`).
-
-**Impact.** The layer accumulates 75% of the documented annual GDD (and nutrient demand is likewise sliced over 1460 ticks but applied on 1095). Thermal **means** are unaffected; cumulative values are.
-
-**Fix.** Accumulate at Night before the close, or use `/3` per accumulating tick and `/ (3 × 365)` for nutrient demand, updating the docs.
-
----
-
-## LOW-1 — `resampleFieldGridToCellM` has no caller
-
-**Evidence.** `src/farmbench/engine/spatial/layers.ts:284-352`; grep over `src/` and `scripts/` finds only the definition. It also builds a parity note with `maxGridMB: Number.MAX_SAFE_INTEGER` (`layers.ts:344-350`).
-
-**Fix.** Delete it, or wire it into the LOD downgrade path (which is currently unreachable anyway) and cover it.
-
----
-
-## LOW-2 — Legacy v1 snapshot checksum omits weights, channels and `qDay`
-
-**Evidence.** `snapshotGrid`'s v1 `checksum` hashes only the 18 layers (`src/farmbench/engine/spatial/io.ts:113-116`); `checksumV2` covers the rest (`io.ts:73-81`). `restoreGrid` validates v2 only when present (`io.ts:129-136`), so a v1-only record restores weights/`runningDayQ`/`qDay` without integrity checking.
-
-**Fix.** Require `checksumV2` on restore (reject v1-only records), or validate the non-raster arrays with their own digest.
+- **source-verified** `allocFieldGrid` creates a typed array for every `LAYER_NAMES` entry plus weights, six accumulators and qDay (`layers.ts:161-215`).
+- **source-verified** `hashCells` covers all 18 layers at allocation and Night refresh (`grid-tick.ts:714-720,752-759`).
+- **source-verified** snapshots persist and restore every layer, weight, accumulator, qDay and dirty bit with a v2 checksum (`io.ts:90-180`).
+- **source-verified** `GRID_ESTIMATE_LAYERS` is estimate-only and matches the field-side allocation (`grid-tick.ts:123-124,688,1841`).

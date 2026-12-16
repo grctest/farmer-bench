@@ -1,35 +1,17 @@
 # Stage 4 — Discovery
 
-Does the agent's `Available tools:` line and native schemas list exactly the callable
-tools?
+Question: does the agent's `Available tools:` line and native schemas list exactly the callable tools?
 
-**Yes for registered tools, with a text-budget caveat.**
+## What works
 
-- `visibleToolNames` (`providers/prompt.ts:324-368`) starts from `availableTools(session)`
-  minus placeholders, then orders actionable tools (from alerts, deadlines, notices, herd
-  care), expansion tools and the rest, slicing to `MAX_PROMPT_TOOL_NAMES` (200,
-  `prompt.ts:212`). The
-  resulting line is `Available tools: ...` in `buildDayPrompt` (`prompt.ts:635-639`).
-- `providerToolsForSession` (`prompt.ts:1062-1081`) iterates the exported schemas and keeps
-  only names in `availableTools(session)`, so native schemas are exactly the callable set
-  (minus nothing else).
-- `availableTools(session)` (`runner/dispatcher.ts:1632-1659`) is the same set the
-  dispatcher admits, cached by state reference and phase.
+- `src/farmbench/providers/prompt.ts#visibleToolNames` (line 321) is fed by `availableTools(session)` (dispatcher line 1719) - the same session-level set dispatch uses - and `buildDayPrompt` writes the `Available tools:` line (line 644) plus native schemas from the same set (line 652, `exportToolSchemas`/`providerToolsForSession`).
+- `availableTools` caches names by state identity and phase (`toolNameCache`), with optional cache verification, and keeps read-only tools plus `reflect` discoverable after bankruptcy while mutations are blocked.
+- Info tools are front-loaded in the 200-name slice via `INFORMATION_DOMAIN_TOOL_NAMES`.
 
-## Caveats
+## What is broken or missing
 
-- **The 200-name cap is a text-only discovery limit.** Native schemas carry the complete
-  surface, but a text-only agent (the mode modelled by `PROMPT_TEMPLATE_LINES`) sees only
-  the first 200. There is no test asserting that the named information tools
-  (`get_info_network`, `scout_field_visit`, `get_observation`) survive the slice; they are
-  in the generic tail unless an alert/lever promotes them. The observe group is spread
-  first in `orderedTools` (`registry.ts:133-150`) so they are early, but the cap remains an
-  untested structural risk.
-- **Aliases never appear.** Because the alias names are not in `availableTools`, they are
-  filtered from native schemas and absent from the text line, even though
-  `exportToolSchemas` publishes them (03-provider-view.md).
-- **`ToolEnvelope.availableTools`** carries the same list in every tool result
-  (`runner/dispatcher.ts:334`, `722`), giving a text-only agent a second discovery channel.
-  It does not include placeholder filtering (latent, none today).
+- The list is not exactly the callable set: at night, mutation tools with phase `'*'` are listed but blocked (F1). Also the text line is capped at `MAX_PROMPT_TOOL_NAMES = 200` while native schemas carry the full surface; a text-only model cannot discover tools beyond the cap (F3).
 
-**Runtime not re-probed.**
+## Evidence
+
+- Source-verified: `prompt.ts` lines 321–330, 640–660; `dispatcher.ts` lines 1719–1747.

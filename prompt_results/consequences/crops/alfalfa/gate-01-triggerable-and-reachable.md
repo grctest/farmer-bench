@@ -1,17 +1,12 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 — Triggerable and reachable (alfalfa)
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Element | Evidence |
-|---|---|
-| Plant `alfalfa` | Catalog window Aug 10–Sep 10 (`src/farmbench/catalog/data/crops/alfalfa.json:12`); planting tool `registry-work-order-planting.ts` |
-| Final planting date | `FINAL_PLANTING_DAYS.alfalfa = 250` (`timing-curves.ts:965`) |
-| Per-cut GDD | Catalog 1,000 °C·d base 5 / upper 30 per cut (`alfalfa.json:4`) |
-| Cut windows | Catalog harvest months 5, 6, 8, 9 (`alfalfa.json:38`) |
-| Forage cut | `manage_forage` mow/cure/bale (`tools/registry-work-order-forage.ts`), `beginForageCut`/`baleForage` (`engine/forage.ts`) |
-| Termination | `COVER_TERMINATION_CROP_IDS` includes `alfalfa` (`tools/registry-work-orders.ts:197`) |
-| Buyer / contract | `CONTRACT_DISCOUNTED_CROPS` includes `alfalfa` (`timing-curves.ts:1062`); `premium_alfalfa` programme (`specialty-contracts.ts:979`) |
+- Seed outside window: `plant_field` (public, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`); `outsideCatalogWindowWarning` (`src/farmbench/tools/work-order-planning.ts:267`) is non-blocking; final planting day 250 via `FINAL_PLANTING_DAYS`.
+- Skipped/late cut: cutting work orders are agent-initiated; cuts are gated by month windows (`alfalfa.json#harvest.months`) and per-cut GDD.
+- Rain on windrow / wet bale: harvest moisture `estimateFieldHarvestMoisturePct` (`src/farmbench/engine/harvest-moisture.ts`), bale moisture in the hay handling profile (`safe 15–18`, severe 22), `siloHeatingRisk` (`src/farmbench/engine/storage-logistics.ts`).
+- Stand thinning: repeated cuts advance stand age (`alfalfaStandAgeFactor`, `src/farmbench/engine/crop-quality.ts:595`).
+- Machine misuse: `forage_cutter` scope via `headerCoversCrop`/`checkMachineConfigure` (`src/farmbench/engine/machinery.ts`).
+- Termination: `COVER_TERMINATION_CROP_IDS` covers `alfalfa` (`src/farmbench/tools/registry-work-orders.ts#createTerminateWorkOrder`).
 
-Every omission in the prompt's failure matrix (late seed, skipped/late cut, rain
-on windrow, wet bale, repeated cutting) is reachable through a public path.
-**Verdict: pass (source-verified).**
+Persisted state: stand age/quality, hay lots, follower rotation. Observation: field/hay alerts. Recovery: re-seed, re-cut, re-condition, divert, terminate. Buyer: `settledLotPriceCents`. Ledger/NAV: `postLedgerEntry`, `computeNav`. Evidence: source-verified.

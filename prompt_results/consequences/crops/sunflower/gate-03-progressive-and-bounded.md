@@ -1,20 +1,12 @@
 # Gate 3 — Progressive and bounded (sunflower)
 
-Verdict: **Partial (source-verified bounds, not re-probed).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Night tick + harvest. |
-| Handler | `etDeficitYieldFactor`, `grainNightShrinkLoss`, `dryBeanPodShatterLb`-analogue, `birdDamagePctForExposure`. |
-| Engine mutation | Yield factor clamped [0,1] (`src/farmbench/engine/yield.ts:322`); oilseed shrink converts lb↔bu (`drying.ts:392`). |
-| Scheduler/Night caller | Market Night pass (not traced). |
-| Persisted state | Lot moisture, grade, quantity. |
-| Observation/alert | Not traced. |
-| Recovery | Drying/aeration. |
-| Buyer/disposal gate | Severe moisture gate 15% (`grain-handling.json:235`). |
-| Ledger/NAV | Not traced. |
-| Source symbol | `etDeficitYieldFactor`, `grainNightShrinkLoss`. |
-| Evidence class | source-verified for the curve; exposure not re-probed. |
+- Daily quality is a geometric product of stress channels (`src/farmbench/engine/phenology.ts#dailyQualityProduct`).
+- Water stress: `WATER_STRESS_KY.sunflower = {overall:0.85, flowering:1.15}` (`src/farmbench/engine/yield.ts:207`) through `etDeficitYieldFactor`.
+- Heat loss bounded by the 38 °C ceiling (`floweringHeatYieldFactor`; `sunflower.json#gdd.upper_c`).
+- Sclerotinia grade loss is timing-graded (`sclerotiniaTimingGrade`, `src/farmbench/engine/crop-quality.ts:2092`), not an instant wipe.
+- Bird/shatter exposure losses are bounded (`birdDamagePctForExposure`, `src/farmbench/engine/wildlife.ts:448`).
+- Storage decay clamped at 0.95 cumulative (`advanceStoredCropQuality`); wet holding and shrink run at Night (`src/farmbench/engine/market-system.ts:528,665`).
 
-Sunflower's Ky is a two-key table; the flowering stage is the only stage mapped to the higher 1.15
-band.
+Evidence: source-verified.

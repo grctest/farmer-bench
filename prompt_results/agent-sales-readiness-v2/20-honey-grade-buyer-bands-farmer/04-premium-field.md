@@ -1,28 +1,37 @@
-# Stage 4 - Premium field: is `BuyerStanding.premiumPct` ever read?
+# Stage 4 — Premium field
 
-## What the loop needs
+**Question:** inspect `BuyerStanding.premiumPct`; is it ever read by a price
+calculation, or only computed and stored?
 
-The prompt suspects `BuyerStanding.premiumPct` is computed and stored but never read. This stage checks every reader.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/apiary-quality.ts#BuyerStanding` declares
+  `premiumPct`, set by `buyerStanding` from `BUYER_BAND_PREMIUM_PCT[band]`.
+- Readers: `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts`
+  (line ~1666) passes `effective.premiumPct` into
+  `buyerStandingPriceMultiplier(effective.band, effective.premiumPct)` for the
+  apiary standing readout.
+- The honey sale path does **not** read the persisted field: it calls
+  `buyerStandingPremiumPct(authoritativeBand)` and passes that to
+  `buyerChannelGate({ band, premiumPct })`.
 
-`BuyerStanding.premiumPct` is produced by `src/farmbench/engine/apiary-quality.ts#buyerStanding` (line 535) from `BUYER_BAND_PREMIUM_PCT`.
+## Verdict
 
-Readers:
-
-- `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts:1665`: `buyerStandingPriceMultiplier(effective.band, effective.premiumPct)` in the `manage_bees standing` readout.
-- Persisted on apiary entries by `withDerivedApiaryStanding` (`src/farmbench/engine/specialty-contracts.ts:174-183`, called from `bees.ts:1867`), then projected in `manage_bees standing` (1683-1686).
-
-Sale path: `src/farmbench/tools/livestock/registry-livestock-sales.ts:1132-1139` does **not** read the field; it calls `buyerStandingPremiumPct(authoritativeBand)`, which reads the same `BUYER_BAND_PREMIUM_PCT` table by band.
-
-## What works
-
-The premium value does reach pricing - through the band table - and the field is read by the standing readout.
-
-## What is broken or missing
-
-The field is **redundant, not dead** (F-20-03): it duplicates `BUYER_BAND_PREMIUM_PCT[band]`, and the sale deliberately re-derives it so a stale or forged persisted field cannot set the premium. The audit hypothesis "computed but never read" is therefore false, but so is any claim that the stored field is the price authority.
+**Gap (F1, Low).** The field is not dead (one readout reads it), but the settlement
+re-derives the premium from the band. Since both come from the same table and the
+sale uses the authoritative band, they agree by construction; a disagreement is
+possible only if persisted state carries a stale band/premium pair (e.g., after a
+table change or forged state), in which case the sale silently uses the band.
 
 ## Fix
 
-None required for safety. Either delete `premiumPct` from `BuyerStanding` and always derive it, or document that it is a display cache.
+Either drop `premiumPct` from `BuyerStanding` and expose `buyerStandingPremiumPct(band)`
+everywhere, or have the sale read the persisted field after recomputing the band
+and refuse if they disagree; add an invariant that `premiumPct ===
+BUYER_BAND_PREMIUM_PCT[band]`.
+
+## Evidence
+
+Source-verified: `engine/apiary-quality.ts#BuyerStanding`, `#buyerStanding`,
+`#BUYER_BAND_PREMIUM_PCT`; `tools/livestock/registry-livestock-sales.ts`;
+`tools/livestock/registry-livestock-bees-actions.ts`.

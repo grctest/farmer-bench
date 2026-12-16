@@ -1,34 +1,16 @@
-# Stage 4 - Variable scope
+# Stage 4 — Variable scope
 
-Verdict: **works**. `ForecastVariable` covers price, so the suspected
-weather-only seam is not present on the submission path.
-
-## What the stage promises
-
-`ForecastVariable` covers every variable the docs promise, including price.
-
-## What the code does
-
-- `src/farmbench/engine/info-state.ts#ForecastVariable` (128-133):
-  `tMaxC | tMinC | precipMm | rainProbability | price`.
-- `isPriceForecastVariable` (168-171) is the shared predicate used by the
-  submission record, the calibration report and the interval coverage.
-- `src/farmbench/engine/weather.ts` declares a *different*
-  `ForecastVariable = keyof WeatherForecast['confidence']` (143) for weather
-  intervals only; it does not gate submissions.
-- The submission tool's `parseForecastVariable` accepts all five plus aliases
-  (`src/farmbench/tools/registry/info-economy.ts:214-265`), and
-  `lat.md/marketing-channels.md#Marketing plans` promises price calibration.
+Question: does `ForecastVariable` cover every variable the docs promise, including price?
 
 ## What works
 
-- Price forecasts are first-class: subject validation, positive-value checks
-  and price intervals (`createForecastSubmission`,
-  `src/farmbench/engine/marketing-plan.ts:362-380`), scoring against recorded
-  closes (`forecastCalibrationReport`, 481-489) and interval coverage
-  (`forecastIntervalCoverageAllVariables`, 664-679).
+- `src/farmbench/engine/info-state.ts#ForecastVariable` is `'tMaxC' | 'tMinC' | 'precipMm' | 'rainProbability' | 'price'`; `isPriceForecastVariable` is the shared predicate used by submission, calibration, coverage and record mapping (source-verified).
 
-## Notes
+## What is broken or missing
 
-- The weather.ts homonym is a Low-level API confusion (FC-04), not a blocker.
-- Runtime: **not re-probed**.
+- A second, same-named `ForecastVariable` exists in `src/farmbench/engine/weather.ts#ForecastVariable` = `keyof WeatherForecast['confidence']` (weather-only, no price). Both are exported from the engine public barrel (`public/engine.ts` / `public/engine-misc.ts` re-export the marketing-plan and weather symbols), so an importer can silently pick the wrong union. The submission path uses the info-state type (`marketing-plan.ts` imports from `info-state.ts`), so price is not rejected by the type - but the collision is a real hazard for new code (F2).
+- No runtime value can be a "price" interval inside `WeatherForecast`, which is correct, but the shared name invites exactly the confusion the prompt suspected.
+
+## Evidence
+
+- Source-verified: `info-state.ts` lines 127–171; `weather.ts` line 187; `marketing-plan.ts` imports lines 1–30.

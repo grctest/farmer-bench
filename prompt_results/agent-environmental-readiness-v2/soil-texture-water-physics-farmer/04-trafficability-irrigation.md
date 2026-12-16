@@ -1,43 +1,28 @@
 # Stage 4 - Trafficability and irrigation decisions
 
-Goal: texture changes work windows and irrigation need, and the agent can act on both.
+## What works (source-verified)
 
-Status: **works.**
+- Trafficability is texture-aware through soil water: `soilTrafficabilityReason`
+  blocks work below 2 C or above the available-water/WFPS threshold, and
+  clay soils sit at higher water content for the same fraction (FC 260 vs 120),
+  so texture really changes work windows.
+- Irrigation is capped by water rights, well flow and pumping energy:
+  `src/farmbench/engine/water-rights.ts#checkIrrigationFeasibility`,
+  `#wellCapacityMm`, `#irrigationEnergyCostCents`, and the order-time gate
+  `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`.
+- `irrigate_field` is a zoned whole-field verb; variable-rate irrigation
+  (`set_variable_irrigation`) and sensor advice
+  (`src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`) exist.
 
-## What works
+## Gaps for an agent
 
-- Trafficability is texture-derived: `soilTrafficabilityReason` refuses frozen ground or a
-  profile at 0.85 plant-available fraction / 0.75 WFPS (`src/farmbench/engine/soil.ts:402`,
-  `:410`, `:464`-`474`), and the scheduler gates field work on it
-  (`src/farmbench/engine/scheduler/index.ts:629`, `:966`).
-- Irrigation is a real work-order path with feasibility gates: `checkIrrigationFeasibility`
-  (water rights), `assertIrrigationOrderGates` (shared by `irrigate_field`,
-  `schedule_irrigation`, `schedule_fertigation`; `lat.md/land-water.md#Water rights`), and
-  `irrigationEnergyCostCents` prices pumping.
-- The agent can read the water state before acting: `get_field_status` publishes
-  `waterBudgetFor(state)` per row (`observability.ts:527`) and `irrigationWindowForField`
-  (`observability.ts:1183`), and `get_water_status` exposes rights, used volume and window
-  advice (`lat.md/land-water.md#Irrigation timing`).
-- Variable-rate irrigation and sensor-derived advice are available (`set_variable_irrigation`,
-  `sensorIrrigationAdvice`), and sensor drift is priced (`lat.md/land-water#Farm utilities`).
+- The irrigation feasibility probe and the texture water stress read are
+  separate: no tool answers "for this field and texture, how many mm until
+  stress, and how many can I deliver today?" (Medium decision-support gap).
+- The sensor advice error depends on installed probes
+  (`sensorIrrigationAdvice`), but the agent is not told the confidence of the
+  hidden moisture estimate in the field readout (Low).
 
-## What is broken or missing
+## Verdict
 
-- There is no single per-field "stress onset" number for most crops (only sorghum,
-  `observability.ts:914`), so timing irrigation before yield loss depends on the agent doing
-  its own arithmetic over water, FC and WP.
-- Because water above field capacity is clamped away (TEX-01), the water the agent sees after a
-  heavy rain is already at capacity and the drainage that should have occurred is invisible -
-  the irrigation-need decision is made on an inconsistent water budget.
-
-## Fix
-
-Publish `availableWaterFraction` and the stage-weighted `irrigationWindowAdvice` on every
-`get_field_status` row (the helpers already exist), and fix TEX-01 so the budget the agent
-reads is the budget the engine used.
-
-Positive regression: an agent can compare stress onset across fields of different textures in
-one call.
-
-Negative regression: existing `soilWaterMm`/`soilTempC` keys and the traffic gate are
-unchanged.
+**Exposed and functional**: texture changes work windows, and irrigation is a real gated operation.

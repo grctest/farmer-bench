@@ -1,38 +1,24 @@
-# Verification - option position
+# Verification and limits — option position
 
-Source-only audit; runtime **not re-probed**. No test suite, check chain,
-dispatcher probe or live provider was run, per the batch rules.
+## Checked
 
-## Fixed inputs
+- `src/farmbench/engine/options.ts` (premium quote, open/validate, mark, exercise decision, settlement, cash-flow conversion, margin call), `src/farmbench/engine/financial-lifecycle.ts` (auto-settlement and margin loop), `src/farmbench/engine/market-system.ts#postOptionMarginCalls`, `src/farmbench/tools/registry/advanced-systems.ts` (`open_option`, `get_options`).
+- Shared `lat.md/` finance documents.
+- No repository file outside this output folder was written.
 
-| Item | Value |
-| --- | --- |
-| Seed | `audit-op-1` (framing only; no run) |
-| Ruleset | `standard` |
-| Opening scenario | default opening (40-acre lease, 5,000,000c operating line) |
-| Horizon | 365 days |
+## Not run
 
-## Method
+- No `bun test`, check chain, model provider or dispatcher probe (no operator authorization). Runtime **not re-probed**. Persona record: seed `1`, default ruleset, standard opening scenario, 365-day horizon.
 
-Read the relevant non-test `lat.md/` documents plus root `README.md` and
-`CHANGELOG.md`; re-derived status from current source along registry ->
-availability -> handler -> engine -> Night -> observation -> ledger/NAV ->
-invariants. Claims are labelled source-verified / committed-artifact /
-runtime-probed / historical; none is runtime-probed.
+## Evidence classes
 
-## Files and symbols read
+| Class | Used |
+|---|---|
+| source-verified | All stage claims and findings |
+| committed-artifact | none |
+| runtime-probed | none |
+| historical | Prompt caveats OP-01..OP-05 (cross-checked only) |
 
-- `src/farmbench/engine/options.ts#optionCatalogPremiumCentsPerUnit`, `#quoteOptionPremiumCents`, `#standingPriceFactor`, `#optionPremiumCentsPerUnit`, `#optionPremiumTotalCents`, `#optionMarginCents`, `#optionContractExpirySeries`, `#openOptionPosition`, `#optionIntrinsicValueCents`, `#optionTimeValueCents`, `#optionMarkValueCents`, `#OPTION_MAINTENANCE_MARGIN_RATE`, `#optionMaintenanceMarginPct`, `#optionNightMark`, `#optionInTheMoney`, `#shouldExerciseOption`, `#settleOptionPosition`, `#optionExpired`, `#optionSettlementCashFlowCents`, `#optionMarginCallCents`
-- `src/farmbench/engine/market-system.ts#markOptionsToMarket`, `#postOptionMarginCalls`, `#nightlyPositionMarks`, `#marketPrice`
-- `src/farmbench/engine/financial-lifecycle.ts#advanceFinancialLifecycles` (option expiry)
-- `src/farmbench/tools/registry/advanced-systems.ts#open_option`, `#settle_option`, `#get_options`
-- `src/farmbench/engine/observe-views.ts` (option projection)
-- `src/farmbench/engine/reputation.ts#COUNTERPARTY`, `#reputationPriceMultiplier`, `#reputationTermsMultiplier`, `#reputationServiceFeeMultiplier`, `#recordDefaultReputation`
-- `src/farmbench/engine/lender.ts#COVENANT_CHECK_DAY`, `#COVENANT_THRESHOLDS`, `#lienSaleGuard`
-- `src/farmbench/engine/scoring.ts#collectRawSums`, `#assembleNav`, `#computeNav`, `#NAV_BUCKET_PRODUCERS`, `#futuresMarginAssetCents`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts`
+## Confidence
 
-## Limitations
-
-No runtime execution; NAV-omission impact is source-derived; economics not
-established; 365-day repeatability unverified.
+High on the pricing/settlement structure; medium on OPT-A's design intent; low on economics.

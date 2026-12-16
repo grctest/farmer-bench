@@ -1,28 +1,33 @@
-# Stage 6 - Cross-week booking: is each week's pool independent with no stale availability?
+# Stage 6 - Cross-week booking
 
-## Design intent
-
-Book a later week; committed days must not reappear and each week must track its own pool.
-
-## What the code does
-
-- `contractorPoolCrewDays` and `contractorBookedShare` are seeded per `(service, weekIndex, yearIndex)` (`src/farmbench/engine/contractor-capacity.ts:121-175`), so weeks are independent draws.
-- `bookedCrewDaysForWeek` maps each booking's `startDay..endDay` to week indices and splits `quantity` across them (`hire-contractor.ts:118-130`), so a multi-week booking is counted in each week it spans.
-- The horizon is bounded: `hire_contractor` refuses windows beyond the current week + 7 with `CONTRACTOR_UNAVAILABLE` and an eight-week market hint (`hire-contractor.ts:494-530`); `get_contractor_market` publishes eight weeks (`machinery.ts:1966-1974`).
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; runtime-probed: none.
 
 ## What works
 
-Weeks are independent and a later-week booking does not free or consume an earlier week. The eight-week horizon keeps the quoted pool close to the booked pool.
+- Each week has its own pool and NPC share: `contractorPoolCrewDays` and
+  `contractorBookedShare` are keyed by `weekIndex` (contractor-capacity.ts:142-196),
+  so a booking in week 20 does not free or consume week 21.
+- `bookedCrewDaysForWeek` attributes a multi-week booking to each covered week
+  proportionally (hire-contractor.ts:124-131), so a later week is not falsely
+  empty.
+- `nextWeekWithCapacityFor` scans quotes with per-week context and checks the
+  physical free days for the requested crew size (contractor-capacity.ts:254-280).
 
 ## What is broken or missing
 
-- The same year-scoping bug (F2): a booking made for a later *year* is not counted against that year's weeks.
-- A multi-week booking's `quantity` is split evenly with integer remainder (`hire-contractor.ts:128-130`); `crewDays = ceil(acres/10)` is a single number, so a booking spanning two weeks is half-counted in each. That matches "crew days" as a total, but a booking that needs all its crew days inside one week could be admitted against a week it only half-occupies. Low severity, documented only in code.
+- Year mismatch: when `startDay < state.clock.day`, the booking is for the next
+  year (hire-contractor.ts:490-493), but `contractorContext` always quotes
+  `state.clock.yearIndex` (hire-contractor.ts:137-146) - the pool and NPC share
+  used to validate the booking belong to the wrong year. Because the pool draw
+  is a function of `yearIndex`, the bound checked is not the bound consumed.
+- `bookedCrewDaysForWeek` also ignores bookings stamped for another year
+  (hire-contractor.ts:116), so a next-year booking neither draws this year's
+  pool (correct) nor is counted against next year's (because the check never
+  looks at next year).
 
-## How to fix
+## Fix
 
-Year-scope the drawdown (F2) and, if crew days are not fungible across the booking window, count the full quantity in each week it spans (or require the window to be one week).
-
-## Runtime status
-
-Not re-probed.
+- Thread the resolved `bookingYearIndex` through the quote/context calls so
+  capacity and drawdown use the same year as the persisted booking, and extend
+  the year filter in `bookedCrewDaysForWeek` to accept that year.

@@ -6,6 +6,38 @@
 
 Partially supported - the Storage desk already gives each lot a passport, structure capacity gauges and heating/wet/hold flags, and the market path quotes the lot with an itemized estimate and a shared sale gate; but the clock is a number without a horizon, and there is no dryer queue, cooler-room panel, shelf-life meter, outlet matrix, drying receipt or year memory for a lot.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/05-storage-cold-chain-and-quality-cascade.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 243 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every lot shows grade, moisture or temperature, hold, source and age | gap holds | gap: the passport rows carry no hold, source herd or stored day together with grade and moisture - StorageLotView has no holdReason, sourceHerdId or storedDay [assertion: Error: expect(locator).toBeVisible() failed] |
+| The wet clock never resets without a real drying action | gap holds | gap: the wet clock is only a per-lot cell with wet hours/limit in the at-risk table; no card shows it persisting across a day without drying, and no second-run statement exists - clearWetClockIfDry only clears once the lot is actually dry [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every outlet applies the same grade, hold and unit truth | gap holds | gap: the Storage desk has no outlet matrix, so no outlet is compared against the same grade, hold and unit [assertion: Error: expect(locator).toBeVisible() failed] |
+| A non-bushel lot cannot be sold through a bushel outlet | gap holds | gap: no outlet picker is filtered by the lot unit; a bunch lot is never stopped before a bushel outlet with the valid outlet named - the engine does refuse NON_BUSHEL_LOT at spot, elevator, futures and insurance [assertion: Error: expect(locator).toBeVisible() failed] |
+| Drying and settlement are once-only under retry | gap holds | gap: no drying receipt shows that a second run will not restore the lost grade - there is no dryer queue and no duplicate-drying message, although the engine stamps heatDamageApplied so a retry cannot double-haircut [assertion: Error: expect(locator).toBeVisible() failed] |
+| Grade, hold and residue follow lot splits across the year boundary | gap holds | gap: no lot split or year-boundary carryover of grade, hold or residue is shown - desks.carryover is unknown and flattened generically, while gate 5 confirms a split copies quality/heat/hold fields [assertion: Error: expect(locator).toBeVisible() failed] |
+| Storage, room and outlet fields are pickers over the farm's own entities; no raw bin,… | gap holds | gap: the storage quick actions use generic property inputs and no room or outlet picker is offered [assertion: Error: expect(locator).toBeVisible() failed] |
+| Target moisture is bounded to the product's safe band and defaults to it, with current… | gap holds | gap: no lot card pairs the current moisture with a bounded target moisture; the moisture judgement is a UI-side flat 15% band, not the engine safe band (safeStorageMoisture) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dry or cool dialog shows cost, time, expected grade and residual loss before… | gap holds | gap: no dry or cool dialog previews cost, time, expected grade and residual loss - dry-grain opens a generic form with a dry-run digest only [assertion: Error: expect(locator).toBeVisible() failed] |
+| The lot drawer and outlet matrix fit 360 px without horizontal overflow, and dry, cool… | gap holds | the outlet matrix does not exist, so its 360 px layout and 44 px targets cannot be verified [assertion: Error: expect(locator).toBeVisible() failed] |
+| Axe reports no serious or critical violations with the lot drawer open | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 4 (artifact: ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--9144f-s-with-the-lot-drawer-open-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-009/consequences-cross-system--9144f-s-with-the-lot-drawer-open-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Axe reports no serious or critical violations with the lot drawer open` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 4.
+
+
+
+### Notes
+
+- Axe with the lot drawer open reports `color-contrast` and `label-content-name-mismatch`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - One lot truth: product, unit, quantity, grade, moisture, temperature, hold, source and age on one card.

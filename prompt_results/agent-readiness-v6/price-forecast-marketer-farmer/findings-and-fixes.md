@@ -1,51 +1,14 @@
-# Findings and fixes - price-forecast marketer
+# Findings and fixes - price-forecast-marketer-farmer
 
-## PFM-01 - Critical - The 401st forecast submission crashes the next tick
+Audit basis: fixed seed (e.g. `--seed 1`), ruleset `realism_v1`, default opening scenario, 365-day horizon. Source-only; runtime not re-probed.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/info-economy.ts:1275-1302` retains `FORECAST_SUBMISSION_LIMIT = 500` (`src/farmbench/engine/marketing-plan.ts:41`); `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertForecasts` (`:310-355`) rejects more than `MAX_ROUND5_ENTRIES = 400` (`:64`); the invariant runs every tick via `assertStateInvariants` (`invariants.ts:204`, `tick.ts:110-118`).
-- **Why:** after 401 submissions the persisted `state.forecasts` array has 401 entries, so the next `runTick` throws `TypeError: forecasts must be a bounded array` - a harness crash caused by normal use of a phase-free tool. A second, latent crash hides behind it: the id is `FC-<year>-<day>-<length+1>` derived from the retained length, so once the array is at its cap, two same-day submissions get the same id and `assertForecasts` rejects the duplicate.
-- **Fix:** use one constant for the tool slice and the invariant bound (slice to `MAX_ROUND5_ENTRIES`, or raise the forecast bound to `FORECAST_SUBMISSION_LIMIT`), and allocate forecast ids from a persisted monotonic sequence (`programsState.funds`) instead of the retained array length.
-- **Positive regression:** submit 450 forecasts → no invariant failure, the array stays within the published bound, and ids are unique.
-- **Negative regression:** a single submission still records one bounded row and verifies against the recorded close.
+| ID | Severity | Finding | Evidence | Fix | Regression scenarios |
+|---|---|---|---|---|---|
+| PFM-01 | **Critical** | Forecast retention keeps 500 rows while the state invariant allows 400, so the 401st submission crashes the next validated tick. | **source-verified**: `src/farmbench/engine/marketing-plan.ts#FORECAST_SUBMISSION_LIMIT` = 500 (line 41); `.slice(-FORECAST_SUBMISSION_LIMIT)` at `src/farmbench/tools/registry/info-economy.ts:1312` and `:1335`; `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertForecasts` rejects `> MAX_ROUND5_ENTRIES` (400, line 66 check at line 314). | In `info-economy.ts#submit_forecast`, trim both `forecastSubmissions` and `state.forecasts` to `MAX_ROUND5_ENTRIES` (import it from the invariant module or lower `FORECAST_SUBMISSION_LIMIT` to 400), and add an invariant-mirroring constant test. | Positive: submit 401 forecasts, end phase - tick must succeed and retain exactly 400. Negative: restore the 500 slice and assert the next tick throws `TypeError('forecasts must be a bounded array')`. |
+| PFM-08 | **High** | Forecast accuracy is descriptive only: no fixed-seed lane compares accurate vs inaccurate forecasts sold on a report day, and calibration never feeds a decision. | **source-verified**: `marketing-plan.ts#forecastCalibrationReport` is consumed only by `submit_forecast`'s response and `get_forecast_calibration`; no `sell_spot`, contract or scoring caller. | Wire a bounded accuracy multiplier into the report-day sale path (or into `driverRealismReport`) and add a paired scripted lane accurate-vs-random forecast; or document the feature as descriptive in the tool description. | Positive: a seed where accurate forecasts are sold on report days yields a higher median NAV than random forecasts. Negative: both arms tie (proves the lever is still descriptive). |
+| PFM-10 | Medium | `evaluateMarketingPlan` grades acreage coherence only; `targetPriceCentsPerUnit` is stored but never compared to a quote, so the grade cannot measure price timing. | **source-verified**: `marketing-plan.ts#evaluateMarketingPlan` reads only planted acres, sale share and contract share; `normalizeMarketingPlanCrop` validates the target price. | Add a price-timing leg comparing the target to the persisted market quote at evaluation, or rename the grade to `plan-coherence` in `get_marketing_plan` so it cannot be read as outcome quality. | Positive: a plan targeting a price above the quote grades lower than one targeting the current quote. Negative: same plan with different target prices grades identically (current behavior). |
+| PFM-11 | Low | `settleDueProcessing` is named as a public owner but is module-private in `market-system.ts`. | **source-verified**: declaration at `src/farmbench/engine/market-system.ts:1131` has no `export`. | Either export it through the markets facet or reference it in docs as private; do not cite it as an externally callable settlement authority. | Positive: docs/registry readout references only exported symbols. Negative: a grep-based audit fails to resolve the symbol. |
 
-## PFM-02 - Medium - Forecast accuracy is descriptive only
+## Resolved items re-checked (not re-reported)
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport` (`:465-640`) consumed only by `info-economy.ts` readouts, `info-value.ts` and `observe.ts` rows; `src/farmbench/validity/persona-lanes.ts:108` is a proxy lane.
-- **Why:** the persona's whole edge is forecast accuracy, yet no cash, standing, market or advice path reads it. Accurate and inaccurate forecasts settle identically. This is the code-side counterpart of the still-open PFM-08 evidence gap.
-- **Fix (design):** give calibration a bounded, documented consequence - for example analyst/buyer standing, or a signal-quality band on future paid advice - or declare forecasts a scoring exercise and stop describing them as an economic edge.
-- **Positive regression:** a season of accurate price forecasts measurably improves the named consequence versus a season of deliberately inverted forecasts.
-- **Negative regression:** a forecast error band is unchanged when the market path is unchanged.
-
-## PFM-03 - Low - One `buy_sensor` call can install duplicate devices
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/info-economy.ts:336-352` checks `duplicateActiveSensor` once, then installs `quantity` devices (`:383-392`); `sensorNoiseMultiplier` dedupes by `sensorId:fieldId` (`src/farmbench/engine/info-sensors.ts:193-200`).
-- **Why:** `quantity: 2` pays twice and adds owner hours for a second device that cannot reduce noise.
-- **Fix:** include the pending batch in the duplicate check (or cap one device per sensor/field per call).
-- **Positive regression:** `quantity: 2` with an already active device → `DUPLICATE_SENSOR`.
-- **Negative regression:** `quantity: 2` on two distinct fields installs two useful devices.
-
-## PFM-04 - Low - Same-day forecasts are pooled into calibration
-
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/marketing-plan.ts#createForecastSubmission` (`:354-358`), scoring at `:476-479`.
-- **Why:** only strictly past targets are rejected, so a forecast for the current day (whose price is already visible) is scored with real multi-day forecasts and lowers the apparent skill needed for good MAE.
-- **Fix:** require `targetAbsolute > currentAbsolute` for scored submissions.
-- **Positive regression:** a same-day price target → `VALIDATION_ERROR`.
-- **Negative regression:** a next-day target is accepted and scored against the recorded close.
-
-## PFM-05 - Low - Implementation-map documents named by the prompt are absent
-
-- **Evidence class:** source-verified (directory listing of `lat.md/`).
-- **Where:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` do not exist.
-- **Fix:** restore the maps or point the prompts at the current documents.
-- **Positive regression:** every `lat.md/...` path in the prompt resolves.
-- **Negative regression:** removing a referenced map fails the prompt-lint check.
-
-## Notes
-
-- PFM-07 is treated as resolved per the brief and re-checked (crop-scoped price subject, market-backed validation).
-- PFM-08 remains an evidence gap that this batch cannot close.
-- All runtime behaviour is not re-probed.
+- PFM-07: `buildObservation` projects `forecastSubjects`/`forecastCount`/`forecastSpreadPct`; price-subject validation and plan alias parity confirmed in stage 3/4 traces.

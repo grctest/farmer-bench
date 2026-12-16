@@ -1,44 +1,36 @@
-# Verification - skid loader blade
+# Verification - skid loader blade (skid_loader_blade)
 
-Source-only audit; runtime **not re-probed**. No test suite, check chain,
-dispatcher probe or live provider was run, per the batch rules.
+## What was verified
 
-## Fixed inputs
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-| Item | Value |
-| --- | --- |
-| Seed | `audit-slb-2` (framing only; no run) |
-| Ruleset | `standard` |
-| Opening scenario | default opening (40-acre lease, 5,000,000c operating line, barn/machine shed) |
-| Horizon | 365 days |
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-## Method
+## Source and corpus inspected
 
-Read the relevant non-test `lat.md/` documents plus root `README.md` and
-`CHANGELOG.md`; then re-derived status from current source: catalog row ->
-`TOOL_REGISTRY` entry -> availability -> handler -> engine mutation ->
-scheduler/Night -> observation -> ledger/NAV -> invariants. Claims are labelled
-source-verified / committed-artifact / runtime-probed / historical; none is
-runtime-probed.
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-## Files and symbols read
+Pack-specific source inspected:
 
-- `src/farmbench/catalog/data/equipment.json`; `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#MachineSchema`, `#EQUIPMENT_OPERATIONS`
-- `src/farmbench/engine/equipment-acquisition.ts#buyMachine`, `#sellMachine`, `#leaseMachineCostCents`
-- `src/farmbench/engine/machinery.ts#checkMachineConfigure`, `#weatherWearMultiplier`, `#applyMachineWear`, `#machineGrounded`, `#machineHoursUntilService`, `#repairQuoteCents`, `#coldStartFailureRisk`, `#defaultFuelCapacityL`, `#machineFuelBurnL`, `#resaleValueAtCondition`, `#realisticResaleValueCents`, `#machineSaleQuoteCents`, `#auctionSettlement`, `#auctionRealisedGrossCents`, `#withRecomputedResale`, `#machineLaidUpForYear`
-- `src/farmbench/engine/machinery-system.ts#createMachinerySystem`, `#applyMachineOdometer`, `#applyMachineLayUp`
-- `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict`
-- `src/farmbench/engine/application-constraints.ts#constructAttachmentGate`, `#ATTACHMENT_CONSTRUCT_SUITABILITY`
-- `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`, `#CONSTRUCT_CONDITION_GAIN_PCT`
-- `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion`
-- `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`; `src/farmbench/tools/registry-work-order-activation.ts#resolveMachineBinding`
-- `src/farmbench/tools/registry/machinery.ts#get_machinery_status`, `#buy_machine`, `#lease_machine`, `#sell_machine`, `#loaderFuelStamp`, `#duplicateEquipmentAcquisition`
-- `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`; `machinery-auction.ts#auctionToolEntries`; `machinery-logistics.ts#lay_up_machine`; `structures.ts#sell_structure`
-- `src/farmbench/engine/observe-views.ts#projectInfrastructureView`, `#projectAssetWatch`
-- `src/farmbench/engine/scoring.ts#collectRawSums`, `#assembleNav`, `#computeNav`
-- `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/catalog/data/equipment.json (skid_loader_blade)`
+- `src/farmbench/engine/infrastructure-assets.ts#applyStructureConstruction`
+- `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`
 
-## Limitations
+## Probes
 
-No runtime execution; economics are source-derived arithmetic; 365-day
-repeatability is unverified.
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
+
+Back to the [pack index](README.md).

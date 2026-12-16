@@ -1,23 +1,15 @@
 # Gate 7 - Recoverable at real cost
 
-Irrigation, winterization, pivot/well/pump repair, burst repair and drainage
-are reachable, bounded and charged once without erasing history.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | winterise (6,000c), service pivot (6,000c), repair burst (65,000c), repair well/pump, trough heater (3,500c), recalibrate sensor |
+| Engine | `water-rights.ts#clearBurstFromField` clears stamp + cost-posted marker so a second repair cannot charge twice; `water-operations.ts#servicePivot` (+8 uniformity points, cap at maintained band); `sensor-irrigation.ts#recalibrateSensor`. |
+| Recovery gain | bounded; winterisation does not restore a missed season. |
+| Persistence | repair history retained. |
+| Observation | receipts. |
+| Buyer/disposal gate | post-repair resale. |
+| Ledger/NAV | paid once. |
+| Exact source symbol | `water-rights.ts#clearBurstFromField` |
+| Evidence class | source-verified |
 
-## Verified (source-verified)
-
-- Irrigation run, pivot service (6,000c), winterisation (6,000c before day 280),
-  burst repair (65,000c, once-keyed at Night), well/pump/asset repair
-  (`repair_infrastructure_asset`), structure repair (`repair_structure`),
-  trough heating (3,500c), frost arm (18,000c), pivot fire cleanup.
-- `postOnceKeyedLedgerEntry` keys the Night burst bill by field-year; the tool
-  skips the ledger when `burstCostPosted`.
-- Lay-up/winterisation is year-scoped, so a new season requires a new close-out.
-
-## Gaps
-
-- The Night burst bill has no affordability guard (F3) and the interactive tool
-  recomputes rather than reading the posted cost (F4).
-
-## Verdict
-
-Recovery is priced and once-only; affordability authority is inconsistent.
+**Verdict: PASS.**

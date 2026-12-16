@@ -1,52 +1,48 @@
-# Potato (`potato`) entity-readiness audit
+# potato - FarmBench individual-entity readiness audit
 
-Fresh source-first audit of the one potato field crop ("Potatoes"). This folder replaces the earlier run;
-prior reports were used only as leads and every status below was re-derived from current code.
+Entity: `potato` ("Potatoes"). Prompt: `prompts/plan-prompt/crops-12-potato.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: partially functional.** Identity, catalog, contract gate, blight pressure, cure grade,
-  root-storage decay, cellar-condition pricing, crop-scoped harvester, mandatory plow and shared settlement
-  are source-live. Remaining gaps: a zoned potato lift still mints a bushel-unit lot that root storage
-  refuses (POT-01), the cure is a static number rather than a clock (POT-02), the outlet refusal matrix is
-  advisory (POT-03), a generic planter is accepted for planting (POT-04), the co-op delivery path refuses
-  root lots (POT-05), and PVY/blackleg are advisory profiles without a grade channel (POT-06).
-- **Economic viability: not established.** No fixed-seed 365-day run was executed. The catalog's
-  550 cwt/ac x 1,200¢/cwt reference is paper gross, not realised revenue.
+- Overall: **Partially functional**
+- Technical support: the high 200 lb/ac N reference, root/row flags, 2,200 lb/ac
+  seed pieces with a null final stand, 550 cwt/ac at 1,200c/cwt, crop-scoped
+  `potato_planter_4row`/`potato_harvester_2row` rows, blight pressure and the
+  harvest cure outcome are live. The cure is a static grade input, not a temporal
+  clock, and the documented pollination identity is absent from the row.
+- Economic viability: **not established**.
 
-## Evidence basis
+## Stage index (section 3)
 
-Source-only audit under the overnight batch rules: no dispatcher probe, no `bun test`, no full check chain,
-no live model provider. Claims are labelled **source-verified**, **committed-artifact**, **runtime-probed**
-or **historical**; nothing claims runtime success. No seed/ruleset/scenario/horizon was exercised; the
-described scenario is the default `standard` ruleset, `buildStartingState` opening, 365-day horizon.
+All stages with matrices are in [stages.md](stages.md).
 
-## Severity counts
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity, catalog, discovery | partially functional |
+| 2 | Site and soil | fully functional |
+| 3 | Nutrition | fully functional |
+| 4 | Weather and climate | fully functional |
+| 5 | Management practices | fully functional |
+| 6 | Planting calendar | fully functional |
+| 7 | Growth and monitoring | fully functional |
+| 8 | Harvest timing | fully functional |
+| 9 | Harvest execution and grading | partially functional |
+| 10 | Sale economics | fully functional |
+| 11 | Storage | partially functional |
+| 12 | Unsellable output | fully functional |
+| 13 | Profit and repeatability | not verifiable |
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 1 |
-| Medium | 5 |
-| Low | 4 |
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Deliverables
+## Entity anchors (source-verified)
 
-| Document | Stage |
-|---|---|
-| [stage-01-identity-catalog-discovery.md](./stage-01-identity-catalog-discovery.md) | 1. Identity, catalog and discovery |
-| [stage-02-site-and-soil.md](./stage-02-site-and-soil.md) | 2. Site and soil |
-| [stage-03-nutrition.md](./stage-03-nutrition.md) | 3. Nutrition |
-| [stage-04-weather-and-climate.md](./stage-04-weather-and-climate.md) | 4. Weather and climate |
-| [stage-05-management-practices.md](./stage-05-management-practices.md) | 5. Management practices |
-| [stage-06-planting-calendar.md](./stage-06-planting-calendar.md) | 6. Planting calendar |
-| [stage-07-growth-and-monitoring.md](./stage-07-growth-and-monitoring.md) | 7. Growth and monitoring |
-| [stage-08-harvest-timing.md](./stage-08-harvest-timing.md) | 8. Harvest timing |
-| [stage-09-harvest-execution-and-grading.md](./stage-09-harvest-execution-and-grading.md) | 9. Harvest execution and grading |
-| [stage-10-sale-economics.md](./stage-10-sale-economics.md) | 10. Sale economics by grade |
-| [stage-11-storage.md](./stage-11-storage.md) | 11. Storage, rot and spoilage-to-price |
-| [stage-12-unsellable-output.md](./stage-12-unsellable-output.md) | 12. Unsellable and failed output |
-| [stage-13-profit-invariants-repeatability.md](./stage-13-profit-invariants-repeatability.md) | 13. Profit, invariants and repeatability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Severity-ranked findings with exact fixes and regression scenarios |
-| [verification.md](./verification.md) | What was checked, how, and what remains unproven |
+- `src/farmbench/catalog/data/crops/potato.json`: seed 2,200 lb/ac with
+  `typical_final_stand_fraction: null` and an fs25 reference of 3,733 seed pieces/ha,
+  ceiling 550 cwt/ac, 1,200c/cwt contract estimate, N reference 200,
+  `pollination_effect: null`, flags root/row.
+- `src/farmbench/engine/crop-quality.ts#potatoCureOutcome` derives curing days and
+  storability from soil temperature, delay, blight and quality at harvest.
+- `src/farmbench/catalog/data/equipment.json` has `potato_planter_4row` and
+  `potato_harvester_2row`.

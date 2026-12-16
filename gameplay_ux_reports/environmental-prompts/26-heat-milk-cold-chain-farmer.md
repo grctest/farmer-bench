@@ -6,6 +6,36 @@
 
 Partially supported - the Milk room already shows tank temperature against the engine's own marks, dump share, cooler status and a milk sale gate, with paid cool and service verbs, but there is no trend, no hours-in-danger reading, no dump dialog with reason and receipt, and no milk quality ticket before the sale.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/26-heat-milk-cold-chain-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 69 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The dairy card shows tank temperature, its trend and ambient heat before the tank… | UNEXPECTED FAIL | Error: POST /sessions/8679d2d5-97fc-4ea9-9479-4968189a8518/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_8bc1d3f6-55ce-4bb1-8bd4-3802d97a28ba","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"get_dairy_status","message":"Unknown tool"}]}} · expect(received).toBe(expected) // Object.i… (artifact: ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-26-h-55f79--tank-passes-the-safe-band-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-26-h-55f79--tank-passes-the-safe-band-/error-context.md) |
+| A cooling action previews its temperature effect and power cost and visibly changes the… | gap holds | gap: the cool and service verbs open the generic action dialog - no expected temperature drop against the safe band and no kWh cost is stated, and no tank state is shown to change (MC-07: no action ends an active cooler-failure event) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every dump names its reason and volume and leaves a receipt | gap holds | gap: dumpShare is a bare percentage and the engine dumps automatically - there is no player dump action with volume, reason and receipt, and the dump notice exists only in the engine (MC-01: a partial dump removes no held milk; MC-10: the night-emergency path fabricates and multiplies the dump loss) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The quality discount appears on the preview ticket before the sale is confirmed | gap holds | gap: the milk sale gate exists but no preview ticket shows a quality band or discount rows - milk discounts are settled at the outlet, so the player first meets the haircut on the sale response (MC-06: the binary milking gate bypasses the graded dump discount) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A cooling failure is stated plainly when no action can end it | gap holds | gap: no cooling failure state renders (no herd has a cooler yet), and no plain sentence replaces a cooling toggle when no action can end the failure (MC-07: service cannot stop the failure rise because the event stays active) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Tank, cooling setting and pickup slot are pickers; no tank id or raw time is typed | gap holds | gap: there is no tank picker, no cooling-setting picker and no pickup-slot picker (pickup only exists as an RNG stream and a COLLECTION_MISSED language entry) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Dump volume is bounded by the saleable litres, defaults to the at-risk volume and… | gap holds | gap: there is no dump dialog, so no volume is bounded by saleable litres or defaulted to the at-risk volume, no reason is required and no receipt keeps volume, reason and lost value [assertion: Error: expect(locator).toBeVisible() failed] |
+| The cooling preview shows the temperature effect and kWh cost as estimates, and the… | gap holds | gap: no cooling preview labels a temperature effect or kWh cost as an estimate, and no receipt shows the settled tank temperature [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the dairy card and dump dialog have no horizontal overflow and the actions… | gap holds | gap: there is no dump dialog and no dump action, so their 360 px fit and 44 px targets cannot be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+| Axe reports no serious or critical violations with the dump dialog open | gap holds | gap: there is no dump dialog to open, so axe cannot be run against it [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The dairy card shows tank temperature, its trend and ambient heat before the tank…` fails before its gap marker: Error: POST /sessions/8679d2d5-97fc-4ea9-9479-4968189a8518/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_8bc1d3f6-55ce-4bb1-8bd4-3802d97a28ba","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"get_dairy_status","message":"Unknown tool"}]}} · expect(received).toBe(expected) // Object.i….
+
+
+
+### Notes
+- `get_dairy_status` is rejected as an unknown tool (`TURN_INVALID` `"Unknown tool"`), so the dairy card test has no engine data source at all.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Cold-chain risk early: ambient heat, tank temperature and cooling capacity on one card, with a trend rather than a single reading.

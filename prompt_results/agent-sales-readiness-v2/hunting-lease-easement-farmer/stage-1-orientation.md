@@ -1,35 +1,17 @@
 # Stage 1 - Orientation
 
-Does status expose the two published bands, committed acres and the day-90 and day-120
-duties?
+- Status: **works**.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `src/farmbench/engine/land-enterprises.ts#LAND_ENTERPRISES` (59), `#publishedLandEnterpriseBands` (711), `#landEnterpriseAlerts` (604), `src/farmbench/tools/registry/land-enterprises.ts#get_land_enterprise_status` (126).
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, then
-  `get_land_enterprise_status`.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (read-only path; source-only audit).
+## What works
 
-## Source symbols inspected
+The status read publishes both offerings with their annual payment bands and restrictions, the active enrollments with committed acres and expiry year, and the duty rows (day-120 stewardship for the easement, day-90 safety for the hunting lease) with due day, acknowledged/breached state and `enablingTool: 'honour_land_enterprise_duty'`. Caller per-acre rates are not part of the API - the payment comes from the profile.
 
-- `src/farmbench/engine/land-enterprises.ts#LAND_ENTERPRISES` :63-82,
-  `#publishedLandEnterpriseBands` :85-107, `#landEnterpriseStatusView` :697-724,
-  `#landEnterpriseAlerts` :610-647.
-- `src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries`
-  :19-140 - `get_land_enterprise_status` :124-138.
-- `src/farmbench/engine/observe-views.ts:4423` - alerts folded into the observation.
+## What is broken
 
-## Verdict: works
+The status does not disclose the early-exit clawback preview beside each enrollment (the helper exists at `:643-702`), so the cost of terminating is not visible before the decision.
 
-- The status returns `bands` for both `conservation_easement` (6,500c/ac, restricts
-  cropping, `gov_payments`, duty day 120, payment day 30) and `hunting_lease`
-  (2,500c/ac, no cropping restriction, `other_income`, duty day 90, payment day 60),
-  with the published 0.2 clawback share.
-- Active `enrollments` carry their fields, acres, annual payment, expiry year and each
-  duty with `dueDay`, `acknowledgedDay` or `breached`.
-- `enrolledAcresByField` shows enrolled versus croppable acres.
-- Duty alerts carry `enablingTool: 'honour_land_enterprise_duty'` until resolved, so the
-  day-90 hunting safety duty and day-120 easement stewardship duty are visible to the
-  agent.
+## Fix
 
-No defect found in this stage.
-
-Findings: none.
+Add `clawbackPreviewCents` and `unearnedPaymentCents` to each enrollment row.

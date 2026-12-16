@@ -1,19 +1,28 @@
 # Stage 6 - Auction tools
 
-Question: call `auctionToolEntries` entries through the dispatcher; is the engine-derived quote authoritative and a caller-supplied price rejected?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries` (27), `#closeMachineAuctionListings` (528), `src/farmbench/engine/machinery.ts#AUCTION_COMMISSION_RATE`, `#AUCTION_TRANSPORT_CENTS`.
 
 ## What works
 
-- `auctionToolEntries` exposes three tools - `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` (`src/farmbench/tools/registry/machinery-auction.ts:28-534`) - and is spread into `machineryToolEntries` (`src/farmbench/tools/registry/machinery.ts:1616`), so all three are dispatched.
-- No tool accepts a hammer price: the only economic argument is `reservePriceCents`, which is a legitimate seller control validated as a non-negative safe integer (`machinery-auction.ts:105-125`, `410-425`). Price-like keys flow through `equipmentDealerQuote`'s ignored-args echo (`machinery-auction.ts:36-42,132-138`).
-- The hammer comes from the engine (`auctionRealisedGrossCents`) and settlement from `auctionSettlement` - the handler never substitutes a caller number.
-- `MACHINE_IN_USE` is enforced on list, settle and relist (`machinery-auction.ts:57,179,411`).
+`auctionToolEntries` registers three reachable entries:
 
-## What is broken or missing
+| Tool | Order | Phase | Effect |
+|---|---|---|---|
+| `list_machine_auction` | 45.5 | M/A/E | appends a bounded listing; refuses unknown, leased, in-use, already-listed machines and a full 32-slot book |
+| `settle_machine_auction` | 45.6 | M/A/E | seeded hammer, reserve gate, cash settlement, machine removal |
+| `relist_machine_auction` | 45.7 | M/A/E | once-only fee, optional new reserve |
 
-- **No bidding action exists.** The auction is a single engine-drawn hammer; the agent can list, set a reserve, settle and relist but cannot place or see individual bids. If "bidding" is part of the intended auction tech tree, it is missing. See FB-49-03.
-- The relist path is the only way to retry a failed reserve, and it costs 7,500c; there is no withdraw tool (a listing can only be closed by selling the machine through another outlet, which marks it `withdrawn` via `closeMachineAuctionListings`).
+- The engine-derived hammer is authoritative. There is no caller price argument on any of the three tools; the only caller economics are the reserve (a floor) and `equipmentDealerQuote` inputs, which are echoed back as `ignoredArgs` (`machinery-auction.ts:123`, `:258`, `:351`, `:513`).
+- `MACHINE_IN_USE` is enforced at list, settle and relist against `boundMachineIds(state.workOrders)` with `cancel_work_order` as the enabling tool (`machinery-auction.ts:57-63`, `:181-191`, `:417-427`).
+- The lien guard blocks a pledged machine at settle and relist, naming `release_lien` (`machinery-auction.ts:192-207`, `:428-443`).
+- `closeMachineAuctionListings` withdraws stale listings when the machine left the fleet, shared with `sell_machine`.
+
+## What is broken
+
+Nothing blocking. A `not_sold` listing is hidden from the sales slice (stage 1) and has no time dimension (stage 7).
 
 ## Fix
 
-See FB-49-03; optionally add a `withdraw_machine_auction` action that closes a listing without fee.
+Surface non-terminal listings and a settlement day in the readout; no change to the tool set is required.

@@ -1,42 +1,17 @@
 # Stage 2 - Housing and siting: best and worst
 
-**Entity:** `layer`. **Scenario anchor:** 60 hens, coop + range, seed `farmer-seed-11`, `realism_v1`, 365 days (chosen, not simulated). Source-verified.
+| Gate | Evidence | Class | Verdict |
+|---|---|---|---|
+| Exposed | `housing` domain via `src/farmbench/tools/registry/housing.ts#housingToolEntries`; housing kinds in `src/farmbench/engine/housing.ts#HOUSING_KINDS` | source-verified | pass |
+| Reachable | Capacity gate `src/farmbench/engine/housing.ts#checkHousingCapacity` returns `HOUSING_FULL` when assigned + incoming exceed `capacityHead` | source-verified | pass |
+| Executed | `src/farmbench/engine/housing.ts#HOUSING_GUIDE_MATRIX` is consumed by housing/ration/grazing paths | source-verified | pass |
+| Effective | Free-range row pays `feedMultiplier 1.08`, `eggPremiumMultiplier 1.12`, 20 welfare points and `FOX_RAID_TAKE_SHARE` predation; confinement pays 2c/head/day and 12 welfare points | source-verified (table values); settlement not re-probed | partial |
+| Observable | `src/farmbench/engine/housing.ts#herdHousingSeams` reconciles shelter, ration heating and fox exposure; `get_housing_guide` exposes rows | source-verified | pass |
+| Settled | Housing cost and welfare feed the Night tick through the livestock system | not re-probed | unproven |
+| Repeatable | Same gate on every assignment | source-verified | pass |
 
-**Stage verdict: Fully functional.** Range housing earns the published 1.12 egg premium from persisted lot origin, confinement does not; the housing cap is live; stale bedding is a real health and welfare debit; predation is a live Night draw.
+**Trace.** `assign_housing`/`move_herd` -> `checkHousingCapacity` -> `HOUSING_GUIDE_MATRIX` row -> livestock Night tick (welfare, predation) -> observation `herdHousingSeams`.
 
-## Evidence matrix
+**Findings.** L-F2 (style: first-read daily-output row is catalogue-derived, `src/farmbench/engine/livestock-tick.ts:1607` reads `daily_product_units_per_head`) remains a medium observability caveat; the premium itself is a real table value, not a notice-only label. Bedding staleness is priced in `src/farmbench/engine/livestock-husbandry.ts` (`BEDDING_DRY_DAYS = 7`) and in `src/farmbench/engine/care.ts#careStatus`, so stale bedding is not merely a notice.
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | PASS | `buy_livestock` accepts `housing` (confined or range) and `housingId`; `manage_predation` exposes controls and recovery. |
-| Reachable | PASS | Housing headroom + species cap are checked before cash moves; predator controls and guardian assignment are separate paid tools. |
-| Executed | PASS | `eggHousingPremiumMultiplier` reads the bound facility kind or herd seam at egg sale; `beddingStalenessPenaltyPerDay` and `predationRisk` run in the Night tick. |
-| Effective | PASS | Free-range eggs multiply price by 1.12; stale bedding costs 0.25 health/day plus a 0.25 poultry extra; fox raids remove head. |
-| Observable | PASS | `predationRiskView` publishes risk bands and protection efficacy; `herdDetailView` publishes bedding dryness, capacity and welfare issues ("stale bedding", "overstocked"). |
-| Settled / durable | PASS | Herd, bedding condition and predation events persist on `HerdState`. |
-| Repeatable | PASS | Bedding refresh via litter chores can be repeated per phase.
-
-## Trace
-
-| Step | Tool/action and schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation | Ledger / NAV | Exact symbol | Class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Range premium | implicit at `sell_product` / direct channel | product sale path | `sellLivestockProduct` | price multiplier | n/a | egg lot `origin.herdId` -> herd housing seam | sale revenue | `livestock_sales` credit | `registry-livestock-sales.ts#eggHousingPremiumMultiplier`; `housing.ts#eggPremiumMultiplierFor` | source-verified |
-| Cap | `buy_livestock` | before mutation | `checkHousingCapacity` | reject | n/a | unchanged | capacity data | none | `housing.ts#checkHousingCapacity`; `livestock-constants.ts#HERD_HOUSING_CAPS` | source-verified |
-| Bedding | `perform_species_chore manage_litter` | species detail registered | `performSpeciesChore` | `recordCareTask(...,'bedding')`, litter condition | `advanceSpeciesChoresNight` decays litter 2/night | `speciesDetail`, care ledger | `herdDetailView` bedding dry/stale | chore cost posted | `care.ts#beddingStalenessPenaltyPerDay`; `species-husbandry.ts#advanceSpeciesChoresNight` | source-verified |
-| Predation | `manage_predation install / assign guardian` | predation domain | `predationRisk` | Night kill draw | `livestock-tick.ts` predation draw | `herd.predation.controls/events`; herd head | `predationRiskView` band | disposal/restock costs | `predation.ts#predationRisk` | source-verified |
-| Overstock | any head add | buy + welfare | `herdWelfare` | space score 25/20/10/0 at 0.6/0.85/1.0 density | n/a | health/condition | `issues: overstocked` | welfare premium | `livestock-welfare.ts#herdWelfare` | source-verified |
-
-## Findings in this stage
-
-None specific. (The species-blind thermal band is filed under Stage 4 as L-F07.)
-
-## Positive evidence
-
-- The premium is decided from the persisted egg-lot origin herd, never from a caller `premium` argument (`eggHousingPremiumMultiplier` walks `lot.origin.herdId`).
-- A confinement facility never earns the range premium even if the herd seam says `range`: `herdHousingSeams(facility.kind).housing` is the authority.
-- Stale bedding (`careStatus.lastBeddingDays > 7`) is not a notice-only state: it feeds welfare (`beddingScore = 3`) and the Night health penalty.
-
-## Negative evidence / gaps
-
-- No layer-specific bedding chore exists in `SPECIES_CHORES`; bedding refresh rides on the poultry `manage_litter` chore, so an agent looking for "refresh bedding" must discover the litter route.
-- Overcrowding past the 1,500 cap is impossible through `buy_livestock`, but a hatchery placement checks housing capacity separately (`placeChicks` -> `checkHousingCapacity`), so both entry points are covered.
+**Verdict.** Partial: best/worst housing is modelled and priced, but full settlement was not re-probed.

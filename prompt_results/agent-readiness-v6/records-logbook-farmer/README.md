@@ -1,47 +1,26 @@
-# Records-and-logbook farmer - agent readiness audit
+# Records-and-logbook farmer - readiness audit (v6)
 
-**Overall verdict: Partially functional**
+Prompt: `prompts/scenario-prompts/38-records-logbook-farmer.md`
 
-- **Technical result:** The generic recordkeeping loop is live in source: `file_log_entry` files bounded entries, scheduler completion machine-logs recordable work orders, `get_records_status` reports coverage and due work, `verify_field` prices missing records and can backfill, chain audits validate against the published duty registry, and a clean audit posts a capped cash credit once. Open defects: the known M-38-1 due-list matching, and a compliance-penalty inversion where never filing costs one day of penalty while filing late costs the full lateness.
-- **Economic result:** **Not verifiable.** No fixed-seed 365-day run was executed in this unattended source-only batch, so avoided penalties, audit credits, rework and NAV across a complete-record versus deliberate-gap season are unproven.
+Run configuration: `seed` 1 (illustrative; no run executed), `rulesetId` `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
-## Audit setup
+## Verdict: Partially functional
 
-| Item | Value |
-| --- | --- |
-| Project | /workspace/farmer-bench |
-| Seed | 42 (recorded; no run executed) |
-| Ruleset | `realism_v1` (sole ruleset) |
-| Opening scenario | default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty) |
-| Horizon | 365 days |
-| Runtime | **not re-probed** |
+- **Technical support:** operations-log filing, retention, coverage, due alerts, compliance filings, verification pricing and chain audits are wired. One log entry can clear several work orders (`M-38-1`), so coverage can overstate completeness.
+- **Economic viability:** **not established**. No 365-day documented season was executed.
 
-Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**.
+Evidence classes: **SV** source-verified, **CA** committed-artifact, **RP** runtime-probed (none), **H** historical. Runtime not re-probed.
 
-## Index
+## Stage documents
 
-| Document | Content |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Records/obligation readouts before an audit |
-| [02-filing.md](02-filing.md) | `file_log_entry` validation, identity, retention |
-| [03-gap-closure.md](03-gap-closure.md) | Completed work vs filed entries; who backfills |
-| [04-filings.md](04-filings.md) | Regulatory filings, penalties, MMP sweep |
-| [05-verification.md](05-verification.md) | `verify_field`, chain audit, clean-audit credit |
-| [06-documents-and-programs.md](06-documents-and-programs.md) | Programme document closure and deadlines |
-| [07-profit.md](07-profit.md) | Penalties, credits, rework and NAV across two seasons |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regressions |
-| [verification.md](verification.md) | What was and was not verified |
+| # | Stage | Source status | Document |
+|---|---|---|---|
+| 1 | Orientation | Pass | [01-orientation.md](01-orientation.md) |
+| 2 | Filing | Pass | [02-filing.md](02-filing.md) |
+| 3 | Gap closure | Partial (`M-38-1`) | [03-gap-closure.md](03-gap-closure.md) |
+| 4 | Filings | Pass | [04-filings.md](04-filings.md) |
+| 5 | Verification | Pass | [05-verification.md](05-verification.md) |
+| 6 | Documents and programs | Pass | [06-documents-and-programs.md](06-documents-and-programs.md) |
+| 7 | Profit | Not established | [07-profit.md](07-profit.md) |
 
-## Finding summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 3 |
-
-## Prior-audit status
-
-- M-38-3 is intentional design per the brief and is not re-reported.
-- M-38-1 remains open (re-derived in this pass; see R-38-01 in [findings-and-fixes.md](findings-and-fixes.md)).
+Supporting: [findings-and-fixes.md](findings-and-fixes.md) - [verification.md](verification.md)

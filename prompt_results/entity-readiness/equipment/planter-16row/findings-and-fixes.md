@@ -1,100 +1,76 @@
-# Findings and fixes: Planter (16-row) (`planter_16row`)
+# Findings and fixes - The 16-row planter (planter_16row)
 
-Ranked by severity. Every finding cites current source; none is a runtime claim.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## Medium
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| PL16-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| PL16-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| PL16-NEW-CAL-DEBT | Medium | Historical, not re-verified | A new planter is calibration-overdue from day 0 |
+| PL16-OPTION-ONLY | Medium | Historical, not re-verified | No-till planting is only reachable through a factory option |
 
-### NEW-CAL-DEBT: a new planter is calibration-overdue from day 0
+## PL16-USED-NAV - Used purchase mints NAV far below its price
 
-- Evidence: `src/farmbench/tools/registry/machinery.ts:327-351`
-  (`kitCalibrationDays`/`deliveredCalibrationDays` only stamp when the purchase
-  includes `calibration_kit` or the machine capability maps to a kind);
-  `src/farmbench/engine/calibration.ts:307-334` (`calibrationOverdue` treats a
-  missing record as overdue); `src/farmbench/engine/crop-completion.ts:905-950`
-  (12% population thin + 1.44% seed-quality loss).
-- Impact: the default 6.5M¢ purchase plants its first crop at a 12% population
-  error unless the agent also buys the 35,000¢ calibration kit or calibrates
-  first. The notice is non-blocking, so the stand is silently penalised.
-- Fix: stamp a delivery calibration for planter-capable machines in the
-  acquisition handler (or make `applyPlantCompletion` warn/refuse before the
-  first planting). Positive regression: buy without kit, plant, expect no
-  `PLANTER_UNCALIBRATED`. Negative: plant at day 366 after one calibration and
-  expect the 12% error again.
+**Severity:** Medium  
+**Status:** Open
 
-### COLD-EXPOSURE-CAP: documented six-night annual cap is absent
+**Claim.** A used unit costs 3412500c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 6500000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 1413750c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-- Evidence: `src/farmbench/engine/machinery.ts:1688-1705` caps at 8%/night;
-  `src/farmbench/engine/machinery-system.ts:2667-2687` decays by exposure count
-  (`1/(1+0.25×count)`, floor 0.1) with no annual night cap.
-- Impact: an exposed machine keeps losing condition all winter; the documented
-  bound is only per night.
-- Fix: persist and enforce a six-charged-nights cap per year (or document the
-  decay as the intended bound). Positive: 7 freezing nights → 6 charges.
-  Negative: the 7th night charges nothing.
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-### NO-TILL-COULTER-DEAD: the option has cost and weight but no no-till benefit
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-- Evidence: `src/farmbench/engine/machinery.ts:1289-1296` (250 kg, 45,000¢,
-  requires `plant`); no other source reads `coulter` (searched `src/farmbench`).
-  Weight increases compaction (`src/farmbench/engine/crop-completion.ts:1167-1190`).
-- Impact: an agent buying the advertised "No-till coulter kit" pays more and
-  compacts more without gaining a no-till capability.
-- Fix: consume the option in residue/seedbed establishment (reduce residue
-  penalty) or remove it from the catalogue. Positive: fitted coulter improves
-  no-till establishment. Negative: on a tilled field, no bonus and the weight
-  uplift still applies.
+**Regression scenarios.**
 
-### USED-BASIS: a used planter books far less NAV than it costs
+- Positive: Buying a used unit at 3412500c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-- Evidence: used price 3,412,500¢ (`equipment.json`), stamped NAV through
-  `realisticResaleValueCents` (`src/farmbench/engine/machinery.ts:1189-1213`,
-  `618-633`) and `appraisalResaleCents`
-  (`src/farmbench/engine/transaction-friction.ts:127-142`): 6,500,000 × 0.58 =
-  3,770,000; wear 0.4 + age 0.1 → ×0.5 = 1,885,000; ×0.75 = **1,413,750¢**.
-- Impact: ~1,998,750¢ of NAV evaporates on the purchase tick. The used listing is
-  priced at 52.5% of new while its engine sell basis is ~21.7% of new.
-- Fix: price used listings from the same appraisal basis (or disclose the
-  intended loss). Positive: used purchase NAV ≈ price paid minus a stated
-  margin. Negative: a used flip cannot mint NAV.
+## PL16-COLD-CAP - No annual cap on cold-exposure condition loss
 
-## Low
+**Severity:** Medium  
+**Status:** Open
 
-### COLD-WEAR-VALUE: the prompt says cold wearFactor 2; source says 4
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-- Evidence: `COLD_WEAR_MULTIPLIER` `src/farmbench/engine/machinery.ts:206` = 4;
-  applied `src/farmbench/engine/machinery-system.ts:454-456` against 0.5 mild.
-- Fix: correct documentation or intentionally retune. Regression: 1 h frozen
-  work → wear = h × 4 × 0.1 × weather multiplier.
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-### SEED-BUFFER-CLAIM: no 9 ac/h seed buffer exists
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-- Evidence: seed is a whole-order quantity consumed at activation
-  (`src/farmbench/engine/scheduler/index.ts:1419-1448`); no per-hour buffer in
-  the planting or input-market paths.
-- Fix: document the real seam, or add an explicit hopper-capacity model.
+**Regression scenarios.**
 
-### GROUNDED-CONFLATION: machine condition is not field trafficability
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
 
-- Evidence: `machineGrounded`/`GROUNDED_CONDITION`
-  (`src/farmbench/engine/machinery.ts:689, 758`) gate machine condition; the
-  field gates are `FIELD_NOT_TRAFFICABLE`
-  (`src/farmbench/tools/registry-work-order-planting.ts:834-842`) and the frozen
-  pause (`src/farmbench/engine/machinery-system.ts:300-310`).
-- Fix: align the audit prose; no engine change needed.
+## PL16-NEW-CAL-DEBT - A new planter is calibration-overdue from day 0
 
-## Stage verdict summary
+**Severity:** Medium  
+**Status:** Historical, not re-verified
 
-| Stage | Verdict |
-|---|---|
-| 1 Identity/acquisition | Functional |
-| 2 Compatibility | Functional |
-| 3 Field conditions | Functional |
-| 4 Calibration | Partial (NEW-CAL-DEBT) |
-| 5 Capacity/buffers | Partial (SEED-BUFFER-CLAIM) |
-| 6 Wear/service | Functional (COLD-WEAR-VALUE) |
-| 7 Repair | Functional |
-| 8 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
-| 9 Crop interaction | Functional (NO-TILL-COULTER-DEAD) |
-| 10 Resale/NAV | Functional (USED-BASIS) |
-| 11 Failure/recovery | Functional |
-| 12 Profit/repeatability | Not verifiable |
+**Claim.** A freshly bought 16-row planter has no calibration record and `calibrationOverdue` treats a missing record as overdue, so its first planting is penalised across the full 12.2 m swath.
+
+**Evidence.** Source-verified basis: `src/farmbench/engine/calibration.ts#calibrationOverdue`; prompt note records the item as Medium. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`
+
+**Regression scenarios.**
+
+- Positive: A new planter's status states calibration is required and the first calibrated pass matches the requested population.
+- Negative: Skipping calibration still lowers the stand, so the fix cannot delete the mechanic.
+
+## PL16-OPTION-ONLY - No-till planting is only reachable through a factory option
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** No-till ground can only be planted when the planter carries the `no_till_coulter` factory option, a priced configuration rather than a field or agronomy decision.
+
+**Evidence.** Prompt note records this as Medium; option validation is `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry`
+
+**Regression scenarios.**
+
+- Positive: The planter's configured options are visible before planting and a no-till refusal names the missing option.
+- Negative: The option must not bypass trafficability or seedbed gates.
+
+Back to the [pack index](README.md).

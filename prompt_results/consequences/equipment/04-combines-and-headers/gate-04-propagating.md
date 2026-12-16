@@ -1,21 +1,16 @@
-# Gate 4 — Propagating
+# Gate 4 - Propagating
 
-**Gate verdict: PASS for machine/header/order/capacity propagation; the tank-full and spill propagations cannot occur.**
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | break a header under load; fill the tank; block a truck |
+| Engine | `machinery-system.ts` paired-unit gating includes the header via `workingHeaderMachineId`; `GRAIN_TANK_FULL` gate names `unload_grain`; `crop-haul.ts` reserves lot quantity so a hauling backlog starves harvest; `harvest.ts#harvestToInventory` carries lot provenance to storage/dryer/buyers. |
+| Spread path | header failure -> combine order pause -> shared crew/truck capacity; wet grain -> storage heating via `storage-logistics.ts`; contaminated grain path -> buyer refusal. |
+| Persistence | lot quality, header condition, repair debt. |
+| Observation | pause notices, storage alerts. |
+| Recovery | unload, repair, dry. |
+| Buyer/disposal gate | lot quality gate at every outlet. |
+| Ledger/NAV | repair/drying cash once. |
+| Exact source symbol | `machinery-system.ts#workingHeaderMachineId`; `crop-haul.ts#haulReservedQuantity` |
+| Evidence class | source-verified |
 
-## Propagation paths (source-verified)
-
-| From | To | Mechanism | Source |
-|---|---|---|---|
-| Combine or header breakdown | Same harvest order | `broken` set via `workingMachineId`/`workingHeaderMachineId` → order paused | [[src/farmbench/engine/machinery-system.ts#createMachinerySystem]] |
-| Header break | Header condition falls independently of combine | `headerBreakageHazard(hours)` keyed by header machine id | same, [[src/farmbench/engine/machinery.ts#headerBreakageHazard]] |
-| Wrong header | Order refusal or priced loss | `headerMismatchAtOrder`, `headerMismatchOutcome` | machine-capability, harvest |
-| Rock ingestion | Machine downtime | `applyHarvestDowntime` sets `outOfService` + `readyTick`; next order refuses until cleared | [[src/farmbench/engine/harvest.ts#applyHarvestDowntime]] |
-| Wet lot | Storage and later sale | wet-holding clock, storage-quality state, mycotoxin risk | [[src/farmbench/engine/drying.ts]] |
-| Bin full | Harvest capacity | `unload_grain` returns `TANK_CAPACITY`; `GRAIN_TANK_FULL` gate blocks activation only when the tank seam exists | machinery-logistics, machine-capability |
-| Header/combine slot | Shared crew | resource-holding statuses; contractor fallback | scheduler |
-| Failed header | Other orders | attachment machine out-of-service check in the shared verdict | machine-capability |
-| Grain path cleanout | Specialty programme claim | **not propagated**: no writer, no harvest caller | [[src/farmbench/engine/harvest.ts#grainPathCleanoutMetFor]] |
-
-## Evidence
-
-Source-verified. No runtime probe.
+**Verdict: PASS** for the paths that exist; the opening tank path is unreachable (F-04-01).

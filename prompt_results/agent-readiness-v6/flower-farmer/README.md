@@ -1,61 +1,34 @@
-# Cut-flower farmer - agent-readiness audit
+# Cut-flower farmer — agent readiness audit (v6)
 
-Entity: `prompts/scenario-prompts/92-flower-farmer.md`.
-Source audited: current `/workspace/farmer-bench/src/farmbench` on
-2026-12-13. No dispatcher probe was authorized; runtime behavior is **not
-re-probed**. Claims are **source-verified** unless labelled otherwise.
+**Persona:** annual repeat-cut cut-flower grower selling florist bunches. Seed/plugs → bloom stand → several cuts → grading/cooling → florist direct sales.
+**Verdict: Partially functional.** Technical support: flower ids, bunch units, cut windows, grade ladder, cooler gates, postharvest line and florist/cull channels are implemented; there is no flower-specific NAV line and the documented `hold_flowers` action does not exist. Economic result: not established (source-only, no authorized probe).
 
-## Verdict
+## Audit basis
 
-**Overall: Partially functional.**
+- Standard ruleset, default opening, 365-day horizon; suggested `--seed 1` not probed (no dispatcher probe authorized).
+- Docs: all non-test `lat.md` (structural pass), `lat.md/flowers.md` in full, targeted crops, crop-operations, catalog-domains, enterprise-economics, marketing-channels, events-markets, finance, machinery-labor, weather, tool-catalog, tool-plumbing, tool-domains, scheduler, invariants, scoring, state-seams; root `README.md`, `CHANGELOG.md`.
+- Trace: `get_field_status`/`get_crop_guide`/`get_inventory` → `order_input` → `plant_field`/`plant_transplants` → stand/bloom → `harvest_field` → `build_postharvest_line`/`process_harvest_lot` → `sell_direct`/`sell_product` → ledger/NAV.
 
-- **Technical support: partially functional.** The flower enterprise exists
-  end-to-end in current source (catalog ids, bunch units, repeat-cut harvest,
-  florist grading line, cooler structure and gates, `florist_direct` and
-  `flower_cull` channels, cut labour and cooler energy). Catalog prices,
-  yields and channel capacity are estimate/low provenance, and no build
-  establishes the fixed costs.
-- **Economic result: not established.** No fixed-seed season was run.
+## Stages
 
-Note: section 4 of the prompt says the repo has no flower crop id, tool,
-unit, cooler or florist channel. That prose is **historical**: current source
-contradicts it, and the prompt's own post-remediation notes say AUD-01 is
-resolved. This audit follows source.
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Establishment | fully functional | [stage-2-establishment.md](stage-2-establishment.md) |
+| 3 | Bloom and tending | fully functional | [stage-3-bloom-and-tending.md](stage-3-bloom-and-tending.md) |
+| 4 | First cut | fully functional | [stage-4-first-cut.md](stage-4-first-cut.md) |
+| 5 | Repeat cuts | fully functional | [stage-5-repeat-cuts.md](stage-5-repeat-cuts.md) |
+| 6 | Bunch grading and cooling | partially functional | [stage-6-bunch-grading-and-cooling.md](stage-6-bunch-grading-and-cooling.md) |
+| 7 | Florist sale | fully functional | [stage-7-florist-sale.md](stage-7-florist-sale.md) |
+| 8 | Profit and repeatability | partially functional | [stage-8-profit-and-repeatability.md](stage-8-profit-and-repeatability.md) |
 
-## Fixed setup
+## Findings
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon -
-recorded; runtime not re-probed.
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| FF-1 | Medium | No flower-specific NAV line: flower value rides shared inventory and growing-crop buckets (prior FF-05) | `src/farmbench/engine/state/nav.ts#detailedNavSync`, `src/farmbench/engine/scoring.ts#scoreFarmRun` |
+| FF-2 | Medium | `hold_flowers` is documented but does not exist; the enabling alias resolves to `hold_produce`, whose produce-only profile refuses ornamental bunches | `src/farmbench/engine/enabling-tool-aliases.ts`, `src/farmbench/tools/registry/storage.ts#hold_produce`, `src/farmbench/engine/crop-quality.ts#produceHoldingProfileForCrop` |
+| FF-3 | Low | The scenario index still says there is no flower crop id, stem/bunch unit, cooler or florist channel; current source has all of them | `prompts/scenario-prompts/README.md` (line 108) |
+| FF-4 | Low | Postharvest graded shelf life is one constant (7 days) for every crop, so flower-specific vase-life decay and graded-line shelf life are two separate clocks | `src/farmbench/engine/postharvest.ts#POSTHARVEST_GRADED_SHELF_LIFE_DAYS` |
 
-## Documents
-
-| File | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | 1. Orientation |
-| [02-establishment.md](02-establishment.md) | 2. Establishment |
-| [03-bloom-tending.md](03-bloom-tending.md) | 3. Bloom and tending |
-| [04-first-cut.md](04-first-cut.md) | 4. First cut |
-| [05-repeat-cuts.md](05-repeat-cuts.md) | 5. Repeat cuts |
-| [06-bunch-grading-cooling.md](06-bunch-grading-cooling.md) | 6. Bunch grading and cooling |
-| [07-florist-sale.md](07-florist-sale.md) | 7. Florist sale |
-| [08-profit-repeatability.md](08-profit-repeatability.md) | 8. Profit and repeatability |
-| [findings-and-fixes.md](findings-and-fixes.md) | all |
-| [verification.md](verification.md) | method and limits |
-
-## Headline findings
-
-- **Medium FL-01** - flower yield, price, channel capacity and provenance are
-  `estimate`/`low` confidence (`lat.md/flowers.md#Catalog identity and units`);
-  economic viability cannot be trusted until calibrated.
-- **Medium FL-02** - the cooler is mandatory at harvest (the order pauses with
-  the stand intact without one), but its 900 c/day base energy is a fixed
-  cost the agent must discover before the first cut
-  (`infrastructure-assets.ts:387, 667`; `crop-completion.ts:1440-1478`).
-- **Low FL-03** - there is no separate flower NAV line (prior FF-05): flower
-  value rides the shared inventory and growing-crop buckets
-  (`scoring.ts#computeDetailedNav`; `crop-valuation.ts#growingCropValueCents`
-  handles repeat-cut stands), which is a presentation choice rather than a
-  missing valuation.
-- **Resolved, not re-reported:** AUD-02's first half - `floweringHeatGroup`
-  now routes both flower ids and `FLOWERING_HEAT_RULES` has entries for them
-  (`crop-zones.ts:1790-1792`; `timing-curves.ts:682-695`).
+AUD-01 (end-to-end flower enterprise) is resolved on the source side, as are AUD-02's heat-rule half, FF-03 cull outlet, FF-04 cooler gate, AUD-03 `buyerStandingBlock` and HI-04 transplant crops. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

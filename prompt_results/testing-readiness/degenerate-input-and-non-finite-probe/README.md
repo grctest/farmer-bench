@@ -1,42 +1,22 @@
-# Degenerate-input and non-finite probe
+# Degenerate-input and non-finite probe - testing-readiness record
 
-Numeric-safety audit: zero-acre fields, empty herds, zero divisors and extreme
-safe integers must fail closed with specific codes, never produce `NaN`,
-`Infinity` or a poisoned canonical hash.
+Prompt: `prompts/testing_prompts/57-degenerate-input-and-non-finite-probe.md`.
 
-## Verdict
+Lens: zero-acre fields, empty herds, zero divisors and extreme safe integers must fail closed with specific codes, never produce `NaN`/`Infinity` or a poisoned canonical hash. Persona: an agent probing numeric edges on fixed seed `1`; no live provider was invoked.
 
-**Functional with low-severity boundary gaps.** Every load-bearing numeric seam
-checked here refuses or neutralises non-finite values: canonical hashing throws
-on non-finite/unsafe numbers, money helpers are bigint-exact with explicit zero
-guards, NAV validates every bucket as a safe integer, and the post-handler
-invariant guard rejects any state-mutating tool result that would poison state.
-The gaps are hardening issues: fractional physical quantities are admitted by
-the generated JSON schema and only rejected afterwards by the invariant guard,
-and two engine divisions rely on indirect guards.
+**Verdict: PASS WITH NOTES.** Non-finite and unsafe integers are refused before hashing, money constructors and allocators validate, and degenerate herd/acre inputs are guarded by early returns or explicit `RangeError`s. The only mismatch is a doc claim that canonical JSON rejects `-0`, while the code normalizes it to `0`.
 
-## Evidence setup
+## Documents
 
-- Seed: 1 (as suggested by the brief; runtime not re-probed).
-- Ruleset: `realism_v1`. Opening: canonical standard. Horizon: 365 days.
-- Runtime: **not re-probed**. No test suite, no check chain, no model provider,
-  no app. Every claim is `source-verified`.
-- Docs read: `README.md` and the non-test `lat.md/*.md` pages, with
-  `core-primitives`, `invariants`, `error-model` and `scoring` as the
-  load-bearing ones.
+| # | Numeric edge | Document | Headline |
+|---|---|---|---|
+| 1 | Canonical hash and money | [01-canonical-and-money-guards.md](01-canonical-and-money-guards.md) | NaN/Infinity/unsafe throw; -0 normalizes; zero-weight allocation throws. |
+| 2 | Degenerate domain inputs | [02-degenerate-domain-inputs.md](02-degenerate-domain-inputs.md) | Zero head returns early; non-positive acres throw before division. |
+| 3 | Score integrity | [03-score-integrity.md](03-score-integrity.md) | NAV reconciles and stays finite; invariants gate the commit. |
 
-## Numeric edges covered
+## Evidence labels
 
-| Document | Edge | Objective |
-| --- | --- | --- |
-| [01-zero-acre-harvest.md](01-zero-acre-harvest.md) | zero-area harvest | 1. Zero-acre harvest |
-| [02-empty-herd-per-head.md](02-empty-herd-per-head.md) | zero-head cohort | 2. Empty herd |
-| [03-unsafe-arguments.md](03-unsafe-arguments.md) | NaN/Infinity/fractional/unsafe args | 3. Unsafe arguments |
-| [04-hash-integrity.md](04-hash-integrity.md) | canonical hashing | 4. Hash integrity |
-| [05-score-integrity.md](05-score-integrity.md) | NAV and terminal outcome | 5. Score integrity |
+- **runtime-probed** - a `bun -e` probe of `canonicalHash`, `moneyFromCents`, `assertSafeInteger`, `roundHalfEvenRatio` and `allocateMoney` (results in 01).
+- **source-verified** - `src/farmbench/core/canonical.ts`, `core/money.ts`, `engine/livestock-value.ts`, `engine/housing-grazing.ts`, `engine/livestock-growth.ts`, `engine/state/invariants.ts`, `engine/scoring.ts`.
 
-## Findings
-
-Critical 0, High 0, Medium 0, Low 3. See
-[findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md).

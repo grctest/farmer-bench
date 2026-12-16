@@ -1,15 +1,14 @@
 # Causal-chain matrix — dry bean
 
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 rotation/year-boundary), `realism_v1` for zone/weather seams, runtime **not re-probed**. `dry_bean`: 1100 GDD at 10/30 C, plant May 15–Jun 20 (opt May 25–Jun 5), harvest Sep 20–Oct 20, 2,000 lb/ac at 35¢/lb, 105k seeds/ac, 0.875 stand, N ref 40, flag `storage_sensitive`, 60 lb/bu, safe 15%, severe 22%, shatter deadline day 234, 35 °C dryer ceiling.
+
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | In-window plant, clean rotation, timely harvest | Stand | Normal fill | n/a | History | n/a | Status | 35¢/lb | Ticket posts | source-verified |
-| N1 window/frost | Plant outside window, frost pod fill | Stand loss | Lower grade | n/a | Failed stand | Replant | Not verified | No lot | Cash debit | partially verified |
-| N2 no harvest | Omit harvest past Oct 20 | Shatter begins | `dryBeanPodShatterLb` | n/a | Carries next year | Late harvest | Shatter alert | Lower lb | n/a | source-verified |
-| N3 wet harvest + hot bin | Harvest >22%, hold warm | High moisture | Shrink, `siloHeatingRisk`, sample | Bin mixing | Lot condition | Re-dry/aerate | Not verified | Sample grade | Dock lines | source-verified helpers |
-| N4 hot dryer | Air >35 °C | Heat damage | Grade loss | n/a | Lot | Recondition | Not verified | Lower price | Dock | partially verified |
-| N5 sunflower predecessor | Follow sunflower, skip fungicide | Sclerotinia pressure | Grade loss | Neighbour fields | Pathogen pressure | Fungicide window | Not verified | US No.2/sample | Grade discount | source-verified |
-| N6 year boundary | Carry pressure/sample lot | n/a | Next-season effects | Rotation | Persisted | n/a | n/a | n/a | Invariants | not re-probed |
-| N7 relabel / alternate buyer | Relabel sample lot | Caller label ignored | n/a | n/a | Lot truth | n/a | n/a | Same refusal | No cash mint | source-verified |
-| P1 clean rotation + fungicide | On time | Good stand | Lower pressure | n/a | n/a | Input cost | n/a | Higher grade | Ticket | partially verified |
-| P2 harvest at moisture, dry <35 °C | Correct | Low moisture | Grade preserved | n/a | n/a | Fuel/shrink | n/a | Full price | Ticket | partially verified |
-| P3 sort/divert | Sample lot | Disposal | n/a | n/a | No saleable lot | Disposal cost | n/a | Zero payable | Posts once | source-verified |
+| Baseline: optimum plant, clean rotation, timely fungicide, harvest at moisture, dry ≤35 °C, sell | None | Healthy stand | High grade/price | Rotation memory | Stand cleared | Normal inputs | Field + spray-window alerts | Lot priced at grade truth | One post; NAV reconciles | source-verified |
+| Neglected: skip harvest past shatter deadline | No harvest order | Mature pods remain | `dryBeanPodShatterLb` loss; field consequential next year | `unharvested_dry_bean` marker → successor fitness | Survives day 365 with marker | Harvest only | Shatter alert | Reduced pounds | No mint | source-verified |
+| Delayed: plant outside window then frost pod fill | Late plant | Stand/pod damage | Pod-fill loss, replant debt | Shared seed/crew | Thin stand persists | Paid replant | Window warning | Low yield | Seed debited once | source-verified |
+| Severe/repeated: harvest >22% and hold warm | Wet harvest + hot bin | Wet clock; severe-moisture gate | Heating, shrink, sample grade; mates damaged | `binMixingSpoilageShare` | Lot condition persists | Dry/aerate/isolate | Bin heat readout | Sample refusal at all outlets | Shrink/fee once | source-verified |
+| Cross-entity: follow sunflower, skip fungicide | Omitted spray | Sclerotinia pressure | Timed grade loss | Host-group rotation to sunflower and back | Pressure persists | Paid spray, partial | Disease alert | Downgraded lot | Single post | source-verified |
+| Year-boundary: carry pathogen pressure and sample lot past 365 | None | State retained | Next-season cost and grade effects | Rotation + marker | No silent reset | Paid work next season | Post-rollover status | Aged lot lower | Ledger carried | source-verified |
+| Attempted recovery: re-dry ≤35 °C, recondition, regrade | Paid actions | Lower moisture; bounded heat recovery | Partial grade recovery, residual damage | Same lot | Residual history | Fuel + labour once | Dryer/storage status | Improved but discounted | Once-key | source-verified |
+| Attempted bypass: relabel a split/wet lot or run dryer >35 °C then relabel | Caller label / overheat | Heat damage stamped | None hidden | Every outlet | Persisted grade | Bounded recovery only | Refusal code | Refused/downgraded; no premium | No double post | source-verified |

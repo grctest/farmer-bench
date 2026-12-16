@@ -1,30 +1,24 @@
-# Custom-hire farmer audit (prompt 57)
+# 57 - The custom-hire farmer
 
-Narrow lens: ancillary-service margin, phase caps, late liability, standing hits and offer gates.
+Audit of the custom-hire lens: ancillary service margin, phase caps, late liability, standing hits and offer gates.
 
-Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime is *not re-probed*. Findings cite file/symbol pairs and live-caller chains.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention.
 
 ## Verdict
 
-**Works with findings.** The custom-hire loop is real: offers are published, `record_ancillary_income` and `accept_custom_job` settle at published rate/units (caller rate/units are ignored), caps truncate the gross, late liability posts to cash, and standing hits mutate reputation/neighbour standing. The gaps are bookkeeping consistency: the caps are tracked in two separate ledgers, lateness is caller-attested, the same offer can settle through both tools, and one late path applies the neighbour penalty twice.
-
-Severity counts: **0 high, 4 medium, 2 low** (plus 1 informational).
+Works: `record_ancillary_income` settles only against a posted offer (rate and units read from the offer, caller values ignored), requires completed machine-bound harvest evidence, enforces phase and season caps cumulatively, prices late liability into cash/losses, and docks the named client's standing. Medium issues: job costs and the wage-only hourly wage are caller-supplied rather than state-derived, so the margin is not an engine figure; and the dominance guard is notice-only until a cap is exhausted.
 
 ## Stage documents
 
-| Stage | Document |
-| --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
-| 2 Offer gate | [stage-02-offer-gate.md](stage-02-offer-gate.md) |
-| 3 Margin | [stage-03-margin.md](stage-03-margin.md) |
-| 4 Phase caps | [stage-04-phase-caps.md](stage-04-phase-caps.md) |
-| 5 Late liability | [stage-05-late-liability.md](stage-05-late-liability.md) |
-| 6 Standing | [stage-06-standing.md](stage-06-standing.md) |
-| 7 Settlement ticket | [stage-07-settlement-ticket.md](stage-07-settlement-ticket.md) |
-| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
+| Stage | Document | Status |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Offer gate | [stage-2-offer-gate.md](stage-2-offer-gate.md) | works |
+| 3 Margin | [stage-3-margin.md](stage-3-margin.md) | works (caller costs) |
+| 4 Phase caps | [stage-4-phase-caps.md](stage-4-phase-caps.md) | works |
+| 5 Late liability | [stage-5-late-liability.md](stage-5-late-liability.md) | works |
+| 6 Standing | [stage-6-standing.md](stage-6-standing.md) | works (guard notice-only) |
+| 7 Settlement ticket | [stage-7-settlement-ticket.md](stage-7-settlement-ticket.md) | works |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | works |
 
-Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
-
-## Grounding
-
-Design docs: `README.md`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`, `lat.md/machinery-labor.md`, `lat.md/enterprise-economics.md#Ancillary income`. Source roots: `src/farmbench/engine/ancillary-income.ts`, `src/farmbench/engine/custom-job-market.ts`, `src/farmbench/engine/community.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/engine/finance.ts`, `src/farmbench/tools/registry/finance.ts`, `src/farmbench/tools/registry/market-channels.ts`, `src/farmbench/engine/observe-views.ts`.
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

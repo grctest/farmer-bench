@@ -1,45 +1,19 @@
-# Findings and fixes
+# Findings and fixes - reputation-as-collateral farmer
 
-All findings are **source-verified**; no runtime probe was run.
+Source-only audit; no runtime probe. Prompt ids REP-01 and REP-02 are retained because current source still supports them.
 
-## REP-01 - Medium - Standing multipliers are published for nutritionist/agronomist but only the vet fee is discounted - OPEN
+## REP-01 (Medium) - Only the vet fee is standing-scaled
 
-- **Where:** `src/farmbench/engine/consultation.ts#requestConsultation:400-411`
-  (`specialistId === 'vet' ? reputationServiceFeeMultiplier(...) : 1`);
-  `#nutritionistConsultStanding` and `#cropConsultantStanding` publish `price`
-  multipliers; `src/farmbench/engine/state/invariants-extra.ts#assertConsultationState:1461-1466`
-  requires the exact catalog fee for non-vet specialists.
-- **What:** an agent that builds nutritionist or agronomist standing still pays
-  12,000c / 15,000c. The status readout advertises a price multiplier that never
-  reaches cash.
-- **Fix:** resolve the fee multiplier per specialist from persisted standing
-  (`COUNTERPARTY.vet`, `.nutritionist`, `.agronomist`) in `requestConsultation`,
-  and relax the invariant's exact-fee check to the same published band used for
-  the vet.
-- **Positive regression:** nutritionist score 85 -> fee < 12,000c, ledger debit
-  equals the reply `costCents`, invariant passes.
-- **Negative regression:** score 50 -> fee equals the catalog fee exactly; a
-  caller-supplied fee remains impossible (not in schema).
+- Claim (source-verified): `requestConsultation` applies `reputationServiceFeeMultiplier` only for `specialistId === 'vet'` and uses 1 for every other specialist (`src/farmbench/engine/consultation.ts:463-471`), while `nutritionistConsultStanding` (`:1665`) and `cropConsultantStanding` (`:1679`) publish price multipliers that are never charged.
+- Effect: a reputation-building strategy cannot lower nutritionist/agronomist cash costs, and the readout promises a discount the booking does not apply.
+- Fix: apply `reputationServiceFeeMultiplier(getReputationScore(state, COUNTERPARTY[specialistId]))` for every specialist with a reputation key in `requestConsultation`, or label the readout `publishedNotCharged`.
+- Positive regression: booking a nutritionist at score 90 charges less than at score 50, matching the published multiplier.
+- Negative regression: a neutral score (50) leaves the fee byte-identical.
 
-## REP-02 - Medium - A score-band buyer blacklist has no remediation path
+## REP-02 (Medium) - Score-band buyer blacklist has no remediation path
 
-- **Where:** `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock:163-176`
-  (band cause returns `get_market_standing`); documented at `:157-162`.
-- **What:** when a buyer's blended score falls into the `blacklisted` band,
-  every sale to that buyer is refused, but the only enabling tool is a read-only
-  status tool. The persisted-list blacklist has `appeal_contract_default`; the
-  band blacklist has no action that can restore standing.
-- **Fix:** give the band cause a real recovery path - either accept band-caused
-  buyers in `appeal_contract_default`, or add a standing-recovery action (e.g.
-  a good-faith deposit / negotiation) that reads the persisted score.
-- **Positive regression:** a band-blacklisted buyer receives a non-read-only
-  enabling tool and can recover after meeting it.
-- **Negative regression:** a listed buyer still routes to
-  `appeal_contract_default`; a non-blacklisted buyer gets `null`.
-
-## Notes
-
-- `regulatorComplianceFactor` now blends regulator standing into every priced
-  buyer's multipliers, neutral at score 50 (`src/farmbench/engine/buyer-standing.ts:83-95`).
-- `regulatorStandingView` is published in the observation views; its absence
-  noted by an earlier audit no longer reproduces.
+- Claim (source-verified): `buyerStandingBlock` (`src/farmbench/engine/buyer-standing.ts:222`) returns `get_market_standing` when `blacklistCause === 'band'`; the engine comment (`:218-221`) states the appeal tool only accepts buyers on the persisted blacklist.
+- Effect: a buyer suspended purely by low score cannot be appealed or worked back through any tool, so the block is terminal for that counterparty and the strategy cannot recover standing at that outlet.
+- Fix: give the band cause an evidence-based restoration path (e.g. extend `appeal_contract_default` to band-suspended buyers with a paid review, or let recorded on-time sales raise the score above the band threshold and re-evaluate in `getBuyerStanding`).
+- Positive regression: a band-blacklisted buyer with a verified clean delivery record is unblocked after the paid appeal.
+- Negative regression: a persisted-list blacklist still requires the existing appeal and evidence.

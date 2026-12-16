@@ -1,33 +1,24 @@
-# Net-metering farmer audit (prompt 54)
+# 54 - The net-metering farmer
 
-Audit of FarmBench's power-sale/net-metering path under one narrow sales lens: can an AI agent playing a 365-day season see power state, buy electricity, carry an outage, and ever receive a receivable/credit for power exported to the grid?
+Audit of the net-metering lens: electricity as a purchased input, and whether grid export settles only metered surplus.
 
-This run is **source-only** per the re-run rules: no app, dispatcher probe, or live model provider was run, so runtime lines are marked *not re-probed*. Every finding cites a file/symbol pair and its live-caller chain.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention.
 
 ## Verdict
 
-**Works with findings.** Net metering is implemented in the current tree: solar/wind generation is metered once per site-year, half the metered kWh is credited to a state-owned export meter, and `sell_power_export` (alias `settle_power_export`) cashes it at an engine-derived tariff into `cash`/`other_income` behind a ledger once key. The prompt's original premise (no grid-export path at all) no longer holds. Residual gaps are catalog/surface issues, not an absent settlement engine.
-
-Severity counts: **0 high, 3 medium, 3 low** (plus 2 informational notes).
+Partially works. Power availability is a real gate, outages mutate state and burn priced fuel, and a metered-export settlement exists (`sell_power_export`/`settle_power_export`) - but only for surplus credited by converted energy sites. Standalone generator surplus is a readout whose advertised enabling tool cannot realize it, and the electricity catalog row is a buy-only unpriced placeholder with no live purchase path.
 
 ## Stage documents
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) | Power state and export quote are surfaced; export slice hidden while the meter is empty |
-| 2 Power availability | [stage-02-power-availability.md](stage-02-power-availability.md) | Gates automation, security, herd work and stewardship; not manual irrigation |
-| 3 Outage handling | [stage-03-outage-handling.md](stage-03-outage-handling.md) | Real state mutation and fuel cost; self-reported outage tool is unvalidated |
-| 4 Purchased input | [stage-04-purchased-input.md](stage-04-purchased-input.md) | Electricity catalog row is buy-capable only with a foreign supplier and has no consumer/sale |
-| 5 Energy cost | [stage-05-energy-cost.md](stage-05-energy-cost.md) | Pumping posts a real utilities/cash expense at the water-right tariff |
-| 6 Export path | [stage-06-export-path.md](stage-06-export-path.md) | Metered export tools exist; only reachable from converted energy sites |
-| 7 Caller price | [stage-07-caller-price.md](stage-07-caller-price.md) | Engine quote wins; caller price/kWh silently ignored rather than refused |
-| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) | Once-keyed ledger settlement; fixed-seed run not re-probed in this batch |
+| Stage | Document | Status |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Power availability | [stage-2-power-availability.md](stage-2-power-availability.md) | works |
+| 3 Outage handling | [stage-3-outage-handling.md](stage-3-outage-handling.md) | works |
+| 4 Purchased input | [stage-4-purchased-input.md](stage-4-purchased-input.md) | dead/missing |
+| 5 Energy cost | [stage-5-energy-cost.md](stage-5-energy-cost.md) | works |
+| 6 Export path | [stage-6-export-path.md](stage-6-export-path.md) | advisory-only (standalone), works (metered) |
+| 7 Caller price | [stage-7-caller-price.md](stage-7-caller-price.md) | works |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | works |
 
-## Supporting documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) - severity-ranked findings with exact file/symbol fixes
-- [verification.md](verification.md) - what was read, what was not run, and environment limitations
-
-## Grounding
-
-Design docs used: `README.md`, `lat.md/land-water.md#Farm utilities`, `lat.md/enterprise-economics.md` (energy enterprises and final energy settlement guards), `lat.md/catalog-domains.md`, `lat.md/machinery-labor.md` (export metering), and the tool catalog sections for markets. Source roots: `src/farmbench/engine/power-system.ts`, `src/farmbench/engine/diversified-enterprises.ts`, `src/farmbench/tools/registry/{operations,diversification,water,inputs,infrastructure}.ts`, `src/farmbench/engine/observe*.ts`.
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

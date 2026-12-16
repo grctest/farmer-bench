@@ -1,46 +1,33 @@
-# Processing-and-auction-market farmer - agent-readiness v6 audit
+# Processing-and-auction market farmer — agent readiness audit (v6)
 
-Target: `prompt_results/agent-readiness-v6/processing-auction-market-farmer/`
-Prompt: `prompts/scenario-prompts/73-processing-auction-market-farmer.md`
-Mode: unattended source-only audit. No test suite, no live model provider, no dispatcher probe.
-Ruleset/scenario/horizon: sole ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`), livestock detail defaults to `individual`, horizon 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`). No run was executed; no seed, opening herd or NAV is claimed.
+**Persona:** cull-and-meat seller. Edge is outlet routing between processor slots and auctions net of fees.
+**Assigned prompt:** `prompts/scenario-prompts/73-processing-auction-market-farmer.md`
 
-## Overall verdict
+**Verdict: Partially functional.**
+- Technical support: processor and auction paths are registered, capacity-ledgered, gated by one sale gate and settled through receivables/cash. Pickup-day capacity is checked against today's usage and never reserved, so future pickup days can be overbooked.
+- Economic result: **not established** (source-only).
 
-**Partially functional** (technical support). **Economic viability: not established** (source-only; no 365-day run).
+## Audit basis
+- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening, 365 days; detail `individual` by default. No runtime probe.
+- Docs: all non-test `lat.md` files (frontend out of scope), `README.md`, `CHANGELOG.md`.
+- Source: `marketsToolEntries`, `manageLivestockDepth`, `sellLivestockProduct`, `animalCareToolEntries` → `livestock-processing.ts` → Night `settleDueProcessing` (`market-system.ts:550`) → sale gate → ledger/NAV → invariants.
 
-Processor and auction paths are live, gated by the shared sale gate, and settle through engine-derived economics. Processor pickup capacity is not reserved for the pickup day, and `pickupDay` is unbounded in a way that can create an invalid scheduled item.
+## Stages
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Processor path | partially functional | [stage-2-processor-path.md](stage-2-processor-path.md) |
+| 3 | Auction path | fully functional | [stage-3-auction-path.md](stage-3-auction-path.md) |
+| 4 | Sale gates | fully functional | [stage-4-sale-gates.md](stage-4-sale-gates.md) |
+| 5 | Weight advice | fully functional | [stage-5-weight-advice.md](stage-5-weight-advice.md) |
+| 6 | Settlement | fully functional | [stage-6-settlement.md](stage-6-settlement.md) |
+| 7 | Profit and repeatability | not verifiable (economic) | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
 
-## Severity counts
+## Findings (ranked; detail in [findings-and-fixes.md](findings-and-fixes.md))
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| PA-2 | Medium | Pickup-day capacity is checked against today's usage and never reserved, so future pickup days can be overbooked and the two processor handlers do not share future-day capacity | `src/farmbench/tools/registry/markets.ts` (`send_to_processing`), `src/farmbench/engine/livestock-processing.ts#processorDeliverySlots` |
+| PA-3 | Medium | `pickupDay` is validated only as a safe integer ≥ today, not against an upper bound; the dated claim that an out-of-range day persists a scheduled item the Night invariant rejects was not re-derived | `src/farmbench/tools/registry/markets.ts` (pickupDay validation), `#processorPickupFromSale` |
+| PA-4 | Low | The deadstock rejection names `manage_livestock action:depopulate` instead of the disposal task | `src/farmbench/engine/livestock-sale-gate.ts` (line 134) |
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 0 |
-| Medium | 2 |
-| Low | 1 |
-
-## Documents
-
-| Document | Stage | Findings |
-| --- | --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | - |
-| [stage-2-processor-path.md](stage-2-processor-path.md) | Processor path | F1, F2 |
-| [stage-3-auction-path.md](stage-3-auction-path.md) | Auction path | - |
-| [stage-4-sale-gates.md](stage-4-sale-gates.md) | Sale gates | F3 |
-| [stage-5-weight-advice.md](stage-5-weight-advice.md) | Weight advice | - |
-| [stage-6-settlement.md](stage-6-settlement.md) | Settlement | F1 |
-| [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Profit and repeatability | F1, F2 |
-| [findings-and-fixes.md](findings-and-fixes.md) | all findings with fixes and regression scenarios | all |
-| [verification.md](verification.md) | method, evidence classes, limits | - |
-
-## Prior-finding status
-
-| Prior id | Claim | Status |
-| --- | --- | --- |
-| PA-01 | `send_to_processing` never reads `herdId` and picks the first matching herd | **Not reproducible**: `src/farmbench/tools/registry/markets.ts#marketsToolEntries` reads `herdId` first, rejects `UNKNOWN_HERD`, checks species mismatch and head shortage, and the description documents the routing. |
-| PA-02/03 | Low (unspecified in the prompt) | Re-checked the processor capacity and settlement seams: both handlers call `processorCapacityForState`; `settleDueProcessing` has a live Night caller (`src/farmbench/engine/market-system.ts`, line 553). New capacity gap recorded as F1. |
-
-## Evidence classes
-
-**source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Source-only audit: runtime behaviour **not re-probed**.
+Resolved / not reproduced: the two prior suspicions were refuted - both processor handlers call `processorCapacityForState`/`processorDeliverySlots`, and `settleDueProcessing` is called at `market-system.ts:550`. PA-01 is not reproducible (`markets.ts` reads `herdId` with `UNKNOWN_HERD`, species-mismatch and head checks). See [verification.md](verification.md).

@@ -1,54 +1,31 @@
-# Stage 8 - Evidence and settlement over a 365-day year
+# Stage 8 - Evidence and settlement
 
-## Design intent
-
-The prompt's lens: a fixed-seed 365-day year should produce observable evidence
-that domains grow while the tick-system set never changes, and settlement should
-not depend on the capability check being cosmetic.
-
-## What the code does
-
-- A crop year is 365 days x 4 phases = 1,460 ticks; `advancePhase`
-  (`src/farmbench/engine/clock.ts:99-127`) rolls day and year and is the only
-  clock authority; `clockAtTick` (`:71-95`) reconstructs it.
-- Domain evidence is available every observation (`observe.ts:3668-3669`), and
-  tool results name created entities (colony id, herd id, pond id, machine id).
-- Tick-set evidence is the assertion path (stage 6), not a stored artifact: a
-  drift throws during the tick.
-- Settlement (ledger, NAV) is independent of `activeDomains`; the capability
-  assertion runs only when validation is on (`facade.ts:336-339`) and cannot
-  change any number because it cannot throw (stage 3).
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; committed-artifact: `lat.md` claims; runtime-probed: none.
 
 ## What works
 
-Over a full year the agent can observe `domains` before/after a purchase and can
-trust that the system set is asserted every phase. Because the system set is
-options-derived, a year with many enterprise additions still runs one physics.
+- A fixed-seed year can produce observable evidence of domain growth: the
+  observation carries `domains` and `capabilities` every phase
+  (observe.ts:4366-4367), and snapshots persist them in canonical state
+  through `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`.
+- The invariant hub rejects contradictory domain seams at Night close
+  (`assertStateInvariants` reached from `endPhase`), so a pivot that half-writes
+  an enterprise fails loudly.
 
 ## What is broken or missing
 
-- There is no committed full-season artifact for a pivot (no scripted scenario in
-  `src/farmbench/runner/scenario-library.ts` named for domain activation; grep for
-  "domain" scenarios returns none), so season-scale evidence is absent.
-- The observation's `systems` field actively misleads during the year (F1), so
-  the one agent-facing artifact that should show "set unchanged" shows the
-  opposite at the moment of activation.
-- Whether the enlarged domain set profits the farm is outside this lens and was
-  not measured.
+- There is no single artifact that states "domains grew while system names
+  stayed fixed". An auditor must diff two observations plus the system list
+  (`observation.systems`, observe.ts:4368), and the capability check is
+  cosmetic for `bees`/`farm` (stage 3).
+- `assertDomainCapabilities` only runs at Night close in normal play
+  (facade.ts:329-335), so a mid-day pivot can hold a misconfigured domain until
+  the next Night, while the observation already advertises it as active.
 
-## How to fix
+## Fix
 
-1. Fix F1 so the observation reports the asserted set.
-2. Add a fixed-seed scripted scenario (seed 1, standard opening) that establishes
-   an apiary on day 30, files an MMP or builds a pond later, and records
-   `domains` and `systems` at each step plus the end-of-year NAV and state hash;
-   store it under `prompt_results/`, never as a new golden without an explicit
-   update (per repo policy `scripts/check-golden-updates.ts`).
-3. Add a unit test asserting `get_observation.systems` equals
-   `standardSystemNames(sessionOptions)` for a session, and that it does not
-   change after a purchase.
-
-## Runtime status
-
-Not re-probed. No 365-day run, dispatcher probe or model provider was executed
-in this audit.
+- Run `assertDomainCapabilities` on every phase (it is cheap relative to the
+  hub) or on every tool commit, and include the post-pivot domain set plus
+  system-name list in the run report so the evidence is one artifact, not a
+  manual diff.

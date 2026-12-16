@@ -1,26 +1,26 @@
-# Stage 6 - Product sale: is the engine-derived milk quote used and are caller prices rejected?
+# Stage 6 — Product sale
 
-## What the loop needs
+**Question:** call `sellLivestockProduct`; confirm the engine-derived milk quote
+is used and caller prices rejected.
 
-`sellLivestockProduct` must be reachable from the public tools and settle an engine-derived milk payment that a caller cannot override.
+## What the source shows
 
-## Source trace
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`
+  is the handler for `sell_product` (registered in
+  `src/farmbench/tools/registry/markets.ts`, line ~902). It resolves the product
+  and lots, applies the shared lot sale gates,
+  computes the engine base quote (`livestockProductBaseQuoteCents`), prices
+  through `settledLotPriceCents`, then applies component/SCC, dump and spoilage
+  for milk.
+- Caller price keys are listed in `PRODUCT_PRICE_ARGS` and ignored; a caller
+  grade may only lower a state-derived grade, never upgrade.
+- Milk lots must be sold with a matching unit, and the sold quantity is bounded
+  by inventory.
 
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (line 477) is called from `sell_product` (`src/farmbench/tools/registry/markets.ts:1049`) and `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:1018`).
-- The base quote is `livestockProductBaseQuoteCents(product)` handed to `settledLotPriceCents` (`registry-livestock-sales.ts:687-693`); milk's grade label is excluded on purpose.
-- Caller price keys (`priceCents`, `priceCentsPerUnit`, `priceCentsPerKg`, `priceCentsPerHead`) are collected into `ignoredCallerArgs` (lines 193-201, 488-490, 1573-1575).
-- Milk settlement applies the persisted lot multiplier, then dump share, then spoilage share (1261-1301).
-- `milkAndBlock` and `milkOutletBlock` gate before any inventory or cash moves.
+## Verdict
 
-## What works
+**Works.** Tool exposed, engine quote authoritative, caller price rejected.
 
-The price is engine-derived from catalog base + persisted lot quality; caller prices and caller grade/tank-temperature attestations are ignored and echoed. The requested quantity is drawn from the matching lots with book value removed.
+## Evidence
 
-## What is broken or missing
-
-- No milk component/multiplier preview is returned before the sale (Stage 1), so the agent cannot reconcile `revenueCents`.
-- The cold-chain gate contradiction (Stage 5) makes the returned `tankDumpShare`/`milkSpoilageShare` fields mostly zero.
-
-## Fix
-
-Return the pre-settlement quote (base, component multiplier, SCC discount, dump share, spoilage share) in the sale result and in observation.
+Source-verified: `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`.

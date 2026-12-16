@@ -1,25 +1,31 @@
-# Qualification / daylight gate farmer - agentic readiness audit
+# Qualification-daylight-gate farmer — agent-readiness audit
 
-Narrow lens: **only qualified, non-fatigued operators within daylight bind orders** across the public tool surface and the 365-day season.
+Lens: only qualified, non-fatigued operators within daylight bind orders. Persona: an AI agent
+assigning and swapping operators and pushing daylight edges on a fixed-seed run through the
+public tool surface (no live model provider).
 
-- **Verdict:** the gates are live and enforced on both booking and dispatch. `operatorQualifiedForOperation` checks owner fatigue and hired-hand availability, shift caps, spray commitments, skill floor, specialty and certifications; activation independently refuses exhausted/injured/ill/unqualified operators; daylight is enforced at the phase level through `phaseCapacity.fieldHours`; and `selectNextQueuedOrder` advances without skipping eligible orders. Gaps are consistency and documentation issues, not advisory-only gates.
-- **Severity counts:** Critical 0, High 0, Medium 0, Low 4. See [findings-and-fixes.md](findings-and-fixes.md).
-- **Evidence style:** source-only (symbol + live-caller chain). No dispatcher or `--seed 1` runtime probe was executed in this batch; runtime behaviour is **not re-probed** (see [verification.md](verification.md)).
+**Verdict: READY-WITH-GAPS.** Skill/authority/fatigue gating is enforced both at booking and in
+the live dispatch loop, and daylight gates queued binding through the phase field-hour budget.
+The resume decision is fed a hard-coded `operatorAvailable: true`, and the owner's fatigue is the
+only non-worker fatigue limit checked at binding.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md) - skill, authority, fatigue and daylight before binding.
-2. [Qualification gate](stage-2-qualification-gate.md) - `operatorQualifiedForOperation`.
-3. [Fatigue gate](stage-3-fatigue-gate.md) - over-fatigued operators fail binding.
-4. [Daylight gate](stage-4-daylight-gate.md) - who is considered inside daylight.
-5. [Queue selection](stage-5-queue-selection.md) - `selectNextQueuedOrder`.
-6. [System wiring](stage-6-system-wiring.md) - `createSchedulerSystem`.
-7. [Negative probe](stage-7-negative-probe.md) - unqualified/fatigued assignment stays queued.
-8. [Evidence and settlement](stage-8-evidence-settlement.md) - legal bindings in settled work.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Qualification and capacity views exist per worker. |
+| 2 | Qualification gate | [02-qualification-gate.md](02-qualification-gate.md) | Skill, specialty, certs, shift caps. |
+| 3 | Fatigue gate | [03-fatigue-gate.md](03-fatigue-gate.md) | 90 cutoff pauses/refuses; owner only at binding. |
+| 4 | Daylight gate | [04-daylight-gate.md](04-daylight-gate.md) | `fieldHours` gates bind and progress. |
+| 5 | Queue selection | [05-queue-selection.md](05-queue-selection.md) | Starvation-aware selection, skipped orders retried later. |
+| 6 | System wiring | [06-system-wiring.md](06-system-wiring.md) | Gates live in the scheduler tick and activation. |
+| 7 | Negative probe | [07-negative-probe.md](07-negative-probe.md) | Unqualified/fatigued operator stays queued. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Enforced in state; resume context hard-coded. |
 
-## Design sources
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- `lat.md/scheduler.md#Scheduling loop`
-- `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters`
-- `lat.md/environmental-systems.md#Worker safety`
-- `README.md` (root)
+## Evidence labels
+
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

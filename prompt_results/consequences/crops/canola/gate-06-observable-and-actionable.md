@@ -1,17 +1,11 @@
 # Gate 6 — Observable and actionable (canola)
 
-Verdict: **Partial (shatter alert source-verified; others not).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Status/observation tools. |
-| Handler | `buildObservation`; `observe-alerts.ts`. |
-| Engine mutation | Read-only. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | n/a. |
-| Observation/alert | Canola pod-shatter alert with severity and `harvest_field` guidance (`observe-alerts.ts:1335`). Crust/frost/pollination alerts not verified. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | n/a. |
-| Source symbol | `canolaShatterPct` in `observe-alerts.ts`. |
-| Evidence class | source-verified. |
+- `get_field_status`/`buildObservation` show stage/GDD, limiters and quality split, plus `pollinationPct` (canola is pollinated; `harvestExplainView`, `src/farmbench/engine/observe-views.ts`).
+- Canola has a crop-specific crust/replant alert deadline converted from its final planting date: `canolaCrustAlertDeadlineRunDay` (`src/farmbench/engine/observe-alerts.ts`).
+- Planting-window deadlines name `plant_field` and `get_replant_advice` (`src/farmbench/tools/work-order-planning.ts:306`).
+- Pollination, pest, shatter and storage-heat alerts flow through `observe-alerts.ts`, `pestObservationAlerts` and storage notices; enabling-tool hints resolve (`noticeEnablingTool`, `src/farmbench/engine/enabling-tool-integrity.ts`).
+- Advisory forecasts are labelled non-settlement (`ObservationBasis`).
+
+Gap: no next-season unharvested alert (marker absent). Evidence: source-verified.

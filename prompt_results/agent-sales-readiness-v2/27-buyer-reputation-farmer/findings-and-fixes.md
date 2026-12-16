@@ -1,42 +1,58 @@
-# Findings and fixes - 27 buyer reputation
+# Findings and fixes — buyer reputation
 
-Severity is agent-readiness impact. Every finding cites a file/symbol chain; no runtime probe was run in this batch.
+Verdict **READY-WITH-GAPS**: standing is real persisted state that prices sales and blocks buyers,
+but one published helper is dead, one writer blames the wrong party, and the appeal is deterministic.
 
-## Medium
+## F1 [Medium] Seller shortfall records a buyer default
 
-### M1 - Buyer-default cascade is unreachable
-- Evidence: `settleDueForwardContracts` applies the buyer haircut only when `buyerDefaultKey(contract.id)` is in `programsState.applications` (`src/farmbench/engine/marketing-contracts.ts:849-854, 867-877`). `buyerDefaultKey` (`:151-153`) is written by no tool or engine path - only read (`:316`, `:856`) and cleared on a granted appeal (`src/farmbench/tools/registry/market-channels.ts:365-380`). `lat.md/marketing-channels.md` says the same.
-- Impact: a deferred-pay buyer always pays; the haircut, blacklist and default notice are dead branches, and the agent cannot simulate the event.
-- Fix: add a seeded buyer non-payment event (probability keyed to buyer standing) that writes the marker, or a public `record_buyer_default` tool; otherwise delete the dead branch and document that buyer nonpayment is out of scope.
+- **Where:** `src/farmbench/engine/marketing-contracts.ts:1376-1400` (`settleForwardDelivery` /
+  shortfall branch) calling `recordDefaultReputation(next, contract.buyer, ...)`.
+- **Why:** the comment says it is not a buyer default, but the buyer's score and `defaults` count
+  are hit, which lowers the farmer's own future price with that buyer and can band-blacklist them.
+- **Fix:** keep the standing hit on a seller-relationship record or skip reputation; reserve
+  `recordDefaultReputation` for buyer non-payment.
+- **Evidence:** source-verified.
 
-### M2 - Buyer-default hit lands on the farm and blocks the farm's deliveries
-- Evidence: the reputation graph records "what second parties remember about the farm's conduct" (`src/farmbench/engine/reputation.ts:1-8`). The buyer-default branch calls `recordDefaultReputation(next, contract.buyer, haircutCents)` (`marketing-contracts.ts:1018`), lowering the farm's score with the defaulting buyer, and adds the buyer to `blacklistedBuyers` (`:955-970`), which then blocks the farm's forward settlement with that buyer (`:1099-1112`). The comment at `:930-936` claims "the buyer takes a standing hit".
-- Impact: the victim of a default is penalized and locked out of delivering to the defaulter; the stated semantics are inverted.
-- Fix: keep buyer standing in a buyer-keyed record separate from the farm's reputation graph (or invert the delta), and do not blacklist the buyer from the farm's deliveries unless the policy is to refuse to trade with them - in which case say so and give a reassignment path.
+## F2 [Medium] `counterpartySalePriceCents` has no live caller
 
-### M3 - `counterpartySalePriceCents` has no caller
-- Evidence: `src/farmbench/engine/market-system.ts#counterpartySalePriceCents` (`market-system.ts:1458-1480`) is referenced only by its definition and public re-exports; the live price multipliers are applied directly at `markets-tool-sell-spot.ts:452`, `marketing-contracts.ts:1140`, `market-sale-paths.ts:621`, `elevator.ts:1321`, `market-channels.ts:958` and `logistics.ts:1553`.
-- Impact: the prompt's named price authority is dead code; an agent or reader tracing it sees no settlement.
-- Fix: delete it or route the live call sites through it so one helper is authoritative.
+- **Where:** `src/farmbench/engine/market-system.ts:1450-1473`.
+- **Why:** the same standing math is re-implemented in `sell_spot`
+  (`markets-tool-sell-spot.ts:461`) and at the elevator; the documented helper is dead code, so the
+  docs and the live path can drift.
+- **Fix:** call the helper from both sale paths (or delete it and document the live authority).
+- **Evidence:** source-verified (grep finds only the definition).
 
-### M4 - Appeal is always granted; the seeded review draw is decorative
-- Evidence: `appeal_contract_default` draws `reviewDraw` from seed/day/phase/buyer (`market-channels.ts:325-337`) and then sets `granted = true` unconditionally (`:338`).
-- Impact: the "review" is a guaranteed approval for a 25,000-cent fee once evidence is present; the draw has no effect and misleads an agent into expecting risk.
-- Fix: decide `granted` from the draw and evidence (with a published threshold), or remove the draw and document the appeal as administrative.
+## F3 [Medium] Deferred-pay buyer-default branch is gated by an unwritten marker
 
-## Low
+- **Where:** `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` reading
+  `buyerDefaultKey` (`marketing-contracts.ts:151`, `:857`).
+- **Why:** no ordinary public workflow writes that application marker, so the haircut/blacklist
+  cascade is unreachable from a normal deferred-pay contract.
+- **Fix:** write the marker on non-payment (or derive default from receivable age).
+- **Evidence:** source-verified.
 
-### L1 - `buyerChannelGate` is the honey band, not the general blacklist
-- Evidence: `src/farmbench/engine/apiary-quality.ts#buyerChannelGate` (`apiary-quality.ts:963-1005`) reads the apiary buyer band (`suspended`), while the general blacklist lives in `buyer-standing.ts:104-176` / `marketSalePaths.blacklistedBuyers`. The honey sale enforces it (`registry-livestock-sales.ts:1130-1165`).
-- Impact: a buyer on the general blacklist can still clear the honey channel if its apiary band is healthy; the two "blacklists" are not unified.
-- Fix: consult `buyerStandingBlock` in the honey outlet too, or document the separate systems.
+## F4 [Low] Appeal review draw is decorative
 
-### L2 - Score-band blacklist has no recovery path
-- Evidence: `buyerStandingBlock` sends a band-blacklisted buyer to `get_market_standing` and only a listed buyer to `appeal_contract_default` (`buyer-standing.ts:163-176`).
-- Impact: a score below 15 has no appeal or decay tool; the agent is stuck unless another event raises the score.
-- Fix: allow the same appeal for band blacklisting, or publish a decay/recovery rule.
+- **Where:** `src/farmbench/tools/registry/market-channels.ts:334-337` (`const granted = true;` with
+  an unused seeded `draw`).
+- **Why:** `reviewDraw` is echoed but never decides the outcome; the tool description implies a review.
+- **Fix:** derive `granted` from the seeded draw and evidence strength, or drop the draw.
+- **Evidence:** source-verified.
 
-### L3 - Counters and drift from loose matching
-- Evidence: `adjustReputation` increments `defaults` when the reason contains "default" (`reputation.ts:270`); `recordSaleReputation` always adds +1/+2 on settlement (`:299-307`).
-- Impact: counter inaccuracy and an upward score drift with sale volume.
-- Fix: pass a structured event kind and cap or scale sale gains.
+## F5 [Low] Band-caused blacklist has no recovery path
+
+- **Where:** `src/farmbench/engine/buyer-standing.ts:188-235`; appeal guard
+  `market-channels.ts:287-295`.
+- **Why:** a score below 15 blacklists the buyer, but the appeal tool only accepts listed buyers.
+- **Fix:** allow appeals for `cause: 'band'` or add a good-sale score recovery.
+- **Evidence:** source-verified.
+
+## Verified working
+
+- **source-verified** `COUNTERPARTY` scores are persisted 0..100 state, bounded and banded.
+- **source-verified** `reputationPriceMultiplier` reaches the settled spot quote and the elevator
+  price; `reputationTermsMultiplier` reaches elevator, vet, credit and standing.
+- **source-verified** A buyer default lowers the score, lists the buyer, and posts a haircut notice;
+  listed buyers are blocked at spot, elevator and contract signing.
+- **source-verified** `appeal_contract_default` clears the list entry, restores standing and clears
+  buyer-default markers after evidence.

@@ -1,20 +1,9 @@
 # Gate 10 — Repeatable and economical (pumpkin)
 
-Verdict: **Not verified (no season run).**
+Verdict: **Partial / Not fully verified.**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Season replay. |
-| Handler | `runTick`. |
-| Engine mutation | All of the above. |
-| Scheduler/Night caller | Scheduler + Night. |
-| Persisted state | Snapshots. |
-| Observation/alert | n/a. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | `scoreFarmRun`. |
-| Source symbol | `runTick`, `scoreFarmRun`. |
-| Evidence class | source structure only. |
+- Technical support: guards (replant, duplicate harvest, contract refusal, disposal once) reviewed to fail as rejections, not throws; no second season executed, so no harness-fault claim.
+- Economic result: 25,000 lb/ac at 4¢/lb gross, but the enterprise is only sellable with an open buyer contract; hand labour and holding costs are real. No budget was computed.
+- Support cost (hand-pick labour, holding, freight) is tracked separately from revenue.
 
-A second pumpkin season terminating without harness faults cannot be asserted without running the
-harness.
+Evidence: source-derived; runtime not re-probed.

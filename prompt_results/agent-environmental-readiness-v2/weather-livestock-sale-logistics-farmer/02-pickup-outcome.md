@@ -1,38 +1,16 @@
 # Stage 2 - Pickup outcome
 
-`processorPickupOutcome` under rain and heat, and whether bad weather actually
-forces a miss.
+## What works (source-verified)
 
-## What works
+- `src/farmbench/engine/livestock-health.ts#processorPickupOutcome` is a bounded model: welfare below the published minimum adds refusal risk, weather severity is `min(1, max((precip-8)/20, (tMax-32)/8))`, a base 3% miss chance rises by 4% for welfare and 25% x severity for weather, and severity >= 28 mm rain or >= 35 C forces a miss. The seeded `uniform` draw is keyed by (seed, day, year/phase, item id), so it is deterministic and replayable.
+- The Night settlement (`livestock.ts` lines 660-730) calls it on the due day with that day's `runWx` (regime-aware weather), so heavy rain and extreme heat really cause misses.
+- A miss reduces the amount by `penaltyPct` and reschedules the item three days out with a `PROCESSOR_PICKUP_MISSED` notice.
 
-- `processorPickupOutcome` (`livestock-health.ts:399-466`) is seeded and
-  deterministic per item/phase/day. It derives `weatherSeverity` from
-  precipitation above 8 mm and heat above 32 C, raises miss probability with
-  severity (up to +0.25), and **forces** a miss at >= 28 mm or >= 35 C
-  (`livestock-health.ts:417-428`).
-- A welfare refusal is separate and real (`welfare < WELFARE_MINIMUM_STANDARD`
-  adds 4% and a 15% penalty, `livestock-health.ts:421-462`).
-- The Night pass feeds it the same day's `precipMm`/`tMaxC` it uses elsewhere
-  (`livestock.ts:666, 691-699`), and the outcome is consumed exactly once per
-  due item.
+## Gaps for an agent
 
-## What is broken or missing
+- The risk band shown pre-sale uses exact future weather (stage 6), while the actual miss is a seeded draw - the agent sees more than it should, but not the probability.
+- The forced-miss ceiling (28 mm / 35 C) is unpublished.
 
-1. **A miss is all-or-nothing per due Night, with no partial truck or capacity
-   negotiation.** `reason` distinguishes `WEATHER`, `CAPACITY` and
-   `WELFARE_REFUSAL`, but the only capacity input is the seeded draw; there is
-   no published capacity or queue state.
-2. **The miss draws on the phase coordinate.** `rngPhaseCoordinate(...)` keys
-  the draw by phase, so the same day can produce different outcomes for items settled in different phases; the Night pass runs once, so this is currently only a determinism subtlety.
-3. **Weather severity is not exposed to the agent before the miss.** The
-   outcome returns `weatherSeverity` only after the pickup is settled; the
-   status band is a separate re-derivation (stage 1).
+## Verdict
 
-## Fixes
-
-- Publish processor capacity and queue occupancy, and allow a partial pickup
-  with an explicit remainder reschedule.
-- Key the draw by item/day (not phase) so a replay of the same due item is
-  phase-independent.
-- Surface the same severity/penalty projection in the status read before
-  settlement.
+**Functional**: weather drives missed pickups with settlement.

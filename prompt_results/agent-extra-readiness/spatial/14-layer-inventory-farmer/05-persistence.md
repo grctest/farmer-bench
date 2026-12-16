@@ -1,19 +1,19 @@
 # Stage 5 — Persistence
 
-Question: take a snapshot; are all layers and channels written and restored byte-for-byte?
+Question: taking a snapshot, are all layers and channels written and restored byte-for-byte?
 
-## What the source shows
+## What works
 
-- `snapshotGrid` (`src/farmbench/engine/spatial/io.ts:83-122`) writes every `LAYER_NAMES` raster, every `QUALITY_CHANNELS` running array, `tickWeight`, `tickWeightThermal`, `qDay`, dirty bits, soil bounds, a v1 checksum over the 18 layers and a `checksumV2` over all persisted arrays (`io.ts:73-81`).
-- `restoreGrid` (`io.ts:125-175`) rejects a non-v1 record, verifies `checksumV2` when present, allocates fresh rasters, validates each layer's length, restores every array and the dirty bits, and throws on checksum mismatch.
-- The live tick snapshot extends the record with thermal fallback sums/counts and last-Night-closed state (`src/farmbench/engine/spatial/grid-tick.ts:1459-1487`), restored by `restoreFieldGrid` (`grid-tick.ts:1489-1530`).
-- `persistGridSnapshots` stores the full record plus `grid-chunk-delta-v1` per layer (`src/farmbench/persistence/grid-snapshots.ts:53-84`); restore verifies the record hash (`grid-snapshots.ts:131-160`).
+- **source-verified** `io.ts#snapshotGrid` writes every `LAYER_NAMES` raster, both weight arrays, all six `runningDayQ` channels, `qDay`, dirty bits, soil capacity/wilting point, and both checksums (`io.ts:90-116`).
+- **source-verified** `restoreGrid` allocates fresh rasters and copies each layer, throwing when a layer or accumulator is missing or mis-sized (`io.ts:119-180`), then restores dirty bits and verifies the checksum(s).
+- **source-verified** `persistGridSnapshots` encodes every layer as a delta (`encodeAllLayerDeltas`, `grid-snapshots.ts:72-83`) and stores canonical JSON with a sha256 record hash; the replay path re-applies every layer delta.
+- **source-verified** the live `snapshotFieldGrid` additionally persists the entry-local thermal sums/counts.
 
-## Caveats
+## Gaps
 
-- The legacy v1 checksum covers only the 18 layers; weights, channels and `qDay` are protected only by `checksumV2`. Current records always carry v2, but `restoreGrid` accepts a v1-only record without validating the non-raster arrays.
-- Deltas are redundant over the full base (see prompt 09 / `07-round-trip.md` there), but they do not weaken round-trip correctness.
+- The grid snapshot is version-1 only; a new layer requires a format bump and would make old records un-restorable (`restoreGrid` rejects non-version-1).
+- The persisted record duplicates full rasters and deltas (snapshot-replay audit F3).
 
-## Verdict
+## Fix
 
-**PASS** for the current wire format: all layers and channels are persisted and restored, with v2 checksum validation.
+- Add a forward-compatible layer list to the snapshot record (`layers: { name: ... }`) and read missing layers as neutral defaults on restore.

@@ -1,36 +1,20 @@
-# Stage 5 - Profit
+# Stage 5 — Profit
 
-Does a fixed-seed wet year show a real standing or compliance cost versus a contained yard
-counterfactual?
+Question: does a fixed-seed wet year show a real standing or compliance cost versus a contained yard counterfactual?
 
-**Verdict: NO.** There is no realized cost and no counterfactual.
+## What works
 
-## Mechanism today
+- **source-verified** the sediment-loss half is priced: a degraded waterway debits soil every Night and lowers yield, so a wet year with poor waterways does cost NAV.
+- **source-verified** containment is conceptually cheap to model (a structure or a berm) and the routing helper already prices its benefit in risk terms.
 
-With the only Night caller hardcoding `contained: true` and `yardRunoffTowardDitch: false`
-(`src/farmbench/engine/scheduler/index.ts`, lines 2234-2241 ->
-`src/farmbench/engine/automation.ts`, lines 287-404), yard runoff produces:
+## Gaps
 
-- no contamination risk,
-- no ditch routing,
-- no notice,
-- no complaint or standing hit,
-- no fine or ledger posting.
+- **source-verified** the yard-routing half cannot produce any standing or compliance cost: containment is hardcoded true and a routed yard emits only a notice. The counterfactual "uncontained yard" cannot even be instantiated through the public surface.
+- **committed-artifact** no paired lens exists; **source-verified** no lens in
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` covers yard
+  containment.
+- Without a priced consequence, the "profit" stage is unanswerable rather than negative: there is nothing for the year to reward or punish.
 
-A wet year and a dry year are identical for yard runoff. The only related money is field drainage maintenance and waterway sediment (`waterwaySedimentLossForField`), which are driven by field drainage condition, not by yard containment.
+## Fix
 
-## Counterfactual
-
-There is no contained-vs-uncontained arm, and no containment state to switch, so the
-comparison cannot even be expressed. This is YRD-05.
-
-## What a working version would show
-
-With YRD-01/YRD-03 fixed, a wet year on an uncontained yard would raise `contaminationRisk`
-(0.3 base plus rain/50), file a neighbour runoff complaint, and cut community standing; a
-contained yard would keep routing at zero but pay a containment capital/upkeep cost. The
-exact cents delta is **not re-probed**.
-
-## References
-
-- `lat.md/community-welfare.md#Community standing`, `lat.md/scoring.md`.
+- Wire the containment state and the complaint/cleanup consequence first (stage 4), then add a `yard_contained`/`yard_uncontained` lens with a wet opening and a NAV metric.

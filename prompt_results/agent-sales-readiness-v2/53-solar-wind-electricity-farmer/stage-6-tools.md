@@ -1,19 +1,22 @@
 # Stage 6 - Tools
 
-Question: call `diversificationToolEntries` entries through the dispatcher; confirm a caller-supplied price is rejected and the engine-derived quote is used.
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/tools/registry/diversification.ts#diversificationToolEntries` (148): `convert_field_to_energy` (131), `settle_energy_contracts` (132), `sell_power_export` (132.4), `settle_power_export` (132.5), `retire_enterprise` (644).
 
 ## What works
 
-- `diversificationToolEntries` (`src/farmbench/tools/registry/diversification.ts:152+`) exposes the whole energy loop: `convert_field_to_energy` (190-260), `settle_energy_contracts` (261-300), `sell_power_export`/`settle_power_export` (301-324), `get_enterprise_status` (424-560) and `retire_enterprise` (642-720), all registered in the tool registry.
-- No energy tool accepts a price or quantity: `settle_energy_contracts` takes no economic arguments at all (`invoke: (state) => ...`), and `convert_field_to_energy` accepts only `technology`, `fieldId`, a bounded `acres` (clamped to the field by `energyConversionQuote`) and `dry_run`. A caller price is therefore rejected by omission - it cannot enter the settlement.
-- Power export is state-metered and lien-gated (`powerExportLienBlock`, `diversification.ts:85-130`), with `settlePowerExport` requiring a live grid.
-- Conversion requires a hand-written input schema because the generated schema lacked `technology` (`diversification.ts:198-230`) - a real wiring fix, not a stub.
+All the energy verbs are registered in the `markets` domain and reachable through the dispatcher. Caller price and quantity keys are rejected/echoed:
 
-## What is broken or missing
+- `sell_power_export`: `priceCents`, `tariffCentsPerKwh`, `exportKwh` are filtered into `ignoredArgs` (`:105-107`), and the quote comes from `powerExportQuoteCents(state)`.
+- `convert_field_to_energy` has a hand-written closed schema (`technology` enum required, field id alternative) so a native caller can express the call; `acres` is bounded by the engine quote.
+- The export tools are lien-gated over the meter and every converted site id (`powerExportLienBlock`, `:82-95`).
 
-- The `settle_energy_contracts` tool ignores all arguments, including a caller `day`; combined with FB-53-01 the settlement is not tied to a date.
-- `retire_enterprise` takes only an enterprise target, not a site id (FB-53-02).
+## What is broken
+
+- `settle_energy_contracts` takes no arguments and derives everything from state, which is correct, but it is also a manual annual action with no lifecycle caller: if the agent forgets to call it, no revenue accrues and no notice is raised (the energy shortfall note is document-only).
+- The two export names are a canonical/alias pair; both are registered, which is intentional but means two provider-visible names for one action.
 
 ## Fix
 
-See FB-53-01 and FB-53-02.
+Emit a settlement-due notice from the Night pass (or an alert with `enablingTool: 'settle_energy_contracts'`) so the annual revenue is not silently forfeited.

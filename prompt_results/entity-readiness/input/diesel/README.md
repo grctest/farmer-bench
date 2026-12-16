@@ -1,33 +1,39 @@
-# Diesel (`diesel`) - entity readiness audit
+# diesel - FarmBench individual-entity readiness audit
 
-Fixed evidence setup: seed **42**, current ruleset (`realism_v1`), opening scenario **standard diversified farm**, horizon **365 days**. Runtime **not re-probed**; all claims are source-derived unless labelled.
+Input: `diesel` fuel product. Prompt: `prompts/plan-prompt/input-12-diesel.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-## Overall verdict: **Partially functional**
+## Verdict
 
-- **Technical support: Partial.** The catalog row, the shared catalog/shock/macro quote, volume-based bulk tiers, the yard-tank cap, the delivery order with a unique lot id, and the active-only shock expiry are all present and live. Two tank defects and two pricing-basis defects remain: a full-tank winter "swap" consumes and charges for litres without adding any, a fractional tank level can make the delivery pricing throw a harness error, an overfill request is silently truncated instead of rejected, and internal burn is priced with the delivery fee plus a bulk tier.
-- **Economic result: Not evidenced.** The diesel row is `low` confidence and no fixed-seed season was run.
+- Overall: **Partially functional**
+- Technical support: the diesel catalog row loads, bulk tiers apply only to
+  delivered volume (1,000 L / 5%, 500 L / 2%, no stacking), delivery cost is
+  15c/L, `refuelTank` bounds the 2,000 L yard tank with a 5 L reserve, per-operation
+  burn comes from machine physics, and active shocks expire on their end date.
+  Tank edge cases (winter swap, fractional shortfall, silent overfill truncation)
+  and burn pricing remain open.
+- Economic viability: **not established**.
 
-## Index
+## Stage index (section 3)
 
-| File | Stage |
-| --- | --- |
-| [stage-01-catalog-identity.md](./stage-01-catalog-identity.md) | 1 catalog identity |
-| [stage-02-delivery-pricing.md](./stage-02-delivery-pricing.md) | 2 delivery pricing |
-| [stage-03-tank-bound.md](./stage-03-tank-bound.md) | 3 tank bound |
-| [stage-04-burn-authority.md](./stage-04-burn-authority.md) | 4 burn authority |
-| [stage-05-shock-behaviour.md](./stage-05-shock-behaviour.md) | 5 shock behaviour |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
-| [verification.md](./verification.md) | Evidence classes, queries, and what was not verified |
+All stages with matrices are in [stages.md](stages.md).
 
-## Headline findings
+| # | Stage | Result |
+|---|---|---|
+| 1 | Catalog identity | fully functional |
+| 2 | Delivery pricing | fully functional |
+| 3 | Tank bound | partially functional |
+| 4 | Burn authority | fully functional |
+| 5 | Shock behaviour | fully functional |
 
-| ID | Severity | Finding |
-| --- | --- | --- |
-| D-01 | High | A caller-requested winter grade on a full tank consumes yard litres (or charges cash) but leaves the tank at capacity, so the fuel vanishes. |
-| D-02 | High | A fractional machine-tank level makes the delivery shortfall fractional, and `fuelDeliveryCostCents` throws on non-integer litres - a normal refuel becomes a harness error. |
-| D-03 | Medium | Requesting more litres than the tank can hold is silently truncated (`refuelTank` without `withResult`), never `TANK_OVERFILL`; only a zero-space tank returns `TANK_FULL`. |
-| D-04 | Medium | Burn expense uses `deliveredFuelPriceCentsPerL` (15c/L delivery fee plus bulk tier) instead of the shared `dieselQuoteCentsPerL`, so consumption is discounted as if it were a delivery. |
-| D-05 | Low | The catalog `quote_adjustments` (yard delivery 15c/L, pump 20c/L) are schema-accepted but never read; the engine hard-codes the same numbers. |
-| D-06 | Low | Economics not attributable: `low` confidence provenance and no fixed-seed season. |
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-Counts: 0 Critical / 2 High / 2 Medium / 2 Low, all **source-verified** except D-06's economic claim (**needs-runtime**).
+## Entity anchors (source-verified)
+
+- `src/farmbench/catalog/data/products/fuel.json#diesel`.
+- `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` (1,000 L 5%,
+  500 L 2%), `#FUEL_DELIVERY_FEE_CENTS_PER_L` (15), `#DIESEL_PRICE_CENTS_PER_L`
+  (120 fallback), `#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`.
+- `src/farmbench/engine/machinery.ts#refuelTank`, `#YARD_TANK_CAPACITY_L` (2,000),
+  `#FUEL_TANK_RESERVE_L` (5), `#machineFuelBurnL`.

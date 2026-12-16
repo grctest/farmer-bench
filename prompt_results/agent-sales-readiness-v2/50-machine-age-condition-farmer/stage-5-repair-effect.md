@@ -1,18 +1,19 @@
 # Stage 5 - Repair effect
 
-Question: does a repair improve condition and condition-scaled resale value in live state?
+- Status: **works**, with one Medium defect (mixed age basis).
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/machinery.ts#repairMachine` (444), `#withRecomputedResale` (539), `#applyMachineWear` (262), `src/farmbench/tools/registry/machinery-repair.ts` (320-370).
 
 ## What works
 
-- `repairMachine(machine, conditionGain, costCents)` returns `withRecomputedResale(machine, condition + gain)` (`src/farmbench/engine/machinery.ts:501-513`), so condition, `resaleValueCents` (and therefore NAV) move in one write.
-- The shop path is the same authority: `completeRepairJob` calls `repairMachine` after downtime (`src/farmbench/engine/shop.ts`, documented in `lat.md/machinery-labor.md` shop section).
-- Repair pricing is engine-derived from `fullConditionValueCents`, downtime and season (`repairQuoteCents`, `repairDowntimeDays`, `machineRepairQuote`), and the charged parts+labour equals the posted repairs debit.
+- `repairMachine(machine, gain, cost)` returns `withRecomputedResale(machine, condition + gain)`, so a repair raises condition and rewrites `resaleValueCents` from the same full-condition basis in one atomic write.
+- `machinery-repair.ts` debits the real repair cost (labour to cash, parts from inventory) behind a `repairLedgerOnceKey` and an `ALREADY_SETTLED` guard, then commits the repaired machine (`:370`). The NAV gain is therefore net of a real cash cost, not a free value bump.
+- Wear is symmetric: `applyMachineWear` (`machinery.ts:262-292`) also calls `withRecomputedResale`, so condition and resale move together every tick.
 
-## What is broken or missing
+## What is broken
 
-- Repairs increase NAV by less than they cost by construction: NAV gain = `full x gain/100 x hoursAgeFactor x 0.75`, while the repair quote is a share of `full` plus downtime. This is intentional anti-arbitrage (`lat.md/machinery-labor.md` wear paragraph).
-- **On an opening-fleet machine the first repair can reduce NAV**: `withRecomputedResale` applies the hours/age/haircut for the first time, so the stored resale drops from the un-haircut anchor even though condition rose. See FB-50-01.
+`withRecomputedResale(machine, condition)` without `asOf` uses the engine-hours age proxy, while `machineSaleQuoteCents` and the readouts pass the clock and use calendar age. For an idle, low-hour machine acquired years ago, a repair recomputes NAV with a smaller age factor than the sale quote would: NAV is stale-high relative to realizable cash. `lat.md/scoring.md` acknowledges this NAV-vs-quote split as a reported, not repriced, issue.
 
 ## Fix
 
-See FB-50-01: make the opening resale honest at scenario build so a repair only ever moves NAV by its condition gain (minus the quote cost).
+Thread `state.clock` into every NAV condition write (`withRecomputedResale(machine, condition, state.clock)` in `applyMachineWear`, `repairMachine` and the shop completion path) so NAV and sale quote share one age basis.

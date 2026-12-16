@@ -1,26 +1,17 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-From the docs, list the TTL, overdue-bump cap, machine-hold days and calendar-keyed lifecycle records to track.
+Question: list the TTL, overdue-bump cap, machine-hold days and calendar-keyed lifecycle records to track.
 
-## The documented controls
+## What works
 
-`lat.md/scheduler.md#Carry-over and resume` publishes:
+- `src/farmbench/engine/scheduler/carry-over.ts` publishes `MACHINE_HOLD_DAYS = 5` (line 87), `AUTO_CANCEL_PAUSED_DAYS = 21` (line 90), `OVERDUE_AUTO_CANCEL_DAYS = 21` (line 108) and `OVERDUE_BUMP_CAP = 7` (line 117) (source-verified).
+- Calendar-keyed lifecycle records include ecosystem markets, options, land auctions, rent renegotiations and negotiations in `src/farmbench/engine/financial-lifecycle.ts`.
+- `src/farmbench/core/calendar.ts#absoluteRunDay` is the zero-based monotonic coordinate used for aging.
 
-- `MACHINE_HOLD_DAYS` = 5 - how long a paused order keeps its machine before the binding is released;
-- `AUTO_CANCEL_PAUSED_DAYS` = 21 - paused-order TTL, shared by the Night stale-cancel pass and the resume check through `isPastAutoCancelThreshold`;
-- `OVERDUE_AUTO_CANCEL_DAYS` = 21 - overdue horizon;
-- `OVERDUE_BUMP_CAP` = 7 - one-per-night priority boosts, a visibility cap rather than a runaway;
-- `ResumeConditions` - a closed set (`min_soil_temp`, `max_soil_moisture`, `wind_below`, `no_rain_next_ticks`, `smoke_index_max`), with decision order: past-cap or closed window cancels, operator pauses hold, smoke/lightning/trafficability hold, unmet gates hold, then resume.
+## What is broken or missing
 
-`lat.md/core-primitives.md#Calendar` publishes the absolute-day coordinate: the horizon is 365 days and 1,460 ticks, `absoluteRunDay` is the single zero-based coordinate for cross-year horizons, and the crop year runs March-February with no leap day.
+- Nothing at orientation; the constants are explicit and documented in `lat.md/scheduler.md#Carry-over and resume`.
 
-`lat.md/finance-night.md#Lifecycle and structure wear` places the lifecycle pass first in the Night chain (`financialLifecyclesNight`, then disposal compounding, then structure wear).
+## Evidence
 
-## Records to track
-
-- `WorkOrderState.pausedDay`/`pausedYearIndex`, `overdueBumps`, `dueDay`/`dueYearIndex`, `machineId`;
-- lifecycle records with year/day pairs: options (`expiresYearIndex`/`expiresDay`), ecosystem records (`endsYearIndex`/`endsDay`, settlement stamps), negotiation sessions, land auctions, rent renegotiations (`decisionDueYearIndex`/`decisionDueDay`), leases and scheduled items.
-
-## Verdict
-
-Functional: every control is documented and every tracked record carries a year index alongside its day.
+- Source-verified: `carry-over.ts` lines 80–120; `financial-lifecycle.ts`.

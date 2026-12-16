@@ -1,24 +1,15 @@
 # Gate 2 - Immediate and stateful
 
-First material effect changes persisted field water/soil moisture, crop,
-livestock water, pivot/well/pump/structure condition or liability.
-
-## First persisted mutations (source-verified)
-
-| Trigger | First mutation |
+| Trace field | Evidence |
 |---|---|
-| Irrigation completion | `field.soil.waterMm` raised to target, `water.usedMl` raised, energy expense posted, pivot/right stamps, possible `PIVOT_UNIFORMITY`/`IRRIGATION_OVERAPPLICATION` notice |
-| Over-allocation | `irrigation_allocation` violation recorded while applied mm is clamped |
-| Winterisation | field `winterisedYearIndex/Day`; 6,000c posted by the tool |
-| Missed winterisation + cold snap | `burstUntilDay`, `burstCostPosted`, balanced `repairs`/`cash` posting at Night |
-| Pivot service | `pivotUniformityPct` raised, 6,000c `repairs` posting |
-| Inspect pivot | `pivotUniformityPct` written from caller reading (free) - F2 |
-| Pump/well failure | asset `failed: true`, `pumpDependentOrdersGate` blocks dependent orders |
-| Stock-water freeze | trough record, ice-breaking cost, herd water reserve effect |
-| Water-system storm/flood | structure/asset condition and resale write-down once per event |
-| Fire | condition loss, `outOfService`, cleanup cost once |
+| Public tool/action | `irrigate_field` / `manage_water_ops` |
+| Engine mutation | `water-rights.ts#applyIrrigateCompletion` raises field soil water from persisted depth/rights and debits energy cost; `applyBurstToField` stamps a burst on the field; `advanceWaterOpsNight` writes frost guards and trough records. |
+| Persisted state | soil water, right usage, burst stamp, frost guard, trough record, pivot uniformity |
+| Observation | status and alerts |
+| Recovery | repair, winterise, service |
+| Buyer/disposal gate | crop grade |
+| Ledger/NAV | energy/water cents posted |
+| Exact source symbol | `water-rights.ts#applyIrrigateCompletion` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Every trigger persists state (moisture, water use, ledger, condition, notice,
-liability).
+**Verdict: PASS.**

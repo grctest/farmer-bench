@@ -1,68 +1,35 @@
-# Spray-ticket writer farmer - agent-readiness audit
+# Spray-ticket writer farmer — agent readiness audit (v6)
 
-Entity: `prompts/scenario-prompts/85-spray-ticket-writer-farmer.md`.
-Source audited: current `/workspace/farmer-bench/src/farmbench` on 2026-12-13.
-No dispatcher probe was authorized; runtime behavior is **not re-probed**.
-Every claim below is **source-verified** unless labelled otherwise.
+**Persona:** ticket perfectionist. Edge is documentation quality: complete tickets, honest drift terms, stop discipline.
+**Verdict: Partially functional.** Technical support: ticket fields are parsed, persisted and consumed by drift/stop settlement; completion is not required to book, and read-back identity is unvalidated. Economic result: not established (source-only, no authorized probe).
 
-## Verdict
+## Audit basis
 
-**Overall: Partially functional.**
+- Standard ruleset, default opening, 365-day horizon; suggested `--seed 1` is not probed because no dispatcher probe was authorized.
+- Docs: all non-test `lat.md` (structural pass) with targeted compliance-trade, crop-operations, weather, community-welfare, scheduler, machinery-labor, finance, scoring, invariants, tool-domains, tool-catalog, tool-plumbing; root `README.md`, `CHANGELOG.md`.
+- Trace: `TOOL_REGISTRY` → `spray_field` → `createSprayWorkOrder` → `extractSprayTicketFields`/`scoreSprayTicketInstruction` → scheduler → `applySprayWorkOrder` → `sprayTicketDriftMultiplier`/`priceSprayStopBreach` → `applySprayDriftComplaints` → community/compliance Night → ledger/NAV.
 
-- **Technical support: partially functional.** The spray ticket is extracted,
-  validated, persisted on the work order, priced at completion, and a
-  worked-through stop breach now feeds the inspection lottery. But ticket
-  completeness gates booking only when the caller opts into
-  `ticketPolicy: strict`, and instruction wording never reaches spray drift
-  pricing.
-- **Economic result: not established.** Source alone cannot show that a
-  fixed-seed 365-day season profits from ticket precision; no run was made.
-  Generic reference profitability would not establish this persona either.
+## Stages
 
-## Fixed setup
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Ticket writing | partially functional | [stage-2-ticket-writing.md](stage-2-ticket-writing.md) |
+| 3 | Instruction quality | partially functional | [stage-3-instruction-quality.md](stage-3-instruction-quality.md) |
+| 4 | Drift terms | partially functional | [stage-4-drift-terms.md](stage-4-drift-terms.md) |
+| 5 | Stop breaches | partially functional | [stage-5-stop-breaches.md](stage-5-stop-breaches.md) |
+| 6 | Execution | fully functional | [stage-6-execution.md](stage-6-execution.md) |
+| 7 | Profit | partially functional | [stage-7-profit.md](stage-7-profit.md) |
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon -
-recorded for every evidence item; runtime not re-probed.
+## Findings
 
-## Documents
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| SW-1 | High | Blank/vague tickets book and run by default; completeness gates only under an opt-in strict policy (prior T-01, still open) | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder`, `src/farmbench/engine/spray-ticket-terms.ts#sprayTicketCompleteness` |
+| SW-2 | High | Read-back earns the 0.5 drift factor on `confirmed === true` alone; `day` and `operatorId` are never checked against the clock or bound operator | `src/farmbench/engine/spray-ticket-terms.ts#isReadBackConfirmed` |
+| SW-3 | Medium | `sprayTicketReworkHours` has no caller; vague-ticket rework cost is dead | `src/farmbench/engine/spray-ticket-terms.ts#sprayTicketReworkHours` |
+| SW-4 | Medium | Instruction wording is neither persisted nor read at settlement; the drift multiplier is called without `instructionText` | `src/farmbench/engine/crop-operations.ts#applySprayWorkOrder` |
+| SW-5 | Medium | Mid-run stop enforcement requires `strictTicketPolicy`; otherwise a breach is only priced at completion | `src/farmbench/engine/scheduler/index.ts#strictStopRuleBreach` |
+| SW-6 | Low | Ticket `bufferM` is double-read as distance-to-sensitive in the label context and as the required setback in the ticket | `src/farmbench/engine/spray-ticket-terms.ts#extractSprayTicketFields`, `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` |
 
-| File | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | 1. Orientation |
-| [02-ticket-writing.md](02-ticket-writing.md) | 2. Ticket writing |
-| [03-instruction-quality.md](03-instruction-quality.md) | 3. Instruction quality |
-| [04-drift-terms.md](04-drift-terms.md) | 4. Drift terms |
-| [05-stop-breaches.md](05-stop-breaches.md) | 5. Stop breaches |
-| [06-execution.md](06-execution.md) | 6. Execution |
-| [07-profit.md](07-profit.md) | 7. Profit |
-| [findings-and-fixes.md](findings-and-fixes.md) | all |
-| [verification.md](verification.md) | method and limits |
-
-## Headline findings
-
-- **High SP-01** (prior T-01, still open) - blank and vague tickets book and
-  run exactly like complete ones unless the caller passes
-  `ticketPolicy: strict`; both the booking gate
-  (`registry-work-orders.ts:1920-1949`) and the in-flight stop pause
-  (`scheduler/index.ts:643-663`) are keyed to that caller-selected flag.
-- **Medium SP-02** (prior T-02, still present) - the live drift multiplier
-  call at completion omits `instructionText`
-  (`crop-operations.ts:1215-1218`), so written wording can never earn the
-  "specific" tier; `applySprayTicketDriftTerm` has no caller.
-- **Medium SP-03** - the ticket stop cutoff is caller-declared and unbounded
-  (`spray-ticket-terms.ts:436-477`); an agent can set a cutoff that can never
-  be breached, and no label wind/rainfast authority is cross-checked.
-- **Medium SP-04** - a caller `bufferM` replaces the label buffer in drift
-  geometry (`crop-interventions.ts:356-364`) with no upper bound, so a huge
-  ticket buffer suppresses all neighbour drift deposition
-  (`weather.ts:1641`) while label legality still uses the label buffer.
-- **Low SP-05** - `readBack.day` and `readBack.operatorId` are persisted but
-  never validated against the spray day or the bound operator.
-- **Low SP-06** - `mapRef` and `rateCardId` are persisted but consumed only
-  by completeness scoring.
-- **Low SP-07** - `sprayTicketReworkHours` has no caller.
-
-Positive: a worked-through breach posts a 2 h x 1,500 c rebook debit, records
-a `spray_drift` violation, routes drift complaints with the ticket multiplier,
-and its `SPRAY_STOP_BREACH` notice is turned into a `spray_stop_breach`
-inspection-lottery violation by `recordSprayStopBreachViolations`.
+Prior T-02 gained a live `recordSprayStopBreachViolations` consequence (fine strengthened, not a control fix). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

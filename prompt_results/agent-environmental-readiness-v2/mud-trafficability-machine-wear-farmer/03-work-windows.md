@@ -1,26 +1,29 @@
-# Stage 3 - Work windows
+# Stage 3 — Work windows
 
 Question: do fit conditions gate the available work window?
 
-Evidence class: source-verified. Runtime: not re-probed.
-
 ## What works
 
-- **`assessWorkWindow` combines smoke, lightning and trafficability** into spray, harvest and outdoor assessments with status, reasons, code and enabling tool (`src/farmbench/engine/work-windows.ts:189-297`).
-- **Trafficability closes harvest and outdoor, and spray when `sprayTrafficable` is false** (`work-windows.ts:236-290`), with `TRAFFICABILITY` as the code and `install_tile` as the enabling tool (`:247,261,273`).
-- **`workWindowGate`** returns a structured `{ code, enablingTool, day, restartDelayHours }` for order owners (`work-windows.ts:300-330`).
-- **`workWindowOperationForOrder` maps every operation** to spray/harvest/outdoor (`work-windows.ts:331-338`), so tillage, planting and irrigation are treated as outdoor and gated by trafficability.
-- **Order creation and dispatch both consult the gate** (`src/farmbench/tools/registry-work-orders.ts:653`; `src/farmbench/engine/scheduler/index.ts:628-632`), and field-work refuses a closed window with `WORK_WINDOW_CLOSED` in the data (`src/farmbench/tools/registry/field-work.ts:185-210`).
+- **source-verified** `src/farmbench/engine/work-windows.ts#assessWorkWindow` combines smoke,
+  lightning and field trafficability into spray/harvest/outdoor verdicts with canonical
+  codes (`LIGHTNING_WINDOW`, `SMOKE_RESTRICTED`, `TRAFFICABILITY`, `OK`), and
+  `workWindowGate` returns the cached day plus restart delay so an order owner can refuse
+  with an actionable reason.
+- **source-verified** harvest is assessed separately from spray, and the trafficability block
+  names `install_tile` as its enabling tool while other blocks name `manage_work_windows`
+  (`work-windows.ts:249`).
+- **source-verified** `workWindowOperationForOrder` (`work-windows.ts`, new symbol) maps an
+  order to its assessed operation.
 
-## What is broken or missing
+## Gaps
 
-1. **The trafficability input differs by caller.** Order creation passes live `isTrafficable(field.soil)`; dispatch passes the cached `field.trafficable ?? true` (`scheduler/index.ts:628-632`); the field-work path passes `field.trafficable` (`field-work.ts:205`); the machinery pass uses live soil for `frozen` only. The same field can be open to one caller and closed to another in the same phase (MT-01, MT-03).
-2. **`sprayTrafficable` defaults to true independently.** `assessWorkWindow(state, trafficable = true, ...)` resolves `sprayTrafficable = options.sprayTrafficable ?? true` (`work-windows.ts:200`), so `assessWorkWindow(state, false)` still reports an open spray window (MT-07).
-3. **`trafficable` defaults to true.** A caller that forgets the argument gets an open window; the default is unsafe for the primary hazard.
-4. **No per-operation fit distinction.** Every non-spray/harvest operation maps to `outdoor`, so a tillage window and a grain-hauling window share one verdict.
+- **source-verified** only spray and harvest operations map to a window verdict; tillage,
+  planting, fertilizing and hauling are not gated by `assessWorkWindow` at all. The prompt's
+  "[High] `createWorkOrder` still maps only spray/harvest" is confirmed.
+- The window is cached at Night for the upcoming day; an intra-day soil change is not
+  re-assessed.
 
-## Fixes
+## Fix
 
-- Default `trafficable` and `sprayTrafficable` to the same required input (no default, or default false with an explicit override), and pass one resolved value from one helper.
-- Move the scheduler after agronomy, or resolve live soil in the scheduler instead of the cache (MT-01).
-- Add operation-specific windows where the physics differs (e.g. hauling on roads vs tillage on fields).
+- `src/farmbench/engine/work-windows.ts#workWindowOperationForOrder`: cover every soil-
+  contacting operation (plant, till, fertilize, haul) with the outdoor/trafficability verdict.

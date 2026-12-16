@@ -1,22 +1,12 @@
-# Gate 4 — Propagating (`winter_wheat`)
+# Gate 4 — Propagating (winter_wheat)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Next planting, shared combine/bin/straw buyer |
-| Registration / availability | Rotation reads `fieldHistory` (`field-history.ts:644-663`) |
-| Handler | `applyPlantCompletion`; `applyHarvestCompletion` |
-| Engine mutation | Rotation quality/pathogen factor (`agronomy.ts:2031`); straw lot (`crop-completion-harvest.ts:1520-1557`) |
-| Scheduler/Night caller | Agronomy tick |
-| Persisted state / invariants | `fieldHistory` (4 seasons), `weedSeedbank`, straw inventory |
-| Observation / alert | Rotation warnings |
-| Recovery action | Rotate |
-| Buyer / disposal gate | Straw sale via inventory |
-| Ledger / NAV settlement | Yield factor; straw lot value |
-| Source symbol | `crop-quality.ts#rotationPathogenPressure`; `field-history.ts#rotationAcceptance` |
-| Evidence class | source-verified |
+- Rotation: `winter_wheat` belongs to the `sorghum_small_grain` host group (`src/farmbench/engine/crop-quality.ts:1659`), so a preceding small grain raises pathogen pressure on it and vice versa through `refinedRotationQualityFactor` (`crop-quality.ts`).
+- Weed seedbank carries through `advanceWeedSeedbank` (`src/farmbench/engine/soil.ts`) and `weedStageFromSeedbank` (`src/farmbench/engine/application-constraints.ts`).
+- Shared bin: `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts`) propagates heating to co-stored lots.
+- Shared machines/crew: cross-year harvest work competes for combine and labour capacity.
+- Straw buyer and grain buyer both price the same harvest truth; the straw lot is a byproduct with its own once-key (`src/farmbench/engine/market-sale-paths.ts#strawIncomeOnceKey`).
+- Adjacency alone spreads nothing (`OFF_FARM_SPREAD_SCOPE`).
 
-## Assessment
-
-Propagation to the next crop via rotation quality and residue is real, and straw is a genuine byproduct. The weakness is bookkeeping: harvest history is written under the harvest year, and no planting row exists, so cross-year wheat seasons are attributed oddly (see W-03).
+Evidence: source-verified.

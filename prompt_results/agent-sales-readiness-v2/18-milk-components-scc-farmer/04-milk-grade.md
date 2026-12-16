@@ -1,23 +1,27 @@
-# Stage 4 - Milk grade: is `milkGrade` / `milkSettlementMultiplier` applied at settlement?
+# Stage 4 — Milk grade
 
-## What the loop needs
+**Question:** check `milkGrade` and `milkSettlementMultiplier`; are grades applied
+at settlement?
 
-The grade should either price the milk or be clearly a label; it must not be applied twice.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/dairy-operations.ts#milkGrade` classifies the lot as
+  `premium`/`standard`/`utility` from `milkComponentPricing` and reasons (fat or
+  protein below reference, elevated SCC). Its own docstring is explicit: "Pure
+  labeling over the priced multiplier — no second discount is applied."
+- `#milkSettlementMultiplier` is the priced authority and is called by
+  `milkComponentPricing`, `milkGrade` and the collection/sale paths.
+- The grade string is stored on the milk lot and used by
+  `settledMilkPricingFromLots` to report the worst grade in the sale result.
 
-- `src/farmbench/engine/dairy-operations.ts#milkGrade` (757-780) derives `premium`/`standard`/`utility` from the same `milkComponentPricing` multiplier and returns `multiplier` equal to `netMultiplier`. Its doc comment says it is "pure labeling over the priced multiplier - no second discount is applied".
-- `milkSettlementMultiplier` is applied once at settlement (Stage 2).
-- The milk sale deliberately excludes the grade label from the base-price table: `productGrade = productId === 'milk' ? null : worstGrade(...)` (`registry-livestock-sales.ts:681-693`), with a comment saying milk grade labels are component bands, not grade-table rows.
+## Verdict
 
-## What works
+**Works with a label-only grade (F1, Low).** The grade does not itself change
+price; the multiplier it summarizes does. That is documented and not a double
+discount, but an agent reading `grade` alone should not expect a second price
+step.
 
-No double pricing: milk is priced by the component/SCC multiplier, and the grade label ('premium'/'standard'/'utility') is persisted for readout. The grade also drives no acceptance decision beyond the multiplier's own gates.
+## Evidence
 
-## What is broken or missing
-
-The design is correct but fragile: the grade is stored in `lot.grade`, and any future outlet that reads a lot grade generically through `settledLotPriceCents` would hit the `DEFAULT_GRADE_DISCOUNT` (0.05) because 'premium'/'standard'/'utility' are not in `GRADE_DISCOUNTS` (F-18-03). The current milk path guards it explicitly, which should be pinned by a test.
-
-## Fix
-
-Either persist the milk grade in a separate `milkGrade` field (not `lot.grade`), or add the three labels to `GRADE_DISCOUNTS` at 0 so the generic path is neutral.
+Source-verified: `engine/dairy-operations.ts#milkGrade`,
+`#milkSettlementMultiplier`.

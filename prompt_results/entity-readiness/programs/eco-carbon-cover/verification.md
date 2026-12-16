@@ -1,75 +1,22 @@
-# Verification - `eco-carbon-cover`
+# Verification record: `eco-carbon-cover`
 
-How this audit was produced and what was not executed. No runtime probe was
-performed.
+## What was checked and how
 
-## Environment
+- Method: source-first static audit. No `bun test`, no full check chain, no live model provider, no dispatcher probe (none authorized).
+- Evidence frame: seed 1, `standard` ruleset, default opening scenario, 365-day horizon (recorded, not executed).
+- Labels: **source-verified** for all current statements; **historical** only for prior-audit caveats. No **runtime-probed** or **committed-artifact** claim.
 
-- Workspace: `/workspace/farmer-bench`, readable throughout; no EIO.
-- Target folder: `prompt_results/entity-readiness/programs/eco-carbon-cover/`.
-  The previous run's files were replaced by this audit.
-- Nothing outside the target folder was written.
+## Source files inspected
 
-## Executed
+- `src/farmbench/engine/ecosystem-markets.ts` (`ecosystemPracticeEligible` `:107`; `ecosystemCreditUnits` `:129`; `ecosystemEnrollmentRecord` `:152`; `ecosystemStackingConflict` `:288`; `ecosystemEnrollmentDuplicate` `:302`; `ecosystemEnrollmentRecordForSeason` `:465`; `verifyEcosystemCreditsForYear` `:478`; `verifyEcosystemCreditsFromState` `:557`; `expireEcosystemRecordsForState` `:723`; `ecosystemCreditPaymentCents` `:810`; `ecosystemNavCents` `:821`; `ecosystemPermanenceClawback` `:833`)
+- `src/farmbench/tools/registry/advanced-systems.ts` (`enroll_ecosystem_market` `:1992`; `verify_ecosystem_credits` `:2124`; `settle_ecosystem_credits` `:2206`; `get_ecosystem_markets` `:292`)
+- `src/farmbench/tools/registry/programs.ts` (`cancel_ecosystem_enrollment` `:1692`)
+- `src/farmbench/engine/state/invariants-advanced-systems.ts` (`assertEcosystemMarkets` `:910-965`)
+- `src/farmbench/engine/scoring.ts` (`defaultEcosystemCreditsCents` `:279-300`)
+- `src/farmbench/engine/compliance.ts` (`expireEcosystemRecordsForState` call `:321`)
+- `src/farmbench/catalog/data/ecosystem-markets/programs.json:5-20`
 
-Static reads of:
-`src/farmbench/engine/ecosystem-markets.ts`,
-`src/farmbench/tools/registry/advanced-systems.ts`,
-`src/farmbench/tools/registry/programs.ts`,
-`src/farmbench/tools/registry/records.ts`,
-`src/farmbench/engine/operations-log.ts`,
-`src/farmbench/engine/scoring.ts`,
-`src/farmbench/engine/compliance.ts`,
-`src/farmbench/engine/finance-system.ts`,
-`src/farmbench/engine/finance/lending-night.ts`,
-`src/farmbench/engine/state/invariants-advanced-systems.ts`,
-`src/farmbench/catalog/ecosystem-markets.ts`,
-`src/farmbench/catalog/data/ecosystem-markets/programs.json`.
-Caller searches for `ecosystemCreditsNavCents`, `expireEcosystemRecordsForState`,
-`ecosystemCreditPaymentCents`, `ecosystemPermanenceClawback`,
-`verifyEcosystemCreditsFromState` and `ecosystemStackingConflict`.
+## Limits
 
-## Not executed
-
-- `bun test`, the check chain and `lat check` (out of scope per RULES.md).
-- No dispatcher probe, app run or live model provider.
-
-## Documentation note
-
-The prompt lists `lat.md/plan-prompts.md#Financial, input and certification
-entities` and
-`lat.md/entity-readiness-implementation.md#Finance, certification and program
-authority fixes`. Neither file exists in this tree, so those sections could
-not be read; the surrounding contracts were taken from
-`lat.md/marketing-channels.md`, `lat.md/enterprise-economics.md`,
-`lat.md/information-programs.md` and `lat.md/scoring.md`.
-
-## Stage coverage
-
-| Prompt stage | Document | Verdict |
-|---|---|---|
-| 1 Catalog identity | `stage-01-catalog-identity.md` | gate pass; not enumerable |
-| 2 Enrollment | `stage-02-enrollment.md` | guarded on one of two tools |
-| 3 Evidence authority | `stage-03-evidence-authority.md` | state-bound, no status gate |
-| 4 Payment | `stage-04-payment.md` | catalog-priced, per-record once gate |
-| 5 Clawback and NAV | `stage-05-clawback-and-nav.md` | live clawback, NAV once |
-
-## Independent checks
-
-- Duplicate registration: each ecosystem tool appears once; the registry rejects
-  duplicate names (`registry.ts:855`).
-- Schema parity: no caller price or `practiceVerified` argument exists on the
-  verify/settle tools.
-- Caller-forged values: `loggedActions` must resolve to agent-filed log entries;
-  `measurementUncertaintyPct` is the remaining caller-controlled input (EC-04).
-- Invariants: `assertEcosystemRecord` rejects duplicate ids, unknown fields,
-  bad dates, and unbounded credits (`invariants-advanced-systems.ts:927-975`).
-- Units: credits are rounded to thousandths, payment to whole cents.
-- Repeatability: the per-record-year gate repeats; the acre-year stacking key
-  does not (EC-01).
-
-## Overall verdict
-
-**Partially functional.** The loop is live and settles; the acre-year gate,
-status gate, caller-declared uncertainty and program discoverability are the
-material gaps. Economics are not established without a runtime probe.
+- No 365-day run proves repeatability; economics are a projection from published rates.
+- Settlement timing at expiry was traced, not exercised.

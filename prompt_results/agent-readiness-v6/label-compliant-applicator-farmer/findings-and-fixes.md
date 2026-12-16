@@ -1,78 +1,61 @@
-# Findings and fixes - label-compliant applicator farmer
+# Findings and fixes
 
-All findings **source-verified**; no runtime probe. Re-audit guard in `README.md`.
+## LA-1 (High) — Caller `bufferM` replaces the product label setback
 
-## New findings
+- **Where:** `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` (product label override at 395-399); `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` (buffer inputs at 456-458).
+- **Why:** `productLabel.bufferM` is overwritten by `legal.bufferM` when supplied. `sprayLegalContextWithBuffer` accepts `bufferMRequired`/`zoneBufferM`/`requiredBufferM` from the raw tool args. The label buffer is a statutory minimum; a ticket setback may only raise it.
+- **Effect:** A caller can pass `bufferMRequired: 0` and waive the product's buffer whenever `distanceToSensitiveM` is absent or caller-supplied. The buffer gate then always passes. Prior L-02 remains open.
+- **Fix:** Use `Math.max(label.bufferM, legal.bufferM ?? 0)` and reject a caller buffer below the label floor with a specific code.
+- **Positive regression:** product with 30 m buffer + caller `bufferMRequired: 0` → the 30 m setback still blocks a 10 m distance.
+- **Negative regression:** caller `bufferMRequired: 50` with 40 m distance blocks; with 60 m distance passes.
 
-### LA-1 - High - caller-supplied `bufferM` replaces the label buffer
+## LA-2 (Medium) — Advertised standard mode is unreachable; strict is the default
 
-`spray_field`'s provider schema admits `bufferM`/`buffer_m` (`input-schema-fallbacks.json`), `sprayLegalContextWithBuffer` sets `bufferM: bufferRaw` whenever the caller supplies it (`work-order-planning.ts:534`), and `checkZoneSprayBlocks` overwrites the product label's buffer (`work-order-label-checks.ts`, productLabel spread). A caller can pass `bufferM: 0` and the BUFFER block - a legal-mirror refusal - never fires. The other four prior numeric overrides are now derived-first, so this is the surviving half of L-02.
+- **Where:** `src/farmbench/tools/work-order-label-checks.ts#strictLabelPolicy` (307-318); `spray_field` description (`field-work.ts:375`).
+- **Why:** With no `labelPolicy` configured the function returns `true` (strict). No public argument or tool sets `labelPolicy`; `strict` can only add strictness.
+- **Effect:** The description tells the agent a pollinator/max-rate/high-wind pass will book with a violation, but it is hard-blocked by default. An agent planning around priced violations is wrong-footed.
+- **Fix:** Default to `standard` (matching the text and `BLOCKING_LABEL_REASONS`) and require an explicit strict policy, or publish the strict default in the tool description and label table.
+- **Positive regression:** default run books a pollinator-hazard pass with a priced warning, as described.
+- **Negative regression:** `strictLabelMode: true` blocks it with `LABEL_VIOLATION`.
 
-- Fix: clamp the effective buffer to at least the product label's `bufferM` (caller may only raise it), or drop caller `bufferM` from the schema and derive the ticket setback from state.
-- Positive regression: `bufferM: 0` on a field 5 m from water with a 15 m label still returns a `BUFFER` block.
-- Negative regression: a caller `bufferM` above the label raises the required setback.
+## LA-3 (Medium) — Activation does not re-derive harvest day / hours since application
 
-### LA-2 - Medium - strict policy is the default while the published policy says standard
+- **Where:** `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` (legal context at 700-720).
+- **Why:** Creation derives harvest day from a pending harvest order and hours since application from `field.rei.untilTick`; activation only reads caller args. Plant-back and distance are re-derived in the checker, but these two are not.
+- **Effect:** A queued spray order can be activated after the farm state changed (a harvest order now due inside PHI, or an active REI) without those cuts being re-evaluated at activation. The REI entry gate is separate and still blocks people, and harvest enforces PHI, so the exposure is bounded.
+- **Fix:** Build the activation legal context with the same `sprayLegalContextWithBuffer` derivation used at creation.
+- **Positive regression:** create a legal order, then create a harvest order due inside PHI; activation blocks with `LABEL_VIOLATION`.
+- **Negative regression:** unchanged state still activates.
 
-`strictLabelPolicy` (`work-order-label-checks.ts:337-348`) returns `true` when neither `legal.labelPolicy` nor `runConfig.labelPolicy` is set, and no engine path sets `runConfig.labelPolicy`. The gate therefore always applies `STRICT_BLOCKING_LABEL_REASONS` (stage, pollinator, max rate, annual rate, RUP, wind, drift, rainfast, inversion), while `sprayLabelPolicy('standard')` and `lat.md` describe those as priced rather than blocked. The caller can only add `strict`, never remove it.
+## LA-4 (Low) — L/acre flows through lb/acre-named fields
 
-- Fix: default to `false` unless the policy is explicitly `strict` (or document realism_v1 as strict and make `sprayLabelPolicy` report the effective mode).
-- Positive regression: with no policy configured, `MAX_RATE` books with a warning instead of `LABEL_VIOLATION`.
-- Negative regression: `strict: true` still blocks.
+- **Where:** `src/farmbench/engine/application-constraints.ts#protectionProductLabel` (804-812); `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` (`rateLbPerAcre: input.rateLPerAcre`).
+- **Why:** `ProtectionLabel.maxRateLPerAcre` (L/ac) is assigned to `maxRateLbPerAcre`, and the public `rate_l_ac` is passed as `rateLbPerAcre`.
+- **Effect:** Numerically consistent today because all crop-protection products are priced per L, but a future lb/ac product would be compared against an L/ac ceiling (roughly a 2.2× mass/volume error for water-density products).
+- **Fix:** Rename to `maxRatePerAcre`/`ratePerAcre` with an explicit unit field, or convert at the boundary.
+- **Positive regression:** an L/ac product and a lb/ac product each compare in their own unit.
+- **Negative regression:** existing per-L products keep identical pass/fail.
 
-### LA-3 - Medium - per-zone checks use the field stand stage
+## LA-5 (Low) — Blocking taxonomy is wider than documented
 
-`checkZoneSprayBlocks` sets `const stage = fieldStage` for every target zone (comment: per-zone stands land with the D-track contract fold-in). A field whose zones have different stages is judged by the field stage for stage cut-off, stage window, bloom and pollinator.
+- **Where:** `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS` (246), `#STRICT_BLOCKING_LABEL_REASONS` (261).
+- **Why:** `CROP_UNLABELED` is in the standard set and nine reasons are in the strict set.
+- **Fix:** Document the full sets in the tool description and `get_crop_protection_label` output.
+- **Positive regression:** status output lists every reason with its mode.
+- **Negative regression:** unknown products still block.
 
-- Fix: read `plot.cropStand?.stage` (or the zone stand map) per zone with the field stage as fallback.
-- Positive regression: a flowering zone on a vegetative field is judged flowering (pollinator/stage).
-- Negative regression: zones without their own stand keep the field stage.
+## LA-6 (Low) — `bufferM` means two different things
 
-### LA-4 - Medium - annual-rate cap ignores queued/active orders
+- **Where:** `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` (456-464).
+- **Why:** `bufferM`/`buffer_m`/`buffer` are read as distance to sensitive area, while `bufferMRequired`/`zoneBufferM`/`requiredBufferM` are the required setback.
+- **Fix:** Drop the ambiguous aliases or give them distinct names.
+- **Positive regression:** each argument has one documented meaning.
+- **Negative regression:** legacy aliases still normalize to their documented target.
 
-`annualAppliedLbPerAcre` reads only the persisted per-zone/field `sprayRateByProduct`, which is written at completion. Two spray orders booked before either completes both see the old cumulative rate and can together exceed `annualMaxRateLPerAcre`.
+## LA-7 (Low) — `reiEntryOutcome` has no production caller
 
-- Fix: add the planned rate of non-terminal spray orders on the same field/zone when evaluating ANNUAL_RATE (or reserve the rate at booking).
-- Positive regression: the second order is blocked (or reduced) once the first booking already uses the cap.
-- Negative regression: a single order is unaffected.
-
-### LA-5 - Low - REI supervisor id is not roster-validated
-
-`reiAcknowledgedBy` accepts any non-empty string; `reiOverrideConsequence` only requires non-blank. Any string is logged as the supervisor.
-
-- Fix: resolve the id against employed workers/foremen (or `W-owner`) before granting the override.
-- Positive regression: an unknown id returns `VALIDATION_ERROR`.
-- Negative regression: a real foreman id grants the override with the same consequences.
-
-### LA-6 - Low - unit-name drift in the label type
-
-`ProductLabel.maxRateLbPerAcre` (and `annualMaxRateLbPerAcre`) receive L/ac values from `protectionProductLabel`, and the gate compares a caller rate in L/ac. The names claim pounds.
-
-- Fix: rename to `maxRateLPerAcre` or convert with the product density.
-- Positive regression: the published label and the gate use the same unit field name.
-- Negative regression: the numeric comparison is unchanged.
-
-### LA-7 - Low - REI is a hardcoded 12 h for every product
-
-`protectionProductLabel` sets `reiHours: 12` regardless of the product, while `ProtectionLabel` has no REI field. The persona's "honours REI" edge is therefore one shared constant.
-
-- Fix: add per-product `reiHours` to `ProtectionLabel` and read it.
-- Positive regression: two products with different published REIs produce different `reiUntilTick` values.
-- Negative regression: the default remains 12 h when unspecified.
-
-### LA-8 - Low - `reiEntryOutcome` is an unwired duplicate of the activation gate
-
-`crop-interventions.ts#reiEntryOutcome` (line 455) has no caller; `registry-work-order-activation.ts` implements the same decision inline through `reiEntryBlocked`/`reiOverrideConsequence`.
-
-- Fix: call the shared helper from activation, or remove it.
-- Positive regression: activation and the helper produce the same outcome for the same inputs.
-- Negative regression: no behaviour change for a clean field.
-
-## Severity summary
-
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | - |
-| High | 1 | LA-1 |
-| Medium | 3 | LA-2, LA-3, LA-4 |
-| Low | 4 | LA-5, LA-6, LA-7, LA-8 |
+- **Where:** `src/farmbench/engine/crop-interventions.ts#reiEntryOutcome` (457).
+- **Why:** the activation handler inlines `reiEntryBlocked` + `reiOverrideConsequence`.
+- **Fix:** Route the handler through `reiEntryOutcome` or delete it.
+- **Positive regression:** one call site and one tested outcome.
+- **Negative regression:** an unacknowledged entry still yields the blocked consequence.

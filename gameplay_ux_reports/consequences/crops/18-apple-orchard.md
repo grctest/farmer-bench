@@ -6,6 +6,38 @@
 
 Partially supported - the Perennials desk already lists blocks, draws the wrap-around prune and thin windows with a today marker, shows bearing state, crop load against the engine target, chill shortfall, frost warnings, fruit lots and prune/thin/harvest shortcuts, but the training-system comparison, horizon note before establishment, biennial strip from real yield history, load meter, structure resale, lien on the lot and in-dialog care receipts are missing or mis-wired.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/18-apple-orchard.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 199 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The four-year bearing wait and the run horizon are stated before establishment | gap holds | gap: the establish dialog states neither the four-year bearing wait nor the run horizon; the only horizon sentence is the disabled Harvest title on the block hub after a block exists (perennial-desk.tsx:633-639), while the engine discloses bearsWithinHorizon: false for a 365-day run [assertion: Error: expect(locator).toBeVisible() failed] |
+| The wrap-around prune window is usable by keyboard and readable in words | gap holds | gap: the window is drawn as a non-focusable role="img" strip with a static caption (work-window-strip.tsx), so there is no keyboard control to step the wrap-around prune window; the engine does publish the window and a severity step after 30 late days [assertion: Error: expect(locator).toHaveAttribute(expected) failed] |
+| A skipped prune or an overload visibly lowers the harvest factor | gap holds | gap: crop load is a text line with an over-target warning, not a meter, and no harvest-factor change from a skipped prune or an overload is shown - the engine applies x0.85 for a missed prune and up to x0.75 for an overload inside the 0.6-1.2 clamp [assertion: Error: expect(locator).toBeVisible() failed] |
+| The biennial swing is explained rather than appearing as random loss | gap holds | gap: AP-04 - yieldHistory is engine state that perennialBlockView never publishes, so the vintage timeline is empty for a normal block and the 0.18 swing reads as bad luck; advisory rows can also evict real history from the bounded four-entry list [assertion: Error: expect(locator).toBeVisible() failed] |
+| A refused or liened fruit lot cannot be sold, and disposal posts once | UNEXPECTED FAIL | Error: POST /sessions/54fdfd2f-08f3-4c03-b935-8adf07864cde/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_c93ce457-686f-47a7-bf9f-ba8d82acdcda","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte… (artifact: ux_playwright/.campaign/artifacts/chunk-007/consequences-crops-18-appl-a23af-ld-and-disposal-posts-once-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-007/consequences-crops-18-appl-a23af-ld-and-disposal-posts-once-/error-context.md) |
+| Care stamps, yield history, structure condition and resale survive the year boundary | gap holds | gap: no structure panel shows condition or resale, yield history is not projected, and care stamps are not carried across the year boundary on the desk - gate 5 confirms the block, structure resale and four-season history persist in state [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears on a player surface; `establish_perennial_block`… | verified | passed end to end |
+| Establish shows training systems as named options with their effects, acres bounded and… | gap holds | gap: training systems are a blind text field - action-fields.ts has no curated options, so the open-center / vertical-shoot / pergola yield and cost trade-offs are invisible at commitment [assertion: Error: expect(locator).toBeVisible() failed] |
+| Prune and Thin days are bounded to their windows with the wrap handled in one control;… | gap holds | gap: AP-01 - care dialogs carry no window state and the prune day is a free day number, not a wrap-aware bounded control; no expected load or factor change is shown before confirm, and an in-window thin at the 65% target cannot raise the factor [assertion: Error: expect(locator).toBeVisible() failed] |
+| Prune, thin and harvest end in an in-dialog receipt with the posted stamp and factor; a… | gap holds | gap: the receipt stage renders money lines and a code only - no posted prune/thin stamp or factor - and a disabled Harvest states its reason only in a title attribute (OWNER_HOURS_EXCEEDED / NOT_BEARING are the engine refusals) [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the window ribbon is readable with no horizontal overflow, and axe is clean… | verified | passed end to end |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A refused or liened fruit lot cannot be sold, and disposal posts once` fails before its gap marker: Error: POST /sessions/54fdfd2f-08f3-4c03-b935-8adf07864cde/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_c93ce457-686f-47a7-bf9f-ba8d82acdcda","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte….
+
+
+
+### Notes
+
+- `sell_perennial_fruit` is called with `lotId`, which the tool rejects as an unknown argument (`TURN_INVALID`), so the refused/liened-lot test never reaches its assertions.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A block ledger: acres, training system, age, crop load against 65%, prune and thin stamps, up to four yield records, structure resale, cash, NAV.

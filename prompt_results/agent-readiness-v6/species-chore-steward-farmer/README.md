@@ -1,46 +1,33 @@
-# Species-chore steward farmer - agent-readiness v6 audit
+# Species-chore steward farmer — agent readiness audit (v6)
 
-Target: `prompt_results/agent-readiness-v6/species-chore-steward-farmer/`
-Prompt: `prompts/scenario-prompts/76-species-chore-steward-farmer.md`
-Mode: unattended source-only audit. No test suite, no live model provider, no dispatcher probe.
-Ruleset/scenario/horizon: sole ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`), livestock detail defaults to `individual`, horizon 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`). No run was executed; no seed, opening herd or NAV is claimed.
+**Persona:** chore steward. Edge is routine: species detail registration and brooder/litter/egg/hoof/parasite/walk chores on schedule.
+**Assigned prompt:** `prompts/scenario-prompts/76-species-chore-steward-farmer.md`
 
-## Overall verdict
+**Verdict: Partially functional.**
+- Technical support: registration, chore execution, care stamps, egg lots, Night litter/brooder decay and guardian-walk deterrence are wired. `mortality_pickup` charges 1,200 cents but performs no disposal, and chore intervals are advisory at execution.
+- Economic result: **not established** (source-only).
 
-**Partially functional** (technical support). **Economic viability: not established** (source-only; no 365-day run).
+## Audit basis
+- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening, 365 days; detail `individual` by default. No runtime probe.
+- Docs: all non-test `lat.md` files (frontend out of scope), `README.md`, `CHANGELOG.md`.
+- Source: `speciesHusbandryToolEntries`, `predationToolEntries`, `livestockToolEntries` → `species-husbandry.ts` → `care.ts` → Night `advanceSpeciesChoresNight` (from `labor-system.ts:548`) → observation → ledger/NAV → invariants.
 
-Registration, the chore tool surface, Night decay and egg-lot booking are live. `mortality_pickup` charges cash but performs no disposal, and chore intervals are not enforced at execution.
+## Stages
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Registration | fully functional | [stage-2-registration.md](stage-2-registration.md) |
+| 3 | Chore execution | partially functional | [stage-3-chore-execution.md](stage-3-chore-execution.md) |
+| 4 | State effects | fully functional | [stage-4-state-effects.md](stage-4-state-effects.md) |
+| 5 | Alerts and Night effects | fully functional | [stage-5-alerts-and-night.md](stage-5-alerts-and-night.md) |
+| 6 | Predation interplay | fully functional | [stage-6-predation-interplay.md](stage-6-predation-interplay.md) |
+| 7 | Profit and repeatability | not verifiable (economic) | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) |
 
-## Severity counts
+## Findings (ranked; detail in [findings-and-fixes.md](findings-and-fixes.md))
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| SP-1 | High | `mortality_pickup` is a paid no-op: it charges 1,200 cents but its dispatch branch returns `undefined`, retiring no dead stock and clearing no disposal clock | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` (line 531) |
+| SP-2 | Medium | Chore intervals are advisory at execution: only same-tick repeats are refused, so a chore can be repeated daily regardless of its published interval | `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` |
+| SP-3 | Low | The `collect_eggs` label now says "graded, origin-stamped egg lot" (the earlier "counting only, no saleable lot" wording is gone), but the egg warm-storage haircut is unreachable for lots minted without `holdingTempC` | `src/farmbench/engine/species-husbandry.ts#SPECIES_CHORES`, `#advanceSpeciesChoresNight` |
 
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 1 |
-| Medium | 1 |
-| Low | 2 |
-
-## Documents
-
-| Document | Stage | Findings |
-| --- | --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation | - |
-| [stage-2-registration.md](stage-2-registration.md) | Registration | - |
-| [stage-3-chore-execution.md](stage-3-chore-execution.md) | Chore execution | F1, F2 |
-| [stage-4-state-effects.md](stage-4-state-effects.md) | State effects | F1, F3 |
-| [stage-5-alerts-night.md](stage-5-alerts-night.md) | Alerts and Night effects | F2, F4 |
-| [stage-6-predation-interplay.md](stage-6-predation-interplay.md) | Predation interplay | - |
-| [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) | Profit and repeatability | F1, F2 |
-| [findings-and-fixes.md](findings-and-fixes.md) | all findings with fixes and regression scenarios | all |
-| [verification.md](verification.md) | method, evidence classes, limits | - |
-
-## Prior-finding status
-
-| Prior id | Claim | Status |
-| --- | --- | --- |
-| F1 (prior, High) | The walk writes a `guardian_dog` control that `predationRisk` filters out; only `assignedGuardianReduction` consumes the walk | **Not reproducible**: `performSpeciesChore` writes no predator control; it stamps the dog's own `predation.guardianWalk*` and `speciesDetail.lastGuardianWalk*`, and `src/farmbench/engine/predation.ts#assignedGuardianReduction` consumes `guardianWalkReduction`. The legacy `guardian_dog` control filter is intentional (comment at `predation.ts` lines 404-408). |
-| Six 2026-11-27 findings | Unspecified in the prompt | Re-derived from source; the ones I could reconstruct are recorded as F1-F4 below. |
-
-## Evidence classes
-
-**source-verified**, **committed-artifact**, **runtime-probed**, **historical**. Source-only audit: runtime behaviour **not re-probed**.
+Resolved / not reproduced: the prior walk finding (a chore writes no guardian-dog control; `assignedGuardianReduction` consumes the persisted walk stamp) and `advanceSpeciesChoresNight` having a live caller. See [verification.md](verification.md).

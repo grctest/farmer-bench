@@ -1,41 +1,32 @@
 # Stage 5 - Agreement check
 
-Compare the two verdicts; is a disagreement surfaced rather than ignored?
+## Is a disagreement surfaced or ignored?
 
-## Where they agree
+**Source-verified: ANDed, but not diffed.**
 
-`scripts/calibration-report.ts#buildCalibrationRelease`:
+`buildCalibrationRelease.ok` (calibration-report.ts:1351-1359) requires:
 
-- `catalogGate = calibrationReleaseGate(claims, ...)` (`:1290-1292`)
-- `acceptanceGate = calibrationAcceptanceGate(acceptanceResults)` (`:1310`)
-- `ok = ... && catalogGate.ok && ... && acceptanceGate.ok && evidence.rejected.length === 0` (`:1351-1361`)
+- `catalogGate.ok` (registry verdict),
+- `sourceCoverage.missing.length === 0`,
+- `sourceBandCoverage` clean,
+- `provisionalGap.untagged.length === 0`,
+- `acceptanceGate.ok` (band verdict),
+- `evidence.rejected.length === 0`.
 
-So a disagreement inside this script forces `ok: false`; neither path can publish alone. The report prints `gate.ok`, `acceptanceGate` and `deviationReviews` beside each other (`:1410-1445`), and `runCalibrationReport` exits 1 on `!ok` (`:1442-1448`).
+So if either verdict rejects, `ok` is false. There is no explicit
+"registry says X, bands say Y" comparison; disagreement appears only as
+`ok: false` with a combined blocker list. `status` is set to the registry
+status when `ok`, else `'blocked'` (1362).
 
-## Where they do not agree
+## Granularity gap
 
-The publication path is separate:
+The registry report is per-claim; the band report is per-band. Nothing joins
+them by id. A claim marked `verified` while its matching band is
+`missing-observation` is not flagged as a contradiction - the band simply adds a
+blocker. Conversely a band in `pass` cannot rescue a claim marked `estimate`.
 
-- `src/farmbench/validity/gates.ts#evaluateCalibration` (`:906-927`) takes only `{id, withinBand, waived}`.
-- `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` (`:62-80`) decides `allowed` from the gate report and verifiers; registry evidence is not an input, and `calibrationBlockers` is surfaced but not consulted (`:95,118-121`).
-- `scripts/validity-gates.ts#runCollection` accepts `--calibration-evidence` and parses only the V8 metrics (`scripts/validity-gates.ts:593-604`; `src/farmbench/validity/evidence.ts#parseCalibrationEvidence` `:521-562`), discarding `acceptanceGate` and any registry data in the file.
+## What an operator sees
 
-Therefore: `farmbench validity <evidence.json>` can approve while `calibrationReleaseGate` would reject the same season.
-
-## What works
-
-Within the calibration script the AND is correct and the verdicts are both printed.
-
-## What is broken or missing for an agent
-
-1. No explicit disagreement record: the artifact does not say "registry says X, band says Y"; it only exposes the combined `ok` and separate blocker lists.
-2. The publication path drops the registry verdict entirely (High finding CR-01).
-
-## How to fix
-
-- Add `agreement: {registry, band, agree}` to the calibration artifact.
-- Carry the combined verdict into `ValidityEvidence.v8` and require it in `evaluateCalibration`.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+`blockers` (first 50) mixes strings from both paths: `calibration deviation
+rejected: <band>`, `source-register missing`, `provisional register missing`,
+and the registry blocker ids.

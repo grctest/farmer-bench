@@ -1,59 +1,37 @@
-# Verification: Lime-capable spreader (`lime_capable_spreader`)
-
-## Run identity
-
-| Item | Value |
-|---|---|
-| Entity | `lime_capable_spreader` |
-| Seed | `farmer-bench-audit-lime-spreader` (declared, not executed) |
-| Ruleset | `standard` |
-| Opening scenario | `default` |
-| Horizon | 365 days |
-| Replay executed | **No** |
+# Verification - The lime-capable spreader (lime_capable_spreader)
 
 ## What was verified
 
-- Read `lat.md/machinery-labor.md`, `scheduler.md`, `land-water.md`, `crops.md`,
-  `crop-operations.md`, `weather.md`, `finance.md`, `tool-plumbing.md`,
-  `tools.md`.
-- Read source for the lime trace: `catalog/equipment.ts`,
-  `catalog/data/equipment.json`, `engine/machinery.ts`,
-  `engine/machinery-system.ts`, `engine/equipment-acquisition.ts`,
-  `engine/calibration.ts`, `engine/soil.ts`, `engine/soil-grading.ts`,
-  `engine/crop-operations.ts`, `engine/crop-completion-harvest.ts`,
-  `engine/scheduler/machine-capability.ts`, `engine/scheduler/index.ts`,
-  `engine/scheduler/work-orders.ts`, `engine/physics.ts`,
-  `tools/registry-work-order-lime.ts`, `tools/registry-work-orders.ts`,
-  `tools/registry-work-order-activation.ts`, `tools/registry/machinery.ts`,
-  `tools/registry/machinery-configure.ts`,
-  `tools/registry/machinery-repair.ts`, `tools/registry/machinery-logistics.ts`,
-  `engine/transaction-friction.ts`, `engine/fuel-pricing.ts`.
-- Checked live callers of `buyMachine`, `leaseMachineCostCents`,
-  `checkMachineConfigure`, `applyMachineWear`, `weatherWearMultiplier`,
-  `breakdownHazard`, `machineWorkRateFactor`, `machineGrounded`,
-  `machineFuelBurnL`, `machineHoursUntilService`, `repairQuoteCents`,
-  `repairDowntimeDays`, `resaleValueAtCondition`, `auctionRealisedGrossCents`,
-  `coldStartFailureRisk`, `machineColdExposureLossPct`, `applyMachineLayUp`,
-  `runScheduledMaintenance`, `applyCalibrationConsequences`,
-  `applyLimeWorkOrder`, `applyLime`, `phQualityFactor`, `limeStaleStatus`,
-  `LIME_HOPPER_CAPACITY_KG`, `LIME_PH_CEILING`.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## Evidence classes
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-| Class | Used |
+## Source and corpus inspected
+
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
+
+Pack-specific source inspected:
+
+- `src/farmbench/catalog/data/equipment.json (lime_capable_spreader)`
+- `src/farmbench/tools/registry-work-order-lime.ts (LIME_HOPPER_CAPACITY_KG, LIME_PH_CEILING)`
+- `src/farmbench/engine/soil.ts#applyLime`
+- `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder`
+
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
 |---|---|
-| source-verified | yes — every claim in stages 1-12 |
-| committed-artifact | no new artifact relied on |
-| runtime-probed | **none** |
-| historical | prompt remediation notes, re-checked against source |
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
 
-## Not verified (environment/harness limits)
-
-- No fixed-seed 365-day run: stage 13 profitability and repeatability are
-  **not verifiable**.
-- No dispatcher probe: no runtime-success claim is made.
-- No full test suite or check chain, per batch rules.
-
-## Environment notes
-
-No I/O errors (EIO) were encountered on the paths read for this audit.
+Back to the [pack index](README.md).

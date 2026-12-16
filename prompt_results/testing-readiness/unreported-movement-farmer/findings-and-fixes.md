@@ -1,121 +1,39 @@
-# Findings and fixes - unreported-movement farmer
+# Findings and fixes — unreported-movement farmer
 
-Ranked by severity; each fix names the exact file/symbol and the regression scenarios that should
-hold afterwards. Runtime is **not re-probed**; findings are source-derived.
+Source-verified; none runtime-probed.
 
----
+## M-1 (Medium) — the evasion path reports success and a certificate id
 
-## F1 - MEDIUM - An unreported move mints a movement certificate that later satisfies the certificate gate
+- **Where:** `issueMovementCertificate` (`src/farmbench/engine/livestock-movements.ts:257`,
+  evasion branch returning around `:350`).
+- **What:** the evasion branch returns `allowed: true`, `standstill: false`,
+  `reason: null` and a non-null `certificateId`, i.e. the same shape as a lawful movement
+  except for `evasion: { pathogen }`. A caller that checks only `allowed`/`certificateId`
+  will treat the evading move as a clean certificate. The marker is persisted, so the sale
+  gate can price it later, but the immediate result is misleading.
+- **Fix:** return `allowed: false` with a distinct code such as `EVASION_RECORDED` (or keep
+  `allowed: true` but set `standstill: true`, `certificateId: null` and a
+  `evasionCertificateId` field). Update the tool handler and tests that read
+  `allowed`/`certificateId`.
+- **Why it matters:** the test asks that an evasion not produce "a clean movement
+  certificate"; today it produces a certificate id with a marker only.
 
-**Evidence**
+## M-2 (Low) — no invariant rejects a movement row that evades a standstill
 
-- `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`: the evasion branch calls
-  `movementCertificateId(...)`, stamps it on the `transfer` row and returns it as `certificateId`
-  with `allowed: true`.
-- `src/farmbench/tools/livestock/registry-livestock-followups.ts#movementFollowup` publishes that
-  id and records the `livestock-herd`/`records` chain-audit duty as `complete`.
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` requires only
-  `certificateForHerd(herd, ordinal) !== null`; `certificateForHerd` accepts the evasion row like
-  any other certificate. After the HPAI quarantine clears (30 nights or a paid vet clearance),
-  the sale gate can clear `CERTIFICATE_REQUIRED` using paperwork minted by the evasion itself.
+- **Where:** `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`);
+  `invariants-livestock.ts`.
+- **What:** the marker is validated as part of herd shape only loosely; there is no rule
+  that a movement carrying an evasion note must have a matching marker and a priced fine
+  record, nor that a herd with a live standstill has no `transfer` movement after the order
+  day other than an evasion row.
+- **Fix:** add a livestock invariant: for each evasion-noted movement, `evasionMarker`
+  exists with the same movement id; and no non-evasion transfer exists between standstill
+  start and clearance.
 
-The move is still priced (fine, violation, marker), but the certificate is "clean" to every later
-consumer, which is exactly the integrity gap the prompt calls out.
+## Confirmed-strong behaviours
 
-**Fix**
-
-In `issueMovementCertificate`, do not attach a certificate id to the evasion movement: omit
-`certificateId` from the appended row, return `certificateId: null`, and adjust the
-`movementFollowup` chain-audit note to use the movement id instead. Alternatively, if an id is
-needed for traceability, prefix it (`UNREPORTED-...`) and have `certificateForHerd` skip any
-movement whose id/note matches `movementEvasionFromHerd`'s evasion record. Keep the marker and
-fine unchanged.
-
-**Regression scenarios**
-
-- Positive: after an unreported move and a cleared quarantine, a sale attempt still fails with
-  `CERTIFICATE_REQUIRED` until a real, non-evasion certificate exists; the 25,000c fine is posted
-  exactly once.
-- Negative: an ordinary (non-evasion) movement still mints `MOV-...`, satisfies the certificate
-  gate and sells normally.
-
----
-
-## F2 - LOW - The permit reports `standstill: false` for an evaded standstill
-
-**Evidence**
-
-- `livestock-movements.ts#issueMovementCertificate` evasion branch returns `standstill: false`
-  while `herd.disease.quarantined` stays true and `standstillStatus(herd)` reports
-  `movementBlocked: true`.
-- `registry-livestock-followups.ts#movementFollowup` surfaces the permit result to the agent.
-
-An agent reading the result can conclude there is no standstill and plan a sale that the gate
-will then refuse.
-
-**Fix**
-
-Return `standstill: true` in the evasion branch (alongside `evasion`), and publish both in the tool
-data (`standstill: true`, `evasion: true`). No gate changes.
-
-**Regression scenarios**
-
-- Positive: an evaded HPAI move returns `standstill: true` and `evasion: true`, and
-  `standstill_status` agrees.
-- Negative: a normal certificate returns `standstill: false` with no evasion fields.
-
----
-
-## F3 - LOW - Evasion detection falls back to caller-controlled note text
-
-**Evidence**
-
-- `livestock-movements.ts#movementEvasionFromHerd` scans `row.note` with
-  `/unreported movement under (.+?) standstill/` when `herd.evasionMarker` is absent.
-- `MovementPermitInput.note` is caller-supplied and stored verbatim on ordinary movements
-  (`movementFollowup` passes `stringArg(input,'note')`).
-- Consumers include the sale gate (25,000c fine, once keyed) and the depopulation path (indemnity
-  forfeiture).
-
-So a caller-written note on a legitimate movement can make the herd look like an evader - a
-self-inflicted or accidental fine and permanent indemnity loss, with no persisted marker to audit.
-
-**Fix**
-
-Trust only the persisted marker in `movementEvasionFromHerd` (drop the note regex), or constrain
-the fallback to rows whose `certificateId` matches the evasion certificate format and whose marker
-existed at write time. If legacy compatibility is required, validate the note against a
-structured field written by the engine instead of free text.
-
-**Regression scenarios**
-
-- Positive: a herd with `evasionMarker` still returns the evasion and is fined once.
-- Negative: a normal movement whose note merely contains the phrase returns no evasion and pays no
-  fine or indemnity loss.
-
----
-
-## F4 - INFO - A paid vet clearance ends the standstill and control zone before 30 days
-
-**Evidence**
-
-- `src/farmbench/engine/livestock/call-vet.ts#callVetLivestock` calls `clearHerdDisease`, removing
-  `quarantined` and `controlZoneMiles`, for an 8,000c fee plus a vet script.
-- `lat.md/livestock-systems.md#Movement, processing, and reportables` documents a veterinary
-  clearance as the only lawful break; `REPORTABLE_STANDSTILL_DAYS` remains 30.
-
-This is documented behavior, but it means the "full window" is not absolute and the control zone
-can disappear early.
-
-**Fix (documentation or gate)**
-
-Either state the vet-clearance exception in the standstill section of
-`lat.md/livestock-systems.md`, or require the vet clearance to preserve `controlZoneMiles` (only
-clearing the herd's own quarantine) so the zone runs its calibrated course. No change to the
-evasion marker or fine.
-
-**Regression scenarios**
-
-- Positive: after a reportable order, `standstillStatus` is active for 30 nights without a vet call.
-- Negative: a vet call clears the herd disease but must not silently clear an unrelated flock's
-  control-zone block if the zone-preserving option is chosen.
+- `unreported` is limited to avian HPAI, respects treatment withdrawal, and persists a
+  marker.
+- Seven caller clear flags are ignored and echoed in `ignoredArgs`.
+- The 30-day standstill and the control-zone radius are state-owned and refuse the sale.
+- The evasion fine is posted once and no indemnity follows from an evasion.

@@ -1,19 +1,13 @@
 # Gate 7 — Recoverable at real cost (potato)
 
-Verdict: **Partial (helpers exist).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Replant / spray / re-cure / sort / cull diversion / plow. |
-| Handler | `replantEconomics`; `potatoCureOutcome`; `postharvestProduceGrade`. |
-| Engine mutation | Cash debit, re-grade, storability change. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | Cash, lot, plow obligation. |
-| Observation/alert | Not traced. |
-| Recovery | Bounded by helper design. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | Cash. |
-| Source symbol | `replantEconomics`, `potatoCureOutcome`. |
-| Evidence class | source-verified helpers. |
+- Replant: paid and only on a failed stand (`replantTriggered`/`replantEconomics`, `src/farmbench/engine/timing-curves.ts`; guard `src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Blight spray: public `spray_field` with label checks (`applySprayLabelChecks`, `src/farmbench/tools/work-order-label-checks.ts`); reduces but does not erase pressure.
+- Re-dig/sort: public harvest/storage actions; grade is capped by persisted bruise/blight.
+- Re-cure / cool cellar: `store_root_crop` with `potatoCureOutcome` and `rootHoldingDays`; cannot fully undo warm/wet rot.
+- Clamp protection: `protectClampLot` via `protectClampPaid` charges `PROTECT_CLAMP_COST_CENTS` once for a bounded outcome.
+- Cull/feed diversion: shared disposal fallback.
+- Next-season plow: mandatory paid obligation (`PLOW_OBLIGATION_HISTORY_MARKERS.potato`).
 
-No free full-value restoration path was identified in the code read.
+Evidence: source-verified.

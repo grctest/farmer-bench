@@ -1,54 +1,36 @@
-# Entity audit: Potato harvester (2-row trailed) (`potato_harvester_2row`)
+# The potato harvester (2-row trailed) (potato_harvester_2row) - entity readiness audit
 
-Overall verdict: **Partially functional**.
+**Overall verdict: Partially functional**
 
-Technical support: the harvester is a real T2 tractor-drawn specialist `harvest`
-machine with a single catalog identity, a 35-day lead, cash/lease/used
-acquisition, a T2 certification gate, an exact `[potato]` crop scope enforced at
-activation, a potato lift that books bruise/stone-strike grade ceilings, cure
-storability and dockage into the lot, root-store capacity tools, and the shared
-wear/service/repair/lay-up/resale machinery. Gaps: there is no potato-lift
-contractor service to compare against ownership; the full-store preflight is
-bushel-only and skips potato; the stone haircut in the cure forecast is not applied
-at settlement; the six-night cold-exposure cap is absent and used NAV is far
-below the price. Economic viability: **not established** (source-only audit).
+| Result | Summary |
+|---|---|
+| Technical support | `[potato]` scope gate, cure/quality settlement, storage capacity, wear, repair, lay-up, auction and recovery are source-wired; there is no potato-lift contractor service and the full-store preflight is bushel-only. |
+| Economic viability | Not established: a used purchase mints NAV about 59% below its 3,570,000c price, the 35-day lead is long, and no fixed-seed lifting year was executed. |
 
-## Scope and method
+One machine entity: `potato_harvester_2row`, specialist T2 tractor-drawn harvester, `harvest`, crop scope `[potato]`, 150 hp required, 1.8 m, 2 ac/h, 35-day lead, absent from the opening fleet. Curing, storage and custom hire are in scope only as lifting depends on them. No runtime probe was performed.
 
-- Entity: `potato_harvester_2row` ("Potato harvester (2-row trailed)"), T2,
-  specialist, tractor mount, 150 hp required, 1.8 m, 2 ac/h, capability
-  `harvest`, crop scope `[potato]`, purchase 6,800,000¢, used 3,570,000¢, lease
-  153,000¢/month, 35-day lead.
-- Evidence classes: **source-verified**, **committed-artifact**,
-  **historical**. **runtime-probed**: none.
-- Declared replay identity (recorded, not executed): seed
-  `farmer-bench-audit-potato-harvester`, ruleset `standard`, opening scenario
-  `default`, horizon 365 days.
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Medium 4.
 
 ## Stage index
 
-| # | Stage | Document | Verdict |
-|---|-------|----------|---------|
-| 1 | Identity, catalog and discovery | stage-01-identity-catalog-discovery.md | Functional |
-| 2 | Acquisition: cash, lease, lead, custom hire and used | stage-02-acquisition-cash-lease-lead-custom-hire-used.md | Partial (HARV-01, USED-BASIS) |
-| 3 | Work enabled, crop scope and compatibility | stage-03-work-enabled-crop-scope-compatibility.md | Functional |
-| 4 | Best and worst field conditions | stage-04-field-conditions.md | Functional |
-| 5 | Settings and calibration | stage-05-settings-calibration.md | Functional |
-| 6 | Operation, capacity, buffers and refuel | stage-06-operation-capacity-buffers-refuel.md | Partial (HARV-02) |
-| 7 | Wear, service and breakdown | stage-07-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
-| 8 | Repair and parts | stage-08-repair-parts.md | Functional |
-| 9 | Winter lay-up and cold start | stage-09-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
-| 10 | Interaction with the crop enterprise | stage-10-crop-enterprise-interaction.md | Partial (HARV-03) |
-| 11 | Resale, auction and NAV | stage-11-resale-auction-nav.md | Functional (USED-BASIS) |
-| 12 | Failure modes and recovery | stage-12-failure-modes-recovery.md | Functional |
-| 13 | Profit, invariants and repeatability | stage-13-profit-invariants-repeatability.md | Not verifiable |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
-Verification record: [verification.md](verification.md).
+## Companion documents
 
-## Blockers
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-- None that stop the lift loop in source.
-- Without a potato-lift contractor quote, the buy-vs-hire decision cannot be
-  exercised as the brief describes.
-- Economic viability is unproven without a fixed-seed 365-day run.
+

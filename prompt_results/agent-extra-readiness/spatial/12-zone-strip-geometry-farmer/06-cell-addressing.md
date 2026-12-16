@@ -1,13 +1,19 @@
 # Stage 6 — Cell addressing
 
-Question: verify strip row/column ranges index the correct `row * cols + col` cells and the layer hash covers them.
+Question: do strip row/column ranges index the correct `row * cols + col` cells, and does the layer hash cover them?
 
-## What the source shows
+## What works
 
-- The strip walk indexes `row * entry.field.grid.cols + col` for `row in [startRow, startRow+rows)`, `col in [startCol, startCol+cols)` (`src/farmbench/engine/spatial/grid-tick.ts:992-1000`), matching the `cellOfRowCol` convention in `lat.md/spatial-internals.md#Cell addressing and hashing` and `src/farmbench/engine/spatial/grid.ts`.
-- `zoneMean` uses the same `row * field.grid.cols + col` addressing with bounds guards (`src/farmbench/engine/spatial/layers.ts:197-207`), so close and read agree.
-- `hashCells` (`src/farmbench/engine/spatial/grid.ts:295`) hashes **whole rasters** in chunk order; `refreshChecksum` calls it over all layers at Night (`src/farmbench/engine/spatial/grid-tick.ts:523-530`). There is no strip-indexed hash: strip cells are covered as part of the whole, so a changed strip cell changes the checksum, but a wrong strip assignment would not be detected by the hash (the raster is unchanged).
+- **source-verified** the zone index builder converts each strip row/col to
+  `row * entry.field.grid.cols + col` (`grid-tick.ts:1300-1318`), the same linear index used by `cellIndex` (`spatial/grid.ts:93-105`).
+- **source-verified** the cell list is cached on the entry keyed by the zone signature
+  (`${id}:${acres}` joined), so the strip walk is paid once.
+- **source-verified** `spatial/grid.ts#hashCells` hashes the named layer rasters for the whole grid (`LAYER_NAMES` at checksum/refreshChecksum, grid-tick.ts:714-720,1600-1602), so the strip-indexed values are inside the hashed rasters.
 
-## Verdict
+## Gaps
 
-**PASS for addressing consistency** (close and rollup agree, bounds-guarded). **Partial for auditability:** the checksum proves raster integrity, not strip mapping; only comparing `qDayByZone` against an independently computed zone mask would catch a mis-mapped strip.
+- The zone index cache key omits the grid dimensions, `cellM` and `fieldAcres`; if those change while the entry object and zone list survive, the cached cell indexes are stale.
+
+## Fix
+
+- Include `grid.rows`, `grid.cols`, `cellM` and `fieldAcres` in the zone key.

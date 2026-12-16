@@ -6,6 +6,32 @@
 
 Partially supported. Storm damage is settled on structures and published as condition, storm-damage percent and resale value with a repair tool, but there is no Structures desk, no per-event damage report, no hail swath, no NAV write-down attribution and no repair-or-replace dialog - and solar panels are not modelled as assets at all.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/43-weather-damage-to-panels-farmer.e2e.ts` · 12 expected · 1 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Asset condition, capacity and value are visible before the next storm | gap holds | gap: there is no Structures desk; the Equipment desk shows machine condition but no per-asset capacity and value list, and no storm outlook strip - WD-07 adds that the structure status row carries no field, technology or linked site and always advertises repair_structure [assertion: Error: expect(locator).toBeVisible() failed] |
+| A damage event names its cause, asset, capacity lost and value lost | gap holds | gap: there is no damage report card; no hail, derecho or blizzard event is named with an asset and its capacity and value losses - WD-01 has every structure take the full regional severity of every event, WD-02 double-damages structures on fire, and WD-03 keeps the calibrated severity bands out of the damage [assertion: Error: expect(locator).toBeVisible() failed] |
+| A repair previews cost, downtime and what it restores, and its receipt reconciles | gap holds | gap: there is no repair dialog for structures; the machine-care flow lists costs but no structure repair restores capacity or value with a reconciling receipt - WD-04 requires a completed loader construct order before any repair, with no insurance path [assertion: Error: expect(locator).toBeVisible() failed] |
+| The hail swath can be read as a list, not only a map | gap holds | gap: there is no hail swath overlay and no text list of the assets inside it - WD-01 shows the swath is only applied to crops and field-linked infrastructure assets, never to structures or energy installations [assertion: Error: expect(locator).toBeVisible() failed] |
+| An event with no registered structural damage says so plainly | gap holds | gap: no damage event card exists to state that crops were hit but no structure damage was recorded; WD-01 also makes that statement untrue today, since every structure takes damage from every storm event [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or asset id appears on a player surface; the repair dialog shows… | gap holds | gap: machine rows print raw record ids in monospace, and no structure repair dialog exists to show a quote, downtime or restored capacity/value with a receipt - WD-07 has the status always advertise repair_structure even when WD-04 preconditions block it [assertion: Error: expect(locator).toBeVisible() failed] |
+| Capacity, value and currency are unit-labelled with tabular figures, the storm outlook… | gap holds | gap: there is no storm outlook band and no asset value readout; no structure card marks an unpublished value as unavailable - WD-06 has the declared extreme triggers aspirational against provisional live bands, and WD-08 lets settlement assume a pristine structure when its record is missing [assertion: Error: expect(locator).toBeVisible() failed] |
+| The asset and crew pickers carry context and disabled reasons, and an expired quote is… | gap holds | gap: there is no structure asset picker or repair crew picker, so no context, disabled reason or expired-quote re-quote path is shown; WD-04 keeps the loader construct-order precondition out of the status too [assertion: Error: expect(locator).toBeVisible() failed] |
+| The asset list and repair dialog have no horizontal overflow at 360 px and pass axe… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-43-w-5a30f-erious-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-43-w-5a30f-erious-critical-violations-/error-context.md) |
+| A test names the behaviour: a repair raises capacity and NAV by the posted amounts, and… | gap holds | gap: no structure repair posts capacity or NAV, and no hail swath list can be compared with map highlights; WD-09 shows the persona counterfactual only varies power availability and an electricity lot, and WD-01 means siting makes no difference to hail exposure [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The asset list and repair dialog have no horizontal overflow at 360 px and pass axe…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - An estate view: every panel array, building and cold store with condition, capacity and asset value.

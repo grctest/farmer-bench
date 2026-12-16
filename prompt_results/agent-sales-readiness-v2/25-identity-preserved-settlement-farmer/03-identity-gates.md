@@ -1,33 +1,35 @@
-# Stage 3 - Identity gates
+# Stage 3 — Identity gates
 
-Question: check `specialtyIdentityGates`; do `cleanoutComplete`, `isolationDistanceMet`, `offTypeToleranceMet` and `refugeComplianceMet` all fail closed?
-
-## Evidence chain
-
-- `src/farmbench/engine/specialty-contracts.ts#specialtyIdentityGates` (`specialty-contracts.ts:1194-1267`) resolves the programme terms and evaluates:
-  - `approvedSku`: blocked for a `corn_early` hybrid on `ip_corn` unless the off-type sample is inside tolerance (`:1206-1221`);
-  - `isolation`: required when the programme lists `isolation_record`; false without both distances (`:1222-1231`);
-  - `cleanout`: required when the programme lists `cleanout_log`; `cleanoutComplete(logged, required)` (`:1232-1241`);
-  - `offType`: required when the programme lists `off_type_sample`; false without a measured `offTypePct` (`:1242-1244`);
-  - `refuge`: enforced when the programme lists `refuge_record` or refuge figures exist; false without both figures (`:1245-1253`);
-  - `audit`: required when `requiresStewardshipAudit`.
-- Individual helpers: `cleanoutComplete` (`:282-287`, delegates to `cleanoutEvidenceStatus` where zero hours is `no_evidence`), `isolationDistanceMet` (`:290-301`, `>=` required), `offTypeToleranceMet` (`:316-327`, `<=` tolerance), `refugeComplianceMet` (`:413-428`, share `>=` required).
-- Persisted inputs are derived, not caller-supplied: `deriveIdentityRecord` (`markets-specialty.ts:258-364`) reads seed-chain purity, hygiene cleanout records, bin prep, isolation records and refuge stamps. Settlement echoes `cleanoutHoursLogged`, `offTypePct`, `isolationDistanceM`, `variety`, `passedSpec` etc. as `ignoredArgs` when a caller supplies them (`:1369-1382`).
+Question: do `cleanoutComplete`, `isolationDistanceMet`, `offTypeToleranceMet` and
+`refugeComplianceMet` all fail closed in `specialtyIdentityGates`?
 
 ## What works
 
-All four named gates fail closed: a missing record is false, and the helpers use conservative comparisons (`>=` required, `<=` tolerance, zero cleanout hours is no evidence). Caller-supplied gate evidence is ignored.
+- **source-verified** `specialtyIdentityGates` (`src/farmbench/engine/specialty-contracts.ts:1190`)
+  evaluates approved SKU/variety, isolation, cleanout, off-type, refuge and stewardship audit. A gate
+  whose document is part of the programme but has no evidence fails closed:
+  - isolation requires both `isolationDistanceM` and `isolationRequiredM` and passes them through
+    `isolationDistanceMet` (>= 50 m, `IP_ISOLATION_REQUIRED_M`);
+  - cleanout requires `cleanoutComplete` (an unevidenced 0/0 log is `no_evidence`, not `met`,
+    `specialty-contracts.ts:265-285`);
+  - off-type requires a defined `offTypePct` <= 2% (`OFF_TYPE_TOLERANCE_PCT`);
+  - refuge requires acres on both sides and `refugeComplianceMet` >= 20% (`REFUGE_REQUIRED_PCT`).
+- **source-verified** A corn_early hybrid cannot pass the `ip_corn` SKU gate on paperwork alone; it
+  needs an in-tolerance off-type sample (`specialty-contracts.ts:1206-1211`).
 
-## What is broken or missing
+## What is broken
 
-- **`allMet` folds a string into a boolean AND.** `specialtyIdentityGates` returns `allMet: Object.values(gates).every(Boolean)` (`:1266`) where `cleanoutEvidence` is `'met' | 'short' | 'no_evidence'`. Non-empty strings are truthy, so `cleanoutEvidence: 'short'` passes `every`. The boolean `cleanout` gate saves the result today, but the expression is a latent bug if the string ever becomes the only cleanout signal, and `specialtyIdentityFailures` (`:1269-1275`) can never report `cleanoutEvidence` as a failure.
-- `approvedSku` passes when `terms.approvedSkuIds.length === 0` and no variety record is required; that is intended but means some programmes have no seed gate at all.
-- `varietyApproved` defaults to `true` when a variety exists (`markets-specialty.ts:327`), so the florist variety gate is only as strong as the persisted flag.
+- **source-verified** `allMet` is `Object.values(gates).every(Boolean)` over a record that includes
+  `cleanoutEvidence: 'met' | 'short' | 'no_evidence'` (`specialty-contracts.ts:1253-1262`). Both
+  `'short'` and `'no_evidence'` are truthy, so the aggregate trusts the parallel `cleanout` boolean
+  only. Today `cleanout` fails in the same cases, but any future gate that reads `cleanoutEvidence`
+  directly would inherit a truthy "no evidence".
+- **source-verified** Isolation evidence is caller-asserted: `record_isolation`
+  (`markets-specialty.ts:698-759`) persists whatever `distanceM` the caller passes (>= 0) together
+  with `isolationRequiredM: 50`, and `deriveIdentityRecord` reads that stored number back
+  (`markets-specialty.ts:299-301`). No field geometry or neighbouring-crop distance is consulted, so
+  an agent can satisfy the gate by typing `50`.
 
-## Agent impact
-
-The gates genuinely block. The `allMet` typing is a correctness smell an agent could trip over only if the boolean gate were removed.
-
-## Fix
-
-Build `allMet` from the boolean gates explicitly: `approvedSku && isolation && cleanout && offType && refuge && audit`, and keep `cleanoutEvidence` as diagnostic data. Return `varietyApproved: false` rather than defaulting true when the flag is absent on a programme that requires `variety_record`.
+Fix: make `allMet` use an explicit boolean list (`approvedSku && isolation && cleanout && offType &&
+refuge && audit`), and derive isolation from persisted field/neighbour geometry (or require an
+inspection record bound to a work order).

@@ -6,6 +6,31 @@
 
 Partially supported - the sale lot already shows protein, test weight and moisture, and the harvest gauge applies barley's 15% severe gate, but protein is shown with no malting band, germination and the wet-heading window are invisible, there is no N plan card, no malting-versus-feed gate and no straw panel, so the premium can be lost without the player seeing where.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/11-barley.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 238 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The protein meter shows the malting band and flags a disagreement between source and… | gap holds | gap: BG-1 - protein is a bare lot value with no malting band drawn: the 9-12.5% band and the DON threshold live only in engine code, there is no source-versus-plan band comparison, and pre-plant N is never recorded for the protein program. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Excess nitrogen visibly raises protein and lowers malting eligibility | gap holds | gap: BG-1 - the N planner shows soil N, MRTN and credits but never projects protein, and no malting-eligibility readout reacts to N; the planner footnote points at a barley field read that is never projected. [assertion: Error: expect(locator).toBeVisible() failed] |
+| DON and germination gates apply at every outlet | gap holds | gap: BG-3 - germination is not in the storage projection and DON has no "not tested" state, so neither gate can be shown at any outlet; stored germination decay is not enforced for malting/feed lots. [assertion: Error: expect(locator).toBeVisible() failed] |
+| A feed lot can never be paid at the malting price | gap holds | gap: Gate 8 (supported) enforces the malting/feed refusal matrix in the engine, but there is no malting-versus-feed outlet row, so the two prices are never compared in the desk. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The wet-bin and straw outcomes settle once each | gap holds | gap: the straw lot is unreachable in Guided Farm - the engine straw-fate action exists but the curated catalog has no straw entry, and no settlement is shown; BG-2 has the mulch-bonus advisory and settlement disagreeing on the gating crop. [assertion: Error: expect(locator).toBeVisible() failed] |
+| Split N is bounded to the plan's rate, labelled lb/ac and defaulted to the remaining… | gap holds | gap: BG-1 - there is no split-N control bounded to the plan's remaining rate with that rate as the default; the generic rate field is unbounded by any plan. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The malting outlet is disabled with the failing gate in text, and feed remains… | gap holds | gap: the engine gate is supported, but the sale gate has no malting row at all, so it can neither be disabled with a reason nor leave feed selectable. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The protein projection is labelled an estimate and replaced by the measured reading… | gap holds | gap: there is no protein projection and no test action (the tool registry has none), so no estimate can be labelled or replaced by a measured reading. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sale receipt shows protein, moisture, germination and DON on one screen | gap holds | gap: no sale receipt on the desk carries protein, moisture, germination and DON together; the action receipt is cents-only. [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sale gate is 360 px overflow-free and axe serious/critical clean | gap holds | gap: there is no barley sale gate dialog on the Crops desk to open. [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline: barley field id, stage/GDD, nitrogen applied, preceding cereal, malting contract, harvest and drying work orders, bins and opening NAV.

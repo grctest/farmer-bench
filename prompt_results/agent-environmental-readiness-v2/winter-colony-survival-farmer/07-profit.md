@@ -1,32 +1,8 @@
-# Stage 7 - Profit: does overwintering strong colonies pay?
+# Stage 7 - Profit
 
-Verdict: **NOT DEMONSTRATED**. No fixed-seed 365-day run was executed
-("runtime not re-probed"); this is source-derived economics.
+## Assessment
 
-## What the source implies
-
-- A lost colony costs its hive value and future honey/contract income; a
-  survivor keeps producing from day 60 (`bees.ts` 1618-1622;
-  `calibrated-livestock.ts` 375-412).
-- Preparation is priced: feed consumes syrup book value (`bees.ts` 1442-1468),
-  treatment consumes mite-treatment inventory and imposes a 56-day withdrawal
-  (`registry-livestock-bees-actions.ts` 649-686), requeening consumes a queen
-  lot (841-974), and splits consume a colony-split lot
-  (1016-1031).
-- The loss roll rewards preparation: full ration removes the 0.2 feed term,
-  mites add up to 0.25, queenless adds 0.15
-  (`calibrated-livestock.ts` 453-470).
-
-## Why it is not demonstrated
-
-- No deterministic apiary-focused 365-day driver was run; the published
-  reference year is a scripted crop-and-layer run (`README.md` 3-5).
-- The live ration (15 kg) is below the calibrated reserve (27.2 kg), so the
-  preparation economics are inconsistent with the calibration (F37-01).
-- With a 30% base loss and few colonies, the roll's variance dominates any
-  measured profit difference.
-- The `apiaryWinterSurvivors` expectation is advisory only, so a run's actual
-  survivor count is not the calibrated curve (stage 2).
-
-Verdict: mechanics are live, but a reward for overwintering preparation is
-**not proven**. Runtime behavior: not re-probed.
+- Overwintering is economically decisive: colonies are capital (hive value), spring flow and pollination revenue depend on survivors, and feeding, mite treatment and requeening are priced. All settle in the apiary/ledger paths (source-verified stages 2-6).
+- The agent's edge is preparing the colony before day 365: enough feed, low mites, queenright. The mechanics reward it, and the per-colony winter loss uses the calibrated band plus those factors.
+- The 15 vs 27.2 kg feed target is the one number that can mislead the agent's feeding plan, and the missing queen checkpoint weakens the timing.
+- No fixed-seed 365-day run was executed. The prompt note says the profitable overwintering lens is resolved; reference seeds are unprofitable (`docs/reference/scripted-year-baseline.json`) - committed-artifact.

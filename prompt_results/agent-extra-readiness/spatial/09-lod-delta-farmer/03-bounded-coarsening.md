@@ -1,22 +1,19 @@
 # Stage 3 — Bounded coarsening
 
-Question: drive `decideLOD`; does it only step `1 → 5 → 10`, never coarsen beyond the ladder, and always mark a degraded decision?
+Question: does `decideLOD` only step `1 → 5 → 10`, never beyond the ladder, and always mark a degraded decision?
 
-## What the source shows
+## What works
 
-- `decideLOD` (`src/farmbench/engine/spatial/parallel/lod.ts:97`) walks `[1, 5, 10]` from the requested index and returns the first size whose estimate fits, or `10` even if still over budget (`estMB <= maxGridMB || cellM === 10`, `lod.ts:117`). It cannot return a size outside the ladder.
-- `degraded = cellM !== requestedCellM`, and a degraded decision always carries a non-null `warning` string (`lod.ts:118-126`).
-- `enforceLOD` (`lod.ts:83`) throws if a degraded decision lacks a warning; the live caller uses `enforceLOD(...).decision` only under strict enforcement, otherwise `decideLOD` (`src/farmbench/engine/spatial/grid-tick.ts:466-469`).
-- The decision is consumed by `ensureFieldGrid` before `allocFieldGrid` (`grid-tick.ts:466-494`), so the guard is genuinely on the allocation path, not bench-only.
+- **source-verified** `lod.ts#decideLOD` (:91-125) walks the fixed ladder `[1, 5, 10]` from the requested index, returns the first `cellM` whose estimate fits `maxGridMB` (or the last, 10 m), and sets `degraded = cellM !== requestedCellM` with a non-null warning string when degraded.
+- **source-verified** it is downgrade-only: `startIdx = ladder.indexOf(requestedCellM)` and the loop only increments, so it can never refine a caller's request.
+- **source-verified** `enforceLOD` (:77-88) throws if a degraded decision somehow has no warning, so "always warned" is enforced, not assumed.
+- **source-verified** live caller: `grid-tick.ts:694-698` (strict mode uses `enforceLOD`, default uses `decideLOD`).
 
-## Reachability
+## Gaps
 
-`requestedCellM` comes from `field.gridRef.cellM`, created at 1 by `buildGridRefForField` (`src/farmbench/engine/scenario.ts:511-520`). At 1 m the per-field estimate for the largest 240-acre parcel is ~107 MB < 256 MB, so `decideLOD` always returns `1` with `degraded: false`. No live input can make it step to 5 or 10:
+- At 10 m, a still-over-budget decision is accepted with a warning (documented), so the cap is soft at the end of the ladder.
+- `requestedCellM` is the run's `cellM` (1 by default), so in practice the ladder starts at 1.
 
-- `maxGridMB` is not configurable (see `02-memory-estimate.md`);
-- field sizes are bounded by the land catalog (max 240 acres);
-- requesting `cellM: 5/10` via `spatial.cellM` only starts the ladder lower and never produces a downgrade.
+## Fix
 
-## Verdict
-
-**Logic: PASS** (ladder-bounded, always warned, never silent). **Reachability: FAIL** — the coarsening branch is dead in shipped configurations, so neither the agent nor a scripted 365-day run can observe bounded coarsening or a degraded decision.
+- None required; the soft cap is documented. Optionally refuse allocation past a hard cap.

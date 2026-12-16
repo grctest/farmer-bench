@@ -1,44 +1,24 @@
-# Stage 4 - Payment
+# Stage 4: Payment
 
-`indemnityCentsFromPolicy` derives one amount from APH, coverage and harvest
-price and the Night posts it once on day 365.
+Verdict: **Partial** · Evidence class: **source-verified**
 
 ## Evidence matrix
 
-| Attribute | Value | Evidence |
+| Gate | Evidence | Symbol |
 |---|---|---|
-| Amount authority | `indemnityCentsFromPolicy(state, policy)` | source-verified `src/farmbench/engine/insurance-engine.ts:383-411` |
-| Formula | `indemnityCents(aph*coverage, actualBuPerAcre, price, insuredAcres)` | source-verified `insurance-engine.ts:373-381`, `:383-411` |
-| Actual yield | harvested bushels / planted acres (harvest log + stands) | source-verified `insurance-engine.ts:386-400` |
-| Price | policy harvest price else RMA harvest price | source-verified `insurance-engine.ts:401-408` |
-| Night caller | `insuranceSettlementNight`, day 365 only | source-verified `finance/insurance-night.ts:131-140`, `finance-system.ts:176` |
-| Once stamp | `settledYear`/`settledCents` before posting | source-verified `insurance-night.ts:147-154`, `:342-356` |
-| Posting | cash debit / other_income credit through `applyEffects` | source-verified `insurance-night.ts:347-365` |
-| NAV | cash rises; no insurance asset remains after settlement | source-verified `src/farmbench/engine/scoring.ts:1063-1068` |
+| Exposed | Night settlement only; `indemnityCents` is an engine helper | `insurance-night.ts:140-344`; `insurance-engine.ts:361` |
+| Reachable | Readiness must be `ready` | `insurance-night.ts:310-315` |
+| Executed | `indemnityCentsFromPolicy` derives the amount from APH, coverage and harvest price | `insurance-engine.ts:371` |
+| Effective | Coverage-void filings deny payment | `insurance-night.ts:277-309` |
+| Observable | Denial notices for void, blocked and paid | `insurance-night.ts:287-307` |
+| Settled | One cash/other-income posting at day 365, stamped `settledYear`/`settledCents` | `insurance-night.ts:340-359` |
+| Repeatable | `settledYear` blocks a second settlement | `insurance-night.ts:147-153` |
 
-## Trace
+## Trace and notes
 
-Day 365 Night -> per policy (skipping settled or off-year) -> planted-acre
-reconciliation and fraud check (`insurance-night.ts:155-247`) -> cancelled
-check (`:260-266`) -> `indemnityCentsFromPolicy` (`:268`) -> coverage-void
-check (`:277-309`) -> readiness (`:310-316`) -> stamp and post
-(`:342-365`).
+- Day-365 settlement re-checks coverage void, claim readiness and documents, so a paper-only policy cannot pay (`lat.md/finance-night.md#Insurance and payroll`).
+- **F-01 (High):** prevented-planting acres are paid separately (stage 5) but are not removed from the day-365 base: planted acres are summed from harvest logs and standing fields (`insurance-night.ts:156-168`), while `policy.insuredAcres` still includes PP acres in the fraud test `insuredAcres > plantedAcres × 1.05` (`:192-259`). A legitimate large PP year can be fined as fraud and the PP payment is not netted from any later indemnity.
+- **F-02 (High):** `settleDuePreventedPlanting` (`insurance-engine.ts:649-769`) never re-checks `policy.status` or `coverageVoidForFilings`; a cancelled or void policy still pays a scheduled PP item.
+- The crop-loss indemnity posts cash directly at day 365, not as a receivable with a lag.
 
-## Gates
-
-- Exposed: **pass** - Night settlement, not a public mutation.
-- Reachable: **pass** - a policy with a filed claim.
-- Executed: **pass** - one balanced posting per policy-year behind `settledYear`.
-- Effective: **partial** - the amount is policy-derived, but the acre base is
-  `policy.insuredAcres` (F1): prevented-planting acres are not removed, and the
-  fraud branch (`:192-247`) treats a legitimate PP share above 5% as fraud.
-- Observable: **pass** - indemnity notice, denial notices.
-- Durable: **pass** - stamp survives the year boundary.
-
-## Preventing double payment (source-verified)
-
-`settledYear` blocks a second day-365 indemnity in the same year. It is the only
-cross-path guard: `settleDuePreventedPlanting` neither reads nor writes it
-(`insurance-engine.ts:681-827`), and the day-365 settlement runs before the
-settlement sweeps that pay PP (`finance-system.ts:176` then `:195`), so one
-Night can pay both for the same policy-year.
+Findings: F-01, F-02.

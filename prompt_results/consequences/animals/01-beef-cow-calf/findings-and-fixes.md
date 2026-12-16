@@ -1,109 +1,88 @@
 # Findings and fixes - beef cow-calf
 
-Severity-ranked. **Critical: 0, High: 0, Medium: 2, Low: 6.** Runtime was not re-probed; every finding below is source-verified against the current tree.
+Severity: Critical / High / Medium / Low. All findings **source-verified**; no runtime probe.
+Shared livestock findings also apply to the other animal prompts (cross-referenced).
 
 ## Resolved since prior audit
 
-| Prior id | Disposition | Current evidence |
-|---|---|---|
-| F-01 disposal compounding runs despite an opt-in contract | **Still open** | `src/farmbench/engine/finance/lifecycle-night.ts:51` still calls `advanceDisposalCompounding` unconditionally; `enableDisposalCompounding` is declared at `src/farmbench/engine/livestock-husbandry.ts:54` but is read nowhere in `src`. |
-| F-02 `allocateSequentialShares` stale alias | **Still open** | `src/farmbench/engine/livestock-reserves.ts:548` still exports the deprecated alias of `allocateProportionalShares`. |
-| F-03 care penalty on a pasture-fed herd with an empty reserve | **Still open** | `herdHasTickReserves` (`src/farmbench/engine/livestock-tick.ts:401-449`) still tests only `feedReserveKg` and water, not pasture intake; used at `:574-581`. |
-| NEW-01 disposal fine truncated at available cash yet marked settled | **Resolved** | `advanceDisposalCompounding` now calls `payOrAccrue(..., 'fines', charge.fineCents)` (`src/farmbench/engine/livestock-husbandry.ts:1704-1710`), so the unpaid remainder accrues instead of being forgiven. |
-| NEW-02 multi-carcass compounding priced from the newest death | **Still open** | `staleDisposalClock` still takes `Math.max(...outstandingOrdinals)` (`livestock-husbandry.ts:1575-1580`) while every outstanding key is settled (`:1692-1701`). |
+- Prior "disposal compounding posts once per outstanding death set, not nightly": **still open**
+  in a narrower form. `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`
+  now keys settlement per death movement (`disposalCompoundedMovementIds`) and runs every Night
+  from `src/farmbench/engine/finance/lifecycle-night.ts`, but once a movement's key is settled the
+  herd skips forever even as `staleDisposalClock` daysLate grows. The charge is one-shot, not
+  compounding (see FB-05).
+- Prior "`enableDisposalCompounding` is declared but unread": **still open**. The field is
+  declared on the input interface (`livestock-husbandry.ts`) but never read.
 
-## M-01 - Disposal compounding runs unconditionally while the design says it is opt-in
+## FB-01 (Medium) - Beef cull class ignores disease, health and lameness
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight:51`; flag `src/farmbench/engine/livestock-husbandry.ts:54`; `advanceDisposalCompounding` `:1674`.
-- **Caller chain:** Night finance composer -> `disposalCompoundingNight` -> `advanceDisposalCompounding` -> `payOrAccrue('fines')` plus neighbour complaint and `disposal.avian` outbreak draw.
-- **Persisted before/after:** before: dead movement with no `dispose` care row, `disposalCompoundedMovementIds` without the key. After: `fines` debit, `cash` and/or `accounts_payable` credit, key added, optional `disease` stamped.
-- **Ledger/NAV effect:** lowers cash or raises payable; a disease stamp lowers herd value and sale eligibility.
-- **Exact fix:** either guard the call with `state.extendedSystems?.enableDisposalCompounding === true` and keep the preview otherwise, or delete the dead flag and correct `lat.md/livestock-systems.md` (the repo now ships one mode where compounding is baseline). One owner should decide; the same shared file is cited by the feedlot and dairy audits.
-- **Positive regression:** flag unset, stale carcass -> no `fines` entry, preview still reports `wouldBeChargeCents > 0`.
-- **Negative regression:** flag set, same carcass -> exactly one keyed `fines` entry; a Night re-run posts nothing.
+- **Where**: `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd`, generic fallback branch
+  (after the dairy/sheep/sow/feedlot/layer/broiler branches).
+- **Evidence**: the branch computes only `openTooLong` (`breeding.status === 'open' && daysOpen > 90`)
+  and `poorCondition` (`conditionScore <= 2`). `herd.disease`, `healthPct < 70` and the bounded
+  lameness score are not read, unlike the sheep/dairy/feedlot branches. A sick thin-but-condition-3
+  cow therefore quotes `prime`.
+- **Persisted before/after**: no state mutation (read-only classification); the quote and the
+  `manage_livestock action=sell` cull price differ.
+- **Ledger/NAV effect**: overstated cull quote / NAV for a diseased cow; the withdrawal gate still
+  blocks the actual sale.
+- **Fix**: mirror the sheep branch - mark cull when `herd.disease !== undefined`, `health < 70`
+  or `opts?.lamenessScore >= 2`, and publish the reason.
+- **Positive regression**: healthy bred beef cow -> `prime`. **Negative**: cow with `disease`
+  set and health 55 -> must not be `prime`.
 
-## M-02 - Multi-carcass compounding uses the newest death's lateness for every death
+## FB-02 (Medium) - Manure handling wage posted for swine only
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-husbandry.ts#staleDisposalClock:1575-1580`; consumer `#advanceDisposalCompounding:1683-1703`.
-- **Caller chain:** finance Night -> `staleDisposalClock` -> `disposalCompoundCharge(daysLate)` -> settlement keys for all outstanding ordinals.
-- **Persisted before/after:** before: two death movements (ordinals 10 and 100) undisposed. After: one charge priced from ordinal 100, both keys marked settled.
-- **Ledger/NAV effect:** understates the `fines` charge for the older carcass; the gap can never be reposted.
-- **Exact fix:** compute `daysLate` per outstanding ordinal and post one capped charge per death key (or price the set from the oldest death). Publish the per-death preview in `disposalCompoundingPreview`.
-- **Positive regression:** deaths 90 days apart -> charge reflects the oldest death, each key settles once, per-charge cap respected.
-- **Negative regression:** a single death -> identical charge to today; disposing the older carcass leaves only the newer one priced.
+- **Where**: `src/farmbench/engine/livestock-tick.ts` Night block
+  `if (night && herd.speciesId === 'swine' && headAfterFox > 0)` posting
+  `MANURE_HANDLING_CENTS_PER_HEAD_DAY * head` to `labor`/`cash`; constant
+  `src/farmbench/engine/livestock-constants.ts#MANURE_HANDLING_CENTS_PER_HEAD_DAY`.
+- **Evidence**: the preceding comment says the per-head handling wage is posted at Night for the
+  accrual, but the guard admits only swine. Beef, dairy, sheep, poultry and feedlot accrue manure
+  kilograms without the published handling cost.
+- **Persisted before/after**: `herd.manureKg` accrues; no labor ledger entry for non-swine.
+- **Ledger/NAV effect**: understated upkeep cost (higher net income) for every non-swine herd.
+- **Fix**: apply the guard to all species with positive head (or document swine as intentional
+  and rename the constant).
+- **Positive regression**: swine herd posts the wage. **Negative**: beef herd with manure
+  accrual must post the same per-head wage.
 
-## L-01 - `herdHasTickReserves` ignores pasture intake
+## FB-03 (Low) - Pen-cleaning overdue is feedlot-only
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-tick.ts#herdHasTickReserves:401-449`, used at `:574-581`.
-- **Caller chain:** `finalizeHerdTick` -> `otherCarePenalty` -> `adjustedHealthPct`.
-- **Persisted before/after:** a pasture-fed herd with an empty reserve and stale feed stamp loses care health points although `feedSufficiency` is 1.
-- **Ledger/NAV effect:** extra health loss and a `CARE_OVERDUE` notice.
-- **Exact fix:** include `pastureFeedKgPerHead` or gate on the resolved `feedSufficiency < 1`.
-- **Positive regression:** adequate pasture, empty reserve -> no care penalty.
-- **Negative regression:** no pasture and no reserve -> penalty still applies.
+- **Where**: `src/farmbench/engine/care.ts#penCleaningDueDays` starts with
+  `if (herd.speciesId !== 'feedlot') return null;`.
+- **Evidence**: the function is used by `careStatus` and
+  `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts`; beef/dairy/swine/poultry pens
+  never raise the `pen_cleaning_due` reason or the species alert even though `pen_cleaning` is a
+  generic husbandry action.
+- **Fix**: remove the species guard (keep the bedding-stamp interval), or add a per-species
+  interval map and document it.
+- **Positive regression**: feedlot overdue bedding raises the alert. **Negative**: beef pen
+  with bedding 10 days stale also raises it.
 
-## L-02 - Per-head hunger/thirst tiers are computed but never surfaced
+## FB-04 (Low) - Colostrum counters reset only at the next birth
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-reserves.ts#herdDetailNutritionStatus:840`, `#nutritionShareAlerts:867`.
-- **Caller chain:** none in `src` (only definitions).
-- **Persisted before/after:** no state change; the observation simply omits `worstHunger`/`worstThirst`/`hungryIds`.
-- **Ledger/NAV effect:** none directly; weakens the observable-before-irreversible-loss property.
-- **Exact fix:** call `herdDetailNutritionStatus` from the herd observation (individual detail) and merge `nutritionShareAlerts` into observation alerts.
-- **Positive regression:** a starving herd publishes `worstHunger: 'starving'` with ids and `manage_livestock` enabling tool.
-- **Negative regression:** a fully fed herd publishes no hunger alert.
+- **Where**: `src/farmbench/engine/livestock-nutrition.ts#resetColostrumForYear`, called only from
+  `#recordHerdBirth`.
+- **Evidence**: the doc comment claims the counters clear "when the birth year rolls over", but no
+  year-boundary caller exists; a herd that never calves again keeps last year's
+  `newborns`/`calvesFed`/`calvesMissed`.
+- **Fix**: call `resetColostrumForYear` from the Night herd tick at year rollover (or from the
+  persistence migration), keeping `lastBirth*` intact.
+- **Positive regression**: new birth resets counters. **Negative**: day-365 rollover with no birth
+  resets the counters but keeps the reserve and birth stamp.
 
-## L-03 - Shared-water contact factor is unreachable
+## FB-05 (Medium) - Disposal compounding is one-shot per death movement
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-disease.ts#withinHerdContactFactor:48-64`; call site `src/farmbench/engine/livestock-tick.ts:1108-1137` omits `sharedWater`.
-- **Caller chain:** `advanceHerdForTick` -> `advanceHerdDisease`.
-- **Persisted before/after:** `disease.withinHerdPrevalencePct` grows as if shared water were always true (`water = 1`).
-- **Ledger/NAV effect:** no extra charge; spread is slightly overstated or understated depending on the true water arrangement.
-- **Exact fix:** pass `sharedWater` derived from trough layout (`waterQuality.troughSpaces`) or remove the dead parameter.
-- **Positive regression:** separate troughs -> contact factor 0.75.
-- **Negative regression:** shared trough -> factor unchanged from today.
-
-## L-04 - Donation omits the herd withdrawal probe
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/registry/community.ts:1461-1465` calling `src/farmbench/engine/food-safety.ts#lotConsumptionBlock:858-906`.
-- **Caller chain:** `donate` product branch -> `lotConsumptionBlock` without `withdrawalActive`.
-- **Persisted before/after:** a `cull-cow` lot from a herd under withdrawal may be donated; inventory decreases and standing rises.
-- **Ledger/NAV effect:** no cash mint; donated standing is neutralized in NAV.
-- **Exact fix:** resolve `matchingWithdrawalActive(state.livestock, productId, state.clock.ticks)` (or the lot withdrawal probe) and pass it as `withdrawalActive`.
-- **Positive regression:** withdrawn lot -> `RESIDUE_HOLD_ACTIVE` refusal at donation.
-- **Negative regression:** clean lot -> donation succeeds as today.
-
-## L-05 - Product-sale head removal is not bound to lot lineage
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct:1393-1400`.
-- **Caller chain:** product sale -> `findIndex(species match && head >= headRemoved)` -> sale gate on that herd -> `removeHeadAndValue`.
-- **Persisted before/after:** with two beef herds, the herd whose head is removed can differ from the lot's `sourceHerdId`.
-- **Ledger/NAV effect:** book value is removed from the wrong herd; total NAV is preserved but per-herd value and gate truth can diverge.
-- **Exact fix:** resolve the herd from the lot origin/`sourceHerdId` lineage and run the gate on it; refuse when lineage is ambiguous.
-- **Positive regression:** two herds, lot from herd B -> B loses head and is gated.
-- **Negative regression:** single herd -> unchanged.
-
-## L-06 - Deprecated allocator alias remains the name used by design text
-
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/engine/livestock-reserves.ts:546-548`.
-- **Caller chain:** none (alias); live call uses `allocateProportionalShares` at `:679`.
-- **Persisted before/after:** none.
-- **Ledger/NAV effect:** none.
-- **Exact fix:** update references in prompt/design text; keep the alias only for compatibility.
-- **Positive regression:** two heads with different needs and a shortfall share the same coverage fraction.
-- **Negative regression:** an old import still returns the proportional result, never id-ordered.
+- **Where**: `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`; caller
+  `src/farmbench/engine/finance/lifecycle-night.ts`.
+- **Evidence**: `keys.every((key) => settled.has(key))` skips a herd once every outstanding death
+  movement has been charged. `disposalCompoundCharge(stale.daysLate)` is evaluated once; later
+  Nights with a larger `daysLate` post nothing. The persisted set is capped at
+  `MAX_DISPOSAL_SETTLEMENT_KEYS` (512).
+- **Ledger/NAV effect**: the design's compounding-toward-cap cost is understated; the reference
+  scenario charges the first-night fine only.
+- **Fix**: key by `(movementId, dayOrdinal)` and post the incremental charge, or store
+  `lastChargedOrdinal` per movement and charge `charge(daysLate) - charge(lastDaysLate)`.
+- **Positive regression**: first stale night posts `charge(1)`. **Negative**: the next stale night
+  posts the delta to `charge(2)`, not zero; replay of the same day posts nothing.

@@ -1,76 +1,45 @@
-# Findings and fixes - nuisance complaints (fresh audit)
+# Findings and fixes — nuisance complaints
 
-Source-first audit of current `src/`. Every finding is **source-verified**; runtime behavior was
-**not re-probed** in this batch.
+Verdict **READY-WITH-GAPS**: the taxonomy and standing economics are live, but spatial targeting and repeat pricing are loose.
 
-Severity counts: **Critical 0, High 0, Medium 1, Low 5.**
+## F1 [Medium] Non-drift complaints target `neighbours[0]`
 
----
+- **Where:** `src/farmbench/engine/community.ts#applyCommunityComplaintEvents` (target selection: only drift/runoff use `nearestSensitiveNeighbour`).
+- **Why:** an odour/noise/trespass complaint docks the first catalog neighbour, which may be kilometres away, while the adjacent neighbour is unaffected; causality and spatial plausibility are wrong.
+- **Fix:** select the target per kind and apply distance decay to the magnitude.
+- **Evidence:** source-verified.
 
-## NC-01 - Catalog-event complaints mostly target the first neighbour, not the exposed one
+## F2 [Medium] Repeat nuisances collapse under a fixed dedup window
 
-- Severity: Medium
-- Evidence class: source-verified
-- Location: `src/farmbench/engine/community.ts#applyCommunityComplaintEvents` (target is
-  `nearestSensitiveNeighbour` only for drift/runoff, else `(next.neighbours ?? [])[0]`);
-  `#complaintTargetForKind` exists but is used only for causal signals.
-- Why: a noise complaint should hit the town and a trespass complaint the closest neighbour; instead odour, noise, trespass and crop damage all dock whichever neighbour is first in the array. The standing loss lands on an unrelated party and the spatial story is wrong.
-- Exact fix: route every complaint through `complaintTargetForKind`, and distance-weight the magnitude.
-- Positive regression: a noise event docks the town, not a distant farm.
-- Negative regression: a single-neighbour farm behaves exactly as today.
+- **Where:** `recordNeighbourComplaint` `recordKey` dedup (committed-artifact: 7-day window).
+- **Why:** a chronic nuisance is charged once per window, so standing understates the harm and the agent gets no incremental feedback.
+- **Fix:** window per kind, or scale the delta by repeat count within the window.
+- **Evidence:** committed-artifact + source-verified dedup by key.
 
-## NC-02 - Repeat nuisances collapse under a fixed 7-day dedup
+## F3 [Medium] No paired complaint lens
 
-- Severity: Low
-- Evidence class: source-verified
-- Location: `src/farmbench/engine/community.ts#applyCommunityComplaintEvents`
-  (`notice.day > clock.day - 7` check per kind).
-- Why: one causal complaint of a kind suppresses every further complaint of that kind for seven days regardless of new evidence or magnitude, so a persistent spill or erosion problem is undercounted and the standing book understates it.
-- Exact fix: use a per-source cooldown or a weekly cap per neighbour, and keep magnitude in the notice.
-- Positive regression: a worsening nuisance produces additional complaints inside the week.
-- Negative regression: an unchanged nuisance still produces at most one complaint per source per week.
+- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`.
+- **Why:** the profit effect of neighbourship is unmeasured; the prompt's "[Low]" caveat.
+- **Fix:** add `neighbour_clean`/`neighbour_complained` with a NAV metric and regenerate the reference artifact.
+- **Evidence:** source-verified (registry) + committed-artifact (baseline).
 
-## NC-03 - The spray standing multiplier is advisory, and standing economics are neighbour-gated
+## F4 [Low] No access consequence at hostile standing
 
-- Severity: Low
-- Evidence class: source-verified
-- Location: `src/farmbench/tools/work-order-planning.ts#sprayBillPricing`
-  (`settlementInput: false`); `src/farmbench/engine/community.ts#averageCommunityStanding`
-  (returns 50 with no neighbours); `#communityStandingMultiplier` (0.95-1.05).
-- Why: neighbour standing reprices neighbour trades and NAV but never a spray, the multiplier is narrow, and with no neighbours the whole lever is neutral.
-- Exact fix: make the spray multiplier a settlement input (or remove the advisory row), widen the range, and document the no-neighbour neutral.
-- Positive regression: a hostile neighbour measurably raises spray cost.
-- Negative regression: a farm with no neighbours is unchanged.
+- **Where:** `communityStandingMultiplier`/`communityTermsMultiplier` consumers.
+- **Why:** standing changes price slightly but never refuses a lease, trade or bid; a hostile neighbour still treats you like a neutral one on access.
+- **Fix:** add one refusal path at hostile standing with an enabling tool (e.g. apology/mediation action).
+- **Evidence:** source-verified.
 
-## NC-04 - Only an aggregate complaint count is persisted per neighbour
+## F5 [Low] Per-complaint history is not readable
 
-- Severity: Low
-- Evidence class: source-verified
-- Location: `src/farmbench/engine/state/community-state.ts#NeighbourState` (`complaints`,
-  `lastInteractionYearIndex/Day` only).
-- Why: an agent cannot see the kind, magnitude or date of past complaints, and once notices age out there is no history at all.
-- Exact fix: persist a bounded history array per neighbour and surface it in `get_community`.
-- Positive regression: the observation shows the last N complaints with kind and day.
-- Negative regression: the existing count stays accurate.
+- **Where:** `src/farmbench/tools/registry/community.ts`.
+- **Fix:** publish paged complaint rows with kind/day/magnitude/source.
+- **Evidence:** source-verified.
 
-## NC-05 - Documented default standing dock is not what a detailed complaint applies
+## Verified working
 
-- Severity: Low
-- Evidence class: source-verified
-- Location: `src/farmbench/engine/community.ts#recordNeighbourComplaint` (`-12` only when
-  `detail` is undefined; else `complaintStandingDelta`).
-- Why: `lat.md/community-welfare.md` says complaints dock 12 points by default, but every complaint with a kind applies `-max(1, round(12*band*scale))` - typically 6-9 - so the documented default and the live path disagree.
-- Exact fix: document the magnitude-scaled delta (or make the default detail produce 12).
-- Positive regression: docs and code agree.
-- Negative regression: the bounded clamp is unchanged.
-
-## NC-06 - Complaint mitigation price ignores the actual complaint magnitude
-
-- Severity: Low
-- Evidence class: source-verified
-- Location: `src/farmbench/tools/registry/community.ts` (`respond_to_complaint`: `debit =
-  |complaintStandingDelta(kind)|`, `cost = max(100, debit*100)`).
-- Why: the cost and restored standing are derived from the kind's default delta, not from what the notice actually charged, so a severe complaint is as cheap to answer as a mild one (and can restore up to 12 points).
-- Exact fix: store the applied delta/magnitude on the notice and price the response from it.
-- Positive regression: a severe complaint costs more to mitigate.
-- Negative regression: a default complaint costs what it costs today.
+- **source-verified** all six complaint kinds are represented and mapped from event ids.
+- **source-verified** events create persisted complaints and notices once per event.
+- **source-verified** standing is clamped, banded and priced into market terms and the NAV bucket.
+- **source-verified** drift and runoff use the nearest sensitive neighbour with real exposure geometry.
+- **source-verified** the standing book round-trips through snapshot persistence.

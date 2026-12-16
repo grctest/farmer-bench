@@ -1,47 +1,28 @@
-# Findings and fixes
+# Findings and fixes - one-run leaderboard farmer
 
-Ranked by severity. All `source-verified`; no runtime probe.
+Severity-ranked. No gate weakened, no fixture edited.
 
-## F48-1 (Medium) — V10 is not mandatory in the lower-level release-gate API
+## F1 - MEDIUM: V10 ranked-attempt count is trusted from evidence when no board is supplied
 
-- **Severity:** Medium
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/validity/gates.ts#evaluateValidityGates` (`:534-536`), `#validityReleaseReport` (`:559-568`), `#MANDATORY_GATE_IDS` (`:287-298`); `src/farmbench/validity/evidence.ts#buildValidityEvidence` (`:154-156`).
-- **Why:** V10 is appended only when `evidence.v10` exists, `publishable` is `results.every(pass)` over the emitted gates, and `MANDATORY_GATE_IDS` omits V10-V12. `buildValidityEvidence` omits `v10` unless a `rankedAttemptCount` is supplied. A caller that builds evidence directly and calls `validityReleaseReport` can therefore get `publishable:true` for a one-run board; `validityEvidenceComplete` does not catch it either (it checks the mandatory set). The CLI path avoids this because `evaluatePublicationGate` force-injects `v10` (default 0) at `src/farmbench/validity/publish-gate.ts:153-160`, and the strict profile requires all 13 gates (`:72-76`).
-- **Exact fix:** keep V10-V12 conditional for diagnostic callers, but make every publication-capable entry point require the strict set (the CLI already does). If a global change is kept, set `v10` unconditionally in `buildValidityEvidence` (default 0) and add V10 to `MANDATORY_GATE_IDS`, then update `lat.md/scoring.md` and the non-ranked evidence builders (`ranked:false` counterfactual archives) in the same change.
-- **Positive regression scenario:** `validityReleaseReport(buildValidityEvidence({...full evidence, no rankedAttemptCount}), verifiers)` returns `publishable:false` with V10 failing.
-- **Negative regression scenario:** a board with `runCount >= 5` per model still passes V10 and the other gates unchanged.
+- Where: `src/farmbench/validity/publish-gate.ts#evidenceFromInput` (`rankedAttemptCount ?? input.rankedAttemptCount ?? 0`) and `#rankedCountFromBoard`; no V10 entry in `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers`.
+- Why it matters: `lat.md/validity.md#Publication gates` calls V10 the small-sample block, but the count is an operator-supplied number unless `--board` is passed. A single-run season can publish by writing `"rankedAttemptCount": 5` into the evidence file. The board path itself is correct (`Math.min` of `runCount`, fail-closed to 0 on malformed input), and mixing a large run with a tiny one yields the tiny count.
+- Fix: make `--board` (or a manifest-derived count) mandatory for `validity`/`publish`, and add `verifyRankedSampleCount` to `ValidityVerifiers` so the gate recomputes rather than trusts the number.
 
-## F48-2 (Low) — `stanceSeparability` absent fails open
+## F2 - LOW: V10 is not in the mandatory gate set
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/validity/gates.ts:722-727` (within `evaluateFairness`).
-- **Why:** `stanceSeparable = stanceSeparability === undefined || separable === true`, so missing stance-separability evidence passes V1, unlike every other V1 input (knobs, hashes, verifiers), which fail closed.
-- **Exact fix:** make `undefined` fail (`stanceSeparability?.separable === true`) under the strict/release profile, or document the exception explicitly if absence is intentional.
-- **Positive regression scenario:** V1 fails when stance evidence is absent under the strict profile.
-- **Negative regression scenario:** `separable: true` still passes.
+- Where: `src/farmbench/validity/gates.ts#MANDATORY_GATE_IDS` (V1-V9, V13); `#evaluateValidityGates` emits V10 only when `evidence.v10` exists.
+- Why it matters: `validityEvidenceComplete` can report complete without V10 for callers that do not go through `evaluatePublicationGate` (which force-injects it). That matches the documented "conditional" wording, but it means the small-sample block is only guaranteed on the CLI path.
+- Fix: document that V10 is mandatory for publication (not merely conditional), or add it to the mandatory set and always synthesize it.
 
-## F48-3 (Low) — Board entries without a valid `runCount` are silently dropped
+## F3 - LOW: strict profile is opt-in only
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** `src/farmbench/validity/publish-gate.ts#readRankedAttemptCount` (`:172-187`); `src/farmbench/cli/commands/leaderboard.ts#warnSmallBoard` (`:18-44`).
-- **Why:** both readers keep only entries whose `runCount` (or `usage.runCount`) is a safe integer and take `Math.min` of the survivors. A mixed board `[{runCount: 5}, {runCount: null}]` yields 5 and passes V10, even though one entry has no provable attempt count. Only an entirely invalid board falls back to 0.
-- **Exact fix:** treat any entry without a valid `runCount` as 0 (fail closed), or validate the board against the season schema and reject malformed entries; apply the same rule to the leaderboard warning.
-- **Positive regression scenario:** a board containing one valid 5-run entry and one null-count entry must fail V10 (effective count 0).
-- **Negative regression scenario:** a board where every entry has a valid count keeps the current minimum behaviour.
+- Where: `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` default `profile = 'default'`; `isStrictReleaseProfile` requires all 13 gates.
+- Why it matters: V11 (nightly) and V12 (disclosure) can be absent in the default profile, so a publication can pass without nightly evidence. That is documented, but the prompt's "evidence parity" claim only holds fully under `profile: 'strict'`.
+- Fix: no code change required; publish the profile used alongside the gate result so a reader cannot mistake a default-profile pass for a strict one.
 
-## F48-4 (Low) — Prompt cites a doc file that does not exist
+## Checks that held
 
-- **Severity:** Low
-- **Evidence class:** source-verified
-- **File/symbol:** prompt section 1 cites `lat.md/remediation-state.md#Publication and validity`; no such file exists in `lat.md/`, and the live publication rules are in `lat.md/validity.md#Publication gates` and `lat.md/validity-evidence.md`.
-- **Why:** an auditor following the prompt finds nothing at the cited path.
-- **Exact fix:** update the prompt reference (operator-owned) or restore the section; this audit does not edit `lat.md`.
-- **Positive regression scenario:** the reference resolves in `lat locate`.
-- **Negative regression scenario:** none.
-
-## Summary
-
-Counts: Critical 0 · High 0 · Medium 1 · Low 3. All findings source-verified; none runtime-probed.
+- `MIN_RANKED_ATTEMPTS` = 5; one-attempt boards are blocked on the CLI path and by `buildLeaderboard({publication:true})`.
+- All-null fairness knobs fail V1; a mismatched seed commitment fails V1.
+- Missing V1/V3 verifier results fail those gates closed.
+- Malformed or absent board counts fall to 0, never to a passing default.

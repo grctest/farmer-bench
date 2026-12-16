@@ -1,38 +1,17 @@
 # Stage 3 — Observation build
 
-Is `buildObservation` derived from canonical state with fidelity applied only at the
-presentation layer?
+Question: is `buildObservation` derived from canonical state with fidelity applied only at the presentation layer?
 
-**Yes, structurally.**
+## What works
 
-- `engine/observe.ts#buildObservation(state, options)` takes a `FarmState` and an
-  `ObservationOptions` that has no fidelity field: `includeYesterday`, `transcript`,
-  `navCents`, `rounds`, `seed`, `systemNames` (`engine/observe.ts:2891-2905`). The
-  `Observation.observability` field exists only as metadata "present when a
-  partial-observability level transformed this view" (`engine/observe.ts:2878-2884`) and is
-  never populated by the engine.
-- `engine/observe.ts` imports no runner or observability module (verified by import scan),
-  which is also enforced by the architecture layer table: the engine denylist includes
-  `observe` for state transitions and the runner sits above the engine
-  (`lat.md/architecture.md#Module layers`).
-- The transform runs strictly after the observation is built, in the prompt and dispatcher
-  paths (see 02-prompt-view.md), and the transformed value is never fed back.
+- `src/farmbench/engine/observe.ts#buildObservation` reads settled `FarmState` and returns an `Observation`; it does not know the observability level (no level parameter), so fidelity cannot enter the build (source-verified).
+- The layer boundary is enforced by the architecture rule: engine code may not import the runner, and `observability.ts` lives in `src/farmbench/runner/` (see `src/farmbench/core/layer-table.ts`). The transform can only be applied to the built value.
+- `observationWithSessionContext` adds the current-day transcript and then projects for `get_observation` (`dispatcher-transcript.ts` lines 84–98).
 
-The provider loop rebuilds the observation per round and trims it to the discovered
-context window (`providers/session.ts#runProviderDay`), so fidelity is re-applied per
-round to a fresh canonical view.
+## What is broken or missing
 
-## Presentation-layer details that matter
+- Nothing structural; the presentation-only placement is correct.
 
-- `applyObservability`'s `missing` branch recomputes `fieldCount`, `workOrderIds`,
-  `workOrderCount` and `noticeCount`, but not `noticesDropped`, `actionableNotices`,
-  `settlementBasis.persistedIds`, `advisoryProjection.herdIds/fieldIds` or
-  `advisoryProjection.forecastFieldIds` (`runner/observability.ts:242-274`). Those fields
-  can still reference records the agent can no longer see. This is a consistency defect in
-  the view (F6), not a state leak.
-- `noisy` transforms only field soil water/temperature/GDD and herd health/feed reserve
-  (`transformFields`, `transformHerds`), leaving every other number exact. That is the
-  documented slice (`lat.md/providers.md#Fidelity and perturbation`), but it means
-  "noisy" is a partial view, not a global measurement model.
+## Evidence
 
-**Runtime not re-probed.**
+- Source-verified: `observe.ts#buildObservation` signature; `layer-table.ts#LAYER_ORDER`.

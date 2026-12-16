@@ -1,40 +1,51 @@
-# Findings and fixes - 48 used-equipment-sale farmer
+# Findings and fixes — used equipment sale
 
-| id | Severity | Title |
-|---|---|---|
-| FB-48-01 | Medium | NAV machinery bucket and the as-of sale quote use different resale authorities |
-| FB-48-02 | Low | `sell_machine` ignores caller price keys instead of rejecting them |
-| FB-48-03 | Low | Observation book value differs from the book value used for posted gain/loss |
+Verdict **READY**: `sell_machine` is engine-priced, gated and fully posted. Remaining items are boundary-trust and disclosure nits.
 
----
+## F1 [Medium] `sellMachine` trusts caller proceeds and cash flag
 
-## FB-48-01 - Medium - NAV machinery bucket and the as-of sale quote use different resale authorities
+- **Where:** `src/farmbench/engine/equipment-acquisition.ts#sellMachine` (`:78-99`).
+- **Why:** the helper accepts `proceedsCents` and `cashAlreadyPosted`; the only current caller
+  (`tools/registry/machinery.ts:1588`) passes the engine quote, but a future caller could mint cash or
+  double-post it.
+- **Fix:** derive the quote from the machine and clock inside the helper, and always post cash there.
+- **Evidence:** source-verified.
 
-- **Evidence class:** source-verified; already disclosed in `lat.md/scoring.md`.
-- **Where:** `src/farmbench/engine/scoring.ts#collectRawSums` (814-817) reads `machine.resaleValueCents`; `src/farmbench/tools/registry/machinery.ts#sell_machine` (1512-1517) settles `machineSaleQuoteCents` -> `realisticResaleValueCents` (`src/farmbench/engine/machinery.ts:618-640,1975-1990`); opening fleet resale is the catalog anchor without hours/age/haircut (`src/farmbench/engine/scenario.ts:601-640`).
-- **Why:** NAV credits the stored resale while the only cash outlet pays the hours/age-depreciated, 25%-haircut quote. Selling therefore always drops NAV by more than the cash received, and an agent cannot realize the machinery value it sees. `lat.md/scoring.md` records a 12,670,000c opening-fleet gap on seed `nav-probe`.
-- **Exact fix:** use one authority - either initialize `resaleValueCents` through `withRecomputedResale` at scenario build (stamping the honest quote) or price the NAV machinery bucket with `machineSaleQuoteCents(machine, clock)` in `collectRawSums`. Add a test asserting `nav.machinery == sum(sell_machine gross quotes)` for a fresh run.
-- **Positive regression scenario:** the machinery NAV bucket equals the sum of the as-of sale quotes and a sale is NAV-neutral except for commission/transport.
-- **Negative regression scenario:** a machine whose stored resale already equals its quote keeps the same NAV.
+## F2 [Medium] NAV book mark can be stale versus the sale quote
 
----
+- **Where:** `machine.resaleValueCents` (NAV, `scoring.ts:775-777`) vs
+  `machineSaleQuoteCents(machine, clock)` (`machinery.ts:1889-1894`).
+- **Why:** `resaleValueCents` is stamped when condition changes; the quote is recomputed with the current clock. No assertion ties them.
+- **Fix:** price NAV from the same quote function or assert equality in the sale.
+- **Evidence:** source-verified.
 
-## FB-48-02 - Low - `sell_machine` ignores caller price keys instead of rejecting them
+## F3 [Low] Two "resale" numbers with unlabelled meanings
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/machinery.ts#sell_machine` (1485-1488, 1618-1620), `IGNORED_SELL_MACHINE_PRICE_KEYS` (637-652).
-- **Why:** a supplied `priceCents` or `usedPriceCents` returns `OK` with only an `ignoredArgs` echo; an agent may believe its price influenced the 3%-commission settlement. The quote itself is engine-owned, so no cash risk.
-- **Exact fix:** return a typed `INVALID_ARGUMENT` (or an `IGNORED_ARGUMENT` warning) when any ignored price key is present.
-- **Positive regression scenario:** supplying `priceCents` yields the warning and the same engine proceeds.
-- **Negative regression scenario:** no price key keeps the current payload.
+- **Where:** `resaleValueAtCondition` (linear) vs `realisticResaleValueCents` (hours/age/haircut);
+  result fields `conditionAppliedCents` and `proceedsCents` (`machinery.ts:1600-1615`).
+- **Why:** an agent may expect the linear value to be paid.
+- **Fix:** label both and document the haircut.
+- **Evidence:** source-verified.
 
----
+## F4 [Low] Opening-fleet sales nearly always book a loss
 
-## FB-48-03 - Low - Observation book value differs from the book value used for posted gain/loss
+- **Where:** `machineBookValueCents` (`machinery.ts:1902-1917`), posting at `tools/registry/machinery.ts:1544-1585`.
+- **Why:** the basis for opening machines is full-condition value while proceeds are realistic (condition/haircut), and the equipment ledger cap is global.
+- **Fix:** use a per-machine remaining basis and document the opening basis.
+- **Evidence:** source-verified.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/engine/observe-views.ts` (1445-1455) calls `machineBookValueCents(machine)`; `src/farmbench/tools/registry/machinery.ts` (1518-1520) calls `machineBookValueCents(machine, accountBalanceCents(state.ledger, 'equipment'))`; `machineBookValueCents` caps by the ledger balance when supplied (`src/farmbench/engine/machinery.ts:1996-2015`).
-- **Why:** the pre-sale book value an agent plans against can be higher than the capped book value the sale posts, so the reported gain/loss can differ from the agent's expectation.
-- **Exact fix:** pass the equipment ledger balance in observation (or expose one shared `machineSaleBookValueCents`).
-- **Positive regression scenario:** observation book equals the sale's `bookValueCents` for the same machine and state.
-- **Negative regression scenario:** machines with no equipment ledger balance keep the current figure.
+## F5 [Low] `MACHINE_IN_USE` lacks operation/field context
+
+- **Where:** `tools/registry/machinery.ts:1508-1530`.
+- **Why:** the agent gets order ids and `cancel_work_order` but not what the orders are doing or the wait option.
+- **Fix:** include operation/field and a completion alternative.
+- **Evidence:** source-verified.
+
+## Verified working
+
+- **source-verified** `sell_machine` is registered and settles real proceeds.
+- **source-verified** Condition moves the quote through `resaleValueAtCondition` → `realisticResaleValueCents` → `machineSaleQuoteCents`.
+- **source-verified** `resaleValueCents` is live persisted NAV state, recomputed on condition writes.
+- **source-verified** `MACHINE_IN_USE` blocks a bound machine explicitly before cash, with order ids.
+- **source-verified** Caller price labels are ignored and echoed.
+- **source-verified** Gain/loss against book value is posted to `other_income`/`equipment_disposal_loss`, and the machine is removed from NAV while cash is added.

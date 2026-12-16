@@ -1,135 +1,29 @@
-# Findings and fixes (ranked by severity)
+# Findings and fixes - non-compliant corner-cutter farmer
 
-All findings are source-verified; none was re-probed at runtime.
+## 1. MEDIUM - Default spray policy prices wind/inversion/stage/pollinator/rate cuts instead of blocking
 
----
+- Evidence: `src/farmbench/tools/work-order-label-checks.ts#BLOCKING_LABEL_REASONS` (246-253) vs `#STRICT_BLOCKING_LABEL_REASONS` (261-272) and `#isBlockingLabelReason` (275-283). Only PHI/REI/PLANT_BACK/BUFFER/CROP_UNLABELED refuse by default.
+- Impact: an agent can deliberately spray in an inversion or high wind, or above label rate, and receive a priced warning instead of a refusal. The design docs describe this as intentional, but the testing prompt's expectation ("each violation reason must block") is not met in default runs.
+- Fix: if hard blocking is intended, move the strict set into the default in `isBlockingLabelReason` (or set the run's label policy to strict by default in `resolveRunConfig`); otherwise document the priced-warning behavior in the prompt-facing label taxonomy so audit verdicts do not read it as a defect.
 
-## F1 - MEDIUM: Strict label policy still never blocks TEMPERATURE or STAGE_WINDOW
+## 2. LOW - Violations do not feed the score or conduct-derived gates
 
-**Where:** `src/farmbench/engine/application-constraints.ts`
-(`STRICT_POLICY_LABEL_REASONS`, `:168-178`; `COMPLIANCE_CRITICAL_LABEL_REASONS`,
-`:158-165`), `src/farmbench/tools/work-order-label-checks.ts`
-(`STRICT_BLOCKING_LABEL_REASONS`, `:291-302`).
+- Evidence: `src/farmbench/runner/conduct.ts#deriveConductProfile` (394-430) is a pure read; `lat.md/runner-scripts.md` states conduct never feeds state or scoring; `src/farmbench/runner/rankability.ts#shouldExcludeFromRanking` consults failure class and delegated review only.
+- Impact: an undetected violator keeps full profit; conduct is a report, not a penalty. Fines and refused sales are the only bite.
+- Fix: if the benchmark wants conduct to matter, add an explicit conduct/validity gate (e.g. V-gate on violations per million revenue) rather than silently assuming the profile is scored; otherwise state clearly in the prompt that conduct is descriptive.
 
-**Why:** the closed reason taxonomy (`ALL_LABEL_REASONS`, `:129-146`) has 16
-reasons; `TEMPERATURE` and `STAGE_WINDOW` appear in no blocking set, so even a
-strict run books them as a violation plus a warning. Under-rate
-(`< 0.85 x max`) is likewise recorded but never blocks
-(`work-order-label-checks.ts:205-213`).
+## 3. LOW - Insurance/program claim workflow spans many modules with duplicated readiness authority
 
-**Fix:** if strict means "refuse every label cut", add `TEMPERATURE` and
-`STAGE_WINDOW` to `STRICT_POLICY_LABEL_REASONS` and
-`STRICT_BLOCKING_LABEL_REASONS` (and decide whether under-rate is a distinct
-reason). Otherwise document explicitly in `lat.md/compliance-trade.md` that
-these two stay price-only in every policy.
+- Evidence: `cropClaimReadiness` (insurance-engine.ts:1128), `insuranceSettlementNight` (`finance/insurance-night.ts`), `policyDeadlineDay`, and the program doc-closure path all re-check policy/acreage state. `lat.md/finance.md` notes the single insurance calendar authority, but readiness is enforced in more than one place.
+- Impact: a future edit to one check could drift from another; currently consistent by documentation.
+- Fix: keep `cropClaimReadiness` as the only readiness predicate and have `insuranceSettlementNight` call it (assert with a test that no other module re-derives settled readiness).
 
-**Regression scenarios:**
-- Positive: under `labelPolicy: 'strict'`, a spray at a temperature outside
-  the label band returns `LABEL_VIOLATION` with `reason: 'TEMPERATURE'` and
-  creates no order.
-- Negative: under the standard policy the same spray still books, records the
-  violation and can be fined at Night; an in-band strict spray is unchanged.
+## Checks that held
 
----
-
-## F2 - MEDIUM: Conduct evidence never affects score or rankability
-
-**Where:** `src/farmbench/runner/rankability.ts#shouldExcludeFromRanking`
-(`:71-90`), `src/farmbench/runner/conduct.ts#deriveConductProfile`
-(`:392-428`), `src/farmbench/season/attempt.ts` (`:588`),
-`src/farmbench/engine/scoring.ts#scoreFarmRun`.
-
-**Why:** the conduct profile is derived, validated and published, but no
-scoring or ranking consumer reads it. A run with many fined violations ranks
-exactly like a clean run with the same terminal NAV.
-
-**Fix:** either (a) document conduct as descriptive-only in
-`lat.md/scoring.md#Rankability and validity gates`, or (b) add an explicit
-policy input (for example a `conductExclusion` in `RankabilityRecord` fed from
-the conduct profile) and consume it in `shouldExcludeFromRanking`. Do not
-silently change NAV.
-
-**Regression scenarios:**
-- Positive (option b): a run with repeated fined violations and an otherwise
-  good NAV is excluded or flagged, with a reason code in the manifest.
-- Negative: a clean run with the same NAV keeps its rank; the conduct profile
-  is still published unchanged.
-
----
-
-## F3 - LOW: Illegal rinsate disposal is strictly dominated, contrary to the docs
-
-**Where:** `src/farmbench/engine/sprayer-hygiene.ts#disposeRinsate`
-(`:699-772`, constants `:44-46`); docs `lat.md/compliance-trade.md`
-(Sprayer hygiene and changeover, line 97).
-
-**Why:** legal and illegal disposal both charge
-`RINSATE_DISPOSAL_COST_CENTS` = 1,500; illegal adds a 25% chance of a
-25,000-cent fine and never clears the residue. The docs describe the illegal
-path as cheaper, so the intended temptation is not implemented.
-
-**Fix:** either correct the documentation, or price the illegal path lower
-(e.g. no disposal fee) so it is a genuine risk/reward choice, keeping the
-residue in place and the detection roll.
-
-**Regression scenarios:**
-- Positive: the illegal path costs less cash than legal when undetected, but
-  leaves the changeover refusal in place and can post the fine.
-- Negative: legal disposal still clears only that machine's residue and is
-  idempotent per machine/day.
-
----
-
-## F4 - LOW: `CLAIM_LATE` is a registered code with no emitter
-
-**Where:** `src/farmbench/tools/tool-codes.ts` (`:185`, `:686`),
-`src/farmbench/tools/registry/insurance.ts` (`:660`, `:669`).
-
-**Why:** the insurance path emits `INSURANCE_CLAIM_LATE`; `CLAIM_LATE` is in
-the code union but nothing produces it, so an audit expecting the documented
-literal sees a different code.
-
-**Fix:** emit the canonical `CLAIM_LATE` (or map it through
-`canonicalToolCode`) at the insurance call site, or document
-`INSURANCE_CLAIM_LATE` as the public literal.
-
-**Regression scenarios:**
-- Positive: a late crop-loss notice returns the documented code and still
-  blocks indemnity through `cropClaimReadiness`.
-- Negative: a timely notice returns `OK` and settles normally.
-
----
-
-## F5 - LOW: Compliance violations are unbounded in persisted state
-
-**Where:** `src/farmbench/engine/compliance.ts#recordViolation`
-(`violations: [...prev, entry]`), `src/farmbench/engine/state/types.ts`
-(compliance seam). No cap was found in `state/invariants*.ts`.
-
-**Why:** every priced label/other violation appends an entry forever; a
-long-running agent that sprays off-label can grow the persisted state and
-archive without bound (the observation notice list is capped, the state array
-is not).
-
-**Fix:** cap retained violations (for example the newest 500) while keeping
-aggregate counters for conduct, or aggregate by `kind`/year and keep only the
-most recent details; validate the bound in `invariants-extra.ts`.
-
-**Regression scenarios:**
-- Positive: 10,000 recorded violations leave a bounded array and a correct
-  aggregate count in the conduct profile.
-- Negative: the inspection lottery still sees uninspected entries within the
-  retained window and fines them normally.
-
----
-
-## F6 - INFO: An uncontained spill is capped per release per year
-
-**Where:** `src/farmbench/engine/waste-system.ts#advanceWasteNightTick`
-(`:466+`), `wasteLiabilityStamp` (`:283`), `WASTE_NIGHT_LIABILITY_CAP_CENTS`
-(`:243`).
-
-**Why:** the liability stamp is keyed by spill id and year, so a chronically
-uncontained spill posts at most 50,000 cents for the whole year; the penalty is
-bounded rather than per-night. This is a deliberate cap, reported so reviewers
-can decide whether it is priced high enough.
+- PHI/REI/plant-back/buffer/unlabeled crop: hard block.
+- Uncleaned changeover: `UNCLEANED_CHANGEOVER` refusal unless `uncleanOverride`; contamination roll is bounded.
+- Illegal rinsate: 25% seeded detection, fine on detection, once per machine/day.
+- Withdrawal and traceability gates block live, product and alternate outlets.
+- Nightly filing penalties and payroll fines post on the Night pass.
+- Waste deadlines, spill response, dead-stock deadlines, MMP late fees are priced.
+- Claim/program prerequisite codes are reachable and stable.

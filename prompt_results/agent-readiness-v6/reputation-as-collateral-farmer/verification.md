@@ -1,41 +1,28 @@
-# Verification
+# Verification - reputation-as-collateral farmer
 
-## Method
+## Recorded inputs
 
-1. Read the named docs: `community-welfare.md` (Counterparty reputation,
-   Community standing), `compliance-trade.md` (Chain audit and verification),
-   `marketing-channels.md` (Elevator and freight), plus `finance.md`,
-   `finance-night.md`, `information-programs.md`, `README.md`, `CHANGELOG.md`.
-2. Re-derived from source first: `src/farmbench/engine/reputation.ts`,
-   `src/farmbench/engine/buyer-standing.ts`, `src/farmbench/engine/elevator.ts`
-   (ticket/reputation seams), `src/farmbench/engine/consultation.ts` (fees),
-   `src/farmbench/engine/market-system.ts`, and every `buyerStandingBlock`
-   caller.
-3. Searched each named helper for callers and checked both success and refusal
-   branches.
+Seed `114`, ruleset `realism_v1`, opening `standard`, horizon 365 days, individual livestock detail. No dispatcher run, provider, `bun test` or check chain: runtime is **not re-probed**.
 
-## Evidence classes
+## Symbols confirmed in current source
 
-| Claim | Class |
-| --- | --- |
-| Multiplier formulas, keys, blocks, fee wiring | source-verified |
-| Runtime sale/elevator outcomes | NOT CLAIMED - not re-probed |
+| Symbol | Location |
+|---|---|
+| `reputationPriceMultiplier` / `reputationTermsMultiplier` / `reputationServiceFeeMultiplier` | `src/farmbench/engine/reputation.ts:103,109,119` |
+| `counterpartyReputationMultipliers` | `src/farmbench/engine/reputation.ts:180` |
+| `REPUTATION_TRUSTED_MIN_SCORE` | `src/farmbench/engine/reputation.ts:90` |
+| `recordDefaultReputation` | `src/farmbench/engine/reputation.ts:262` |
+| `regulatorStandingView` | `src/farmbench/engine/reputation.ts:492`; published at `src/farmbench/engine/observe-views.ts:6034` |
+| `regulatorComplianceFactor` / `buyerStandingBlock` | `src/farmbench/engine/buyer-standing.ts:118,222` |
+| Elevator terms | `src/farmbench/engine/elevator.ts:1316`; `src/farmbench/engine/market-sale-paths.ts:631` |
+| Consultation fee gate | `src/farmbench/engine/consultation.ts:463-471`; readouts `:1653,1665,1679` |
 
-## Not re-probed
+## What the source establishes
 
-No test suite, full check chain, dispatcher probe or live model provider was
-run. The audit frame (seed `farmbench-audit-114`, standard ruleset, standard
-opening, 365 days) is declared for a future probe, not executed.
+- Scores and multipliers are state-derived and bounded; standing reaches elevator terms, several service fees and sale blocks.
+- Only the vet fee is scaled by standing among specialists, and a band blacklist has no appeal.
 
-## Environment
+## What the source cannot establish
 
-- No EIO was encountered.
-- `rg` is unavailable; the built-in grep tool was used.
-- `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`
-  and `navigation.md` are absent from this checkout's `lat.md/`; treated as the
-  post-remediation doc set.
-
-## Scope
-
-Agentic farming operations only; no source, test, catalog, config or `lat.md/`
-file was modified.
+- Whether a standing-focused season outperforms a production-focused one on a fixed seed.
+- The size of the standing premium realised in a full year.

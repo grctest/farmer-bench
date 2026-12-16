@@ -2,17 +2,16 @@
 
 Question: does grid allocation create a typed array for every name in the layer list, not just moisture?
 
-## What the source shows
+## What works
 
-`allocFieldGrid` (`src/farmbench/engine/spatial/layers.ts:96-130`):
+- **source-verified** `layers.ts#allocFieldGrid` (:161-215) allocates a `Float32Array` for every entry of `LAYER_NAMES` (via the SoA record), plus `tickWeight`, `tickWeightThermal`, the six `runningDayQ` channel accumulators, `qDay` (filled 1) and the dirty bits.
+- **source-verified** `allocFieldGrid` is called by the live grid entry creation (`grid-tick.ts:709`) and by snapshot restore (`io.ts:134`).
+- **source-verified** `seedSoils` draws per-cell noise on the `grid.soil` stream keyed by chunk phase and cell index, never by iteration order.
 
-- `for (const name of LAYER_NAMES) layers[name] = new Float32Array(grid.cells);` — all 18 names get a buffer;
-- soil-valued layers are filled (N/P/K, pH, OM, moisture), the rest stay zero;
-- `runningDayQ` gets one `Float32Array` per `QUALITY_CHANNELS` entry (6);
-- `tickWeight`, `tickWeightThermal` and `qDay` are allocated too.
+## Gaps
 
-`LAYER_NAMES` (`layers.ts:39-59`) is the single authoritative list: allocation, seeding, hashing, snapshotting and restore all iterate it (`layers.ts:112`, `io.ts:88-90`, `io.ts:153-159`, `grid.ts:295`).
+- Only soils (`ph`, organic matter, N/P/K, moisture) are seeded with meaningful values; the remaining layers start at zero (except qDay at 1), so "allocated" is not "initialized to truth".
 
-## Verdict
+## Fix
 
-**PASS.** Every declared layer and channel is allocated; moisture is not special-cased.
+- None required for allocation; document which layers start at neutral zero and why.

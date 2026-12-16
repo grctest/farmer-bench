@@ -1,41 +1,18 @@
-# Stage 7 - Decision effect
+# Stage 7 — Decision effect
 
-Verdict: **works** for the advice path: a fresher, tighter signal can change a sale or a work order.
-
-## What the stage promises
-
-The fresher, tighter reading should change a work order or a settled outcome.
-
-## What the code does
-
-- Price signal -> `sell_spot`: `src/farmbench/tools/registry/markets-tool-sell-spot.ts:697`
-  applies `adviceSalePriceMultiplier` (`src/farmbench/engine/market-advice.ts:526-536`),
-  capped at `ADVICE_SALE_PRICE_CAP_BPS` = 100 (68). The cap is server-owned
-  (412, 737-740).
-- Basis/HTA signals -> contract rails: `adviceBasisLockDecision`
-  (`src/farmbench/tools/registry/markets.ts:540`) and `adviceHtaDecision`
-  (`src/farmbench/engine/marketing-contracts.ts:775`), via
-  `adviceContractDecision` (market-advice.ts:590-669).
-- Weather signals -> work-order gate: staged reads are stored in
-  `weatherSignalRequests` (info-advice.ts:665-680, 714-721) and consumed by the
-  work-order registry (`src/farmbench/tools/registry-work-orders.ts:609,
-  1181-1183` publishes `adviceSignal`).
-- Scouting observations feed the agent's own decisions; strip trials change the
-  published trial error.
+Question: does the fresher, tighter reading change a work order or a settled outcome?
 
 ## What works
 
-- The subscription changes the signal's value, its due day and its error band,
-  and those are the inputs to real settlement paths; no caller-supplied value
-  can replace them.
-- A stale or unknown signal ref is refused (`adviceSaleDecision`,
-  market-advice.ts:488-511).
+- A fresh price signal shifts a spot sale price inside `ADVICE_SALE_PRICE_CAP_BPS` (1%) through `src/farmbench/engine/market-advice.ts#adviceSalePriceMultiplier`, consumed at `src/farmbench/tools/registry/markets-tool-sell-spot.ts` line ~703. Basis and HTA signals are clamped and applied at `src/farmbench/engine/marketing-contracts.ts` (lines ~729–826).
+- Storm signals can block a work order (`LIGHTNING_WINDOW`) and frost reads can block harvest (`FROST_RISK`) in `src/farmbench/tools/registry-work-orders.ts`.
+- Scouting fidelity feeds spray-threshold decisions (`src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock`).
 
-## Notes
+## What is broken or missing
 
-- The decision effect is indirect (better estimate -> bounded adjustment), which
-  is the documented design: only price can move a sale, and only within 100 bps.
-- Subscriptions do not cover the veterinarian source, so herd advice gets no
-  subscription fidelity; that is catalog coverage, not a bug.
+- The decision effect is bounded and often binary (a 1% price cap, a boolean gate), so a modest noise reduction may not flip any decision; nothing measures whether it did (Stage 8).
+- Weather signals from non-weather sources cannot reach the gate at all (F1).
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: sale and work-order consumers listed above.

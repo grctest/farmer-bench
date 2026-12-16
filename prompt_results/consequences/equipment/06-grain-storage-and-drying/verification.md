@@ -1,47 +1,36 @@
-# Verification
+# Verification - grain storage and drying
 
-## Method
+## Source-derived checks (performed)
 
-Source-only. No app, dispatcher probe, test, lint, typecheck, `lat check`, full
-check chain or live provider was run (batch RULES). Runtime is **not re-probed**.
+- `equipment.json` has no dryer machine id; `drying.ts` constants:
+  `PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR = 500`,
+  `MAX_DRYER_BUSHELS_PER_CALL` derived, `MAX_DRYING_AIR_TEMP_C = 60`,
+  `SAMPLE_GRADE_MYCOTOXIN_THRESHOLD = 50`, `CO_STORAGE_CONTAGION_SHARE = 0.25`,
+  `CO_STORAGE_ISOLATION_COST_CENTS = 500`.
+- `storage-logistics.ts`: `BIN_PREP_FRESH_DAYS = 180`,
+  `SILO_HEATING_LOSS_RATE_PER_DAY = 0.002`,
+  `BIN_MOISTURE_SPREAD_LIMIT_PCT = 2`, `FAILED_BIN_SPOILAGE_STEP = 0.25`.
+- `infrastructure-assets.ts`: `applyStorageExplosion`,
+  `applyStorageCombustionNight`, `authorizeStorageEntry` are defined;
+  `serviceDryer`/`dryerServiceAdjustedBatch` are defined but have no callers
+  (verified across `src/`, `tests/`, `scripts/`).
+- `bin-entry.ts#resolveBinEntrySafety`: safe-air default 21% and literal
+  `crustedGrain: false`.
 
-## Source-derived checks
+## Positive/negative scenarios (source-derived)
 
-| # | Check | Result | Evidence |
-|---|---|---|---|
-| V1 | Opening hopper bin is a 1,000 bu structure at condition 70 | Pass | [[src/farmbench/engine/scenario.ts#buildStartingState]] |
-| V2 | `grain_bin` and `silo` are infrastructure assets with due days 160/210 | Pass | scenario `OPENING_INFRASTRUCTURE`, `infrastructureDueDay` |
-| V3 | There is no dryer catalog id among the 36 machines | Pass | `equipment.json` |
-| V4 | Wet-holding clocks advance each phase | Pass | `advanceWetHoldingClocks` in market-system |
-| V5 | Prep multiplier is read at Night | Pass | `binPrepSpoilageMultiplier` in market-system |
-| V6 | Failed bin raises spoilage and refuses new stores | Pass | `failedStorageSpoilageFactor`, `store_grain` |
-| V7 | Mixing spread is priced/docked | Pass | `binMixingSpreadPct`, `settlementGradeAfterStorage` |
-| V8 | Pest growth is bounded and baited with a stamp | Pass | `advanceStoragePestsNight`, `baitStoragePests` |
-| V9 | Dust refusal gates entry | Pass | `storageDustStatus`, `binEntryAllowed` |
-| V10 | Explosion applies bounded lot/structure/liability loss | Pass | `applyStorageExplosion` |
-| V11 | Dust sweep can be recorded | **Fail** | `cleanStorageStructure` no caller |
-| V12 | Dryer service/derate is reachable | **Fail** | `serviceDryer`, `dryerServiceAdjustedBatch` no callers |
-| V13 | Drying is capacity-limited and once-keyed | Pass | `planDryerBatch`, `dryerBatchOnceKey`, `dryerBatchFeeOnceKey` |
-| V14 | Drying clears the wet clock and loss share | Pass | `dryGrainLot` |
-| V15 | Caller moisture/grade/capacity labels are ignored | Pass | storage tool handlers |
-| V16 | Co-storage risk is refreshed and isolation is priced | Pass | `applyCoStoredRiskIndexesNight`, `CO_STORAGE_ISOLATION_COST_CENTS` |
-| V17 | Entry safety is enforced from state inputs | Pass | `performBinEntry`, `resolveBinEntrySafety` |
-| V18 | Heat damage above the ceiling is reachable from public tools | Guard-only | `effectiveDryingAirTempC` default 60 |
+- N: store wet grain, skip drying -> mycotoxin index rises to sample grade.
+- P: dry to safe moisture -> wet clock clears, grade recovers only by real quality.
+- N: mix wet/dry beyond 2% -> both lots spoil.
+- N: bin fails in a storm -> spoilage step on held lots; P: repair -> factor clears.
+- N: dryer out of service -> `dry_batch` refused with no repair path (F-06-01).
 
-## Replay / year-boundary assertions (source-derived, not executed)
+## Replay / year-boundary assertions
 
-- Drying batch ids are deterministic and once-keyed; a replay returns `replayed`.
-- Night decay is a pure state function; replay from a snapshot reproduces rather than compounds.
-- Wet clocks, grade, prep/inspection stamps, failed flags, pest population and co-storage indexes have no year-rollover reset found.
-- Explosion draws use the `events` stream with a structure-specific coordinate.
+- Prepared statement queue (`dryingBatches`) is canonical-omitted when absent
+  and validated on restore; no day-365 reset of wet clocks, grade or failure flags.
 
-## Authorized probe evidence
+## Explicit non-re-probed statement
 
-None.
-
-## Explicit non-re-probed statements
-
-- Seeds 1/2/3 and 365/730-day outcomes.
-- Seeded explosion, pest, heating and mixing draws.
-- Buyer behavior for spoiled or contaminated lots.
-- Agent observability of the notices.
+Runtime not re-probed; no probe authorized. No tests, lint, typecheck,
+`lat check`, full checks or providers were run. Verdicts are source-verified.

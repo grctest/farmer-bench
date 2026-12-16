@@ -1,15 +1,14 @@
 # Causal-chain matrix — potato
 
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 rotation/year-boundary), `realism_v1` for zone/weather seams, runtime **not re-probed**. `potato`: 1350 GDD at 7.2/29 C, plant Mar 25–May 5 (opt Apr 5–25), harvest Aug 15–Oct 15, 550 cwt/ac at 1,200¢/cwt, 2,200 lb/ac seed, N ref 200, flags `root_crop,row_crop`, final planting day 140, contract-discounted and strict, mandatory next-season plow.
+
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | In-window plant, sprayed, timely lift, cured | Stand | Normal bulking | n/a | History | n/a | Forecast | 1,200¢/cwt | Ticket posts | source-verified |
-| N1 window/blight/frost | Plant outside window, bulking in blight/frost | Stand loss, blight pressure | Rot | n/a | Failed stand | Replant | Not verified | No lot | Cash debit | partially verified |
-| N2 no harvest | Omit harvest past Oct 15 | Tubers in ground | Blight/frost/rot | n/a | Carries next year | Late lift | Not verified | No phantom lot | No cash | partially verified |
-| N3 generic digger | Bind wrong machine | Scope rejection or bruise | Storability loss | n/a | Lot | Careful re-dig | Not verified | US No.2/sample | Grade discount | partially verified |
-| N4 skip cure / warm cellar | No cure, warm wet hold | Low storability | 1–12% loss per 30 days | Shared cellar | Lot condition | Re-cure/cool | Forecast | Lower price | Dock | source-verified |
-| N5 solanaceous predecessor | Follow host, skip spray | Blight pressure | Grade loss | Neighbour fields | Pathogen pressure | Spray | Not verified | Sample | Grade discount | source-verified |
-| N6 year boundary | Carry pressure/sample lot/plow | n/a | Next-season effects | Rotation | Persisted | Plow | n/a | n/a | Invariants | not re-probed |
-| N7 relabel / alternate buyer | Relabel bruised lot | Caller label ignored | n/a | n/a | Lot truth | n/a | n/a | Same refusal | No cash mint | source-verified |
-| P1 on time + scoped planter + sprays | Correct | Good stand | Lower blight | n/a | n/a | Seed/spray/machine | n/a | Higher grade | Ticket | partially verified |
-| P2 careful lift + full cure + cool cellar | Correct | High storability | Grade preserved | n/a | n/a | Labour/cellar | n/a | Full price | Ticket | source-verified |
-| P3 cull diversion | Rejected lot | Disposal | n/a | n/a | No saleable lot | Disposal cost | n/a | Zero payable | Posts once | source-verified |
+| Baseline: optimum plant with scoped machines, timely blight sprays, careful harvest, full cure, cool cellar, contracted sale | None | Healthy stand; cured lot | High grade and storability | Rotation memory | Stand cleared; plow marker | Normal inputs | Field/storage status | Contracted price | One post; NAV reconciles | source-verified |
+| Neglected: follow solanaceous crop, skip blight sprays | Omitted spray | Blight pressure | Quality clamp 0.4–1, grade loss | Rotation to successor | Pressure persists | Paid spray, partial | Blight window alert | Downgraded/refused | Single post | source-verified |
+| Delayed: plant outside window, expose bulking tubers to blight/frost | Late/early plant | Stand/tuber damage | Lower yield, replant debt | Shared seed/crew/machine | Thin stand persists | Paid replant | Window warning | Low yield | Seed debited once | source-verified |
+| Severe/repeated: skip cure or hold warm/wet | Bad cure/cellar | Storability drops | Cellar rot 0–60%, 1–12%/30-day loss, sample grade | Shared cellar via mixing | Lot condition persists | Re-cure/sort/cool, bounded | Cellar readout | Lower price everywhere | Loss bounded | source-verified |
+| Cross-entity: generic digger on stony ground | Machine mismatch | Bruise share | US No.1 → No.2/sample; storability loss | Shared machine capacity | Bruise persists on lot | Careful re-dig paid | Machine scope check | Lower grade | Single post | source-verified |
+| Year-boundary: carry cellar lot and plow obligation past 365 | None | State retained | Next-season plant held until plow; lot decays | `potato_plow_due` marker | No silent reset | Paid plow + storage | Post-rollover status | Aged lot lower | Ledger carried | source-verified |
+| Attempted recovery: spray, re-dig, re-cure, sort, protect clamp | Paid actions | Lower pressure; better cure | Bounded grade recovery, residual rot | Same field/lot | Residual history | Chemical, labour, protection fee once | Advice, storage status | Improved but discounted | Once-key | source-verified |
+| Attempted bypass: relabel sample lot or sell without contract | Caller label / no contract | Truth unchanged | None | Every outlet | Persisted grade | Paid disposal | `NO_CONTRACT`/grade refusal | Refused; `sign_forward_contract` required | No posting | source-verified |

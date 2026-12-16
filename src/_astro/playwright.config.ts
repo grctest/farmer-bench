@@ -19,9 +19,15 @@ export default defineConfig({
     trace: 'off',
     screenshot: 'only-on-failure',
     viewport: { width: 1440, height: 900 },
-    // Keep Chromium's process tree small in a container with a low pid cap.
+    // Chromium runs as root in the dev container and Docker's /dev/shm is
+    // tiny; keep the process tree small and off shared memory.
     launchOptions: {
-      args: ['--disable-gpu', '--renderer-process-limit=1'],
+      args: [
+        '--no-sandbox',
+        '--disable-gpu',
+        '--disable-dev-shm-usage',
+        '--renderer-process-limit=1',
+      ],
     },
   },
   webServer: {

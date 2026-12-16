@@ -6,6 +6,38 @@
 
 Partially supported - the Office Chains tab and the History complaint chain already separate coincident origins, inspect a hop's carrier and reader, and compute which hops a break would stop, but there is no chain map, no terminal outcome node, no paid break, and a hop is drawn from any id-valued field rather than a proven carrier-read link.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/03-chain-reaction-and-cross-entity-propagation.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 203 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every hop names its carrier, its reader and the day it started | gap holds | gap: no hop node exists on an unlinked farm, and when one does the hop day is inferred from either record - when neither publishes a day the inspector says "day not published" [assertion: Error: expect(locator).toBeVisible() failed] |
+| Coincident failures are never drawn as one chain | UNEXPECTED FAIL | Error: an unlinked farm draws no chain at all · expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/No chain yet/i) · Expected: visible (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--dcf88-e-never-drawn-as-one-chain-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--dcf88-e-never-drawn-as-one-chain-/error-context.md) |
+| A break shows exactly which hops stop and which continue | gap holds | gap: the break card has no paid verb - stopAction is a text row and the quote is explicitly unpublished - so no stopped/continuing hop list or receipt exists [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every affected id appears in the alert or the affected list | gap holds | gap: the chain view has no affected list and alerts list no reached ids; affected ids that do exist are grouped plain text, not links to their records [assertion: Error: expect(locator).toBeVisible() failed] |
+| No outlet, donation, feed or collateral path escapes the same gate | gap holds | gap: there is no terminal outcome node for a sale, refusal, liability or NAV effect - terminalIds is computed and never rendered - so no outlet gate is shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| A chain that matures after the year boundary remains visible | gap holds | gap: the chain view has no carryover card for a chain that matures next season; only a crossesYear badge exists on a live chain [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears on a node or button label; ids live in the… | verified | passed end to end |
+| Every hop shows its carrier, reader, day and severity or an explicit "not reported" | gap holds | gap: no hop node exists and nothing states a missing severity as "not reported" - severity is read only from a literal severity field, and the whole-view settled chip contradicts unpublished hops [assertion: Error: expect(locator).toBeVisible() failed] |
+| The break confirm lists the hops it stops and the hops it leaves, and ends in an… | gap holds | gap: no break confirm is reachable from the chain view - there is no paid break, no residual warning, no once-only stamp and no receipt [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled break states its reason in text; a test names that broken hops are not… | gap holds | gap: no break control exists, so no disabled reason is written and no already-broken hop is guarded [assertion: Error: expect(locator).toBeVisible() failed] |
+| The map has a keyboard path and a list fallback at 360 px with no horizontal overflow;… | verified | passed end to end |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Coincident failures are never drawn as one chain` fails before its gap marker: Error: an unlinked farm draws no chain at all · expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/No chain yet/i) · Expected: visible.
+
+
+
+### Notes
+
+- `No chain yet` is not found in the Chains tab: the seeded farm already shows `16 origin(s)` with hop lists (e.g. `SLOT-0-001 SLOT-0-001 5 hop(s) · 6 entities reached`), so the page is not in the unlinked state the assertion assumes.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - One origin and one map per propagated consequence: where it started and every entity it reached.

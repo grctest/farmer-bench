@@ -1,28 +1,7 @@
-# Verification
+# Verification - `paid_weather_service`
 
-## Method
-
-- Source-only audit under `prompt_results/_rerun/RULES.md`: no test suite, no check chain, no dispatcher probe, no live model provider.
-- Docs read: all non-test Markdown directly under `lat.md/` plus root `README.md` and `CHANGELOG.md`; weather-relevant: `information-programs.md`, `weather.md`, `precision-agronomy.md`, `scheduler.md`, `finance.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `scoring.md`, `invariants.md`.
-- Source read: `engine/info-network.ts` (source table), `engine/info-subscriptions.ts`, `tools/registry/info-advice.ts` (weather grounding and multiplier chain), `tools/registry-work-orders.ts` (frost/storm/heat gates), `engine/weather.ts` (`dailyWeather`, `frostHarvestGate`), `engine/water-operations.ts#frostHarvestGateForField`, `engine/finance-system.ts` (advice delivery).
-- Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. **Not executed.**
-
-## Evidence classes used
-
-- source-verified: every material claim in this audit.
-- committed-artifact / runtime-probed / historical: none used to establish current status.
-
-## What was not verified
-
-- Runtime forecast draws, delivery and work-order refusals (not re-probed).
-- Economic value of the paid service versus the free alternatives (no fixed-seed run).
-
-## Notes on prompt premises
-
-- The prompt's source figures match: 0.82 / 0.01 / 2,000c / 0-day lag / 0 owner-hours (`info-network.ts:126-134`).
-- The prompt's caveat that storm remains ungated is outdated: a delivered storm signal gates work when referenced (`registry-work-orders.ts:603-650`). Heat remains advisory (PW-01).
-- The prompt calls 2,000c a subscription; it is a per-read fee (PW-02).
-
-## Environment
-
-- Workspace readable throughout; no EIO retry or skipped path.
+- Seed `farmbench-audit-paid-weather-service-01`, ruleset `standard`, opening `default home-place farm`, horizon 365 days.
+- All `src/farmbench/...ts#symbol` citations in the prompt were resolved against the current tree (file exists; symbol exists, exported or private as noted).
+- Anchors: Source profile: 0.82 accuracy, 0.01 bias, 2,000c fee, 0-day lag, 0 owner-hours (`src/farmbench/engine/info-network.ts:123-131`) | Subscription coverage: `coveredSourceIds: ['paid_weather_service']` (`src/farmbench/engine/info-subscriptions.ts:54`) | Free alternatives: `extension_bulletin` 0.78 (`info-network.ts:62-70`) and `neighbour_coffee` 0.55 (`:53-61`)
+- Runtime not re-probed.
+- Not run: `bun test`, the full check chain, a live model provider, or a fixed-seed dispatcher probe. Runtime behavior is marked not re-probed.

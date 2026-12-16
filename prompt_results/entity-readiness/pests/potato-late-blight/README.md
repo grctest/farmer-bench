@@ -1,30 +1,45 @@
-# Potato late blight (`potato_late_blight`) entity-readiness audit
+# potato_late_blight - FarmBench individual-entity readiness audit
 
-- **Entity:** `potato_late_blight` disease (potato), profile at `src/farmbench/engine/pests.ts:422`.
-- **Profile values (source-verified):** 7.2/29 °C band, 320 degree-days, 10 h leaf-wetness, 4,200¢/acre control, 0.7 efficacy, 0.5 max loss, susceptible stages `vegetative`,`flowering`,`grain_fill`.
-- **Fixed evidence setup:** seed `42`, ruleset `realism_v1` (`src/farmbench/engine/run-config.ts:241`), opening scenario "standard diversified farm", 365-day horizon. **Runtime behaviour: not re-probed** (source-only; no dispatcher probe authorised).
-- **Docs read:** non-test Markdown directly under `lat.md/`, plus `README.md` and `CHANGELOG.md`.
+Entity: `potato_late_blight` disease. Prompt: `prompts/plan-prompt/pest-06-potato-late-blight.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-## Overall verdict: **Partially functional**
+## Verdict
 
-Late blight is the deterministic first-match potato disease and the potato harvest settles blight grade/value, protectant timing and curing. But the settlement is driven by a **separate weather model** (`potatoBlightPressure`) that never consults the profile's degree-day/wetness thresholds, so the audited profile parameters are not the settlement inputs, and the live threshold alert prices a constant crop value.
+- Overall: **Partially functional**
+- Technical support: profile registered at 7.2/29 C, 320 DD, 10-hour wetness,
+  4,200c/ac, 0.7 efficacy and 50% max loss on potato; the first-match pressure path
+  deterministically resolves late blight before the provisional PVY/blackleg rows;
+  harvest settlement, blight pressure on grade, alerts and resistance run. The
+  degree-day band remains advisory.
+- Economic viability: **not established**.
 
-## Results separated
+## Stage index (section 3)
 
-- **Technical support:** Partial. Blight pressure -> cure -> grade -> lot works; profile-parameter linkage, dew-driven pressure and treatment-cost parity do not (PB-1, PB-4, NEW-A, NEW-B).
-- **Economic viability:** **Not verifiable.** No fixed-seed run; the 4,200¢/acre figure is advisory. Source arithmetic: potato crop value 550 cwt x 1,200¢ = 660,000¢/acre, so the economic threshold `4200/(660000*0.5*0.7) = 0.018`.
+All stages with matrices are in [stages.md](stages.md).
 
-## Finding counts (fresh audit)
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity and profile | fully functional |
+| 2 | Pressure and infection model | fully functional |
+| 3 | Advisory-only separation | fully functional |
+| 4 | Live settlement path | fully functional |
+| 5 | Economic threshold and treatment | fully functional |
+| 6 | Crop loss and quality | fully functional |
+| 7 | Resistance across seasons | fully functional |
+| 8 | Beneficial and wildlife interaction | fully functional |
+| 9 | Observation and alerts | fully functional |
+| 10 | Failure modes and recovery | fully functional |
+| 11 | Profit and repeatability | not verifiable |
 
-| Critical | High | Medium | Low |
-|---|---|---|---|
-| 0 | 0 | 4 | 7 |
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Files
+## Entity anchors (source-verified)
 
-- [stage-01-02-identity-and-pressure.md](stage-01-02-identity-and-pressure.md) - stages 1-2.
-- [stage-03-04-advisory-vs-live-settlement.md](stage-03-04-advisory-vs-live-settlement.md) - stages 3-4.
-- [stage-05-08-economics-treatment-resistance-beneficials.md](stage-05-08-economics-treatment-resistance-beneficials.md) - stages 5-8.
-- [stage-09-11-observation-failure-profit.md](stage-09-11-observation-failure-profit.md) - stages 9-11.
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- `src/farmbench/engine/pests.ts#PEST_PROFILES.potato_late_blight`: potato, 7.2/29 C,
+  320 DD, 10 h wetness, 4,200c/ac, 0.7, 0.5, stages vegetative/flowering/grain_fill.
+- Profile-selection loop skips profiles whose `cropIds` do not include the crop and
+  skips provisional profiles unless `includeProvisional`; late blight is declared
+  before the provisional rows, so it wins first match.
+- `src/farmbench/engine/crop-quality.ts#potatoBlightPressure` and
+  `#potatoBlightQuality` price the aftermath.

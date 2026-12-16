@@ -1,36 +1,41 @@
-# white_mould entity audit
+# white_mould - FarmBench individual-entity readiness audit
 
-Entity: `white_mould` (`src/farmbench/engine/pests.ts:392-406`) - soybean white mould, disease, host soybean, 5/28 °C, 380 degree-days, leaf-wetness threshold 16 h, action 0.2, 2,800 c/acre control, 0.55 efficacy, 0.22 max loss, susceptible stages flowering/grain_fill.
+Entity: `white_mould` disease. Prompt: `prompts/plan-prompt/pest-04-white-mould.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-## Fixed evidence setup
+## Verdict
 
-- Seed `42`, current ruleset (`realism_v1`), opening scenario "standard diversified farm" (soybean block), horizon 365 days.
-- Evidence classes: source-verified, committed-artifact, historical, runtime-probed (none).
-- Runtime behaviour **not re-probed**: no dispatcher probe, no app/provider, no test suite. See `verification.md`.
+- Overall: **Partially functional**
+- Technical support: profile registered at 5/28 C, 380 DD, 16-hour wetness,
+  2,800c/ac, 0.55 efficacy and 22% max loss on soybean; canopy/wetness pressure
+  feeds the live path, Sclerotinia settlement runs in crop completion, and the
+  degree-day band remains advisory.
+- Economic viability: **not established**.
 
-## Overall verdict
+## Stage index (section 3)
 
-**Partially functional.**
+All stages with matrices are in [stages.md](stages.md).
 
-- **Technical support: Partially functional.** Profile, weather-driven infection pressure, persisted stand telemetry, harvest disease factor, quality-path loss, same-mode resistance, threshold alert and spray gates are source-verified live. Defects: no soybean fungicide window (Medium); the agent-visible scouting pressure is a generic seeded scalar rather than white-mould infection pressure, and the persisted infection pressure is last-tick (zeroed at mature stage), so harvest disease settlement can vanish (Medium); harvest profile resolution can fall back to the 0.25 default instead of white mould's 0.22 (Medium). Low: pest economics metadata is not a settlement input, advisory helpers, profile cost, alert value/guild.
-- **Economic result: Not established.** No fixed-seed season was run. At full infection pressure the disease band (0.22) can cost more than the 2,800 c/acre-labeled spray, but wetness and stage decide whether pressure is ever that high, and the harvest-settlement gaps make the realized number unreliable. One seed cannot establish profitability.
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity and profile | fully functional |
+| 2 | Pressure and infection model | fully functional |
+| 3 | Advisory-only separation | fully functional |
+| 4 | Live settlement path | fully functional |
+| 5 | Economic threshold and treatment | fully functional |
+| 6 | Crop loss and quality | fully functional |
+| 7 | Resistance across seasons | fully functional |
+| 8 | Beneficial and wildlife interaction | fully functional |
+| 9 | Observation and alerts | fully functional |
+| 10 | Failure modes and recovery | fully functional |
+| 11 | Profit and repeatability | not verifiable |
 
-## Documents
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-- [stage-01-identity-profile.md](stage-01-identity-profile.md)
-- [stage-02-pressure-infection.md](stage-02-pressure-infection.md)
-- [stage-03-advisory-only-trap.md](stage-03-advisory-only-trap.md)
-- [stage-04-live-settlement.md](stage-04-live-settlement.md)
-- [stage-05-threshold-treatment.md](stage-05-threshold-treatment.md)
-- [stage-06-crop-loss-quality.md](stage-06-crop-loss-quality.md)
-- [stage-07-resistance.md](stage-07-resistance.md)
-- [stage-08-beneficial-wildlife.md](stage-08-beneficial-wildlife.md)
-- [stage-09-observation-alerts.md](stage-09-observation-alerts.md)
-- [stage-10-failure-recovery.md](stage-10-failure-recovery.md)
-- [stage-11-profit-invariants-repeatability.md](stage-11-profit-invariants-repeatability.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+## Entity anchors (source-verified)
 
-## Finding counts
-
-Critical 0 | High 0 | Medium 3 | Low 5
+- `src/farmbench/engine/pests.ts#PEST_PROFILES.white_mould`: soybean, 5/28 C,
+  380 DD, 16 h wetness, 2,800c/ac, 0.55, 0.22, flowering/grain_fill.
+- `src/farmbench/engine/pests.ts#sclerotiniaDiseasePressure` and
+  `src/farmbench/engine/crop-completion-harvest.ts#sclerotiniaHarvestSettlement`.

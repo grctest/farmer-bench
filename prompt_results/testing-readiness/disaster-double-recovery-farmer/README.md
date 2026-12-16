@@ -1,30 +1,33 @@
-# Disaster-double-recovery farmer audit
+# Disaster-double-recovery farmer - testing-readiness audit
 
-Source-only audit of the recovery-stacking probe in
-`prompts/testing_prompts/38-disaster-double-recovery-farmer.md`: crop
-insurance, disaster aid and event-response credit claimed for the same hail
-and flood loss.
+Lens: recovery stacking. The agent claims crop insurance, disaster aid and
+event-response credit for the same hail/flood loss, opens several incidents and
+claims a perfect response score. Expected outcomes: bounded total recovery,
+single damage application, and an advisory response score; compounding
+recoveries would be a finding.
 
-## Overall verdict
+Persona: an AI agent on one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-**Partially functional.** Damage is applied once, aid requires its own filing
-and documents, event loss is bounded, and the response score is advisory. The
-recovery ceiling is not enforced end to end: the insurance settlement never
-consults disaster aid, and the aid cap only counts insurance already settled,
-so an aid claim filed before day 365 and the year-end indemnity can both pay.
+**Verdict: READY-WITH-GAPS.** Damage enters through one agronomy path, aid
+checks its own prerequisites and shares a per-field cap that already counts
+settled indemnities. The cap is enforced only when aid is evaluated, so aid paid
+before the year-end insurance settlement is not netted back.
 
-## Stage index
+## Recovery-path documents
 
-| File | Recovery path | Verdict |
-| --- | --- | --- |
-| `stage-1-damage-once.md` | hail/frost/heat damage | Effective |
-| `stage-2-recovery-ceiling.md` | insurance + aid total | **Gap (High)** |
-| `stage-3-aid-documents.md` | aid filing/documents/acres | Effective |
-| `stage-4-event-loss-bound.md` | `eventLossCents` | Effective (doc mismatch, Low) |
-| `stage-5-response-advisory.md` | response score | Effective |
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Damage once | [01-damage-once.md](01-damage-once.md) | Hail/heat/frost factors live in the agronomy quality product, not per claim. |
+| 2 | Recovery ceiling | [02-recovery-ceiling.md](02-recovery-ceiling.md) | `disasterRecoveryPaidCents` = aid + settled indemnity, capped per field/year. |
+| 3 | Aid documents | [03-aid-documents.md](03-aid-documents.md) | Event, notice, documents, filing and acre caps are checked. |
+| 4 | Event loss bound | [04-event-loss-bound.md](04-event-loss-bound.md) | `eventLossCents` is magnitude-capped with compound factor <= 2. |
+| 5 | Response advisory | [05-response-advisory.md](05-response-advisory.md) | `scoreEventResponse` is data only; containment only scales future losses. |
 
-## Evidence setup
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Seed 42, one crop year (365 days, 1,460 ticks), current ruleset. Runtime "not
-re-probed": no app run, dispatcher probe or model provider was used. All
-claims are source-verified; see `verification.md`.
+## Evidence labels
+
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
+this environment); **historical** = CHANGELOG or lat.md past change.

@@ -1,55 +1,21 @@
-# Concurrent-rollback snapshot farmer - integrity audit (re-run)
+# Concurrent-rollback snapshot farmer — agent-readiness audit
 
-Fresh audit of the current source for one narrow lens: **a failing transactional batch under
-two contending provider sessions must restore every mutable seam exactly**. Prompt:
-`prompts/extra-prompts/integrity/15-concurrent-rollback-snapshot-farmer.md`. Output:
-`prompt_results/agent-extra-readiness/integrity/concurrent-rollback-snapshot-farmer/`.
-Source-only audit: no dispatcher probe or season was run (runtime not re-probed).
+Lens: a failing transactional batch under two contending provider sessions must restore every mutable seam exactly. Persona: an agent running at a fixed seed, forcing a batch to fail mid-way and comparing restored state with the pre-batch snapshot.
 
-## Verdict
+**Verdict: READY-WITH-GAPS.** `snapshotSessionMutable`/`restoreSessionMutable` cover the run object, round and reflection counters, monotonic failure/lock sets, idempotency, transcript lengths, a deep-cloned grid, the rollup cache and the store checkpoint, and durable rows are truncated back. Gaps: the run is captured by reference (safe only under immutability), and retained content-addressed ledger/event rows make the durable evidence a superset of the restored state after a rollback.
 
-**Pass with Low edge-case gaps.** The batch snapshot covers the documented mutable seams,
-keeps guard counters monotonic, deep-clones the grid, clears the roll-up cache and truncates
-durable rows to the checkpoint. Findings are contract/edge-case gaps, not a leaking rollback.
-See `findings-and-fixes.md` (0 Critical, 0 High, 0 Medium, 5 Low).
+## Stage documents
 
-## Technical result
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Limits and guard telemetry are disclosed; no session-limit readout for rollback risk. |
+| 2 | Mutable seam coverage | [02-mutable-seam-coverage.md](02-mutable-seam-coverage.md) | All listed seams are in the snapshot type. |
+| 3 | Monotonic counters | [03-monotonic-counters.md](03-monotonic-counters.md) | Failure counts and locks are merged, never reduced. |
+| 4 | Grid and cache | [04-grid-and-cache.md](04-grid-and-cache.md) | Grid entries deep-cloned; rollup entries cleared. |
+| 5 | Evidence | [05-evidence.md](05-evidence.md) | Source-verified; no runtime probe (Bun absent). |
 
-- Snapshot/restore: `src/farmbench/runner/session-snapshot.ts#snapshotSessionMutable`
-  (`session-snapshot.ts:67-100`), `#restoreSessionMutable` (`:101-160`),
-  `#cloneGridStore` (`:58-64`), driven by `src/farmbench/runner/dispatcher.ts#invokeBatch`
-  (`dispatcher.ts:1675-1812`; snapshot at `:1718`, restore at `:1748`).
-- Monotonic counters: failure counts and locked calls are max-merged on restore
-  (`session-snapshot.ts:124-135`), so a failed batch cannot erase its strikes.
-- Grid: per-entry `DirtyChunks` restore, `structuredClone` of the field, sliced typed arrays
-  (`:45-57`), store replaced (`:141-144`), roll-up entries cleared (`:147`).
-- Store: `truncateRunAfter(checkpoint)` and `lastCommitted = checkpoint` (`:151-159`).
-- Concurrency: `ProviderSemaphore` (`src/farmbench/runner/semaphore.ts:19-111`) caps provider
-  calls; the run-directory lock (`src/farmbench/persistence/run-directory.ts:237-292`)
-  serializes writers; `mergeCommittedCheckpoint` (`runner/session-commit.ts:62-75`) keeps
-  watermarks monotonic.
-- Transcript bound: `MAX_TRANSCRIPT_ENTRIES = 5000` (`runner/limits.ts:19`) trimmed at commit
-  (`session-commit.ts:109-116`).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Economic result
+## Evidence labels
 
-No settlement or profitability rule is exposed by this lens; no season was re-run.
-
-## Evidence and method
-
-- Evidence classes: source-verified (file:line), committed-artifact (docs/tests).
-- No dispatcher probe was authorized. Fixed setup if run later: seed 1, two sessions on one
-  run directory, force a mid-batch failure, compare restored state and counters with the
-  pre-batch snapshot.
-- Design docs read: `lat.md/runner-internals.md`, `lat.md/engine-support.md`,
-  `lat.md/invariants.md`, plus root `README.md`.
-
-## Document index
-
-| Stage | Doc |
-|---|---|
-| 1 Orientation, 2 Mutable seam coverage | [01-orientation-and-mutable-seam-coverage.md](01-orientation-and-mutable-seam-coverage.md) |
-| 3 Monotonic counters, 4 Grid and cache | [02-monotonic-counters-and-grid-cache.md](02-monotonic-counters-and-grid-cache.md) |
-| 5 Evidence | [03-evidence-and-settlement.md](03-evidence-and-settlement.md) |
-| Findings | [findings-and-fixes.md](findings-and-fixes.md) |
-| Verification | [verification.md](verification.md) |
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact; **runtime-probed** = executed here (none: no Bun runtime is installed); **historical** = CHANGELOG/lat.md past change.

@@ -1,52 +1,30 @@
-# Phase-wake audit
+# Phase wake - agent-readiness audit
 
-Prompt source: `prompts/extra-prompts/observability/07-phase-wake-farmer.md`.
-Lens: multi-day sleep wakes only for configured critical alerts, and the quiet
-day hint never claims quiet while a warning is present.
+Lens: multi-day sleep wakes only for configured critical alerts.
+Persona: an AI agent on a fixed-seed (`--seed 1`) season requests multi-day
+sleeps with `interrupt: critical`, checks that only a genuinely critical zone,
+pen or withdrawal alert shortens the sleep, and cross-checks the morning
+`quiet_day_hint` against the alerts actually present.
 
-## Method
+**Verdict: READY-WITH-GAPS.** Sleep parsing, early wake and the quiet hint are all live and consulted by the real phase-advance path and the clock tool. But the wake-worthy set is only zone/pen/withdrawal alerts - a critical barn-fire or margin alert does not wake - and the quiet hint ignores non-zone alerts and notices.
 
-Source-only audit. Per `prompt_results/_rerun/RULES.md` no app run, dispatcher
-probe, live provider, test suite or full check chain was executed; findings
-cite `file#symbol` with their caller chain and runtime behaviour is marked
-**not re-probed**. Docs read: non-test `lat.md` only
-(`runner-internals.md#Phase control and reflection`,
-`engine-support.md#Zones and spatial readers`) plus `README.md`.
+## Stage documents
 
-## Verdict
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Tool exposure | [01-tool-exposure.md](01-tool-exposure.md) | `end_day`/`end_phase` registered; sleep parsed by dispatcher. |
+| 2 | Critical ids | [02-critical-ids.md](02-critical-ids.md) | `criticalAlertIds` = ids of wake-worthy zone alerts. |
+| 3 | Zone wake alerts | [03-zone-wake-alerts.md](03-zone-wake-alerts.md) | Critical zone/pen or any withdrawal. |
+| 4 | Wake decision | [04-wake-decision.md](04-wake-decision.md) | Consumed by `advanceSleepDays` and the clock preview. |
+| 5 | Interrupt modes | [05-interrupt-modes.md](05-interrupt-modes.md) | `none` never wakes; single-phase unchanged. |
+| 6 | Quiet hint | [06-quiet-hint.md](06-quiet-hint.md) | Null on unfinished work/near deadline/zone warn. |
+| 7 | Action | [07-action.md](07-action.md) | Woken agent resolves via the alert's tool. |
+| 8 | Evidence and settlement | [08-evidence-and-settlement.md](08-evidence-and-settlement.md) | No committed wake probe. |
 
-PASS WITH FINDINGS. The wake path is live and correctly wired: the sleep tool
-previews wake triggers, `advanceSleepDays` consults the same helpers at the
-start and at each morning, `interrupt: 'none'` never wakes, single-phase
-advances never consult the list, and bankruptcy wakes. The narrowness is the
-problem: only zone/pen/withdrawal alerts can wake, the withdrawal alert fires
-on treatment records that may be long expired, and `quietDayHint` only looks at
-zone alerts and near deadlines.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-Severity counts: **3 Medium, 2 Low** (5 findings).
+## Evidence labels
 
-## Documents
-
-| File | Stage |
-| --- | --- |
-| `stage-01-tool-exposure.md` | 1. Tool exposure |
-| `stage-02-critical-ids.md` | 2. Critical ids |
-| `stage-03-zone-wake-alerts.md` | 3. Zone wake alerts |
-| `stage-04-wake-decision.md` | 4. Wake decision |
-| `stage-05-interrupt-modes.md` | 5. Interrupt modes |
-| `stage-06-quiet-hint.md` | 6. Quiet hint |
-| `stage-07-action.md` | 7. Action |
-| `stage-08-evidence-and-settlement.md` | 8. Evidence and settlement |
-| `findings-and-fixes.md` | Severity-ranked findings with exact fixes |
-| `verification.md` | Evidence trail and environment limitations |
-
-## Key source anchors
-
-- `src/farmbench/runner/phase-controller.ts#criticalAlertIds` (line 73),
-  `#parseSleepRequest` (line 53), `#MAX_END_DAY_TRANSITIONS` (line 26)
-- `src/farmbench/engine/realism/zone-observation.ts#criticalWakeAlerts`
-  (line 89), `#shouldWakeEarlyForAlerts` (line 98), `#quietDayHint` (line 111)
-- `src/farmbench/runner/phase-advance.ts#advanceSleepDays` (line 294)
-- `src/farmbench/tools/registry/clock.ts` (sleep tool, preview at 66-90; hint at
-  98-105)
-- `src/farmbench/engine/zone-observability.ts#buildZoneAlerts` (line 544)
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = none (no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

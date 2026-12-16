@@ -1,18 +1,18 @@
 # Stage 3 - Reserve derivation
 
-Question: `leaseAuctionReserveCentsPerAcre` - do soil and commodity cycle actually determine the reserve?
+- Status: **works** for rent/renewal lots; **advisory** for sale lots.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/lease-engine.ts#leaseAuctionReserveCentsPerAcre` (791), `#commodityCycleIndex` (756), `LEASE_AUCTION_PRICING` (732), `src/farmbench/tools/registry/land-auctions.ts#engineReserveCentsPerAcre` (93).
 
 ## What works
 
-- `leaseAuctionReserveCentsPerAcre` (`src/farmbench/engine/lease-engine.ts:791-820`) = `max(1, round(purchasePriceCentsPerAcre x capRate x soilMultiplier x cycle))`, with `SOIL_RENT_MULTIPLIER` by class, `AUCTION_CAP_RATE` and the cycle clamped to `0.6..1.4` by `commodityCycleIndex` (`lease-engine.ts:756-790`).
-- It has live callers: the `get_land_auctions` preview and the bid handler through `engineReserveCentsPerAcre` (`src/farmbench/tools/registry/land-auctions.ts:102-125,184,370`), plus `src/farmbench/tools/registry/leases.ts:189`.
-- For **rent/renewal lots with a purchase price**, the engine quote is the actual reserve gate (`land-auctions.ts:380-390`), so soil and cycle really decide whether a bid clears.
-- For **sale lots**, the engine quote is reported as `engineQuoteCentsPerAcre` but the gate is the catalog `reserve_price_cents ?? opening_bid_cents` (`land-auctions.ts:390-400`).
+`leaseAuctionReserveCentsPerAcre` = `max(1, round(purchasePrice/acre × capRate(0.032) × soilMultiplier × cycleIndex))`, with soil multipliers A+ 1.12 down to C 0.82 and the cycle clamped to 0.6..1.4 from mean live price / reference base. It has two live callers: the read (`land-auctions.ts:105`) and the bid (`:362`). Soil and cycle therefore really determine the quote for rent lots whose parcel has a purchase price.
 
-## What is broken or missing
+## What is broken
 
-- **For sale lots the soil/cycle reserve is advisory.** The bid tool computes `engineReservePerAcre`, then sets `reserveCents` from the catalog for non-rent lots, and the below-reserve check uses that catalog figure (`land-auctions.ts:370-430`). A parcel whose soil/cycle reserve differs from the catalog reserve clears at the catalog number. See FB-52-01.
+- For sale lots (`kind` not rent/renewal) the gating reserve is `definition.reserve_price_cents ?? opening_bid_cents` (`land-auctions.ts:369-373`), and the soil/cycle quote is only reported as `engineQuoteCentsPerAcre`. The persona's "derive reserve from soil and commodity cycle" is therefore display-only on the sale path.
+- A rent lot whose parcel has no purchase price also gates on the catalog rent.
 
 ## Fix
 
-See FB-52-01: use `max(catalogReserve, engineReserve)` (or the engine reserve alone) as the sale-lot gate, or document that the engine quote is a preview only.
+Document the gate distinction in the tool description and observation (or use the engine quote for sale lots too, with the catalog reserve as a floor).

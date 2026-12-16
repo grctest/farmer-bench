@@ -1,39 +1,27 @@
 # Stage 3 - Deficit formation
 
-Do dry spells actually accumulate an ET deficit relative to crop water demand at each
-growth stage?
+## What works (source-verified)
 
-**Status: works, with a stage bias (D-1).**
+- Potential ET is `et0 * (drought ? 1.5 : 1) * cropKc / 4` and actual ET is
+  bounded by plant-available water in `updateSoilWithFlux`; the agronomy pass
+  reads both into `etWaterQualityFactor`, whose counterfactual computes
+  `etDeficitYieldFactor(crop, etActual, etPotential, stage)` with
+  `etRatio = min(1, ETa/ETp)`. A dry spell therefore accumulates a real deficit.
+- `src/farmbench/engine/weather.ts#cropCoefficient(cropId, stage)` supplies Kc
+  from `CROP_COEFFICIENT_STAGE_BANDS`.
+- `waterStress(soil)` (0..1 available-water index) is a second, simpler view
+  consumed by automation and status reads.
 
-## Source trace
+## Gaps for an agent
 
-- Actual ET: `soilWeatherFlux.waterFlux.evapotranspirationMm` from
-  `src/farmbench/engine/soil.ts#updateSoilWithFlux` - supply-limited removal down to the
-  wilting point.
-- Potential ET: in `src/farmbench/engine/agronomy.ts#createAgronomySystem`,
-  `etPotentialMm = localWeather.et0Mm * (drought ? 1.5 : 1) * cropKc / 4`, where
-  `cropKc = src/farmbench/engine/weather.ts#cropCoefficient(cropId, stage)`.
-- Deficit: `src/farmbench/engine/yield.ts#etDeficitYieldFactor` computes
-  `ratio = min(1, ETa / ETm)` and `1 - Ky * (1 - ratio)`.
-- The legacy channel `1 - soil.ts#waterStress(soil)` is also computed, and
-  `agronomy.ts#etWaterQualityFactor` takes the minimum of the two.
-
-## What works
-
-- The deficit is formed from a real daily water flux, not a calendar drought flag.
-- The ratio is clamped to 1, so excess supply cannot inflate yield above potential.
-- The deficit is persisted on the stand (`etDeficitFactor`, `waterStressKyStage`) and
-  surfaced in the alert tail.
-
-## Defect (D-1)
-
-The soil removes at most `et0/4` (reference demand), but the potential used in the ratio
-is `et0 * Kc / 4`. At flowering (`CROP_COEFFICIENT_STAGE_BANDS.flowering = 1.15`) a
-fully watered field can reach at most `1/1.15 = 0.87` of potential, so corn at VT_R1
-(Ky 1.5) loses about 19.5% yield with adequate water. At emergence (Kc 0.35) the ratio is
-capped at 1 and no deficit can ever form. The Kc is therefore a one-sided bias by stage,
-not a shared demand basis. Exact fix in `findings-and-fixes.md` (D-1).
+- **Kc ignores crop identity.** `cropCoefficient` accepts `cropId` but the
+  lookup is `CROP_COEFFICIENT_STAGE_BANDS[stage] ?? 1` only - corn and soy at
+  the same stage get the same Kc, so the "crop coefficient" half of the ET
+  demand is not crop-specific (Medium).
+- ET demand is computed per tick while the deficit factor is applied as a
+  quality channel; there is no persisted running ETa/ETm total per stand, so the
+  agent cannot see the seasonal deficit, only the instantaneous channel (Low).
 
 ## Verdict
 
-Deficit formation is live. Fix the Kc asymmetry before trusting stage-weighted losses.
+**Functional**: deficits form from real ET shortfall.

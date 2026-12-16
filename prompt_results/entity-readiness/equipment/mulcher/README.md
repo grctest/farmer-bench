@@ -1,48 +1,36 @@
-# Entity audit: Mulcher (`mulcher`)
+# The mulcher (mulcher) - entity readiness audit
 
-Overall verdict: **Partially functional**.
-Technical support: the mulcher is a real T1 tractor-drawn implement with two
-operations. `terminate_cover` removes the cover stand, banks biomass nitrogen,
-returns residue, records field history and pays a bounded ecological credit; the
-`mulch` pass incorporates residue and adds a planting establishment bonus when
-timed before tillage. Gaps: the mulcher calibration kind exists but its residue
-debit has no settlement consumer, the six-night cold-exposure cap is absent, and
-the cold-wear constant differs from the brief. Economic viability: **not
-established** (source-only audit).
+**Overall verdict: Partially functional**
 
-## Scope and method
+| Result | Summary |
+|---|---|
+| Technical support | Both operations, mulcher calibration kind, cover termination, biomass-N and residue return, wear, repair, lay-up, auction and recovery are source-wired; one calibration debit lacks a settlement consumer and cold exposure is uncapped. |
+| Economic viability | Not established: a used purchase mints NAV about 59% below its 630,000c price, and no fixed-seed cover-termination year was executed. |
 
-- Entity: `mulcher`, 4.6 m, 8 ac/h, 75 hp requirement, `mulch` +
-  `terminate_cover`, T1, zero-day lead.
-- Evidence classes: **source-verified**, **committed-artifact**,
-  **runtime-probed** (none), **historical**.
-- Declared replay identity (not executed): seed `farmer-bench-audit-mulcher`,
-  ruleset `standard`, opening scenario `default` (40-acre starting lease),
-  horizon 365 days.
+One machine entity: `mulcher`, T1 tractor-drawn implement, `mulch` and `terminate_cover`, 75 hp required, 4.6 m, 8 ac/h, 0-day lead, absent from the opening fleet. No runtime probe was performed.
+
+No runtime probe was performed: this is a source-first audit and never claims that a dispatcher path succeeds. Findings: Medium 3.
 
 ## Stage index
 
-| # | Stage | Document | Verdict |
-|---|-------|----------|---------|
-| 1 | Identity, catalog and discovery | stage-01-identity-catalog-discovery.md | Functional |
-| 2 | Acquisition: cash, lease, used condition | stage-02-acquisition-cash-lease-used.md | Functional |
-| 3 | Work enabled and compatibility | stage-03-work-enabled-compatibility.md | Functional |
-| 4 | Best and worst field conditions | stage-04-field-conditions.md | Functional |
-| 5 | Settings, calibration | stage-05-settings-calibration.md | Partial (MULCHER-M-01) |
-| 6 | Operation, capacity, buffers, refuel | stage-06-operation-capacity-buffers-refuel.md | Functional |
-| 7 | Wear, service and breakdown | stage-07-wear-service-breakdown.md | Functional (COLD-WEAR-VALUE) |
-| 8 | Repair and parts | stage-08-repair-parts.md | Functional |
-| 9 | Winter lay-up and cold start | stage-09-winter-layup-cold-start.md | Partial (COLD-EXPOSURE-CAP) |
-| 10 | Interaction with the crop enterprise | stage-10-crop-enterprise-interaction.md | Functional |
-| 11 | Resale, auction and NAV | stage-11-resale-auction-nav.md | Functional (USED-BASIS) |
-| 12 | Failure modes and recovery | stage-12-failure-modes-recovery.md | Functional |
-| 13 | Profit, invariants and repeatability | stage-13-profit-invariants-repeatability.md | Not verifiable |
+| # | Stage document | Stage verdict |
+|---|---|---|
+| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
+| 2 | [Work enabled and compatibility (power, mount, crop scope, headers/options)](02-work-enabled-compatibility.md) | Fully functional |
+| 3 | [Best and worst field conditions (trafficability, mud, frost, wear, fuel)](03-field-conditions.md) | Fully functional |
+| 4 | [Settings and calibration: best and worst](04-settings-calibration.md) | Partially functional |
+| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
+| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
+| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
+| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
+| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
+| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
+| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
+| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
 
-Findings and fixes: [findings-and-fixes.md](findings-and-fixes.md).
-Verification record: [verification.md](verification.md).
+## Companion documents
 
-## Blockers
+- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes and paired regression scenarios.
+- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
 
-- None that stop the mulch/terminate loop in source.
-- Economic viability (N credit and residue return vs. fuel, wear and used basis)
-  is unproven without a fixed-seed run.
+

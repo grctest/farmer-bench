@@ -1,19 +1,9 @@
-# Gate 5 — Persistent (dry bean)
+# Gate 5 — Persistent (dry_bean)
 
-Verdict: **Not verified (year boundary not re-probed).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Year rollover. |
-| Handler | `assertStateInvariants`. |
-| Engine mutation | Pathogen pressure, hot-bin state, sample lots persist. |
-| Scheduler/Night caller | `runTick`. |
-| Persisted state | `fieldHistory`, lots, receivables. |
-| Observation/alert | n/a. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | Receivables. |
-| Source symbol | `assertStateInvariants`. |
-| Evidence class | source structure only. |
+- The `cropStand` survives Day-365 rollover (clock-only rollover; no `cropStand` clearing) and blocks replanting unless failed (`src/farmbench/tools/registry-work-order-planting.ts:793`).
+- A prior unharvested dry-bean year persists as `unharvested_dry_bean` in bounded field history and imposes a 0.06 haircut per marker (floor 0.82) on a same/host-group successor (`src/farmbench/engine/field-history.ts:733-736,745`).
+- Rotation pathogen pressure persists across the three-year rotation (last four seasons read), and hot-bin state, sample-grade lots and receivables persist in inventory/ledger.
 
-No silent reset found in the code read; the 365/730-day replay was not executed.
+Evidence: source-verified.

@@ -1,30 +1,28 @@
-# Stage 3 - SCC adjustment: does an SCC tier change cash?
+# Stage 3 — SCC adjustment
 
-## What the loop needs
+**Question:** find live callers of `sccPriceAdjustmentCentsPerCwt`; does an SCC
+tier change cash?
 
-`src/farmbench/engine/calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt` must have a live caller and the tier must move the milk check, not just print a status.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt`
+  returns a premium below 100k cells/mL, a penalty inside the 350-500k band, a
+  zero adjustment between bands, and `rejected: true` at or above 750k or on a
+  positive antibiotic screen.
+- Live callers: `src/farmbench/engine/dairy-operations.ts#milkSettlementMultiplier`
+  (line ~1224), which is called by `milkComponentPricing`, `milkGrade` and the
+  collection path. The sale path consumes the resulting multiplier.
+- A rejection sets `netMultiplier = 0`, and the sale path returns
+  `ANTIBIOTIC_SCREEN_POSITIVE` or a blocked/zero-payable milk outcome.
 
-`sccPriceAdjustmentCentsPerCwt` (callers via grep):
+## Verdict
 
-- `src/farmbench/engine/dairy-operations.ts:1259` inside `milkSettlementMultiplier`.
-- `milkSettlementMultiplier` is called from `milkComponentPricing` (`dairy-operations.ts:1450`), `milkOutletBlock` (`:924`) and `milkSccDiscountFactor` (`:1181`).
-- `milkComponentPricing` -> persisted lot multiplier (`registry-livestock.ts:2025`) -> sale (`registry-livestock-sales.ts:1262-1265`).
+**Works, with a shape caveat (F2, Low).** The adjustment is a three-band step
+(premium / zero / penalty / reject) rather than a continuous SCC tier curve; a
+herd at 300k gets the same price as one at 120k. The published doc describes it
+as a tiered adjustment, so this is a modelling coarseness, not a dead seam.
 
-Tiers in `sccPriceAdjustmentCentsPerCwt` (lines 282-316): premium below `sccPremiumMaxSomaticCellsPerMl`, penalty inside the published penalty band, `rejected` at or above `sccRejectCellsPerMl` or a positive antibiotic screen. The multiplier is clamped and `netMultiplier` is 0 when rejected.
+## Evidence
 
-Downstream gates: `milkAndBlock` blocks at SCC > 400 at both collect (`registry-livestock.ts:1683-1696`) and sale (`registry-livestock-sales.ts:1020-1033`); `milkOutletBlock` refuses on rejection.
-
-## What works
-
-The SCC adjustment is live end to end: tier -> multiplier -> persisted lot -> cash, and a high SCC can block the sale and dump the milk at collection. Mastitis treatment and missed milkings move SCC (`mastitisSccUplift`, `advanceDairyCows`), so herd management changes the check.
-
-## What is broken or missing
-
-- The agent cannot see which SCC tier a lot is in or its cents-per-cwt adjustment before sale (F-18-02).
-- SCC between 400 and the reject threshold is unreachable in a stored lot because collection blocks above 400; the reject tier is therefore only reachable from a lot collected at <=400 whose SCC later... cannot change (lot truth frozen). So the reject tier is effectively reachable only through the antibiotic screen or a lot created by other means. This is defensible (the 400 gate is stricter) but means the 750k reject tier is dead for farm-collected milk.
-
-## Fix
-
-Publish the tier and adjustment per lot; either align the 400 gate with the reject tier or document that 400 is the operative limit.
+Source-verified: `engine/calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt`,
+`engine/dairy-operations.ts#milkSettlementMultiplier`.

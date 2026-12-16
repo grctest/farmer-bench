@@ -1,36 +1,42 @@
-# Findings and fixes - `irrigation_pivot`
+# Findings and fixes - The irrigation pivot (irrigation_pivot)
 
-No source, tests, catalogs, configuration or `lat.md/` were modified.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## PIV-F01 - Medium - Winterisation is field-level and not bound to the pivot
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| PV-CAL-SCOPE | Low | Open | Calibration clock covers only twelve machine kinds |
+| PV-WINTER-FEE | Medium | Historical, not re-verified | Winterisation posts a lay-up fee without a delivered machine binding |
 
-- **Where**: `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` (requires an irrigation system on the field, then completes the order, stamps `winterisedYearIndex/Day` and posts `WINTERISATION_COST_CENTS` = 6,000 when no `machineId`/`operatorId` is supplied); `src/farmbench/engine/machinery-system.ts#publishCalibrationReadinessAdvisories` ("advisory only, no gate applied").
-- **What**: the pivot's catalog `winterise_irrigation` capability is never required, and the machinery-side winterisation readiness is advisory. The field-level burst consequence (`water-rights.ts#burstPipeOutcome`) is enforced; the pivot asset's own winterisation is not.
-- **Why it matters**: the prompt says "this asset is defined by its winterisation deadline"; an agent can winterise with a fee and no owned pivot, and a pivot can sit un-winterised with no machine-level gate.
-- **Fix**: require a delivered, field-installed pivot bound to the field for `winterise_irrigation` (or make the machinery gate settle a real consequence on the pivot, e.g. burst damage to the pivot asset), and gate the readiness advisory on `machineWinterisationGateEnabled` with a settlement path.
-- **Regression**: positive - winterising a field with no delivered pivot is refused (`PRECONDITION_FAILED`, enabling `buy_machine`), and a pivot past the deadline in a freeze takes persisted damage; negative - a properly installed pivot winterises once for 6,000 c and the burst check stands down.
+## PV-CAL-SCOPE - Calibration clock covers only twelve machine kinds
 
-## PIV-F02 - Low - `inspect_pivot` needs no owned pivot
+**Severity:** Low  
+**Status:** Open
 
-- **Where**: `src/farmbench/tools/registry/field-work.ts` (`inspect_pivot` reads/writes `field.pivotUniformityPct` and accepts `service`).
-- **What**: pivot uniformity can be metered and serviced on a field with no pivot asset; the pivot state lives on the field, not the machine.
-- **Fix**: require a delivered pivot installed on the field before inspecting/servicing, or explicitly document field-level pivot state as intentional.
-- **Regression**: positive - inspection without a pivot is refused; negative - with a pivot it records/servicing clears clogs as today.
+**Claim.** `CALIBRATION_KINDS` prices overdue calibration for twelve kinds; a machine that matches none (for example a bare tractor with no paired implement) gets no calibration consequence at all, so the 'stale calibration' worst case is unreachable for it.
 
-## PIV-F03 - Low - Cold-season wear multiplier is 4, not 2
+**Evidence.** Source-verified: `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` and `#CALIBRATION_INTERVAL_DAYS`; `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry` requires a catalog-applicable kind.
 
-- **Where**: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`.
-- **Fix**: align the prompt/lat wording or the constant.
-- **Regression**: positive - freezing wear is 8x warm; negative - warm stays 0.5.
+**Fix.** `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`
 
-## PIV-F04 - Low - No hard six-exposure annual cap
+**Regression scenarios.**
 
-- **Where**: `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure`.
-- **Fix**: gate on `coldExposureCount < 6` per year or document attenuation as intended.
-- **Regression**: positive - seventh exposure charges zero; negative - first charges full.
+- Positive: Every catalog machine either maps to a calibration kind or its status explicitly says calibration does not apply.
+- Negative: A paired implement's overdue calibration must change a persisted outcome, and an unpaired machine must not be able to claim a calibration benefit it never had.
 
-## PIV-F05 - Low - `applyMachineLayUp` request branch unreachable
+## PV-WINTER-FEE - Winterisation posts a lay-up fee without a delivered machine binding
 
-- **Where**: `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (`automatic = true`).
-- **Fix**: make `automatic` a real predicate or delete the dead branch/notice.
-- **Regression**: positive - with automatic lay-up off, requested units lay up and others notice; negative - default unchanged.
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** The winterisation path can post the lay-up fee while the pivot is not actually delivered/bound, so the fee is charged without the protected-asset state that justifies it.
+
+**Evidence.** Prompt note records this as open; the fee is `MACHINE_LAY_UP_COST_CENTS` (8,500) via `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` and the pipe outcome is `src/farmbench/engine/water-rights.ts#burstPipeOutcome`. Not re-probed here.
+
+**Fix.** `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine`
+
+**Regression scenarios.**
+
+- Positive: Winterising a delivered pivot clears its burst exposure for the year and posts exactly one fee; winterising an undelivered one is refused.
+- Negative: A second winterisation in the same year is a non-destructive no-op with no second fee.
+
+Back to the [pack index](README.md).

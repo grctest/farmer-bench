@@ -1,51 +1,46 @@
-# Sugar beet (`sugar_beet`) entity-readiness audit
+# sugar_beet - FarmBench individual-entity readiness audit
 
-Fresh source-first audit of the one sugar-beet field crop ("Sugar beets"). This folder replaces the earlier
-run; prior reports were used only as leads and every status was re-derived from current code.
+Entity: `sugar_beet` ("Sugar beets"). Prompt: `prompts/plan-prompt/crops-13-sugar-beet.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support: partially functional.** Identity, catalog, contract gate, quality grading, clamp
-  storage with condition multipliers, crop-scoped lifter, mandatory plow, frost gate and shared settlement
-  are source-live. Remaining gaps: a persisted value factor above 1 cannot lift cash above the cooperative
-  quote (SGB-01), zoned sugar beet mints a bushel-unit lot the clamp refuses and uses a 5 C base instead of
-  the catalog 4.4 C (SGB-02), `deliver_to_coop` refuses tonne lots (SGB-03), and several Low drifts.
-- **Economic viability: not established.** No fixed-seed 365-day run was executed; the 35 t/ac x
-  4,800¢/t reference is paper gross, not realised revenue.
+- Overall: **Partially functional**
+- Technical support: 55,000 seeds/ac at a 0.65 stand, 35 t/ac at 4,800c/t coop contract,
+  1,550 GDD at a 4.4 C base, the split sugar/tare quality bands with a 0.75-1.2 value
+  factor, clamp-condition decay and the crop-scoped `beet_defoliator_lifter` are live.
+- Economic viability: **not established**.
 
-## Evidence basis
+## Stage index (section 3)
 
-Source-only under the overnight batch rules: no dispatcher probe, no `bun test`, no full check chain, no
-live model provider. Claims are labelled **source-verified**, **committed-artifact**, **runtime-probed** or
-**historical**; nothing claims runtime success. No seed/ruleset/scenario/horizon was exercised; the design
-scenario is the default `standard` ruleset, `buildStartingState` opening, 365-day horizon.
+All stages with matrices are in [stages.md](stages.md).
 
-## Severity counts
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity, catalog, discovery | fully functional |
+| 2 | Site and soil | fully functional |
+| 3 | Nutrition | fully functional |
+| 4 | Weather and climate | fully functional |
+| 5 | Management practices | fully functional |
+| 6 | Planting calendar | fully functional |
+| 7 | Growth and monitoring | fully functional |
+| 8 | Harvest timing | fully functional |
+| 9 | Harvest execution and grading | fully functional |
+| 10 | Sale economics | partially functional |
+| 11 | Storage / clamp | partially functional |
+| 12 | Unsellable output | fully functional |
+| 13 | Profit and repeatability | not verifiable |
 
-| Severity | Count |
-|---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 1 |
-| Low | 4 |
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Deliverables
+## Entity anchors (source-verified)
 
-| Document | Stage |
-|---|---|
-| [stage-01-identity-catalog-discovery.md](./stage-01-identity-catalog-discovery.md) | 1. Identity, catalog and discovery |
-| [stage-02-site-and-soil.md](./stage-02-site-and-soil.md) | 2. Site and soil |
-| [stage-03-nutrition.md](./stage-03-nutrition.md) | 3. Nutrition |
-| [stage-04-weather-and-climate.md](./stage-04-weather-and-climate.md) | 4. Weather and climate |
-| [stage-05-management-practices.md](./stage-05-management-practices.md) | 5. Management practices |
-| [stage-06-planting-calendar.md](./stage-06-planting-calendar.md) | 6. Planting calendar |
-| [stage-07-growth-and-monitoring.md](./stage-07-growth-and-monitoring.md) | 7. Growth and monitoring |
-| [stage-08-harvest-timing.md](./stage-08-harvest-timing.md) | 8. Harvest timing |
-| [stage-09-harvest-execution-and-grading.md](./stage-09-harvest-execution-and-grading.md) | 9. Harvest execution and grading |
-| [stage-10-sale-economics.md](./stage-10-sale-economics.md) | 10. Sale economics by grade |
-| [stage-11-storage.md](./stage-11-storage.md) | 11. Storage, rot and spoilage-to-price |
-| [stage-12-unsellable-output.md](./stage-12-unsellable-output.md) | 12. Unsellable and failed output |
-| [stage-13-profit-invariants-repeatability.md](./stage-13-profit-invariants-repeatability.md) | 13. Profit, invariants and repeatability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Severity-ranked findings with exact fixes and regression scenarios |
-| [verification.md](./verification.md) | What was checked, how, and what remains unproven |
+- `src/farmbench/catalog/data/crops/sugar_beet.json`: 55,000 seeds/ac, 0.65 stand,
+  ceiling 35 t/ac, 4,800c/t cooperative contract, N reference 150, flag `root_crop`.
+- `src/farmbench/engine/crop-quality.ts#SUGAR_BEET_QUALITY_BANDS`: sugar 11-21%
+  (base 16.5), tare 4-20% (base 6), value factor 0.75-1.2, US No.1 >=16% sugar and
+  <=10% tare, US No.2 >=14% and <=14%.
+- `src/farmbench/engine/crop-quality.ts#rootHoldingDays` falls back to 14 days with
+  `unpublished: true` when the grain-handling profile has no root short-term hours.
+- `src/farmbench/catalog/data/equipment.json` has `beet_defoliator_lifter`.

@@ -1,44 +1,17 @@
-# Stage 6 - Calibration report
+# Stage 6 — Calibration report
 
-Verdict: **works** across all promised variables; it resolves weather truth
-under a different regime than the forecast producer used.
-
-## What the stage promises
-
-`forecastCalibrationReport` scores all promised variables, not just weather.
-
-## What the code does
-
-- `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport` (465-...):
-  - skips targets in the future (475-479);
-  - for `price`, resolves the realized close via the injected resolver
-    (481-489) and skips while no close exists;
-  - otherwise resolves weather via `weatherForRunDay` (491-506);
-  - computes absolute error, squared error and a Brier score for
-    `rainProbability` (508-525);
-  - aggregates MAE/RMSE/bias/Brier per variable (`byVariable`, 527-578).
-- Callers: `submit_forecast` (info-economy.ts:1282-1289), `get_forecast_calibration`
-  (1343-1350) and `get_value_of_information` (info-value.ts:152-158), each with
-  `cachedPriceResolver(state.market?.closeHistory)`.
-- Interval coverage: `forecastIntervalCoverageAllVariables`
-  (marketing-plan.ts:627-690) covers weather and price intervals; the
-  weather-only `forecastIntervalCoverage` is retained as
-  `legacyIntervalCoverage` (info-economy.ts:1310-1318; info-value.ts:158-170).
+Question: does `forecastCalibrationReport` score all promised variables, not just weather?
 
 ## What works
 
-- Price forecasts are scored in the same report as weather forecasts, with
-  per-variable metrics and a mixed-unit flag.
-- Pending is explicit: a forecast with no recorded close is counted as pending,
-  not scored against a guess (488).
+- `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport` scores past submissions only (`targetAbsolute > currentAbsolute` skipped), resolves price forecasts against recorded nightly closes via `cachedPriceResolver(closeHistory)`/`realizedMarketPriceCents`, and aggregates MAE, RMSE, bias, Brier score and per-variable metrics with `mixedUnits` flagged (source-verified, lines 466–620).
+- `forecastIntervalCoverageAllVariables` scores weather intervals by variable and price intervals against the same realized close, publishing `legacyIntervalCoverage` separately.
 
-## What is missing
+## What is broken or missing
 
-- The calibration truth resolver is called without the run climate
-  (`forecastCalibrationReport(..., seed, resolver)` at all three call sites), so
-  `weatherForRunDay` falls back to the seed-derived regime, while the forecast
-  was generated under the plain `normal` regime (FC-01). Scores are computed
-  against a different weather process.
-- Same-day targets can score against already-known weather (FC-03).
+- Weather truth ignores the run's persisted climate regime: `forecastCalibrationReport` calls `weatherForRunDay({ seed, yearIndex, day })` with no `climate`, and every live caller (`submit_forecast` line ~1315, `get_forecast_calibration` line ~1376, `info-value.ts` line ~152) passes no climate either. The optional `climate` parameter is never supplied, so in a non-neutral regime the forecast is scored against a different weather sequence than the one the run executed (F3).
+- The weather branch is not exhaustive: `tMaxC`/`tMinC`/`precipMm` are handled explicitly and every other non-price variable falls into `precipMm > 0 ? 100 : 0`. Today the union has only `rainProbability` left, but adding a variable would silently score it as rain (F4).
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `marketing-plan.ts` lines 466–520; call sites in `info-economy.ts` and `info-value.ts`.

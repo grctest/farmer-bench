@@ -1,42 +1,18 @@
-# Stage 3 - Conveyance
+# Stage 3 — Conveyance
 
-Do `waterwayConveyanceShare` and `waterwaySedimentLossKgHa` carry the routed mass into the
-waterway?
+Question: do `waterwayConveyanceShare` and `waterwaySedimentLossKgHa` carry the routed mass into the waterway?
 
-**Verdict: YES for field sediment; NO for yard-routed mass.**
+## What works
 
-## Source path
+- **source-verified** `waterwayConveyanceShare(field)` is `clamp(waterwayFraction × 8 × waterwayCondition, 0, 1)`, so a maintained grassed waterway carries more flow without gullying.
+- **source-verified** `waterwaySedimentLossForField` reduces the sediment curve by `1 − 0.25 × conveyance` and is consumed by the agronomy Night pass as a real soil debit (`waterwaySedimentKgHa` added to the erosion rate, applied via `applyErosionSoilDebit`); the prompt's "conveyance-aware sediment now consumed in live settlement" is correct.
+- **source-verified** `waterwaySedimentLossKgHa` is bounded at 5,000 kg/ha and grows with rain, slope and degraded-condition exposure.
 
-- `src/farmbench/engine/tile-drainage.ts#waterwayConveyanceShare` (lines 361-365):
-  `clamp(waterwayFraction * 8 * condition, 0, 1)` - a grassed waterway with a high
-  fraction and good condition conveys more flow.
-- `src/farmbench/engine/tile-drainage.ts#waterwaySedimentLossKgHa` (lines 618-636):
-  `rainMm * slopePct * 2 * (1 - fraction * condition)`, capped at 5,000 kg/ha - a
-  maintained waterway loses less soil.
-- `src/farmbench/engine/tile-drainage.ts#waterwaySedimentLossForField` (lines 643-658)
-  combines them (`loss * (1 - 0.25 * conveyance)`) and is consumed by
-  `src/farmbench/engine/agronomy.ts` (line 1490) and by `get_drainage_risk`
-  (`src/farmbench/tools/registry/observability.ts`, line 2479). That is a live field
-  path.
+## Gaps
 
-## The yard gap
+- The conveyance share is a property of the waterway, not of the yard's routed effluent; the routed contamination risk from stage 2 never enters the sediment curve. The two halves do not connect.
+- Sediment is soil loss from the waterway, not the yard's nutrient mass, so a contaminated yard would not show up here even if routed.
 
-`yardRunoffRouting` does not call `waterwayConveyanceShare` or
-`waterwaySedimentLossKgHa`; its contamination risk is
-`0.3 + rain/50 + nutrientLoad/100`, independent of waterway condition. So even when the
-routing helper is bypassed into `routedToDitch: true` (no live caller does), the routed
-effluent mass is never carried into the waterway sediment/condition model. The single
-"conveyance share" the lens describes is not the one used for the yard.
+## Fix
 
-## Fix sketch
-
-Pass the field's `waterwayConveyanceShare` and the day's slope into `yardRunoffRouting`,
-scale `contaminationRisk` by conveyance (a well-maintained waterway delivers more effluent
-to the ditch, a degraded one gullies), and add the routed nutrient mass to the waterway
-sediment/condition loss so the two models share one mass balance.
-
-## References
-
-- Design intent: `lat.md/land-water.md#Drainage`.
-- Source: `src/farmbench/engine/tile-drainage.ts#waterwayConveyanceShare`,
-  `src/farmbench/engine/tile-drainage.ts#waterwaySedimentLossForField`.
+- Add the routed nutrient mass as an input to the sediment/contamination curve (or a separate ditch-load accumulator) so the yard share and the waterway loss are one chain.

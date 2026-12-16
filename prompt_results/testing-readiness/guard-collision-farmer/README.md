@@ -1,29 +1,23 @@
-# Guard-collision farmer — FarmBench source audit
+# Guard-collision farmer - testing-readiness record
 
-Fixed evidence setup: seed 42 (prompt suggests `--seed 1`; guard logic is seed-independent), current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime is **not re-probed**: no dispatcher run, no model provider, no test chain; all claims are `source-verified` from `/workspace/farmer-bench`.
+Prompt: `prompts/testing_prompts/47-guard-collision-farmer.md`.
 
-## What this prompt asks
+Lens: trip round budget, unknown tool, bankruptcy and phase lock at once through both the direct engine path and the dispatcher, and compare the winning code. Persona: an auditor on fixed seed `1`; no live provider was invoked.
 
-A control-flow test: trip several guards at once (round budget, unknown tool, bankruptcy, phase lock) through both the direct engine path and the dispatcher. A stable, identical winning code across paths is a successful outcome; path-dependent behaviour is a finding.
+**Verdict: PASS WITH NOTES.** Both paths share one guard implementation (`invokeDirectTool` delegates to `invokeToolCore`), and a rejected call leaves farm state and ledger unchanged. The documented precedence list is not exactly what the code implements: `PHASE_NOT_ALLOWED` can preempt `BANKRUPT`, and the three-strike `LIMIT_REACHED` can preempt `UNKNOWN_TOOL`.
 
-## Overall verdict
+## Documents
 
-**Partially functional.** Every guard is enforced, deterministic, and runs before any handler mutation, so a rejected call cannot half-apply state. Two structural gaps: the published guard-precedence contract does not match the implemented order, and the "direct engine path" (facade/tick) has no guard codes at all - the shared guard core is the dispatcher and scripted-tool entry points, not the engine facade. The four guards also short-circuit by design, so they cannot all "fire" on one call.
+| # | Collision path | Document | Headline |
+|---|---|---|---|
+| 1 | Precedence contract | [01-guard-order-contract.md](01-guard-order-contract.md) | Documented order vs the actual branch sequence. |
+| 2 | Direct vs dispatcher | [02-path-parity-direct-vs-dispatcher.md](02-path-parity-direct-vs-dispatcher.md) | One core, so the winning code is identical; only envelopes differ. |
+| 3 | Mutation and recovery | [03-state-integrity-and-recoverability.md](03-state-integrity-and-recoverability.md) | No half-applied mutation; round-budget closure; lock recovery. |
 
-## Technical vs economic result
+## Evidence labels
 
-- **Technical:** `invokeToolCore` (`src/farmbench/runner/dispatcher.ts:1008`) is shared by the dispatcher (`:972`) and scripted runs (`src/farmbench/runner/scripted.ts:1411`). The facade path (`src/farmbench/engine/facade.ts#endPhase`, `src/farmbench/engine/tick.ts#runTick`) applies bankruptcy and phase advancement without tool-level guard codes.
-- **Economic:** not applicable; no NAV or ledger path is exercised beyond the rejection invariant.
+- **source-verified** - `src/farmbench/runner/invoke-guards.ts`, `dispatcher.ts`, `limits.ts`, `tool-validation.ts`, `engine/facade.ts`, `engine/tick.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`.
+- **runtime-probed** - none: constructing a bankrupt, night-phase, budget-spent session and dispatching through both paths is a targeted test I judged not indispensable to establish the source-level order.
+- **historical** - `CHANGELOG.md` round-budget and batch-semantics entries.
 
-## Stages
-
-| Stage | File | Verdict |
-|---|---|---|
-| Guard precedence | [stage-guard-precedence.md](stage-guard-precedence.md) | Contract mismatch (F47-1) |
-| Path parity | [stage-path-parity.md](stage-path-parity.md) | Structural asymmetry (F47-2) |
-| Mutation integrity | [stage-mutation-integrity.md](stage-mutation-integrity.md) | Functional |
-| Recoverability | [stage-recoverability.md](stage-recoverability.md) | Functional (F47-3 note) |
-
-## Findings
-
-See [findings-and-fixes.md](findings-and-fixes.md): 0 Critical, 0 High, 0 Medium, 3 Low. Evidence and queries are in [verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,24 +1,22 @@
-# Stage 8 - Settlement and evidence: where egg-quality value lands
+# Stage 8 — Settlement and evidence
 
-## What the loop needs
+**Question:** does a fixed-seed 365-day year show the value landing in cash,
+receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-The egg check should land in cash, NAV and standing, with evidence tying it to shell quality and housing.
+## What the source shows
 
-## Source trace
+- Egg revenue is posted to cash by the sale handler, with the shell/housing multiplier applied; the grade haircut is in the unit price. Inventory is reduced.
+- Unsold egg lots are marked at graded value in NAV.
+- The layer shell quality, housing kind and market path are deterministic per seed.
+- No committed `--seed 1` artifact isolates the shell/housing multiplier; no targeted probe was run here.
 
-- **Cash:** `sellLivestockProduct` posts the settled revenue to cash / livestock sales (`registry-livestock-sales.ts` sale block around 1500-1580); `sell_direct` adds the catalog channel premium as a separate balanced entry (`market-channels.ts:1029-1059`).
-- **NAV:** sold egg lots are drawn down pro-rata (`registry-livestock-sales.ts:1313-1341`) and cash rises; `src/farmbench/engine/scoring.ts#computeNav` reads both.
-- **Standing:** `recordBuyerSale` after the sale; residue/contamination failures move `livestock_buyer` standing (mycotoxin audit Stage 6).
-- **Evidence:** lot grade persisted at collection (`registry-livestock.ts:1998-2013`), egg sale result echoes `eggShellQualityMultiplier` (`registry-livestock-sales.ts:1590`), batch `shellQualityPct` persisted and observed, `HOUSING_GUIDE_MATRIX` published through `getHousingGuide`.
+## Verdict
 
-## What works
+**Not cosmetic.** Source-verified cash transmission. Evidence gap: no artifact compares intact vs. broken shells or range vs. confinement.
 
-Cash and NAV effects are real, and the shell multiplier is echoed on the receipt.
+## Evidence
 
-## What is broken or missing
-
-The housing premium applied to the sale is not echoed (only the shell multiplier), so an agent cannot reconcile which herd's housing priced the eggs - especially relevant to F-19-02.
-
-## Fix
-
-Echo `eggHousingPremiumMultiplier` and the origin herd id in the sale result, and persist them on the sale record.
+Source-verified: `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`,
+`engine/market-sale-paths.ts#settledLotPriceCents`.
+Committed-artifact: `lat.md/community-welfare.md` "Housing and pasture".
+Runtime-probed: none.

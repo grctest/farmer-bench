@@ -6,6 +6,32 @@
 
 Partially supported. Frost appears as a nursery planting gate, a winterisation watch on the Water desk, a stand alert and a microclimate line, but there is no unified frost watch, no arming dialog with protection capacity, and no harvest-grade preview of the chain.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/15-frost-chain-farmer.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 271 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The planting gate blocks or conditions a tender crop with the reason and the crop list… | gap holds | gap: only the Nursery card gates a batch (with an override and a failed-stand risk) - the field plant action has no frost gate and no tender-crop list with hardiness is reachable; the kill path also keeps its own hardiness switch (-5 C for winter wheat/oats/barley/canola, -8 C for alfalfa/cover mix, 0 C otherwise) that disagrees with the shared table (FC-04) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Forecast night lows are shown with a band and an estimate label, and the night receipt… | gap holds | gap: the Water desk shows single minimum temperatures with no band or estimate label, it is infrastructure winterisation rather than crop protection, and no night receipt exists; the paid guard is consumed the day after the night it was armed for (FC-01), its survival factor is an unconditional quality penalty (FC-02), forecasts use regional weather not the field microclimate (FC-05), and guard state is absent from the observation (FC-10) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Arming shows cost and capacity, and capacity exhaustion forces an explicit priority… | gap holds | gap: no protection method exists as an action, so there is no arming dialog with cost and capacity and no priority choice when capacity runs out; the engine does cap arms at MAX_FROST_ARMS_PER_NIGHT = 4 at 18,000 cents each, but resolved arms are never pruned and the 24-record invariant cap can end the season (FC-06) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest preview shows grade and price with and without frost before the player… | gap holds | gap: the harvest action has no grade preview, and the sale ticket names no frost grade gate - there is no with-and-without-frost comparison; the harvest gate also uses a private 5-crop tender list with a hardcoded 2 C threshold (FC-03), a coarse two-level quality risk (FC-08), and perennial-block harvest bypasses it entirely (FC-07). [assertion: Error: expect(locator).toBeVisible() failed] |
+| The structural buffer's effect is bounded and stated on the receipt | gap holds | gap: the frost-pocket offset is a buried number with no band, no cap and no receipt that states what the buffer did; frostBufferC itself is a closed bounded table (greenhouse 4 C, high tunnel 2.5 C, nursery 1.5 C, cold frame 1 C), but it is not applied in the arm eligibility or outcome path (stage 6) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Arming ends in an in-dialog receipt with the fields armed, capacity before -> after and… | gap holds | gap: there is no arming dialog and no arming receipt with capacity before -> after and cost posted, separate from a night receipt; the armed guard cannot state an honest outcome because it protects the wrong night and penalizes the next one (FC-01, FC-02) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The arming dialog uses a field picker showing crop, acreage and hardiness, and a method… | gap holds | gap: no arming dialog exists, so there is no field picker with crop, acreage and hardiness and no method picker with cost [assertion: Error: expect(locator).toBeVisible() failed] |
+| A field or method that cannot be armed is a disabled option with its reason written out | gap holds | gap: no arming options are rendered, so an unarmable field or method cannot be shown disabled with its reason [assertion: Error: expect(locator).toBeVisible() failed] |
+| A missing hardiness value reads "not published", never as zero | gap holds | gap: hardiness is not in any projection, so there is no "not published" state for it - and no -0 °C to guard against either; the shared FROST_CROP_HARDINESS_C table exists but no tool publishes it (stage 1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The arming dialog at 360 px has no horizontal overflow, is axe serious/critical clean,… | gap holds | gap: there is no arming dialog to reflow at 360 px, axe-check or close with Escape back to a Frost watch card [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: capacity exhaustion forces an explicit priority choice… | gap holds | gap: no capacity limit and no arming flow exist, so nothing can force a priority choice before Review; the per-night cap is 4 arms, but the unpruned records can hit the 24-record invariant and end the run (FC-06) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - One card reading the chain before acting: tender crop, stage, forecast night lows with a band, and each crop's hardiness.

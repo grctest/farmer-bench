@@ -1,16 +1,16 @@
-# Causal chain matrix
+# Causal-chain matrix - weeding and stone removal
 
 Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence
 ---|---|---|---|---|---|---|---|---|---|---
-Baseline | Timely passes, dry ground, serviced implements | Stone class removed / seedbank cut | Lower pressure | Later crops | Field stamps | Rare service | Status OK | Better grade | One pass settlement | `crop-operations.ts:1661-2088`
-Neglected | Skip weeding | Seedbank rises via Night return | Weed stage climbs multi-season | Later crops, shared equipment | `weedSeedbank` persists | Re-pass/treatment | `weedManagementAlerts` | Lower yield/grade | Bounded | `soil.ts#advanceWeedSeedbank`; `application-constraints.ts#weedStageFromSeedbank`
-Delayed | Weed at large stage with hoe | `WEED_TOOL_REJECTED`; seed spread and stand damage | Worse seedbank/injury | Next season | `sprayDamage`, seedbank | Spray | Notice with `spray_field` | Downgraded | Bounded | `crop-operations.ts:1673-1770`
-Severe/repeated | Same-mode passes without cleaning | Resistance stamp factor rises | Lower efficacy | Adjacent fields via shared machine | Stamp persists | `manage_sprayer clean` | `WEED_RESISTANCE_STAMPED` | Lower control | Bounded factor | `application-constraints.ts#resistanceStampAfterPass`; `#crossFieldResistanceUplift`
-Cross-entity | Stone load into harvest | Stone dockage and seeded harvester repair | Resale/condition loss | Buyer lot | `stoneLoad` persists | Stone pick | Harvest report | Downgrade | Balanced repairs/cash | `crop-completion-harvest.ts:268-322`
-Year boundary | Carry seed load/resistance/compaction | Nothing clears in source | Next-season pressure | All crops | Persists | Treatment | Status | Continued loss | No reset found | field state
-Recovery | Stone pick a class / spray weeds | Lower load / seedbank | Bounded improvement | Field | Stamps | Implement pass or chemical cost | Notice | Better grade | Once per order | `crop-operations.ts`
-Bypass | Zoned weed commit | Constant 50% reduction, no decision/injury/resistance | Understated cost | Zoned field | Seedbank only | - | None | Same as proper pass | No stamp | F2; `scheduler/zone-commit.ts:187-194`
-Bypass | Zoned stone pick on young stand | Stone class dropped at final zone | No trample | - | Load persists -1 | - | None | - | No injury | F2; `zone-commit.ts:195-206`
-Bypass | Calibrate weeder/stone picker | `CALIBRATION_NOT_APPLICABLE` | No depth effect | - | - | - | Reason | - | No charge | F3; `machinery-logistics.ts:84-104`
-Bypass | Blocking-species escape | Scalar seedbank only | Under-models thistle/waterhemp | Later seasons | Scalar | - | - | Understated | Scalar | F1; `application-constraints.ts:1741-1784`
-Bypass | Fallow-field weed pass | cropId defaults `corn` in tool decision | Wrong ladder | - | - | - | Notice | - | Bounded | F4; `crop-operations.ts:1664`
+B1 baseline | three implements not owned; F-001 carries a seeded stone load and weed seedbank | no weed/stone passes available | seedbank/stone stay | n/a | field state persists | buy implement + tractor | field-pass planner rows | n/a | opening ledger balanced | source-verified
+N1 skip weeding/stone | no passes all season | seedbank returns upward; stone load unchanged | higher weed stage and bruise dockage at harvest | later crops, shared equipment | multi-season | re-pass, treatment | `weedManagementAlerts` | crop downgraded | treatment charge | source-verified
+N2 wrong timing/conditions | pass on wet/frozen ground or at the wrong stage | compaction +0.05 saturated / +0.03 frozen; stand trampled 0.97; timing outcome priced | lower yield | field | compaction persists | wait for a dry window | `STONE_PICK_POOR_CONDITION` names `manage_work_windows` | lower grade | no free reset | source-verified
+N3 wrong implement/depth | bind a non-weed implement | `IMPLEMENT_INCOMPATIBLE`/`NO_CAPABLE_EQUIPMENT` | none | n/a | n/a | configure | verdict | n/a | no post | source-verified
+N4 break mid-pass | implement breaks | order pauses, downtime, repair | missed window | crew capacity | repair debt | repair/parts | pause notice | machine quote lower | once | source-verified
+N5 stone into harvest | carry stone load to harvest | harvester stone damage charge + condition loss | lot bruise dockage | stored lots, buyer | lot stamp | pick before harvest | harvest quality readout | downgrade/refusal | repair once | source-verified
+N6 year boundary | carry seedbank, compaction, debt | none reset | next-season pressure | next season | persists | rotation/treatment | forecast alert | older machine lower | no reset | source-verified
+N7 repair then resell | repair and sell/pledge | post-repair quote; lien guard | n/a | n/a | history | sale | n/a | no NAV compounding | net | source-verified
+N8 weaker outlet | send downgraded crop to donation/another buyer | same grade gate | none | outlets | persisted grade | lawful disposal | refusal | no premium | no mint | source-verified
+N9 repeat modes + fouling + spill | repeated same-mode passes then spill | resistance accrues; fouling refuses until paid cleanout; spill cleanup 3,600c + 15c/L | resistance persists | next field via uncleaned machine | stamps persist | clean implement, contain/clean | resistance + fouling + spill notices | n/a | cleanup once | source-verified
+C1 calibration | attempt to calibrate weeder/stone picker depth | `calibrationKindsForMachine` returns `[]` for `weeder`/`stone_picker` kinds | no calibration debit ever applies | n/a | n/a | none reachable | no notice | n/a | n/a | source-verified (F-13-01)
+P1 positive | timely, configured passes | lower seedbank/stone/injury and compaction | multi-season benefit | n/a | stamps | real pass cost | alerts clear as pressure falls | better grade | per-pass cost | source-verified

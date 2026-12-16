@@ -6,6 +6,45 @@
 
 Partially supported - the farm already exposes records, a journal with inbox/alerts/deadlines/notices, a chain map, settlement reconciliation and a year-boundary carryover, but there is no single consequence record that ties cause, basis, timeline, spread, recovery and settlement together, and per-value basis chips are almost entirely missing.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/01-consequence-state-contract.e2e.ts` · 11 expected · 5 unexpected · 0 flaky · 255 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every record names its cause, severity, affected ids, clock and basis | gap holds | gap: the record page is a generic field dump of raw camelCase keys and values - no cause, severity, clock or basis summary sits on it; EntityRecordView has no per-field basis and the projection caps fields at 14 [assertion: Error: expect(locator).toBeVisible() failed] |
+| Persisted state, notices and advisory projections are visually distinct | gap holds | gap: basis chips exist only on desk KPI headers - the records directory is one undifferentiated list, so a persisted record, a notice and an advisory projection look alike [assertion: Error: expect(locator).toBeVisible() failed] |
+| A retried action shows an "already settled" receipt and never posts twice | UNEXPECTED FAIL | Error: the replay did not advance the clock again · expect(received).toBe(expected) // Object.is equality · Expected: "afternoon" · Received: "evening" (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--ee721-eipt-and-never-posts-twice-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--ee721-eipt-and-never-posts-twice-/error-context.md) |
+| A record survives the year boundary and shows exactly what carried | gap holds | gap: the first-year carryover section is empty and it flattens the carryover into generic rows, so no record page shows which consequence carried - gate 5 confirms the fields themselves persist [assertion: Error: expect(locator).toBeVisible() failed] |
+| No field displays a UI-invented number; unavailable values are stated honestly | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Covenant headroom') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Covenant headroom') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--24c0b-values-are-stated-honestly-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--24c0b-values-are-stated-honestly-/error-context.md) |
+| The same record id and value appear on every desk and in the cockpit | gap holds | gap: the record id home_place_40 is not repeated with one value on another desk or in the cockpit - each desk reformats fields with its own fmt [assertion: Error: expect(locator).toBeVisible() failed] |
+| Recovery shows its cost, once-only stamp and residual damage | gap holds | gap: no recovery card shows a quote, a once-only stamp and residual damage on the record - the chain break card publishes no quote or action; drying/treatment once-keys exist engine-side [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears as a label; ids appear only in a title or a… | verified | passed end to end |
+| Every number carries a unit and a basis chip (settled, estimate, not published); a… | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
+| The recovery or retry ends in an in-dialog receipt, and a duplicate shows the original… | gap holds | gap: no duplicate attempt shows an original receipt in the dialog; the API caches the replay silently and the outcome strip shows dedupe words only [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled action states its reason in text, and a missing value is stated rather than… | UNEXPECTED FAIL | Error: expect(locator).toHaveCount(expected) failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/^0$/) · Expected: 0 · Received: 1 (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--f9122--rather-than-shown-as-zero-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--f9122--rather-than-shown-as-zero-/error-context.md) |
+| The record is keyboard-complete and readable at 360 px with no horizontal overflow; axe… | verified | passed end to end |
+| A test names the behaviour: retry posts once, and basis changes when a value settles | UNEXPECTED FAIL | Error: the replay posted nothing · expect(received).toBe(expected) // Object.is equality · Expected: "afternoon" · Received: "evening" (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--546da-anges-when-a-value-settles-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-cross-system--546da-anges-when-a-value-settles-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A retried action shows an "already settled" receipt and never posts twice` fails before its gap marker: Error: the replay did not advance the clock again · expect(received).toBe(expected) // Object.is equality · Expected: "afternoon" · Received: "evening".
+- **New truth** - `No field displays a UI-invented number; unavailable values are stated honestly` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Covenant headroom') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Covenant headroom') resolved to 2 elements:.
+- **New truth** - `Every number carries a unit and a basis chip (settled, estimate, not published); a…` was marked as a known gap but now passes; re-verify the surface and remove the marker.
+- **New truth** - `A disabled action states its reason in text, and a missing value is stated rather than…` fails before its gap marker: Error: expect(locator).toHaveCount(expected) failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/^0$/) · Expected: 0 · Received: 1.
+- **New truth** - `A test names the behaviour: retry posts once, and basis changes when a value settles` fails before its gap marker: Error: the replay posted nothing · expect(received).toBe(expected) // Object.is equality · Expected: "afternoon" · Received: "evening".
+
+
+
+### Notes
+
+- After replaying the same call, the session phase is `evening` instead of the `afternoon` it was after the first submission - the replay advances the clock, which three tests in this spec reject.
+- `Covenant headroom` renders twice on the desk, so `getByText('Covenant headroom')` is a strict-mode violation (ambiguous locator); the `/^0$/` count assertion also finds a different number of zero cells than expected.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - One record per consequence holding cause, source entity, severity, clock, spread links, recovery stamps, residual damage, valuation, settlement and the latest observation on one page.

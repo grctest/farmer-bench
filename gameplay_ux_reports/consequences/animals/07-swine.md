@@ -6,6 +6,40 @@
 
 Partially supported - a swine herd gets a species-shaped herd page (Home, Feed, Litter, Health, Breeding, Sell, History), the ration-switch card, welfare components, a farm-wide housing gauge, species chores and a real Manure desk with MMP compliance, but pen density, sow and farrowing state, carcass grade before the sale, the processor queue and a pen picker with disease state are not surfaced.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/animals/07-swine.e2e.ts` · 14 expected · 1 unexpected · 0 flaky · 225 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Density above the cap is refused and priced in welfare | gap holds | gap: the 100-head swine cap is enforced in the engine (verification: HERD_HOUSING_CAPS.swine === 100), but density is only the farm-wide housing gauge - no pen-level used/cap, no one-word band and no welfare price before the refusal [assertion: Error: expect(locator).toBeVisible() failed] |
+| Water and ration gaps progress under clamps and show in the status readout | gap holds | gap: Gate 3 (pass) runs the swine degradation through the clamped settlement, but no clamp or debt readout is published for the water and ration gap; the status readout names neither the clamp nor its bound [assertion: Error: expect(locator).toBeVisible() failed] |
+| Disease spreads pen-to-pen through shared workers and water, and quarantine blocks sale | gap holds | gap: Gate 4 (pass within herd and to neighbours/manure; partial for pen-to-pen workers) - the pen-to-pen contact chain through shared workers and water has no panel, and a quarantined herd cannot be shown blocking the sale because the opening herd is not quarantined [assertion: Error: expect(locator).toBeVisible() failed] |
+| Piglet loss is caused by cold-wet or crushing, not at random | gap holds | gap: Gate 6 (pass with the species-chore gap) - cold-wet and crushing have no cause card and no mortality attribution; the newborn and bedding rows are bare values, and F-SW-01 means no swine chore alerts exist at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| A withdrawn or sick pig is condemned or refused at every outlet | gap holds | gap: F-SW-02 and Gate 8 (pass at the outlets, partial in the grade helper) - there is no outlet list, so "condemned or refused at every outlet" is not shown; only the herd-level withdrawal block exists, and the pork grade ignores the withdrawal and clinical state the gate enforces [assertion: Error: expect(locator).toBeVisible() failed] |
+| Manure deadlines and fines are visible before they post | verified | passed end to end |
+| The carcass grade persists across relabel and retry | gap holds | gap: F-SW-02/F-SW-03 - swineCarcassGradeForHerd is never shown, processor acceptance still echoes a caller-supplied grade, and no grade record survives a relabel or retry in the UI [assertion: Error: expect(locator).toBeVisible() failed] |
+| The pen picker shows health and quarantine, and manure spread is bounded by storage… | gap holds | gap: F-SW-05 - the pen picker carries no health or quarantine chip, pen-cleaning due tracking is feedlot-only, and the manure spread form is not linked to the pen or bounded by storage on this surface [assertion: Error: expect(locator).toBeVisible() failed] |
+| Sow and piglet actions default to the litter and gestation state and never ask for a… | gap holds | gap: the Litter tab prints that the herd observation carries no sow calendar, so gestation and the farrowing window are not published even though the sow interval exists in REPRODUCTION_CURVES.sow and MAX_SOW_HEAD is 8 [assertion: Error: expect(locator).toBeVisible() failed] |
+| The delivery receipt shows kg, grade, welfare floor and cash; a capacity overflow is… | gap holds | gap: F-SW-03/F-SW-04 - there is no delivery receipt with kg, grade, welfare floor and cash after, and no capacity overflow message in words; the underweight demerit depends on a present market-weight entry [assertion: Error: expect(locator).toBeVisible() failed] |
+| The swine page at 360 px has no horizontal overflow and 44 px action targets | UNEXPECTED FAIL | Error: expect(received).toBe(expected) // Object.is equality · Expected: "HOUSING_CAP_EXCEEDED" · Received: "TOOL_FAILED" · 241 \| ]); (artifact: ux_playwright/.campaign/artifacts/chunk-003/consequences-animals-07-sw-9f341-w-and-44-px-action-targets-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-003/consequences-animals-07-sw-9f341-w-and-44-px-action-targets-/error-context.md) |
+| Axe reports no serious/critical violations with the manure and sale dialogs open | gap holds | gap: the surface has serious axe violations (color-contrast) and the manure dialog is not reachable from the herd page; the Manure desk is a separate office tab with no swine-pen linkage [assertion: Error: no serious or critical axe violations] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The swine page at 360 px has no horizontal overflow and 44 px action targets` fails before its gap marker: Error: expect(received).toBe(expected) // Object.is equality · Expected: "HOUSING_CAP_EXCEEDED" · Received: "TOOL_FAILED" · 241 | ]);.
+
+
+
+### Notes
+
+- Buying 6 beef head through the turn API is refused with `TOOL_FAILED` -> `VALIDATION_ERROR` -> `INVARIANT_VIOLATION: farm state embeds 6 catalog object reference(s)`; reproduced on a fresh server with no browser.
+- The 360 px test expects `HOUSING_CAP_EXCEEDED` but receives `TOOL_FAILED`; the same mismatch appears on the feedlot, layer, broiler, sheep, swine and guardian-dog specs, so the cap refusal is not reachable behind the invariant.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the baseline: herd ids, head and sow count, pen density, health, care ages, ration and switch stamps, water delivery, manure storage, quarantine, withdrawal and mortality debt.

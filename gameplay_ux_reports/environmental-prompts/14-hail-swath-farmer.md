@@ -6,6 +6,39 @@
 
 Not supported. Hail exists as a catalog event, a per-field microclimate multiplier, a generic insurance cause and an alert threshold, but the swath geometry, the per-field damage card and the scout/replant/claim loop have no player-facing surface.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/14-hail-swath-farmer.e2e.ts` · 12 expected · 2 unexpected · 0 flaky · 228 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| A hail day draws a directional swath from the wind, with fields marked inside, edge or… | gap holds | gap: the field block shows only a hail risk multiplier - no directional swath, no wind used, and no inside/edge/outside marks; the field-level and per-cell swaths are two independent formulas (HS-04), out-of-swath fields still take the 0.3 background share that equals the in-band edge (HS-02), and the exposure multiplier is a free caller-controlled dial (HS-03) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Each struck field shows its own intensity and stand loss, and fields outside the swath… | gap holds | gap: hailDamagePct and hailReplantRecommended are projected per field but never read - no intensity band and no stand loss appears per field; hailDamagePct is stored 0..100 but read as 0..1, so every hit clears the alert and replant thresholds (HS-01), zoned stands persist no hail damage at all (HS-07), and the alert's enabling tool shows no hail exposure (HS-11) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The response verbs are available per field and the severity drives the recommendation | gap holds | gap: no per-field Scout, Replant or Claim verb is grouped with the field, and the projected hail replant flag drives no recommendation; the unit bug makes severity unable to rank fields (HS-01) and three severity tables disagree (HS-05) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Claim payout is labeled an estimate until the settlement receipt appears | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Insurance claim') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Insurance claim') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-016/environmental-prompts-14-h-42f9e-settlement-receipt-appears-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-016/environmental-prompts-14-h-42f9e-settlement-receipt-appears-/error-context.md) |
+| The harvest summary attributes hail loss field by field | gap holds | gap: harvest attribution accepts only pest, disease, weed, wildlife or alert records - event kinds such as hail are excluded, and no lot carries a hail loss factor; field-specific intensity does reach physical quality and settled bushels, so the loss is real but unattributed (stage 6) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A replant or claim ends in an in-dialog receipt with the field, the cost or estimated… | gap holds | gap: no replant or claim receipt shows the field, the cost or payout and the stand before -> after with "Do another field" [assertion: Error: expect(locator).toBeVisible() failed] |
+| The replant dialog preselects the struck field, shows seed on hand, and uses a bounded… | gap holds | gap: there is no per-field replant dialog - no preselected field, no seed-on-hand read and no bounded seed-rate stepper; the replant recommendation is driven by a mis-united damage value (HS-01) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The claim dialog lists policies by coverage and deductible, never by policy id | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Insurance claim') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Insurance claim') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-016/environmental-prompts-14-h-88215-uctible-never-by-policy-id-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-016/environmental-prompts-14-h-88215-uctible-never-by-policy-id-/error-context.md) |
+| A field whose intensity was not measured reads "not measured", distinct from "none -… | gap holds | gap: no per-field hail intensity is shown at all, so neither "not measured" nor "none - outside the swath" exists to be distinguished; even in the engine the out-of-swath background is priced exactly like the in-band edge (HS-02) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The swath map's text list is the accessible equivalent, the surface at 360 px has no… | gap holds | gap: there is no swath map and no text-list equivalent, and no replant dialog to axe-check; with two geometry authorities the map could not agree with the stand damage anyway (HS-04) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: a field outside the swath shows zero damage with its reason… | gap holds | gap: there is no swath to be outside of and no per-field damage card, so zero damage with a reason and a scout confirmation cannot be shown; the background floor means an outside field is not actually priced at zero (HS-02) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Claim payout is labeled an estimate until the settlement receipt appears` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Insurance claim') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Insurance claim') resolved to 2 elements:.
+- **New truth** - `The claim dialog lists policies by coverage and deductible, never by policy id` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Insurance claim') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Insurance claim') resolved to 2 elements:.
+
+
+
+### Notes
+
+- Strict-mode ambiguity in 2 tests: `getByText('Insurance claim')` matched 2 elements (the "Insurance claim" heading and the "Insurance Claim Cutoff" span).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Wind direction, field locations and the hail threat on one map before the storm.

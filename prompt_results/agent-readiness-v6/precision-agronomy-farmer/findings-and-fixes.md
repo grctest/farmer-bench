@@ -1,98 +1,43 @@
-# Findings and fixes - precision-agronomy-farmer
+# Findings and fixes - precision-agronomy farmer
 
-All findings are **source-verified** against current source (no runtime probe
-authorized).
+Prior-audit notes are historical leads; each was re-checked against current source.
 
-## Summary
+## PA-01 - Strip-trial variety decision is unreachable in one season (High)
 
-Critical 0 - High 2 - Medium 1 - Low 0
+- **Evidence class:** source-verified (source arithmetic proves an impossibility).
+- **Where:** `src/farmbench/engine/strip-trials.ts#stripTrialVarietyDecision` (249) returns null unless `estimate.confidence === 'high'`; `stripTrialEstimate` assigns `high` only at three settled years. `STRIP_TRIAL_MAX_YEARS` is 3 but a run is 365 days, so at most one year can settle.
+- **Why:** the persona's experiment product can never pay back or inform a decision inside the horizon, even though the trial charges cash and owner hours.
+- **Fix:** allow a decision basis for one- and two-year trials with an explicit `confidence` label (e.g. `basis: 'strip_trial_low_confidence'`) gated to advisory-only use, or shorten the minimum to one year when the 80% interval excludes zero.
+- **Positive regression:** a one-year trial whose interval excludes zero returns a decision with `basis` naming its confidence.
+- **Negative regression:** a noisy one-year trial whose interval spans zero returns null and no decision is published.
 
-| ID | Rank | Title |
-|---|---|---|
-| F08-01 | High | A 1-year strip trial can never reach a variety decision |
-| PA-03 | High | `set_variable_irrigation` grants unverified caller multipliers up to 1.5 without normalisation |
-| F08-02 | Medium | Sensor/subscription noise is advisory; information value is not priced |
+## PA-02 - Paid information changes only observation noise (Medium)
 
-## F08-01 (High): a 1-year strip trial can never reach a variety decision
+- **Evidence class:** committed-artifact.
+- **Where:** `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` and `src/farmbench/engine/info-subscriptions.ts#subscriptionNoiseMultiplier` are consumed by the prompt/observation projection; no settlement path reads them (lat.md information-programs#Sensors and subscriptions states the compact info slice is `advisory projection` with `settlementInput: false`).
+- **Why:** spending cash and owner hours on sensors cannot be credited in score except through better agent choices, and no committed evidence shows those choices improve.
+- **Fix:** keep the advisory label, but add an economic readout (expected value of reduced uncertainty) or a counterfactual lens so the purchase is measurable; do not silently claim yield benefit.
+- **Positive regression:** a sensor-equipped run and a control run on one seed produce identical field truth, with only the observation noise differing, and the lens reports the delta.
+- **Negative regression:** with no sensor, the observation is unchanged from today.
 
-- **Evidence:** source-verified. `src/farmbench/engine/strip-trials.ts#stripTrialEstimate`
-  sets `confidence: 'high'` only when `results.length >= 3`; a trial with
-  `durationYears = 1` (the published minimum, `STRIP_TRIAL_MIN_YEARS`) has exactly one
-  season, so it is `'low'`. `#stripTrialVarietyDecision` returns `null` unless
-  confidence is `'high'`, and `#settleStripTrialsNight` only records
-  `recommendedVarietyId` from a non-null decision.
-- **Where:** `strip-trials.ts#stripTrialEstimate`, `#stripTrialVarietyDecision`,
-  `#settleStripTrialsNight`.
-- **Why:** in a 365-day horizon only a 1-year trial can complete (2-3 year trials
-  cannot), and that trial can never yield a decision. Information spend on trials
-  therefore cannot change a later in-horizon decision, which contradicts the
-  advertised 1-3 year experiment range. Separately, while the start-year season is
-  pending, `nextResultYearIndex` returns `startYearIndex + 1` instead of the current
-  year's day-300 result.
-- **Fix:** grade confidence by estimate quality rather than a 3-season count - e.g.
-  `high` when the 80% interval excludes zero with at least one season and enough
-  replicates, `moderate` for a wider interval - or gate decisions on a configurable
-  minimum confidence that a 1-year trial can satisfy; and return the actual next due
-  year (`startYearIndex + completedYears` while that year's harvest day is ahead).
-- **Positive regression:** a 1-year, 6-replicate trial with a large true difference
-  yields a non-null decision at the day-300 settlement, and the alert's
-  `daysUntilResult` counts down within the same year.
-- **Negative regression:** a 1-year trial with overlapping variety yields returns
-  `confidence` below the decision threshold, and no `recommendedVarietyId`.
+## PA-03 - Direct VRI accepts unverified caller multipliers (Medium)
 
-## PA-03 (High): `set_variable_irrigation` grants unverified caller multipliers up to 1.5 without normalisation
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation` (136-165) validates zone membership, uniqueness and factor in [0.5, 1.5], but not that the factor derives from imagery, soil test or sensor evidence.
+- **Why:** the paid `apply_imagery_prescription` path is optional; an agent can set the maximum factor directly, so the information purchase is dominated and water allocation is caller-controlled within the band.
+- **Fix:** require a `basisRef` (imagery order id, soil test id or sensor id) or stamp `callerSupplied: true` and cap direct factors to [0.8, 1.2], with the full band reserved to engine-derived prescriptions.
+- **Positive regression:** an imagery-derived prescription can reach 1.5; a bare caller rate is capped or marked.
+- **Negative regression:** an unknown zone or duplicate zone still returns `VALIDATION_ERROR`.
 
-- **Evidence:** source-verified. `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation`
-  accepts caller `rates[]` with `factor` in `[0.5, 1.5]` and known zone ids, with no
-  cost, no evidence requirement and no normalisation. At settlement
-  (`#settleVariableIrrigation`, consumed by `src/farmbench/engine/water-rights.ts:1835-1910`)
-  each zone receives `effectiveMm = appliedMm * factor`, while water-right volume,
-  irrigation energy and cost are computed from `appliedMm` (`volumeMl`,
-  `energyKwh`, `costCents` at `water-rights.ts:1855-1890`).
-- **Where:** `variable-irrigation.ts#setVariableIrrigation`,
-  `#settleVariableIrrigation`; `water-rights.ts` irrigation settlement.
-- **Why:** posting `factor: 1.5` on every zone yields 50% more root-zone water for
-  the same charged volume, energy and water-right usage, with no measurement behind
-  it. It is a free yield benefit from a caller-supplied number (the imagery path
-  supplies the same field from noisy readings, but the standalone tool does not).
-- **Fix:** normalise zone factors to an acreage-weighted mean of 1 before
-  settlement (VRI redistributes a fixed pass rather than multiplying it), or clamp
-  total effective mm to `appliedMm`; require a persisted prescription id (imagery or
-  soil-test derived) for factors above 1; and reject factors that do not sum to the
-  pass.
-- **Positive regression:** with all zones at 1.5, the acreage-weighted effective mm
-  equals `appliedMm * deliveryFactor`, and only the 1.0 baseline reaches that total.
-- **Negative regression:** a caller cannot set factors without management zones, and
-  a factor above 1 without a prescription is rejected as `VALIDATION_ERROR`.
+## PA-04 - No economic evidence that information spending pays (High)
 
-## F08-02 (Medium): sensor/subscription noise is advisory; information value is not priced
+- **Evidence class:** committed-artifact (absence).
+- **Where:** no precision-agronomy attempt in committed evidence; mixed reference unprofitable on seeds 1-3.
+- **Fix:** add a paired information-investment lens (spend vs. no-spend on one seed) with a committed delta.
+- **Positive regression:** the lens prices at least the sensor and imagery costs and reports a strictly positive or explicitly negative delta.
+- **Negative regression:** a no-information arm is byte-identical to today.
 
-- **Evidence:** source-verified. `sensorNoiseMultiplier`
-  (`src/farmbench/engine/info-sensors.ts`) and `subscriptionNoiseMultiplier`
-  (`info-subscriptions.ts`) feed scouting noise (`info-economy.ts:646`), trial noise
-  (`info-economy.ts:949`) and moisture advice (`sensor-irrigation.ts:187`). No
-  settlement reads sensor accuracy: yields, costs and prices are unchanged by it.
-  `get_value_of_information` (`src/farmbench/tools/registry/info-value.ts`) is
-  described and implemented as descriptive - costs, precision and calibration, with
-  no expected-return or ROI estimate.
-- **Where:** `info-sensors.ts#sensorNoiseMultiplier`, `info-subscriptions.ts`,
-  `info-value.ts#get_value_of_information`.
-- **Why:** information purchases are real cash costs whose payoff is entirely
-  agent-mediated, and the engine offers no way to compare spend with expected return.
-  The noise reduction is real for observations but is not priced into any outcome.
-- **Fix:** add an expected-value estimate (e.g. the distribution of advised
-  irrigation/mm and scout detections weighted by their yield response) and publish
-  it next to the costs in `get_value_of_information`; or explicitly mark the tool as
-  non-ROI in the schema and docs and add a margin view for information spend.
-- **Positive regression:** the VOI tool reports a positive expected return only when
-  the noise reduction changes an advised action with a positive yield response, and
-  zero when no decision changes.
-- **Negative regression:** a sensor on a field with no crop or no decisions reports
-  zero expected value, and no tool result exposes hidden truth.
+## Not confirmed / not re-reported
 
-## Prior findings re-checked (resolved)
-
-- Imagery/sensor drift: `orderImagery` now multiplies noise by
-  `weatherSensorMultiplier` (`src/farmbench/engine/imagery.ts#orderImagery`).
-- VRI/management-zone reachability: live callers confirmed
-  (`water-rights.ts:1835`, `imagery.ts#applyImageryPrescription`).
+- Imagery/sensor drift (weather multiplier) and the management-zone/VRI reachability half were resolved per the prompt.
+- `stripTrialYearReady` now includes the start year (line 49, used at 181/284/296).

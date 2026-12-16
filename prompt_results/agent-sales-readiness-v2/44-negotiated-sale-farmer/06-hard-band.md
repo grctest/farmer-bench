@@ -1,44 +1,17 @@
-# Stage 6 - Hard band
+# Stage 6 — Hard band
 
-Does `negotiatedSalePriceWithinBand` reject an out-of-band or caller-supplied
-price?
+Question: does `negotiatedSalePriceWithinBand` reject an out-of-band or caller-supplied price?
 
 ## What works
 
-- `negotiatedSalePriceWithinBand` (`src/farmbench/engine/negotiation.ts:116-127`)
-  requires a positive mark and a positive safe-integer price inside
-  `[floor(0.5*mark), ceil(2*mark)]`
-  (`NEGOTIATED_SALE_MIN/MAX_PRICE_MULTIPLE`, `:110-113`).
-- `settle_negotiated_sale` calls it with the engine mark before any sale posts
-  (`src/farmbench/tools/registry/advanced-systems.ts:689-720`) and refuses
-  `VALIDATION_ERROR` with `marketMarkCents`, `agreedPriceCents`,
-  `enablingTool: reopen_negotiation`; it also flips the session to `refused`
-  with note `out_of_band` so it can be reopened (`:697-715`).
-- The caller `priceCents` never reaches the band check - only the agreed price
-  does (`:614`), so a caller cannot force a price.
+- **source-verified** `negotiatedSaleBand(mark)` is `[floor(mark × minMultiple), ceil(mark × maxMultiple)]` with published `NEGOTIATED_SALE_MIN/MAX_PRICE_MULTIPLE` (`src/farmbench/engine/negotiation.ts:131-144`); `negotiatedSalePriceWithinBand` requires a positive safe-integer price inside it (`:147-155`).
+- **source-verified** `settle_negotiated_sale` checks the agreed session price against the band before any sale (`advanced-systems.ts:695-730`), using the market mark or the lot's per-unit book value.
+- **source-verified** On failure it resets the session to `refused`/`out_of_band` and returns `enablingTool: reopen_negotiation`, so the session is recoverable rather than stranded (`:700-735`).
+- **source-verified** A caller `priceCents` never reaches the band check; the agreed price does.
 
-## What is broken or missing
+## What is broken
 
-- **The band is 0.5x-2.0x, not a negotiated band.** It is a wide anti-mint guard,
-  not the "hard band" around the negotiated price; it does not check the agreed
-  price against the reservation or the last counter.
-- **An ACCEPTED session can be unsettleable.** A farmer offer below 0.5x the
-  mark is accepted by the engine (for a sale, any low offer is accepted) and then
-  rejected at settlement; the only recovery is `reopen_negotiation`, which
-  discards the accepted deal (`advanced-systems.ts:697-715`).
-- **The mark can be zero for unlisted subjects**, making the band reject every
-  price:
-  `markCents = marketPrice(...) || lot.valueCents / lot.quantity`
-  (`advanced-systems.ts:684-688`); if both are zero the sale is impossible.
-- **The mark is per unit, but `lot.valueCents/quantity` can be a cost basis**,
-  not a market quote, so the band's anchor can be far from the negotiation fair
-  price (which used a catalog mark).
-- **No band is shown to the agent** before settlement.
+- **source-verified** The band is computed from the market mark, while the negotiation's fair price and reservation were computed at session open from a possibly different base; a legitimately negotiated price can fall outside the band and be refused at settlement, forcing a reopen.
+- **source-verified** There is no band preview during the negotiation, so the agent can negotiate into an un-settleable price.
 
-## How to fix
-
-1. Apply the band at acceptance and expose `markCents` plus the allowed range in
-   the offer response.
-2. Use the same fair-price base the session used (persisted on the session) as
-   the band anchor.
-3. Refuse to open a session whose subject has no positive engine mark.
+Fix: publish the settlement band when the session opens (or clamp counters to it).

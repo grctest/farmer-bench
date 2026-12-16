@@ -1,77 +1,75 @@
-# Findings and fixes - soil class ceiling stones
+# Findings and fixes - soil class ceiling, stones, lime
 
-Ranked Critical / High / Medium / Low. Every finding is source-verified at file:line.
-No runtime probe was authorized, so no finding is runtime-probed.
+Severity-ranked, source-verified unless labelled otherwise. No runtime probe.
 
-Counts: Critical 0, High 1, Medium 2, Low 3.
+## High
 
-## SOC-01 - Zoned planting bypasses the soil-class yield ceiling
+### H1. Zoned harvest bypasses the class yield ceiling
 
-- Severity: High
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/crop-zones.ts:502` (`yieldPotential({ soilClassMultiplier: 1 })`),
-  `:516` and `:559` (`soilClassMultiplier: 1` on the stand); no zone-commit path re-applies it
-  (`src/farmbench/engine/crop-zone-commit.ts`, `src/farmbench/engine/scheduler/zone-commit.ts`).
-- Why: the whole-field path applies the class ceiling through
-  `soilClassYieldMultiplier(field.soilClass)` (`src/farmbench/engine/crop-completion.ts:808`,
-  `:1037`), but a zone-planted stand is hardcoded to 1. Every opening field has zones and
-  `plant_field` accepts `zoneId`/`zones[]`, so an agent can erase the persona's "ceiling no
-  management can erase" by planting per zone. The persisted stand then reports
-  `soilClassMultiplier: 1` and the invariant accepts it.
-- Exact fix: pass `field.soilClass` into `plantZone` and use
-  `soilClassYieldMultiplier(soilClass)` for both `yieldPotential` and `createCropStand` at
-  `crop-zones.ts:502`-`559`, as the whole-field path does.
-- Regression, positive: a zone-planted stand on class C carries 0.72, equal to a whole-field
-  stand on the same field.
-- Regression, negative: zone yield-potential ordering and class-neutral fields keep their
-  current values and hashes.
+- Evidence: `src/farmbench/engine/crop-zones.ts#harvestZone` passes
+  `soilClassMultiplier: 1` into settlement (lines 498 and 541), while the
+  whole-field path applies `soilClassYieldMultiplier(field.soilClass)` in
+  `src/farmbench/engine/crop-completion.ts` line 808. Zone rows already carry
+  `soilClass: zone.soilClass ?? field.soilClass` (lines 1625/1637). Every
+  opening field is zoned (`scenario.ts#buildOpeningStripZonesForField`).
+- Impact: on the default farm the class ceiling is never applied to harvested
+  yield, so A+ and C ground settle alike - the "ceiling no management can erase"
+  is not actually enforced on the main path. (The prompt's note ranked this
+  Medium; the default-zoned opening raises the impact.)
+- Fix: replace the literal `1` with
+  `soilClassYieldMultiplier(zone.soilClass ?? field.soilClass)` in both
+  settlement rows, and add a unit test asserting a single-zone field settles
+  identically through whole-field and zoned harvest.
 
-## SOC-02 - Observation publishes bare lime status, not the stale-lime drag
+## Medium
 
-- Severity: Medium
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/observe-views.ts:3029`-`3031` (`limeStatus` only);
-  settlement at `crop-completion-harvest.ts:707`-`730`, `soil-grading.ts:557`.
-- Why: the 3% stale-lime drag settles at harvest, but the only agent-facing place to see staleness is `get_soil_report`; the main observation/briefing shows the raw status. An agent can lock a crop plan without learning its lime is stale.
-- Exact fix: project `limeStaleStatus(...)` (reason, seasons, drag retained, enabling tool
-  `soil_test`) into `projectFieldBlocks` beside `limeStatus`.
+### M1. Class multiplier applied at one site while the grading factor passes `undefined`
 
-## SOC-03 - The persona lens never exercises class ceiling or stale lime
+- Evidence: `src/farmbench/engine/crop-completion-harvest.ts#...` line 918 calls
+  `soilGradingQualityFactor({ soilClass: undefined, ... })` and the class is
+  applied separately in `crop-completion.ts`. Two sites for one ceiling.
+- Impact: exactly the kind of split that produced H1; a future caller can omit
+  one half.
+- Fix: pass `soilClass` into `soilGradingQualityFactor` at harvest and delete
+  the separate multiplication in `crop-completion.ts`, so one helper owns the
+  whole grading fold.
 
-- Severity: Medium
-- Evidence class: source-verified
-- Where: `src/farmbench/runner/lifecycle-drivers-environmental.ts:817`-`822`.
-- Why: `soil-class-ceiling-stones-farmer` is a `fieldLens` over `field.stoneLoad + soil N`
-  with arms `clean`/`stony`. Stones are covered, but the class ceiling and lime - the two
-  levers the persona names first - are not priced by any published artifact.
-- Exact fix: add class-A-versus-class-C and stale-versus-fresh-lime lenses on fixed seeds, or
-  mark the uncovered levers unmeasured in the lens metadata.
+### M2. Grading components are not attributed in the observation
 
-## SOC-04 - Unknown soil class silently returns a neutral ceiling
+- Evidence: `observe-views.ts` line 3164 builds the grading factor, but the field readout does not itemise class/compaction/stone/lime shares (unlike the harvest explain block's other limiters).
+- Fix: add a `soilGradingSplit` block (each factor and its loss share) to the field observation and the harvest explain view.
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/soil-grading.ts:83`-`88`.
-- Why: any non-catalog class string yields 1, so a corrupt or misspelled field class removes the ceiling with no warning. Parcel classes are closed elsewhere, but the helper itself does not fail closed.
-- Exact fix: throw or emit a fallback warning for a non-empty unknown class; keep
-  `undefined` neutral.
+## Low
 
-## SOC-05 - Harvest explain cannot show the class component
+### L1. Within-horizon lime window is not labelled
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `src/farmbench/engine/crop-completion-harvest.ts:700` (`soilClass: undefined`).
-- Why: passing undefined avoids double counting (correct), but the harvest explain/quality split then reports no class term even though the stand carries `soilClassMultiplier`. An agent cannot attribute the ceiling at harvest.
-- Exact fix: include `stand.soilClassMultiplier` as an informational (non-multiplying) field in the explain block while keeping `soilClass: undefined` for pricing.
+- Evidence: `src/farmbench/engine/soil-grading.ts#limeStaleStatus` defaults to
+  `LIME_STALE_DAYS_WITHIN_HORIZON` (548) instead of the published
+  `LIME_STALE_DAYS` (1,095); `paybackBeyondHorizon` appears only for an explicit
+  three-season request.
+- Fix: include `windowDays` and `windowPolicy: 'within-horizon'|'published-3-season'`
+  in the returned `LimeStaleness`.
 
-## SOC-06 - No evidence that grading-aware management pays
+### L2. Stone sensitivity is not published to the agent
 
-- Severity: Low
-- Evidence class: source-verified
-- Where: `README.md:3` (all published seeds unprofitable); no class/lime lens (SOC-03).
-- Why: the persona's profit claim is unmeasured and the benchmark is not a playability proof.
-- Exact fix: add the paired lenses above and publish their NAV deltas; if the delta is not positive, state that in the band metadata.
+- Evidence: `stoneDockageSensitivityForCrop` and `isStoneSensitiveCrop` are
+  engine-owned; the crop guide does not expose them.
+- Fix: add the sensitivity band and current stone load to `get_crop_guide` /
+  `get_field_status`.
 
-Positive regression: a grading-aware strategy is either evidenced as paying or explicitly refuted.
+### L3. Compaction damage is effectively permanent within a run
 
-Negative regression: existing reference attempts and hashes are unchanged.
+- Evidence: agronomy relief is `* 0.999` per Night when WFPS is low (line
+  ~1582), so relief is under 0.4 per year.
+- Fix: none required mathematically; state it in the field readout so the agent
+  treats a wet pass as a season-long cost.
+
+## Checked and working
+
+- `soilClassYieldMultiplier` is applied on the whole-field harvest path.
+- `compactionUplift` runs on field operations and `compactionYieldFactor` prices
+  up to -25% at harvest.
+- `stoneDamageProbability`/`stoneBruiseDockagePct` produce real repair charges
+  and grade dockage.
+- `limeStaleStatus`/`limeStalenessYieldFactor` reach harvest yield; a fresh
+  soil test clears the stamp.

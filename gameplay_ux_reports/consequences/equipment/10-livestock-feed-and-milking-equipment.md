@@ -6,6 +6,36 @@
 
 Partially supported - the Dairy desk is already a careful milk-room board with the tank band, engine marks, SCC, mastitis, withdrawal, dump share and an ordered sale gate, and the Animals desk adds milking counts and a ration card, but there is no TMR mixer or ration policy view, no milk check with grade and SCC discount, no tank litres against capacity, and no asset tiles for the mixer, parlor and tank.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/10-livestock-feed-and-milking-equipment.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 175 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The dairy bootstrap path is disclosed with cost before it runs | gap holds | gap: the bootstrap is two unrelated actions with no card, cost or lead-time disclosure before it runs (report; gate 1 confirms dairyBootstrapPath is implemented and all three assets are purchasable, absent from the opening fleet) [assertion: Error: expect(locator).toBeVisible() failed] |
+| SCC and tank temperature are visible before they reach the processor | gap holds | gap: SCC and bulk-tank temperature render only inside a dairy herd row, and the opening farm has no dairy herd - the header shows counts, not SCC or °C (report; gate 6 proves WARM_TANK, COOLER_FAILURE and bulkTankObservation exist with the herd and enabling tool) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A missed milking, a bad ration and a cooling lapse each show their herd-wide effect | gap holds | gap: no milking, ration or cooling surface exists without a dairy herd, and nothing shows a herd-wide effect for each failure - the counts and the cause sit side by side with no linking sentence (report; gate 3 bounds missedMilkingFactor at -15% per session, capped at 3 misses, and gate 4 traces parlor/tank effects to the whole herd and the processor) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Unsafe milk is refused at every outlet and dumping posts the loss once | gap holds | gap: the market desk has no milk outlet gate and no dump action with a share input, so neither the every-outlet refusal nor the single loss line is shown (report; gate 8 proves milkOutletBlock runs for every outlet and gate 9 once-keys the full dump posting) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Feed, milk, repair and dump entries reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-10--d4bf4-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-012/consequences-equipment-10--d4bf4-concile-once-in-the-ledger-/error-context.md) |
+| No raw asset id (`tmr_mixer`, `milking_parlor`, `bulk_tank`), tool name or JSON appears… | verified | passed end to end |
+| Ration kg, milking count and dump share are bounded, unit-labelled and defaulted; an… | gap holds | gap: no ration, milking or dump controls exist on the dairy page, so nothing is bounded, unit-labelled or defaulted (report; F1: bulk-tank capacity has two authorities, BULK_TANK_CAPACITY_L = 2000 reported versus machine.milkCapacityL enforced) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The ration and milking dialogs show the deal (intake, count, SCC direction, cost, cash… | gap holds | gap: there is no ration or milking dialog with a deal block, and no in-dialog receipt with "Do another" (report; F2: mix_tmr needs no bound tractor, operator or 75 hp power unit) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The milking dialog is 360 px overflow-free and axe serious/critical clean, and SCC and… | gap holds | gap: there is no milking dialog to test, and no SCC or tank-temperature band renders without a herd [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Feed, milk, repair and dump entries reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+
+
+
+### Notes
+
+- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The three asset ids `tmr_mixer`, `milking_parlor` and `bulk_tank` with condition, hours, service, fuel, configuration stamps, herd head and health, SCC, ration policy, tank temperature and capacity, milk inventory.

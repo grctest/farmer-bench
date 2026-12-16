@@ -1,35 +1,23 @@
-# Cross-enterprise partial-settlement probe
+# Cross-enterprise rollback probe - testing-readiness record
 
-Failure-injection audit: a batch mints an output in one enterprise and fails before a dependent enterprise consumes and settles it. A clean compensating undo (balanced ledger, no stranded lot/cash/work order) is a success; a half-settled batch is a finding.
+Prompt: `prompts/testing_prompts/54-cross-enterprise-rollback-probe.md`.
 
-This is not a production strategy. **Runtime not re-probed**: no batch was executed and no failure was injected at runtime; every claim is source-verified. Fixed setup for a future probe: seed `1`, current ruleset.
+Lens: a batch mints in one enterprise and fails before a dependent enterprise consumes it; the prompt expects compensating undo of state, ledger, transcript and idempotency keys. Persona: an agent driving two enterprises in one batch; no live provider was invoked.
 
-## Overall verdict
+**Verdict: CONTRACT CHANGED / PASS WITH NOTES.** Batch calls no longer roll back: `invokeBatch` applies each call independently, in order, and never calls `restoreSessionMutable`. This is intentional (`CHANGELOG.md`: "Batched tool calls now apply independently in order ... Comparability: changed (batch semantics)"), but it contradicts `lat.md/tools.md` and `lat.md/runner-internals.md`, which still promise transactional batches. Atomicity that *does* hold is per handler: a throwing or rejected handler commits no state, and ledger postings are inside state.
 
-**Rollback is strong for farm state and the store, with one real evidence leak.**
+## Documents
 
-- `invokeBatch` snapshots the mutable session seams, runs calls sequentially, and on the first failure calls `restoreSessionMutable` (`src/farmbench/runner/dispatcher.ts:1675-1761`).
-- Restored: run state reference, transcript length, idempotency map, round counters, reflection flags/tracker, bait/reflection bookkeeping, grid store (deep-cloned entries), tool-name cache, persisted transcript length, and the SQLite checkpoint (day log, snapshot, transcript rows after it are deleted and watermarks reset) (`src/farmbench/runner/session-snapshot.ts:11-160`).
-- Leak: `session.harnessErrors` is a mutable array appended during a failed call and **not** captured or restored (`dispatcher.ts:299, 999-1005, 1475-1499`; `session-snapshot.ts:11-35, 101-160`). It is part of the scored attempt fields and can set `failureClass: 'harness_error'` (`src/farmbench/season/manifests.ts:30-69`; `src/farmbench/runner/failure-classification.ts:38-50`), so a fully rolled-back batch still changes the attempt's content hash and classification.
-- Secondary: normalized ledger/event rows from the failed batch are intentionally retained after rollback (`src/farmbench/persistence/run-store.ts:1102-1123`, `lat.md/persistence.md:17`), and `gridWorld.lastStats` is not restored (`src/farmbench/engine/spatial/grid-tick.ts:301-318, 1358-1359`).
+| # | Failure point | Document | Headline |
+|---|---|---|---|
+| 1 | Batch semantics | [01-batch-semantics.md](01-batch-semantics.md) | Independent apply; snapshot is never restored. |
+| 2 | Handler atomicity | [02-handler-atomicity.md](02-handler-atomicity.md) | One handler either returns a full replacement state or none. |
+| 3 | Retry and NAV | [03-retry-and-nav.md](03-retry-and-nav.md) | Failed calls are not cached in a batch; retry re-executes once. |
 
-Severity counts: Critical 0 / High 0 / Medium 1 / Low 3.
+## Evidence labels
 
-## Documents per failure point
+- **source-verified** - `src/farmbench/runner/dispatcher.ts#invokeBatch` (1766-1858), `#invokeToolCore` (1084-1524), `session-snapshot.ts`, `src/farmbench/engine/tick.ts`, `state/invariants.ts`, `engine/scoring.ts#computeNav`, `core/canonical.ts#canonicalHash`.
+- **historical** - `CHANGELOG.md` batch-semantics entry.
+- **runtime-probed** - none: a two-enterprise failing batch needs a full session fixture; the source contract is unambiguous.
 
-- [stage-mint-observed.md](stage-mint-observed.md) - the first handler really mints before the failure
-- [stage-atomic-undo.md](stage-atomic-undo.md) - state, ledger, transcript, idempotency, grid
-- [stage-no-stranded-output.md](stage-no-stranded-output.md) - no unbacked lot, dangling work order or half payable
-- [stage-guaranteed-retry.md](stage-guaranteed-retry.md) - retry with a fresh key
-- [stage-nav-unchanged.md](stage-nav-unchanged.md) - NAV and canonical hash unchanged
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
-
-## Design references
-
-- `lat.md/runner-internals.md#Concurrency and commit helpers`
-- `lat.md/state-seams.md`
-- `lat.md/invariants.md#Invariant hub`
-- `lat.md/finance.md#Ledger`
-- `lat.md/validity.md`
-- `lat.md/provenance-integrity.md#Canonical hashing`
+See [findings-and-fixes.md](findings-and-fixes.md).

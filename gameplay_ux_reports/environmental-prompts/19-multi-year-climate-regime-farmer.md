@@ -6,6 +6,39 @@
 
 Partially supported - the engine persists a catalog-backed multi-year regime with duration, severity, wet/dry persistence and whiplash suppression, and `get_climate` can report it, but Guided Farm shows only a raw one-word chip; there is no ribbon, almanac sentence, year detail, regime-fit hint, pin dialog or regime recap.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/19-multi-year-climate-regime-farmer.e2e.ts` · 11 expected · 3 unexpected · 0 flaky · 58 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The climate desk shows the current regime label, prior years and the catalog source | UNEXPECTED FAIL | Error: the regime record is published · expect(received).toMatch(expected) · Expected pattern: /"regimeId"\|"kind"/ · Received string: "{\"turnId\":\"0819685b-0539-407c-a471-e10d440c79b0\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_climate\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-19-m-2588c-ars-and-the-catalog-source-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-19-m-2588c-ars-and-the-catalog-source-/error-context.md) |
+| Persistence and whiplash are explained in plain language at the year detail | UNEXPECTED FAIL | Error: the regime carries its end boundary · expect(received).toMatch(expected) · Expected pattern: /endsYearIndex\|endsDay/ · Received string: "{\"turnId\":\"28dd26fc-9303-4a06-a36d-285738fd7f6d\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_climate\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-19-m-83666-anguage-at-the-year-detail-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-19-m-83666-anguage-at-the-year-detail-/error-context.md) |
+| The outlook is shown as an uncertain band, never a point forecast | gap holds | gap: the 7-day weather outlook carries an 80% band, but no regime outlook exists - next year has no band and no confidence word, and the UI must not run the generator to invent one (C-01: no planning tool or forward outlook consumes the regime) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The planting planner shows a regime-fit estimate with its reason | gap holds | gap: harvest readiness reasons cover stage, GDD and moisture only; no crop or action hint mentions the regime, so there is no fit chip (good / neutral / poor) with a reason (C-01: no crop/planting surface consumes the regime) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The advanced regime form is reachable in Manual and the cockpit | gap holds | gap: get_climate is only a generated specialist form in the All-tools index and is read-only; no pin tool is registered and `climateRegimeSequence` has no tool wrapper, so neither Manual nor a cockpit can pin or inspect a run (C-02: the multi-year helpers have no production caller) [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unpublished outlook shows an honest unavailable state | gap holds | gap: no climate surface owns an outlook at all, so no surface can say the outlook is unavailable with its reason [assertion: Error: expect(locator).toBeVisible() failed] |
+| Pinning a regime ends in an in-dialog receipt naming the year, regime, seed and that… | gap holds | gap: get_climate is read-only and no pin action exists, so no receipt can name the year, regime, seed or the practice-run-only scope [assertion: Error: expect(locator).toBeVisible() failed] |
+| The pin dialog bounds the year to the run's years, lists regimes from the catalog with… | gap holds | gap: there is no pin dialog - no bounded whole-number year input, no catalog regime picker with one-line meanings and no seed field prefilled from the run [assertion: Error: expect(locator).toBeVisible() failed] |
+| A missing outlook reads "Outlook unavailable" with its reason, distinct from a neutral… | gap holds | gap: no outlook is rendered at all, so its unavailable state cannot be shown distinctly from a neutral regime (the distinction the prompt asks for) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The ribbon at 360 px has no horizontal overflow, the pin dialog is axe serious/critical… | gap holds | gap: there is no regime ribbon and no pin dialog, so neither their 360 px fit nor their accessible names can be checked [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: the same seed reproduces the same regime sequence | UNEXPECTED FAIL | Error: get_climate publishes the regime record · expect(received).toBeDefined() · Received: undefined · 275 \| const regimeA = await climateOf(first.sessionId); (artifact: ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-19-m-5ef35-s-the-same-regime-sequence-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-017/environmental-prompts-19-m-5ef35-s-the-same-regime-sequence-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The climate desk shows the current regime label, prior years and the catalog source` fails before its gap marker: Error: the regime record is published · expect(received).toMatch(expected) · Expected pattern: /"regimeId"|"kind"/ · Received string: "{\"turnId\":\"0819685b-0539-407c-a471-e10d440c79b0\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_climate\"}]}".
+- **New truth** - `Persistence and whiplash are explained in plain language at the year detail` fails before its gap marker: Error: the regime carries its end boundary · expect(received).toMatch(expected) · Expected pattern: /endsYearIndex|endsDay/ · Received string: "{\"turnId\":\"28dd26fc-9303-4a06-a36d-285738fd7f6d\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_climate\"}]}".
+- **New truth** - `A test names the behaviour: the same seed reproduces the same regime sequence` fails before its gap marker: Error: get_climate publishes the regime record · expect(received).toBeDefined() · Received: undefined · 275 | const regimeA = await climateOf(first.sessionId);.
+
+
+
+### Notes
+- 3 tests share one cause: `get_climate` returns no `details`, so no regime record exists - `/"regimeId"|"kind"/` and `/endsYearIndex|endsDay/` never match, and `results[0]?.details?.regime` is `undefined` (`expect(regimeA, 'get_climate publishes the regime record').toBeDefined()` received `undefined`); each turn returned results `[{"ok":true,"name":"get_climate"}]`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Read the baseline: this year's regime label (wet, dry, heat, cool), the catalog-backed outlook and the years behind it on the climate desk.

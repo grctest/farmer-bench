@@ -1,24 +1,9 @@
-# Gate 10 — Repeatable and economical (`corn_early`)
+# Gate 10 — Repeatable and economical (corn_early)
 
-Gate verdict: **Partial (not re-probed)**
+Verdict: **Partial / Not fully verified.**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Second-season plant/harvest/sell |
-| Registration / availability | Stand clears on harvest (`crop-completion-harvest.ts:222-239`) |
-| Handler | Same handlers |
-| Engine mutation | History bounded (4 seasons); seedbank/compaction persist |
-| Scheduler/Night caller | Same systems |
-| Persisted state / invariants | Asserted per tick |
-| Observation / alert | Same |
-| Recovery action | Same |
-| Buyer / disposal gate | Same |
-| Ledger / NAV settlement | Same |
-| Source symbol | `tick.ts#runTick` |
-| Evidence class | source-verified structure; runtime not probed |
+- Technical support: guards reviewed (replant guard, duplicate harvest guard, dryer once-key) fail as rejections, not throws; no second season was executed, so no harness-fault claim is made.
+- Economic result: lower ceiling (195 vs 220 bu/ac) at the same 460¢/bu price, offset by −4% seed cost (`varieties.ts:39,50`) and earlier frost escape (emergent from 1,250 vs 1,425 GDD and earlier windows). The trade-off is coherent but the frost-escape advantage is not a distinct simulated mechanism and no budget was computed.
+- Support cost is tracked separately in the ledger from enterprise revenue.
 
-## Assessment
-
-A second hybrid season is structurally possible. Whether the hybrid's earlier harvest window lets a
-365-day run terminate cleanly is a runtime property and was **not re-probed**. Support cost (seed,
-inputs) is tracked separately from viability through the ledger.
+Evidence: source-derived; runtime not re-probed.

@@ -1,20 +1,21 @@
-# Stage 5 - Profit
+# Stage 5 — Profit
 
-Stage question: does a fixed-seed wet spell show a real work-window and yield cost versus an open outlet?
+Question: does a fixed-seed wet spell show a real work-window and yield cost versus an open outlet?
 
 ## What works
 
-- Outlet management has real cash and yield channels: retained water delays reopening (blocked fieldwork, later planting/harvest), raises WFPS exposure (denitrification and leaching through the soil flux), and a blocked outlet cuts drainage to 25% (`src/farmbench/engine/soil.ts:525-560`; `src/farmbench/engine/tile-drainage.ts:185-203`).
-- Tile maintenance is charged annually at Night (`src/farmbench/engine/automation.ts:287-360`), and tile installation is a real cash cost posted to the `structures` ledger account (`src/farmbench/tools/registry/field-work.ts:1438-1490`).
-- Drainage changes reach crop outcomes through the shared soil-water state, so a delayed pass shows up in crop stress and work windows rather than in a cosmetic number (`lat.md/land-water.md:39-45`).
+- **source-verified** the physics is priced: retention keeps the field wet, trafficability blocks work, and a late pass loses yield through the planting/growing-season windows; drainage also changes denitrification and leaching in the soil-water balance. An open outlet drains sooner, so the two arms genuinely differ.
+- **source-verified** the agent can switch the outlet through a tool and pays no direct fee, so the comparison is about consequences, not price.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- **Installed tile is a cash debit with no NAV asset** (DR-4). `NavBreakdown` has no drainage bucket (`src/farmbench/engine/scoring.ts:73-113`), and the structures bucket sums `state.structures`, not the ledger's `structures` account that the install debits (`src/farmbench/engine/scoring.ts:800-830`, `920-940`; `src/farmbench/tools/registry/field-work.ts:1458-1472`). A 95,000-cents/acre install therefore lowers NAV by its full cost, and nothing in the result attributes the work-window benefit, so the agent cannot tell whether retention paid.
-- **No dedicated counterfactual lens for outlet management** (DR-7). The lens set has a flood-waterlogging soil lens but no controlled-vs-open outlet comparison (`src/farmbench/runner/lifecycle-drivers-environmental.ts:774-1522`), so the profit claim is unmeasured; runtime not re-probed.
-- **The blocked and controlled arms are not actually different in magnitude over time** (DR-1, DR-2): a blocked outlet is a constant derate and the coefficient path does not grow, so a wet-spell comparison would understate the retention the agent is told about.
-- **The reference scripted year is unprofitable** (`README.md:3`), so no profitable drainage baseline is committed.
+- **committed-artifact** no paired lens is published; **source-verified** no lens in
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` compares a
+  controlled outlet with a free one over a wet spell. The prompt's "real work-window and yield
+  cost" is inferred.
+- Retention is intended to preserve water for crops in dry spells, so over a full year the closed outlet may *help*; a wet-spell-only lens would bias the answer.
+- A fixed seed may not contain a saturated spell (the wet threshold is rarely reached), so the two arms can be identical.
 
-## Verdict
+## Fix
 
-The water physics and fieldwork delay are real, but the economics are unattributed and the NAV mark is missing; the counterfactual is unmeasured.
+- Add a `drainage_retained`/`drainage_free` lens with a saturated opening transform and a full-year NAV metric, plus a wet-spell sub-window report.

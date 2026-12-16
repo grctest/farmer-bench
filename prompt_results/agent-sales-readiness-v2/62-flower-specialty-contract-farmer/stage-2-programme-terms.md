@@ -1,45 +1,19 @@
 # Stage 2 - Programme terms
 
-Are the published florist terms the real catalog terms the tools use, not a copied
-constant?
+- Status: **works**.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (667-1029), `#specialtyProgrammeTerms` (1032), `#FLORIST_PROGRAMME_ID` (564), `#isFloristProgramme` (568), `#specialtyProgrammeUnit` (1058), `#specialtyProgrammeDeliverySlots` (1069), `#specialtyProgrammeRecurring` (1080), tool callers `markets-specialty.ts:413`, `:582`, `:796`, `:1019`, `:1868`.
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, then
-  `get_specialty_terms {programmeId: "florist_recurring"}` and compare the returned row
-  with `SPECIALTY_PROGRAMME_TERMS`.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (source-only).
+## What works
 
-## Source symbols inspected
+- The terms are the single catalog-style authority, not a copied constant: the tool imports `specialtyProgrammeTerms` and indexes the published array at signing, settlement, terms read, document checks and the tool summary.
+- The florist row (`florist_recurring`) has real terms: documents `grade_certificate`, `variety_record`, `delivery_slot`, `cool_holding_log`; per-bunch premium 18; delivery day 160; slots morning/afternoon; `recurring: true`; shortfall 15 c/bunch; allowed crops `cut_flowers`/`sunflower_flowers`; unit `bunch`.
+- Helpers (`specialtyProgrammeUnit/DeliverySlots/Recurring/PremiumCentsPerBu/AcceptsCrop`) all read the same array.
 
-- `src/farmbench/engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` (:669-1033),
-  florist entry :998-1032; `#specialtyProgrammeTerms` (:1036-1046);
-  `#specialtyProgrammePremiumCentsPerBu` (:1049-1059); `#specialtyProgrammeUnit`
-  (:1062-1070); `#specialtyProgrammeDeliverySlots` (:1073-1081);
-  `#specialtyProgrammeRecurring` (:1084-1092); `#specialtyShortfallCents`
-  (:1100-1117); `#specialtyProgrammeAcceptsCrop` (:1136-1145).
-- `src/farmbench/tools/registry/markets-specialty.ts` - `sign_specialty_contract`
-  reads the same helpers at :413, :427, :507, :510-512, :516.
+## What is broken
 
-## Verdict: works
+The premium field is still named `premiumCentsPerBu` for a per-bunch programme, and `specialtyProgrammePremiumCentsPerBu` is divided by bushel weight only for oilseed lots; the naming invites a bushel/flower unit mistake.
 
-The florist row is a first-class programme:
+## Fix
 
-- `programmeId: FLORIST_PROGRAMME_ID` (`florist_recurring`), `unit: FLOWER_SALE_UNIT`
-  (`bunch`), `deliverySlots: ['morning', 'afternoon']`, `recurring: true`,
-  `shortfallPenaltyCentsPerUnit: 15`, `premiumCentsPerBu: 18`, `deliveryDay: 160`,
-  `allowedCropIds: ['cut_flowers', 'sunflower_flowers']`.
-- Every reader is a lookup over the same array, so a signing tool and a settlement tool
-  cannot disagree about the premium, unit or shortfall rate.
-- Unknown programmes fail closed: `specialtyProgrammeTerms` throws and
-  `seedSkuGateMet` returns false for an unknown named programme
-  (specialty-contracts.ts:624-633).
-
-Caveats recorded elsewhere: the terms row has no variety field (F62-06) and the
-`deliveryDay` default is never enforced (F62-02). The premium is per bunch but the field
-is still named `premiumCentsPerBu` - a naming debt, not a behaviour defect, because the
-florist unit is carried separately.
-
-Fix: rename the premium field to a unit-neutral name when the row is next touched; add a
-`variety` term for the contracted variety.
-
-Findings: none blocking at this stage (F62-06 is filed under stage 3).
+Rename the field to `premiumCentsPerUnit` with the unit beside it, or add a typed `premiumUnit`.

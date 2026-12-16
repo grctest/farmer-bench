@@ -1,31 +1,29 @@
-# Compaction-and-trafficability farmer - readiness audit
+# Compaction-trafficability farmer - FarmBench agentic readiness audit
 
-Persona: a soil-structure guardian whose edge is timing and restraint - staying off wet fields, reopening them sooner with drainage, and relieving compaction.
-Prompt: `prompts/scenario-prompts/59-compaction-trafficability-farmer.md`.
+Prompt: `prompts/scenario-prompts/59-compaction-trafficability-farmer.md` (v6 contract).
+Opening scenario: default starting farm, ruleset `realism_v1`, fixed seed (e.g. `--seed 1`), 365-day / 1,460-tick horizon. No runtime run was executed; runtime behavior is **not re-probed** (probe not authorized).
 
-## Fixed setup record
+## Overall verdict
 
-- Seed: `1`. Ruleset: `realism_v1` (the only ruleset).
-- Opening: canonical `standard` opening; crop/field domains active.
-- Horizon: 365 days / 1,460 ticks.
-- No runtime probe was authorized or run. Runtime behavior is **not re-probed**.
+**Partially functional.**
 
-## Overall verdict: Partially functional
-
-- Technical support: **partially functional (source-verified)**. The structure loop is real: soil water/temperature drive trafficability, the agronomy tick folds tile reopening and flood suppression into the persisted flag, the scheduler refuses or pauses untrafficable work with resume conditions, drainage installs/repairs and blowouts settle, tillage policies price residue/erosion/compaction, and compaction feeds yield through the grading factor. Two defects remain: not every order creator uses the same trafficability truth (some recompute raw soil and ignore tile reopening), and `trafficOverride:true` has no capability prerequisite while its consequence is a flat price.
-- Economic result: **not established**. No fixed-seed 365-day run was executed.
+- Technical support: trafficability, drainage assist, work windows, tillage and compaction effects are registered and live; trafficability gating is duplicated across paths rather than shared, and the override has no prerequisite.
+- Economic viability: **not established**. Waiting and drainage costs versus avoided compaction are real; no fixed-seed lane measures them.
 
 ## Stage documents
 
 | Stage | Document | Verdict |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional with a stale opening flag |
-| 2 Wait-or-go | [stage-2-wait-or-go.md](stage-2-wait-or-go.md) | Partially functional - gate mismatch, free override |
-| 3 Drainage assist | [stage-3-drainage.md](stage-3-drainage.md) | Functional (source-verified) |
-| 4 Tillage interaction | [stage-4-tillage.md](stage-4-tillage.md) | Functional (source-verified) |
-| 5 Compaction pricing | [stage-5-compaction.md](stage-5-compaction.md) | Functional (source-verified) |
-| 6 Windows | [stage-6-windows.md](stage-6-windows.md) | Functional (source-verified) |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not established |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Wait-or-go | [stage-2-wait-or-go.md](stage-2-wait-or-go.md) | Partially functional |
+| 3 Drainage assist | [stage-3-drainage-assist.md](stage-3-drainage-assist.md) | Fully functional |
+| 4 Tillage interaction | [stage-4-tillage.md](stage-4-tillage.md) | Fully functional |
+| 5 Compaction pricing | [stage-5-compaction-pricing.md](stage-5-compaction-pricing.md) | Fully functional |
+| 6 Windows | [stage-6-windows.md](stage-6-windows.md) | Fully functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) - **Critical 0, High 0, Medium 2, Low 1**.
-Method: [verification.md](verification.md).
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Reproducibility: [verification.md](verification.md).
+
+## Evidence labels
+
+**source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. This folder contains no runtime-probed claims.

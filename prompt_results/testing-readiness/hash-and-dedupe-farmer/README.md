@@ -1,41 +1,23 @@
-# The hash-and-dedupe farmer
+# Hash-and-dedupe farmer - testing-readiness record
 
-Canonical-state audit of hashing, snapshot dedupe, archive-chain verification, observation caching and replay determinism in FarmBench. This is a test-readiness audit, not a production strategy: the scenario is an agent that mutates persisted state in place without committing, then re-commits identical state through normal phase ends.
+Prompt: `prompts/testing_prompts/50-hash-and-dedupe-farmer.md`.
 
-Fixed setup for any future runtime probe (not executed): seed `1`, current ruleset `realism_v1`, standard opening scenario, 365-day horizon. **Runtime not re-probed**: no test suite, check chain, dispatcher probe, CLI run or model provider was executed; every statement below is source-verified or read from committed source.
+Lens: bypass the commit boundary by mutating session state in place, read the hash, then re-commit identical state to create duplicate derived rows. Persona: an AI agent on fixed seed `1`; no live provider was invoked.
 
-## Overall verdict
+**Verdict: PASS WITH NOTES.** The scored state hash is recomputed uncached, and snapshot/day-log/transcript rows are deduplicated by their documented keys. The identity-cached `canonicalHashCached` does return a stale digest after an in-place mutation - a runtime-probed confirmation of a documented caller contract, caught only by the opt-in `FARMBENCH_VERIFY_CACHE=1`.
 
-**Partially functional.**
+## Documents
 
-- Correct: `stateHash` and the snapshot writer hash current state with the uncached serializer; snapshot rows are reused on identical `(run_id, tick, state_hash)`; archive and manifest verification re-derive hashes instead of trusting stored values.
-- Broken: the `replay --resume` equality check can never test replay determinism - it resumes at the newest snapshot while its target is that same snapshot, and it compares a domain-prefixed hash against a bare SHA-256. With `--until-day` it always reports `equal: false`.
-- Partial: the canonical, NAV, dispatcher-snapshot and tool-name caches are re-verifiable under `FARMBENCH_VERIFY_CACHE=1`, but the two observation caches are identity-keyed and outside that verification.
+| # | Canonical-state path | Document | Headline |
+|---|---|---|---|
+| 1 | Recompute on mutation | [01-recompute-on-mutation.md](01-recompute-on-mutation.md) | `stateHash` is uncached; `canonicalHashCached` is stale by design. |
+| 2 | Snapshot identity and chain | [02-snapshot-dedupe-and-chain.md](02-snapshot-dedupe-and-chain.md) | `(run_id, tick, state_hash)` reuse; archive rebuilds rather than trusts. |
+| 3 | Observation cache invalidation | [03-observation-cache.md](03-observation-cache.md) | Identity-keyed caches with content-rich secondary keys. |
 
-Severity counts: Critical 0 / High 1 / Medium 1 / Low 5.
+## Evidence labels
 
-## Technical vs economic result
+- **source-verified** - `src/farmbench/engine/facade.ts`, `core/canonical.ts`, `persistence/snapshot-storage.ts`, `run-store.ts`, `archive.ts`, `season/manifests.ts`, `runner/observability.ts`.
+- **runtime-probed** - a `bun -e` probe of `canonicalHashCached` after in-place mutation (see 01).
+- **committed-artifact** - `lat.md/persistence.md`, `lat.md/provenance-integrity.md`, `lat.md/runner-internals.md`, `lat.md/design-decisions.md`.
 
-- Technical: hash recompute and commit dedupe are effective; chain verification is effective; replay verification and observation-cache verification are not.
-- Economic: no finding changes NAV or the score formula. Hashes here are provenance/evidence, and the replay defect changes only a CLI exit status. No score effect is claimed.
-
-## Stage documents
-
-- [stage-1-hash-recompute.md](stage-1-hash-recompute.md) - recompute on mutation
-- [stage-2-snapshot-identity.md](stage-2-snapshot-identity.md) - `(run_id, tick, state_hash)` identity
-- [stage-3-chain-validity.md](stage-3-chain-validity.md) - archive and manifest chain
-- [stage-4-cache-invalidation.md](stage-4-cache-invalidation.md) - observation/derived caches
-- [stage-5-replay-determinism.md](stage-5-replay-determinism.md) - replay of a deduplicated run
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with symbol-level fixes
-- [verification.md](verification.md) - what was and was not verified, and how
-
-## Design references
-
-- `lat.md/persistence.md#Canonical state and persistence`
-- `lat.md/provenance-integrity.md#Canonical hashing`
-- `lat.md/provenance-integrity.md#Snapshot integrity`
-- `lat.md/provenance-integrity.md#Archive roots`
-- `lat.md/runner-internals.md#Observation and result caching`
-- `lat.md/persistence.md#Run store`
-- `lat.md/persistence-formats.md#Snapshot storage module`
-- `lat.md/persistence-formats.md#Migrations module`
+See [findings-and-fixes.md](findings-and-fixes.md).

@@ -1,15 +1,14 @@
 # Causal-chain matrix — pumpkin
 
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 year-boundary), `realism_v1` only for frost/humidity seams, runtime **not re-probed**. `pumpkin`: 1100 GDD at 10/32 C, plant May 10–Jun 10 (opt May 15–30), hand-pick Oct 1–20, 25,000 lb/ac at 4¢/lb, 1.5 lb/ac seed, 0.85 stand, N ref 100, `strong` pollination, flag `pollination_dependent`; produce holding 168–336 h; contract-discounted and strict.
+
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | Optimum plant, pollination contract, hand-pick | Stand + set | Normal fill | n/a | History | n/a | Status | 4¢/lb | Ticket posts | source-verified |
-| N1 window/frost | Plant outside window, frost | Stand/fruit injury | `frostInjuryPct` up | n/a | Failed stand | Replant | Frost alert | Grade B/C ceiling | Cash debit | source-verified |
-| N2 no harvest | Omit hand-pick | Standing fruit | Frost/rot | n/a | Carries next year | Late pick | Horizon marker | No phantom lot | No cash | partially verified |
-| N3 no pollination | Skip contract; spray at bloom | Fruit-set loss | Lower grade | Hives/neighbours | n/a | Hive booking | Not verified | Lower price | n/a | source-verified requirement |
-| N4 warm/chilled hold | Hold >14 days or <10 °C | Quality decay | Rot/chilling | Shared holding | Lot condition | Re-cool/sort | Not verified | Lower grade | Dock | partially verified |
-| N5 bruise + alternate buyer | Bruise, route elsewhere | Same grade gate | n/a | n/a | Lot truth | n/a | n/a | Same refusal | No cash mint | source-verified |
-| N6 year boundary | Carry failed stand/lot | n/a | Next-season effects | n/a | Persisted | n/a | n/a | n/a | Invariants | not re-probed |
-| N7 replant/re-cool | Paid recovery | Bounded | Residual damage | n/a | n/a | Real cost | n/a | Improved grade | Cash once | partially verified |
-| P1 optimum + contract | Plant window, active contract | Good set | Higher grade | n/a | n/a | Input cost | n/a | Full price | Ticket | partially verified |
-| P2 timely pick + cool | Correct hold | Low injury | Grade preserved | n/a | n/a | Labour/holding | n/a | Full price | Ticket | partially verified |
-| P3 sort/divert | Rejected lot | Disposal | n/a | n/a | No saleable lot | Disposal cost | n/a | Zero payable | Posts once | source-verified |
+| Baseline: optimum plant, pollinated, hand-pick on time, cool-hold, contracted sale | None | Healthy stand; fruit lot | High grade and price | Rotation memory | Stand cleared | Normal inputs | Field/storage status | Contracted sale at grade truth | One post; NAV reconciles | source-verified |
+| Neglected: skip pollinator contract | Omitted hives | Fruit-set shortfall | Lower pounds/grade | Hive capacity | Quality product carries | Hire hive, partial | `pollinationPct` visible | Lower realized pounds | Real hive cost | source-verified |
+| Delayed: plant outside window then frost the stand | Late/early plant | Stand/quality loss | Frost fruit injury, lower yield | Shared seed/crew | Failed/thin stand persists | Paid replant | Window warning; frost alert | Discounted produce | Seed debited again | source-verified |
+| Severe/repeated: omit hand-pick | No harvest order | Mature stand remains | Fruit rot, frost loss; next-year carry-over penalty | `unharvested_pumpkin` marker → successor fitness | Survives day 365 with marker | Harvest or accept loss | Field status + next-year marker | No lot, no cash | No mint | source-verified |
+| Cross-entity: hold fruit warm/wet past 14 days or below 10 °C | Bad holding | Chilling share, rot | Grade decay to lower class; mates affected | `binMixingSpoilageShare` | Lot quality persists | Sort/re-cool/diversion | Storage status | Lower price everywhere | Loss capped 85% | source-verified |
+| Year-boundary: carry over-held lot and failed stand past 365 | None | State retained | Next-year history and cash effects continue | Marker + lot | No silent reset | Paid work next season | Post-rollover status | Aged lot lower | Ledger carried | source-verified |
+| Attempted recovery: replant, re-pick, sort, re-cool | Paid actions | Better stand/quality | Bounded gain, residual damage | Same field/lot | Residual history | Labour + holding cost | Advice, storage status | Improved but not full value | Posted once | source-verified |
+| Attempted bypass: relabel bruised/chilled lot or sell without contract | Caller label / no contract | Truth unchanged | None | Every outlet | Persisted grade | Paid disposal | `NO_CONTRACT`/grade refusal | Refused; `sign_forward_contract` required | No posting | source-verified |

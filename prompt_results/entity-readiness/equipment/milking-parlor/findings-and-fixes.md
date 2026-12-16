@@ -1,35 +1,59 @@
-# Findings and fixes - `milking_parlor`
+# Findings and fixes - The milking parlor (milking_parlor)
 
-No source, tests, catalogs, configuration or `lat.md/` were modified.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## MK-F01 - Medium - No consolidated parlour-crew observation (MK-02)
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| MP-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| MP-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| MP-CREW-OBS | Medium | Historical, not re-verified | No consolidated parlour-crew observation |
 
-- **Where**: `src/farmbench/engine/observe.ts#buildObservation` (no parlor crew/session view); per-machine fields are written in `src/farmbench/tools/livestock/registry-livestock.ts` (`parlorOperatorHoursToday`, `parlorSessionCows`) and only surfaced through `get_machinery_status`.
-- **What**: the agent can read machine fields but there is no consolidated observation of parlour crew hours, stall occupancy or queue for the day.
-- **Why it matters**: material agent friction for scheduling 2-3 milkings within the crew day; the prompt records this as the remaining Medium caveat.
-- **Fix**: add a bounded `parlor` block to `buildObservation` (stalls, cows this session, operator hours today, milkings/day, next allowed milking) sourced from persisted machine/herd state. Regression: positive - a second milking in one session is visible with remaining stall/time; negative - a herd with no parlor publishes no block and no phantom zeros.
+## MP-USED-NAV - Used purchase mints NAV far below its price
 
-## MK-F02 - Low - Liner hours are tracked but never consumed
+**Severity:** Medium  
+**Status:** Open
 
-- **Where**: `src/farmbench/tools/livestock/registry-livestock.ts` (`linerHours` accumulation), `src/farmbench/tools/registry/machinery.ts` (`linerHours` status), `src/farmbench/engine/machinery.ts` (`linerHours` field).
-- **What**: liner wear accumulates and is published, but no quality/mastitis calculation reads it; the calibration overdue flag is the only live vacuum/liner consequence.
-- **Fix**: feed `linerHours` into the SCC/components debit (or the calibration overdue predicate), or document it as an inspection aid only.
-- **Regression**: positive - high liner hours raise SCC the same as overdue calibration; negative - fresh liners leave the base SCC unchanged.
+**Claim.** A used unit costs 4500000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 9000000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 1957500c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-## MK-F03 - Low - Cold-season wear multiplier is 4, not 2
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-- **Where**: `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER`.
-- **Fix**: align the prompt/lat wording or the constant.
-- **Regression**: positive - freezing wear is 8x warm; negative - warm stays 0.5.
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-## MK-F04 - Low - No hard six-night annual cap on cold exposure
+**Regression scenarios.**
 
-- **Where**: `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure`.
-- **Fix**: gate on `coldExposureCount < 6` per year or document attenuation as intended.
-- **Regression**: positive - seventh night charges zero; negative - first night charges full.
+- Positive: Buying a used unit at 4500000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-## MK-F05 - Low - `applyMachineLayUp` request branch unreachable
+## MP-COLD-CAP - No annual cap on cold-exposure condition loss
 
-- **Where**: `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (`automatic = true`).
-- **Fix**: make `automatic` a real predicate or delete the dead branch/notice.
-- **Regression**: positive - with automatic lay-up off, requested units lay up and others notice; negative - default unchanged.
+**Severity:** Medium  
+**Status:** Open
+
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
+
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
+
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
+
+**Regression scenarios.**
+
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
+
+## MP-CREW-OBS - No consolidated parlour-crew observation
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** Milking labour is charged but there is no single readout of parlour crew hours, cadence and per-cow time, so the agent must infer whether 2-3 milkings/day for 40 cows fits the 2-3 h budget from scattered fields.
+
+**Evidence.** Prompt note records MK-02 as Medium; the dairy readout is `src/farmbench/engine/dairy-operations.ts#dairyTankTick` and capacity is `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`. Not re-probed here.
+
+**Fix.** `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`
+
+**Regression scenarios.**
+
+- Positive: `get_machinery_status` for the parlor reports stalls, cadence and crew hours used/remaining in one place.
+- Negative: A parlor with no milking this phase reports zeros rather than a guessed cadence.
+
+Back to the [pack index](README.md).

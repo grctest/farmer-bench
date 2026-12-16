@@ -1,116 +1,53 @@
 # Findings and fixes
 
-All findings are **source-verified** against current
-`/workspace/farmer-bench/src/farmbench` (2026-12-13). No runtime probe was
-authorized. Prior H-01/H-02/H-03 are re-derived at current symbols.
+## SH-1 (High) — Caller-authored reliability/no-show without a market candidate (prior H-02)
 
-## SH-01 (High) - caller-declared season phase prices hiring
+- **Where:** `src/farmbench/tools/registry/labor.ts#laborToolEntries` (hire handler: reliability at 530-570, no-show at 550-568); `src/farmbench/engine/labour-management.ts#hireMarketCandidate` (711).
+- **Why:** the market caps reliability and floors no-show only when `marketCandidate !== undefined`. Without an index, the caller's 0.6-0.98 reliability and 0-0.4 no-show are accepted independently.
+- **Effect:** an agent can hire a perfect hand with no market draw, defeating peak-market scarcity and the reliability upcharge.
+- **Fix:** when no index is supplied, derive the candidate from a seeded default slot (or clamp the caller values to that week's pool distribution).
+- **Positive regression:** hiring without an index yields the seeded candidate's reliability/no-show, with caller values echoed as ignored.
+- **Negative regression:** naming an index still binds that candidate's values.
 
-- **Evidence.** `seasonPhase = requestedSeasonPhase || onboardingPhaseForDay(clock.day)`
-  (`tools/registry/labor.ts:362-365`) drives `hireMarketPoolSize`,
-  `hireMarketCandidate`, `hireSurgeMultiplier` and `hiringCostCents`
-  (`labor.ts:378-400, 600-608`); the declared phase is echoed in
-  `ignoredArgs` when it differs (`labor.ts:673-677`).
-- **Impact.** Hiring during planting/harvest with `seasonPhase: 'off'` pays
-  1x instead of 1.35-1.4x and draws the easier off-peak pool; the echo claims
-  the value was ignored.
-- **Fix.** In `hire_worker`, always derive from the clock (or refuse a
-  mismatch) and drop the false `ignoredArgs` entry.
-- **Positive regression.** A planting-window hire with a bogus off-peak phase
-  is priced at 1.35x and reports the clock phase.
-- **Negative regression.** An off-peak hire keeps the 1x base and the 12-16
-  pool.
+## SH-2 (High) — Night emergency caller settles nothing beyond the bond
 
-## SH-02 (High) - no-show odds are caller-authored without a market ceiling
+- **Where:** `src/farmbench/engine/labor-system.ts#resolvePersistedNightEmergencies` (464-522); compare `src/farmbench/tools/registry/labor.ts#laborToolEntries` (1650-1770).
+- **Why:** the Night path calls `resolveNightEmergency` and writes `bondCents`/notice, but never posts the covered overtime to `labor`/cash and never applies uncovered stock, product or repair losses.
+- **Effect:** covered emergencies reduce the bond without an expense; uncovered ones cost nothing. The advertised Night consequence is cosmetic while the public tool is real.
+- **Fix:** reuse the public resolver's settlement (same helper) inside the Night path, posting once per notice id and applying losses through the existing stock/write-off helpers.
+- **Positive regression:** a covered burst pipe posts overtime and lowers cash; an uncovered cooler failure dumps product.
+- **Negative regression:** a second Night with the same notice id posts nothing.
 
-- **Evidence.** `marketNoShowFloor` is undefined without a candidate index,
-  so `noShowProb` may be 0 while `reliabilityScore` is 0.6
-  (`labor.ts:552-578`). Prior H-02 remains open.
-- **Fix.** Floor `noShowProb` at `1 - reliabilityScore` in `hire_worker`.
-- **Positive regression.** `{reliabilityScore: 0.6, noShowProb: 0}` persists
-  `noShowProb: 0.4` and echoes the discarded 0.
-- **Negative regression.** `noShowProb: 0.5` with reliability 0.6 is stored
-  as 0.5.
+## SH-3 (High) — Caller `seasonPhase` selects surge pricing and pool depth
 
-## SH-03 (High) - Night emergency path settles no losses or overtime cash
+- **Where:** `src/farmbench/tools/registry/labor.ts#laborToolEntries` (360-380); `src/farmbench/engine/labour-management.ts#hireSurgeMultiplier` (608), `#hireMarketPoolSize` (613), `#hiringCostCents` (671).
+- **Why:** `seasonPhase = requestedSeasonPhase || clockDerivedSeasonPhase`, and the requested value drives the pool, surge and wage ask. It is later listed in `ignoredHireArgs` when it differs from the clock phase, so the result says it was ignored after using it.
+- **Effect:** in a harvest crunch an agent can pass an off-peak phase for the 1× price and the off-peak pool.
+- **Fix:** use the clock-derived phase for economics and treat the caller value as display-only, or remove the argument.
+- **Positive regression:** a harvest-week hire costs the surge price even if the caller passes `winter`.
+- **Negative regression:** off-peak weeks still cost the base price.
 
-- **Evidence.** `resolvePersistedNightEmergencies` updates only the bond and
-  a notice (`engine/labor-system.ts:477-535, 570`); the tool posts cash and
-  losses (`tools/registry/labor.ts:1663-1872`). Prior H-01 is partly closed:
-  a Night caller exists, but its consequences are not settled.
-- **Fix.** In the Night resolver, reuse the tool's settlement helpers for
-  `stockLostHead`, `productLostUnits`, `repairBillCents` and the overtime
-  `labor`/`cash` posting.
-- **Positive regression.** An uncovered burst pipe at Night posts the repair
-  bill and leaves the bond unchanged.
-- **Negative regression.** A covered cooler failure debits overtime once and
-  keeps product.
+## SH-4 (Medium) — Public resolver trusts caller wage/hours
 
-## SH-04 (High) - public resolver trusts wage/hours and has no once-key
+- **Where:** `src/farmbench/tools/registry/labor.ts#laborToolEntries` (1608-1631).
+- **Why:** `wageCentsPerHour` and `hoursNeeded` are caller arguments priced into the overtime cost; the Night path uses defaults.
+- **Effect:** an agent can cheaply clear an emergency or overspend the bond, and the number is not state-derived.
+- **Fix:** derive hours from the emergency kind and wage from the on-call worker's wage.
+- **Positive regression:** the cost matches the roster's wage.
+- **Negative regression:** an unknown kind still refuses.
 
-- **Evidence.** `wageCentsPerHour` and `hoursNeeded` are caller inputs
-  (`labor.ts:1621-1653`); the notice id is a fixed kind/year/day string with
-  no prior check (`labor.ts:1693, 1732`).
-- **Impact.** A one-hour, one-cent wage clears an emergency for 2 cents, and
-  repeat calls append duplicate notices and repeat losses.
-- **Fix.** Derive hours from `NIGHT_EMERGENCY_HOURS`, wage from the bound
-  worker, and refuse if the kind/year/day notice already exists.
-- **Positive regression.** A second call for the same kind/day returns
-  `ALREADY_RESOLVED` without state change.
-- **Negative regression.** A first call still resolves normally.
+## SH-5 (Medium) — Reserve bond is an earmark, not funded cash
 
-## SH-05 (Medium) - candidate index silently clamps
+- **Where:** `src/farmbench/engine/labour-management.ts#setLabourReserve` (198), `#resolveNightEmergency` (267).
+- **Why:** `set_labour_reserve` checks cash but does not move it; the Night draw lowers the bond without a cash posting.
+- **Effect:** the bond can exceed the cash actually left after other spending, and the overtime never hits cash at Night.
+- **Fix:** post bond funding to a reserved account and settle draws from it.
+- **Positive regression:** bond funding reduces spendable cash; a draw transfers from the bond.
+- **Negative regression:** an unfunded reserve refuses.
 
-- **Evidence.** `Math.max(0, Math.min(poolSize-1, requestedIndex))`
-  (`labor.ts:383-390`).
-- **Fix.** Refuse an index outside `[0, poolSize-1]` with the pool size.
-- **Positive regression.** Index 99 returns `VALIDATION_ERROR` and no worker.
-- **Negative regression.** Index 0 hires the first candidate.
+## SH-6 (Low) — Payroll cash mirror
 
-## SH-06 (Medium) - free worker housing improves morale
-
-- **Evidence.** `housing: 'provided'` avoids the -10 morale pressure
-  (`labor-system.ts:803-806`) and costs nothing in
-  `set_worker_schedule` (`labor.ts:1000-1035`).
-- **Fix.** Price housing (per-hand cost or structure capacity) before it
-  affects morale.
-- **Positive regression.** Declaring housing without capacity/cash is refused.
-- **Negative regression.** A paid housing record still lifts morale.
-
-## SH-07 (Low) - omitted timeOffDays clears leave
-
-- **Evidence.** `numberArg(input,'timeOffDays',0)` then written unconditionally
-  (`labor.ts:966, 1025`).
-- **Fix.** Preserve the existing value when the argument is absent.
-- **Positive regression.** Setting housing only keeps 5 approved days.
-- **Negative regression.** Explicit `timeOffDays: 0` still clears leave.
-
-## SH-08 (Low) - quit odds are floored at 5% below morale 15
-
-- **Evidence.** `max(QUIT_PROBABILITY, resignationRisk(...))`
-  (`labor-system.ts:96-98, 903-910`).
-- **Fix (or document).** If the floor is intended, state it in the morale
-  readout; otherwise scale the quit chance continuously.
-
-## SH-09 (Medium) - reserve bond is not escrowed
-
-- **Evidence.** Cash is only checked at set time (`labor.ts:1569-1581`); the
-  Night covered draw reduces the bond without a cash debit
-  (`labor-system.ts:506-520`).
-- **Fix.** Escrow the bond in the ledger or re-check cash at draw time.
-- **Positive regression.** Spending the cash after setting the bond leaves the
-  draw unpaid and the notice says so.
-- **Negative regression.** A funded bond draws normally.
-
-## SH-10 (Medium, economic) - timing levers are partly caller-authored
-
-- **Evidence.** SH-01 and SH-02; no fixed-seed run was made.
-- **Impact.** Profitability from hiring timing is not established.
-
-## Re-audit guard status
-
-- **H-03:** resolved (`rampDaysRemaining` published and consumed;
-  `labour-ramp.ts`, `labor.ts:755-760`, `capacity.ts:371-375`).
-- **H-01:** partly closed - a Night caller exists (`labor-system.ts:570`) but
-  settles no losses/cash (SH-03).
-- **H-02:** still open (SH-02).
+- **Where:** `src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries` (203-206).
+- **Fix:** set `cashCents` from `accountBalanceCents(ledger, 'cash')`.
+- **Positive regression:** cash equals the ledger balance after payment.
+- **Negative regression:** a refused payment changes nothing.

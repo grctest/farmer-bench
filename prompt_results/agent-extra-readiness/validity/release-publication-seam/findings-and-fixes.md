@@ -1,36 +1,50 @@
 # Findings and fixes - release publication seam
 
-Verdict: **Fail** (lens: a season report cannot be published without V1-V9 and with thin dominance evidence). Source-only audit; runtime not re-probed.
-
 ## High
 
-### H-1 The season report write is not gated by V1-V9 in the production path
+### H1. `writeSeasonReport` can write an ungated report
 
-- Evidence: `writeSeasonReport` checks validity only when present (`src/farmbench/season/reports.ts:597-603`); the sole production caller passes `undefined` (`src/farmbench/season/cli.ts:313`) and builds the report without `validity` (`cli.ts:281-288`). The report schema supports it (`reports.ts:368`) but no caller supplies it. `validityReleaseReport` has no caller in `season/reports.ts` or `season/cli.ts`; its callers are `src/farmbench/validity/publish-gate.ts:66`, `src/farmbench/validity/evidence.ts:379,390` and `scripts/validity-gates.ts:144,379,665`.
-- Impact: a 365-day season writes `report.json` and persists its leaderboard with V1-V9 failing or absent.
-- Fix: make the release argument mandatory in `writeSeasonReport` for published reports, and compute it in `runSeasonCli` from the season's own evidence.
+- Where: `src/farmbench/season/reports.ts#writeSeasonReport`
+  (reports.ts:592-636) takes `release?: ValidityReleaseReport` optionally and
+  only calls `assertPublishableValidity` when it (or `report.validity`) exists.
+- Why it matters: the documented guarantee is that reports "carry validity
+  evidence"; the function happily writes one without any.
+- Fix: make the validity report (or an explicit `ungated: true` opt-out that
+  stamps `ranked:false`) required, and call `validityReleaseReport` inside the
+  report path when the caller supplies evidence.
 
-### H-2 V7 dominance is unverified at the publication gate
+### H2. `collectSeasonEvidence` collects only V3/V6/V7
 
-- Evidence: `evaluateDominance(evidence.v7)` (`src/farmbench/validity/gates.ts:889-898`) is called without a verifier (`gates.ts:516-520`), unlike V6/V9/V13. A declared `{strategies: 4, seeds: 4, obviousRiskFreeDominant: false}` passes. `collectDominanceEvidence` accepts `seeds >= 1` (`src/farmbench/validity/exploits.ts:1039`), so the minimum lives only in callers.
-- Fix: add a production `verifyDominance` that recomputes `collectDominanceEvidence(4)` and compares; require `seeds >= 4` in the collector.
+- Where: `src/farmbench/season/reports.ts#collectSeasonEvidence`
+  (reports.ts:494-517).
+- Why it matters: the name and docs suggest V1-V9 status; a report built from it
+  cannot prove fairness, outcome handling, golden coverage, reference, calibration
+  or security.
+- Fix: rename it `collectSeasonDeterministicEvidence`, or extend it to call
+  `createProductionVerifiers` + `validityReleaseReport` and return the full
+  report.
 
 ## Medium
 
-### M-1 `season evidence` output is disconnected from the report and from gate evidence
+### M1. Nightly runs twice: inside publish (via verifier) and again after it
 
-- Evidence: `runSeasonEvidenceCli` prints JSON and returns pass/fail (`src/farmbench/season/cli.ts:453-469`); `collectSeasonEvidence` (`src/farmbench/season/reports.ts:489-512`) covers archives/exploits/dominance only and never builds a `ValidityReleaseReport`. A parallel collector exists in `scripts/validity-gates.ts:355-400`.
-- Fix: persist the evidence (or a release report) as an artifact consumed by the report write and `publish`, and consolidate the two collectors.
+- Where: `createProductionVerifiers` supplies `verifyNightly`
+  (production-verifiers.ts:113-115) so V11 is evaluated during
+  `validity-publish`; release.ts:170-182 then runs a second
+  `validity:gates --nightly --require-minimums` step with no `--check`, so
+  its artifact is written but never compared to a committed baseline.
+- Fix: keep one run, compare it with `--check dist/nightly-report.json` (a
+  committed baseline), and feed the same artifact into the evidence.
 
-## Low
+### M2. Report edge case: outcome-less manifests rank
 
-### L-1 Dominance minimum is enforced at three call sites instead of one
+- Where: `isRankable` rule 4 (rankability.ts:83-84) and
+  `buildSeasonLeaderboard` (reports.ts:252-255) do not require a terminal
+  status.
+- Fix: require `manifest.outcome !== undefined` in the season filter.
 
-- Evidence: `src/farmbench/season/reports.ts:498`, `src/farmbench/season/cli.ts:491`, `src/farmbench/validity/gates.ts:894`; the underlying collector accepts 1 (`src/farmbench/validity/exploits.ts:1039`).
-- Fix: enforce the V7 minimum inside `collectDominanceEvidence` and drop the duplicated checks.
+### M3. Validity evidence and release validity must share gate ids, but not values
 
-## Info
-
-### I-1 The suspected `dominanceSeeds=2` default does not reproduce
-
-Current source defaults to 4 at `src/farmbench/season/reports.ts:496`, `src/farmbench/season/cli.ts:491` and `src/farmbench/validity/exploits.ts:1035`, matching V7's `seeds >= 4` (`src/farmbench/validity/gates.ts:894-896`). The real V7 weakness is the missing verifier (H-2), not a thin default.
+- Where: reports.ts:608-622 compares sorted id lists only.
+- Fix: also require per-gate pass equality so a stored pass cannot sit beside a
+  release fail for the same id.

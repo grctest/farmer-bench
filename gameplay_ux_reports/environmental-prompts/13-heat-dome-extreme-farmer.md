@@ -6,6 +6,32 @@
 
 Partially supported. The Weather strip reports whether the dome is armed, the hot-day streak and the trigger temperature, and the season recap and Disaster desk echo it, but there is no outlook with odds or a magnitude band, no day-by-day arming tracker, no attributed impact report and no preparation dialog.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/13-heat-dome-extreme-farmer.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 262 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The dome outlook shows the trigger band, the return interval and the magnitude band as… | gap holds | gap: the strip shows one trigger temperature and the arming state - no trigger band, no return interval, no magnitude band and no probability range labelled an estimate; the 1-in-6 figure is an arming rate, not the realized dome rate, which is unpublished (HD-04), the declared 35 C trigger is hidden by default (HD-09), and severity bands never scale the applied loss (HD-03) [assertion: Error: expect(locator).toContainText(expected) failed] |
+| The arming tracker shows consecutive hot days toward the trigger every day of a hot… | gap holds | gap: the arming state is one sentence with a hot-streak count - there are no day chips, no days remaining beside the forecast, and no per-day tracker; consecutive qualifying nights stack duplicate dome records (HD-02), there is no watch/warning stage and the multi-day window is not in the briefing (HD-10), and the streak cannot cross the year boundary (HD-11) [assertion: Error: expect(locator).toContainText(expected) failed] |
+| The impact report names each affected entity and attributes its loss to the settled band | gap holds | gap: there is no impact report - no affected field, herd or crew is listed with a loss attributed to the settled band; the dome uplift is published but never applied to weather (HD-01), the severity band never scales the flowering-only loss (HD-03), and the livestock/apiary bands have no consumer (HD-06) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A season without a dome is reported honestly, with the preparation's residual value | gap holds | gap: no no-dome outcome is reported, and preparation's residual readiness value is never shown; the profit lens is a synthetic crop-yield proxy that never arms a dome (HD-14) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Compound events name every contributing hazard rather than crediting the dome alone | gap holds | gap: the compound factor is a bare multiplier on the event card - the contributing hazards are never named; the compound notice id is phase-less and can trip the notice-uniqueness invariant (HD-05), compoundLossFactor is first-match rather than maximum (HD-12), and zoned stands receive no compound factor at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| Preparing for the dome ends in an in-dialog receipt with the fields prepared, the cost… | gap holds | gap: there is no preparation dialog and no in-dialog receipt with fields, cost and readiness before -> after; no preparation state exists, so the no-fire residual has nothing to report [assertion: Error: expect(locator).toBeVisible() failed] |
+| The preparation dialog uses field and stock pickers with readable labels, no raw id… | gap holds | gap: no preparation dialog exists, so there are no field or stock pickers and no bounded unit-labelled steppers defaulted to current need [assertion: Error: expect(locator).toBeVisible() failed] |
+| A preparation option that cannot be used is disabled with its reason written out, never… | gap holds | gap: no preparation options are rendered, so an unusable one cannot be shown disabled with a written reason [assertion: Error: expect(locator).toBeVisible() failed] |
+| The outlook's probability is a range labelled an estimate everywhere it appears, and… | gap holds | gap: the outlook has no probability range, and a missing heat-dome value is omitted from the chip rather than reading "not published" beside it; the realized rate is below and not the published 1-in-6 (HD-04), the armed flag uses a different extreme-pack fallback from the engine (HD-08), and the outlook echoes fields from expired event records (HD-13) [assertion: Error: expect(locator).toContainText(expected) failed] |
+| The heat card at 360 px has no horizontal overflow, the dialog is axe serious/critical… | gap holds | gap: there is no heat card and no preparation dialog - nothing to axe-check, and no Escape path back to the card; the dome chip lives inside the Run details popover instead of on the Crop desk [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: no dome this season still shows the preparation's residual… | gap holds | gap: preparation and its receipt do not exist, so residual readiness after a no-dome season cannot be shown; no dome-versus-baseline profit delta is measured (HD-14) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A dome outlook with the trigger band, the return interval and the magnitude band as a probability range, all labelled an estimate.

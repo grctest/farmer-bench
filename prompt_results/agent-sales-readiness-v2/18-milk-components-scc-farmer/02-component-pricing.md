@@ -1,27 +1,28 @@
-# Stage 2 - Component pricing: do butterfat and protein change the payable amount?
+# Stage 2 — Component pricing
 
-## What the loop needs
+**Question:** trace `milkComponentPricing`; do butterfat and protein units
+actually change the payable amount?
 
-Higher butterfat and protein should raise the milk check through a live multiplier, and the multiplier should be the one persisted on the lot.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/dairy-operations.ts#milkComponentPricing` calls
+  `#milkSettlementMultiplier`, which computes
+  `adjustmentCents = proteinPriceAdjustmentCentsPerCwt(protein) +
+  butterfatPriceAdjustmentCentsPerCwt(fat)`, turns it into
+  `componentMultiplier = clamp(1 + adjustment / MILK_CLASS_III_BASE_CENTS_PER_CWT,
+  0.7, 1.25)`, and multiplies by the SCC discount and an optional skill factor.
+- The sale path (`tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`)
+  applies `milkSettlementValueCents(baseRevenueCents, milkPricing.netMultiplier)`,
+  so the multiplier changes the posted revenue.
+- For settled lots, the persisted `netPriceMultiplier` from collection is used
+  (lot truth wins), so later herd changes cannot reprice a shipment.
 
-- `src/farmbench/engine/calibrated-livestock.ts#proteinPriceAdjustmentCentsPerCwt` and `#butterfatPriceAdjustmentCentsPerCwt` price components against their reference percentages.
-- `src/farmbench/engine/dairy-operations.ts#milkSettlementMultiplier` (lines 1232-1277):
-  `adjustmentCents = proteinAdj + butterfatAdj`; `componentMultiplier = clamp(1 + adjustment / CLASS_III_BASE, 0.7, 1.25)`; `netMultiplier = componentMultiplier * sccDiscount`.
-- `src/farmbench/engine/dairy-operations.ts#milkComponentPricing` (1430-1472) wraps it, applying the persisted worker skill factor (bounded 0.5-1.25).
-- At collection, `milkComponentPricing` is called and the result is persisted on the lot (`registry-livestock.ts:1750-1755`, `2021-2026`).
-- At sale, `src/farmbench/tools/livestock/registry-livestock-sales.ts:1177-1191` reads the settled multiplier from the lots (`settledMilkPricingFromLots` -> `blendMilkSettlementMultiplier`, `dairy-operations.ts:1360-1385`) and `1261-1265` applies `milkSettlementValueCents(baseRevenueCents, netMultiplier)`.
-- `src/farmbench/engine/dairy-operations.ts#aggregateMilkLotQuality` quantity-weights fat/protein and takes the worst SCC across lots.
+## Verdict
 
-## What works
+**Works.** Components move the payable amount, from state, without a caller price.
 
-The chain is complete: components -> multiplier -> persisted lot -> blended settlement -> cash. A clean small lot cannot reprice a large discounted one, and a later herd change cannot reprice a collected lot.
+## Evidence
 
-## What is broken or missing
-
-Nothing in the pricing chain. The readout gap (Stage 1) is the only issue: the multiplier is not visible before sale.
-
-## Fix
-
-Publish `componentMultiplier`, `sccDiscount` and `netMultiplier` on the saleable milk lot.
+Source-verified: `engine/dairy-operations.ts#milkComponentPricing`,
+`#milkSettlementMultiplier`,
+`tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`.

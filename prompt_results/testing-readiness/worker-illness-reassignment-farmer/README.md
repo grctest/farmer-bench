@@ -1,39 +1,28 @@
-# Worker illness and reassignment audit
+# Worker illness and reassignment - testing-readiness record
 
-Fresh source-only audit of the seeded temporary worker-illness path and the
-reassignment of queued work away from an unavailable hand.
+Prompt: `prompts/testing_prompts/04-worker-illness-reassignment-farmer.md` (file 4 of 15).
 
 ## Fixed scenario
 
-| Input | Choice |
+| Knob | Value |
 |---|---|
-| Seed | `worker-illness-audit-1` |
-| Ruleset | single mode (`realism_v1` is the baseline; no ruleset flag) |
-| Opening scenario | default `createRun` opening state (owner + starting cash/land) |
-| Horizon | 30 days (well inside one crop year) |
-| Entry point | `createSession` on the default run, standard systems |
+| Seed | `1` |
+| Ruleset | `realism_v1` (the only ruleset) |
+| Opening | canonical `standard` opening (`opening-scenarios.ts#CANONICAL_OPENING_ID`) |
+| Horizon | 365 days (one crop year) |
+| Crew | at least two employed hired hands, so a reassignment target exists |
 
-Because this is a source-only audit, no run was executed: onset day, worker
-id and duration for that seed are **deterministic by construction** but were
-**not re-probed at runtime**. Every statement below is source evidence
-(committed-artifact/historical claims are not used).
+Onset for seed 1 was **not computed**: FarmBench requires Bun and this environment has only Node, so no run was executed. The draw is fully deterministic and reproducible with the formula below.
+
+## Evidence labels
+
+- **source-verified** - read in the cited symbol this session.
+- **not-probed** - deterministic but not executed here.
+- **historical** - from `CHANGELOG.md`.
 
 ## Documents
 
-| File | Step |
+| Document | Covers |
 |---|---|
-| `01-onset.md` | seeded Night illness roll and determinism |
-| `02-availability.md` | exclusion from work, bounded persisted absence |
-| `03-reassignment.md` | rejecting the ill worker and rebinding the order |
-| `04-recovery.md` | Night clear of an expired absence |
-| `05-observation-invariants.md` | notices, status views, state validation |
-| `findings-and-fixes.md` | gaps with exact symbols and regression scenarios |
-
-## Summary
-
-The illness mechanism is small and well bounded: a per-worker-night seeded
-roll, a 2-4 day persisted absence, exclusion from all work via
-`workerAvailable`, deterministic reassignment at dispatch, and Night recovery.
-The gaps are misleading remedy hints (`OPERATOR_EXHAUSTED` → `rest_worker`
-for an illness that rest does not cure) and one supervisor path
-(`delegate_work_order`) that checks role but not illness.
+| [continuity-path.md](continuity-path.md) | onset, availability, reassignment, recovery, observation, invariants |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with positive/negative regression scenarios |

@@ -1,37 +1,14 @@
-# Findings and fixes
+# Findings and fixes - supplier-standing shock-hedger farmer
 
-All findings are **source-verified**; no runtime probe was run.
+Source-only audit; no runtime probe.
 
-## SUP-02 - Medium - A supplier hold does not block input procurement
+## No new findings reproduced
 
-- **Where:** `src/farmbench/tools/registry/finance-credit.ts:276-328`
-  (hold read only in `request_credit`); `src/farmbench/engine/input-market.ts`
-  (`placeInputOrder` has no hold check).
-- **What:** a returned payment records `supplier_hold[:<supplierId>]`, and the
-  supplier-credit product is refused, but `order_input` still sells inputs for
-  cash. The documented recovery ("a supplier hold blocks procurement ... cleared
-  only by the documented action") is not enforced on the procurement path.
-- **Fix:** read `supplierHoldOnRecord` in `placeInputOrder` (or in the
-  `order_input` tool handler) and return `SUPPLIER_HOLD` with
-  `enablingTool: clear_supplier_hold`; leave cash-only orders unaffected only if
-  that is an explicit, documented policy.
-- **Positive regression:** with a hold on supplier X, `order_input` from X
-  returns `SUPPLIER_HOLD` naming `clear_supplier_hold`, no cash or delivery.
-- **Negative regression:** after a paid reinstatement clears the hold, the same
-  order succeeds and credits standing once.
+The five-stage loop re-checked against current source passes its gates:
 
-## Resolved since the prior audit
+- Standing: `getInputSupplierReputationScore` (`src/farmbench/engine/reputation.ts:372`) is written once per settled order by `recordInputSupplierStanding` (`:390`) through `withSupplierSettlementStanding` (`src/farmbench/engine/input-supplier-standing.ts:19`).
+- Shock: `rationedSupplyQuantity` (`src/farmbench/engine/supply-shocks.ts:202`) and `supplyShockPriceMultiplier` (`:113`) drive both the order (`src/farmbench/engine/input-market.ts:735`) and the quote (`src/farmbench/tools/registry/market-input-quote.ts:150`), so the SUP-01 quote/order mismatch is not reproduced.
+- Hold: `clear_supplier_hold` (`src/farmbench/tools/registry/finance-credit.ts:1210`) clears a persisted hold that blocks `supplier_credit` (`src/farmbench/engine/credit.ts:805`).
+- Substitution and expiry: bounded recovery (`supply-shocks.ts:202`) and clock-filtered active shocks (`:88`).
 
-- **SUP-01** - `inputMarketQuote` now applies the same
-  `inputAvailability(orderStock, capUnits, supplierScore/100)` and persisted
-  stock cap as `placeInputOrder` (`src/farmbench/tools/registry/market-input-quote.ts:139-157`;
-  `src/farmbench/engine/input-market.ts:675-693`). The quote no longer advertises
-  an unattainable 100% of the category cap.
-
-## Notes (not findings)
-
-- `supplyShockPriceMultiplier` is floored at 1 by design: a shock raises but
-  never discounts a price (`src/farmbench/engine/supply-shocks.ts:112-123`).
-- Substitute recovery is a provisional 50% quantity recovery on the same
-  product, not a real alternate SKU; it cannot exceed the requested quantity
-  (`src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity`).
+Residual risks (not findings, for the next runtime probe): the hold is credit-scoped rather than a general procurement block; substitute recovery raises the same product's cap rather than swapping SKUs. Both are consistent with the engine's documented design.

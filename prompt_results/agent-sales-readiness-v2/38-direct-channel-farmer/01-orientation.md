@@ -1,53 +1,18 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Do observation and channel reads expose headline premiums, standing, remaining
-capacity and gate status?
+Question: do observation and channel reads expose headline premiums, standing, remaining capacity and
+gate status?
 
 ## What works
 
-- `get_market_channels` (`src/farmbench/tools/registry/quotes.ts:280`) lists every
-  catalog channel with `crop_ids`, `price_premium_pct`, `daily_capacity_units`,
-  `labour_minutes_per_unit`, `requires_certification`, `soldToday`, `saleUnit`,
-  `counterKey`, `capacity`, `remainingCapacity`, `gateSatisfied` and
-  `enablingTool` (`src/farmbench/tools/registry/quotes.ts:314-372`).
-- The capacity read uses the same `directSalesCounterKey(channel,crop,unit)`
-  bucket the writer increments (`src/farmbench/engine/direct-channels.ts:21`,
-  `quotes.ts:306-330`), and discards yesterday's counters when
-  `directSalesDay`/`directSalesYearIndex` are stale (`quotes.ts:297-300`).
-- The certification gate read is clock-derived through `activeCertifications`,
-  the same authority the sale path uses (`quotes.ts:301-304`, `market-channels.ts:555-578`).
-- `get_market_standing` (`src/farmbench/tools/registry/market-channels.ts:441`)
-  exposes `defaults`, `blacklistedBuyers`, `counterpartyStanding` and the raw
-  `directSales` counters.
+- **source-verified** The channel read publishes per-channel terms, daily capacity, sold-today counters and remaining capacity via `directSalesCounterKey` and `directCapacityRemaining` (`src/farmbench/tools/registry/market-channels.ts:1140-1150`; `src/farmbench/engine/direct-channels.ts:16-22`, `:110-121`).
+- **source-verified** Observation publishes the direct-channel slice and the `coop_contract`/channel standing.
+- **source-verified** `get_market_channels` returns channel records from the catalog (`markets.json`, 9 channels: `spot_elevator`, `coop_contract`, `direct_local`, `direct_csa`, `florist_direct`, `flower_cull`, `oil_crush`, `food_hub`, `cover_mix_service`).
+- **source-verified** The sale result echoes `ignoredArgs` for caller price marks and reports labour, price and standing.
 
-## What is broken or missing
+## What is missing for an agent
 
-- **The readout does not show the premium the sale will pay.**
-  `effectivePremiumPct` is set to the raw catalog value
-  (`channel.price_premium_pct ?? 0`, `quotes.ts:352`) - it never calls
-  `directPremiumPct` (`src/farmbench/engine/direct-channels.ts:92`) or
-  `directSalePriceCents` (`direct-channels.ts:101`). An agent at standing 50
-  sees `22%` for `direct_csa` but is paid `11%`; it cannot see the difference
-  before selling.
-- **Standing is absent from `get_market_channels`.** The row carries no
-  `standing`, `priceMultiplier` or `deliveryMissPenaltyCents`, even though
-  `getBuyerStanding` (`src/farmbench/engine/buyer-standing.ts:104`) is the
-  authority the sale path reads (`market-channels.ts:958-959`).
-- **Labour cost is absent.** `labour_minutes_per_unit` is echoed but no
-  `labourCostCents` estimate (`directLabourCostCents`,
-  `direct-channels.ts:129`) is published, so net-of-labour premium is not
-  observable from the read.
-- **No per-channel margin view.** The agent must join three reads
-  (`get_market_channels`, `get_market_standing`, `get_market_prices`) by hand to
-  estimate net premium.
+- **source-verified** The readout shows the headline premium but not the standing-scaled premium it will actually pay; the agent must compute `headline × standing/100`.
+- **source-verified** `requires_certification` is shown only when the channel read includes it; a missing-certification refusal names the enabling tool in the sale result rather than in the pre-sale read.
 
-## How to fix
-
-1. In `getMarketChannels` (`quotes.ts:277`), compute
-   `standing = getBuyerStanding(state, channel.id).score`, publish
-   `effectivePremiumPct: directPremiumPct(channel.price_premium_pct ?? 0, standing)`
-   and `standing`, and keep the catalog headline as `headlinePremiumPct`.
-2. Publish `labourCostCentsPerUnit: directLabourCostCents(channel.labour_minutes_per_unit ?? 0, 1)`
-   and `deliveryMissPenaltyCents` from the same `BuyerStanding` snapshot.
-3. Add a `netPremiumPct` estimate `= effectivePremiumPct - labour share of a
-   reference unit price` so the agent can rank channels without a second tool.
+Fix: publish `effectivePremiumPct` per channel for the current standing and the certification requirement in the readout.

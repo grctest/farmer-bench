@@ -1,15 +1,17 @@
 # Stage 4 — Hashing
 
-Question: change one non-moisture layer; does the cell checksum change, proving the hash covers it?
+Question: changing one non-moisture layer, does the cell checksum change, proving the hash covers it?
 
-## What the source shows
+## What works
 
-- `hashCells(grid, layers, chunkIds?)` folds Float32 words in chunk order over every passed layer (`src/farmbench/engine/spatial/grid.ts:295-345`). Any changed bit in any covered layer changes the digest.
-- `refreshChecksum` passes `LAYER_NAMES.map(name => field.layers[name])` — all 18 layers (`src/farmbench/engine/spatial/grid-tick.ts:523-530`). So a change to `nitrogenKgHa`, `ph`, `damage01`, etc. changes the archive checksum.
-- `gridLiveChecksum` additionally hashes `tickWeight`, `tickWeightThermal`, all six `runningDayQ` channels and `qDay` (`grid-tick.ts:253-285`).
-- `gridSnapshotChecksumV2` folds every persisted array including non-raster state (`src/farmbench/engine/spatial/io.ts:73-81`).
-- Can the agent change a non-moisture layer? Yes indirectly: nutrient uptake debits N/P/K every dirty tick (`grid-tick.ts:800-820`), compaction mirrors field compaction (`grid-tick.ts:745`), spray damage accumulates (`grid-tick.ts:840-850`).
+- **source-verified** `hashCells(grid, LAYER_NAMES.map(name => field.layers[name]))` is the allocation checksum (`grid-tick.ts:714-720`) and the Night refresh (`refreshChecksum`, :752-759), so all 18 layers are hashed, not just moisture.
+- **source-verified** `gridLiveChecksum(world)` hashes the live bytes of every entry, so a dropped zone write shows up immediately (`lat.md/spatial-realism.md#Grid truth`).
+- **source-verified** `gridSnapshotChecksumV2` folds rasters, weights, running channels, qDay and dirty bits for snapshot integrity (`io.ts`, persistence-formats.md#Grid snapshots).
 
-## Verdict
+## Gaps
 
-**PASS.** The hash covers the full layer list (and v2 covers everything persisted). The weaker point is that the agent cannot read individual layers to confirm what changed (see `01-orientation.md`).
+- The checksum is refreshed only at allocation and on a Night close with closed cells > 0 (`grid-tick.ts:1600-1602`); a mid-day change to a non-moisture layer is not reflected in `entry.checksum` until Night, so comparing stored checksums mid-day can miss it (the live checksum does not).
+
+## Fix
+
+- Document that `checksum` is the last-close archive checksum and `liveChecksum` is the current one; compare the latter for mid-day verification.

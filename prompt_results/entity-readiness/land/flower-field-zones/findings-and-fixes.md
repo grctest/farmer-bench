@@ -1,43 +1,35 @@
-# flower_field_zones findings and fixes
+# Findings and fixes — flower field zones
 
-All findings **source-verified**; no runtime probe.
+Re-derived from commit `04d291f4c`.
 
-## FFZ-01 (High) - Zoned flower cut bypasses the flower-cooler gate
+## F-11a (prompt F-11) — High [source-verified] — flower zones use generic GDD and base temperature
 
-- **Where:** whole-field path `src/farmbench/engine/crop-completion.ts` (1442-1476) calls `src/farmbench/engine/infrastructure-assets.ts#flowerCoolingGate` (435) and queues the order with `COOLING_REQUIRED`; the zoned harvest commit `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (1018-1104) never calls it and settles the lot.
-- **Why:** the same physical requirement (a serviceable cooler for ornamental holding) is enforced on one harvest path and not the other. A zone cut can mint a flower lot, and post a saleable grade, without the facility the whole-field cut demands. This is a gate divergence across two settlement paths for one crop.
-- **Fix:** call `flowerCoolingGate(state)` at the top of the zoned flower harvest branch and queue the zone order with the same `COOLING_REQUIRED` reason/notice (and the same enabling tool) when it fails; carry `holdingTempC`/`holdingRhPct` into the zone lot's storage quality as the whole-field path does.
-- **Positive regression:** with no serviceable cooler, a zoned flower cut is queued with `COOLING_REQUIRED`, no lot is minted and the stand is intact; with a cooler, the lot carries the cooler's holding temperature and humidity.
-- **Negative regression:** non-flower zoned harvests and zoned cuts on a farm with a serviceable cooler are unchanged.
+- Where: `src/farmbench/engine/crop-zones.ts#ZONE_GDD_TARGETS` / `#ZONE_GDD_BASE_C` (crop-zones.ts:135-170, fallbacks at :504-505).
+- Why: `cut_flowers` and `sunflower_flowers` have no entries, so zones use target 1200 and base 10 °C instead of the catalog cutting contract (four Celsius GDD cycles, flower base temperature). Cut dates and bloom timing are wrong even though zone parity holds.
+- Fix: add both flower ids (from the catalog GDD basis) or resolve the values from `CropDefinition` instead of a second table.
+- Positive regression: a zoned flower stand reaches the same stage/day as a whole-field stand with identical weather.
+- Negative regression: an unknown crop still gets the documented fallback.
 
-## FFZ-02 (Medium) - Zoned stand advancement omits the quality bundle
+## FFZ-01 — High [source-verified] — zoned flower cut bypasses the cooler gate
 
-- **Where:** `src/farmbench/engine/agronomy.ts` (2078-2120) calls `advanceAllZones` without a `quality` input; `src/farmbench/engine/crop-zones.ts#advanceZoneTick` (751-790) defaults every quality channel to 1.
-- **Why:** whole-field stands accumulate water/nutrient/pest/physical/management quality losses, while zoned stands only see thermal/kill channels. Zoned flower grade (derived from cumulative quality) is therefore optimistic, and zone stress never lowers it.
-- **Fix:** compute per-zone quality inputs from the zone soil and settled pressure (mirroring `cropQualityInputs`) and pass them through `advanceAllZones`.
-- **Positive regression:** a droughted or pest-heavy zone accrues cumulative quality below 1 and grades lower at the cut.
-- **Negative regression:** an unstressed zone stays at quality 1, and a one-zone field matches the whole-field advancement for the same inputs.
+- Where: `src/farmbench/engine/crop-zones.ts#harvestZone` (no `flowerCoolingGate`) versus `src/farmbench/engine/crop-completion.ts:1436`.
+- Why: the whole-field path refuses a cut without a serviceable cooler (`COOLING_REQUIRED`), but the zoned path can harvest and mint bunches without one, so the cooler requirement is outlet-dependent.
+- Fix: call `infrastructure-assets.ts#flowerCoolingGate` (and capacity gate) in `harvestZone` before minting the lot.
+- Positive regression: a zoned cut with no cooler is refused with `COOLING_REQUIRED`.
+- Negative regression: a serviceable cooler leaves the cut unchanged.
 
-## FFZ-03 (Medium) - Per-zone weather does not exist
+## FFZ-03 — High [source-verified] — zones share one weather reading
 
-- **Where:** `src/farmbench/engine/agronomy.ts` (2060-2120); `src/farmbench/engine/crop-zones.ts#advanceAllZones` (863-890); `#microclimateForField` (1746-1756).
-- **Why:** every zone of a field is advanced with the same `tMinC`/`tMaxC`, frost minimum, hail intensity, WFPS and pond depth. Zones differ only through soil and history, so a frost or hail event hits all zones identically, contrary to the per-zone weather outcome the entity implies.
-- **Fix:** derive per-zone weather exposure from zone position/soil (or explicitly document field-level weather as the contract and remove per-zone weather claims from `lat.md`).
-- **Positive regression:** two zones with different drainage/exposure can differ in frost kill or waterlogging outcome on the same day.
-- **Negative regression:** a single-zone field is byte-identical to today.
+- Where: `src/farmbench/engine/crop-zones.ts#microclimateForField` (1704-1713) returns one location-based profile per field.
+- Why: frost/hail/heat outcomes cannot differ by zone, so heterogeneous-field claims are only about soil/yield potential.
+- Fix: derive a per-zone microclimate (zone centroid or explicit zone weather) and use it in `advanceZoneTick` and the heat/hail paths.
+- Positive regression: a frost pocket zone is damaged while another zone is not.
+- Negative regression: uniform weather still yields identical zone outcomes.
 
-## FFZ-04 (Low) - Flower GDD defaults are absent
+## ZONE-B/ZONE-C (shared)
 
-- **Where:** `src/farmbench/engine/crop-zones.ts#ZONE_GDD_TARGETS` (153-170), `#ZONE_GDD_BASE_C` (172-189); fallbacks in `#plantZone` (523-524).
-- **Why:** direct `plantZone` callers (strip demos, tests) fall back to 1200 GDD / 10 °C for both flower crops instead of the catalog's per-cut GDD basis and base temperature. The work-order commit path passes catalog values, so the live season is right but the table is misleading.
-- **Fix:** add `cut_flowers`/`sunflower_flowers` entries (or require explicit `gddTarget`/`baseTempC` for flower ids).
-- **Positive regression:** direct strip planting of `cut_flowers` uses the catalog GDD and base temperature.
-- **Negative regression:** every other crop's table entry is unchanged.
+Zone-history merge lag and the missing field/zone mirror invariant are documented in the field-zones and field-rotation-history audits.
 
-## FFZ-05 (Low) - No cross-zone cut parity or documented skip
+## Verified present
 
-- **Where:** `src/farmbench/engine/crop-zones.ts#harvestZone` (1449-1486).
-- **Why:** each zone's `cutsThisYear` advances independently; nothing records a lockstep plan or an explicit skip, and no source comment documents independent advancement as the intended rule. Per-zone counters, cut-unique ids and the shared readiness gate do exist.
-- **Fix:** document independent per-zone advancement as the rule in `lat.md/flowers.md` (or add a `skippedCut` record if lockstep is intended).
-- **Positive regression:** the documented rule matches observed `cutsThisYear` per zone for a mixed-maturity field.
-- **Negative regression:** zones with equal GDD still advance in the same order as today.
+Flower crop ids, per-zone cut counters, bunch-unit lots with cut ordinals (F-07), `flower_cutter` binding (F-08), zoned history and rollup. No fixed-seed economics evidence.

@@ -1,77 +1,69 @@
-# Findings and fixes
+# Findings and fixes - phase wake and quiet hint
 
-Severity counts: **3 Medium, 2 Low** (5 findings). Source-verified only; no
-dispatcher probe was run in this batch (`verification.md`).
+**Verdict: READY-WITH-GAPS.** The wake decision is live and correct for zone/pen
+alerts; the quiet hint is narrower than its name.
+Evidence: source-verified; runtime-probed: none.
+
+## High
+
+### F1 - Quiet hint can claim quiet while a non-zone warning exists
+
+- Evidence: `src/farmbench/engine/realism/zone-observation.ts#quietDayHint`
+  checks unfinished work orders, near obligations/scheduled items and
+  zone/pen alerts only (zone-observation.ts:107-132); the merged alert list in
+  `src/farmbench/engine/observe.ts#buildObservation` includes cash-flow,
+  domain and copper alerts (observe.ts:4678-4686), and notices are ignored.
+- Live callers: clock tool (`src/farmbench/tools/registry/clock.ts`, clock.ts:101)
+  and dispatcher (`src/farmbench/runner/dispatcher.ts`, dispatcher.ts:1675).
+- Impact: the agent is told the day is quiet while actionable warnings are present.
+- Fix: derive quietness from the observation (any warn-or-worse alert, any
+  actionable notice, any deadline within three days), or rename the hint to
+  `zoneQuietDayHint`.
 
 ## Medium
 
-### P-01 - Wake ignores every non-zone critical alert
+### F2 - Critical wake set excludes non-zone criticals
 
-- **Evidence:** `src/farmbench/runner/phase-controller.ts#criticalAlertIds:72-75`
-  is `criticalWakeAlerts(state).map(a => a.id)`, and
-  `engine/realism/zone-observation.ts#isWakeWorthy:76-82` accepts only critical
-  `ZONE_STRESS_ALERT`, critical `PEN_HEALTH_ALERT` and any `WITHDRAWAL_ACTIVE`.
-- **Caller chain:** `runner/phase-advance.ts#advanceSleepDays:299-312,338-355`
-  and `tools/registry/clock.ts:66-78` -> `shouldWakeEarlyForAlerts:98-104`.
-- **Impact:** a multi-day `critical` sleep continues through a critical
-  cash-flow wall, disease outbreak, fire/weather event or incident, even though
-  those appear in `Observation.alerts` as high severity. The `SleepWakeReason`
-  comment ("only alerts, bankruptcy wake early",
-  `phase-controller.ts:34-41`) overstates the filter.
-- **Fix:** feed the merged observation alert list (or a severity-ranked subset
-  with critical/high tiers) into `shouldWakeEarlyForAlerts`, keep the zone
-  filter as the minimum, and document exactly which alerts can wake.
+- Evidence: `isWakeWorthy` admits only critical zone/pen alerts and any withdrawal
+  (zone-observation.ts:71-78); emergency incidents, margin calls and forced-
+  liquidation windows never wake. The narrow scope is documented in
+  `lat.md/runner-scripts.md#Emergency response playbooks`.
+- Impact: a configured "critical interrupt" misses the most severe incidents.
+- Fix: widen the set (incident alerts, margin, bankruptcy warning) or rename the
+  `interrupt` value to match.
 
-### P-02 - `quietDayHint` only checks zone alerts
+### F3 - Wake record carries ids only
 
-- **Evidence:** `realism/zone-observation.ts#quietDayHint:111-135` checks
-  unfinished work orders, <=3-day obligations/scheduled items, and raw zone
-  alert severity; it never reads the merged alert list
-  (`engine/observe.ts:3964-3972`) or `state.notices`.
-- **Impact:** the morning hint can say "Quiet day" while a critical cash-flow,
-  herd-health, disease or incident alert is active. The doc comment scopes the
-  promise to zone/pen alerts, but the hint string does not.
-- **Fix:** compute noise from the merged alert list (any `high`/`critical`) and
-  from notices with enabling tools, or reword the hint to state its zone-only
-  scope.
+- Evidence: `criticalAlertIds` returns strings (phase-controller.ts:60-63) and is
+  attached at phase-advance.ts:302, 344.
+- Fix: attach type, message and enabling tool.
 
-### P-03 - Withdrawal wake fires on expired treatment records
+### F4 - Persistent withdrawal defeats multi-day sleep
 
-- **Evidence:** `engine/zone-observability.ts:672-680` flags an animal whenever
-  `withdrawalUntilDay !== undefined` without comparing to the current clock,
-  and that field is never cleared (`engine/livestock-nutrition.ts:863` is the
-  only writer). The legacy branch (714-718) uses
-  `(herd.treatments ?? []).length` without a remaining-ticks check, unlike
-  `observe-views.ts#herdWithdrawalClocks:3355-3370`.
-- **Impact:** once a herd or animal has been treated, every multi-day sleep can
-  wake on a withdrawal that no longer exists, wasting the sleep and misleading
-  the agent.
-- **Fix:** build the withdrawal alert from `herdWithdrawalClocks` (remaining
-  ticks > 0) and clear/expire per-head withdrawal stamps when the clock passes
-  them.
+- Evidence: `isWakeWorthy` returns true for any `WITHDRAWAL_ACTIVE`
+  (zone-observation.ts:76-77); the sleep then returns after one day each time.
+- Fix: allow acknowledged/id-scoped suppression for the sleep.
+
+### F5 - Unknown interrupt values are normalized, not rejected
+
+- Evidence: `interrupt: rawInterrupt === 'none' ? 'none' : 'critical'`
+  (phase-controller.ts:53-57).
+- Fix: reject anything outside the closed set.
 
 ## Low
 
-### P-04 - Wake is only evaluated at day boundaries
+### F6 - No committed wake probe
 
-- **Evidence:** `runner/phase-advance.ts:299-312,338-355` checks before the
-  sleep and after each morning; nothing checks at evening/night transitions.
-- **Impact:** an alert arising mid-day wakes the agent the next morning, not
-  within the day. Acceptable for day-granular sleep but undocumented.
-- **Fix:** document the granularity, or re-check after each phase transition.
+- Evidence: no test asserting the wake contract (stage 8).
+- Fix: add the four unit tests.
 
-### P-05 - `buildZoneAlerts` is recomputed for the wake reason
+## Verified working (not findings)
 
-- **Evidence:** `advanceSleepDays` calls `criticalWakeAlerts` (299,343) and then
-  `criticalAlertIds`, which calls it again (`phase-controller.ts:72-75`).
-- **Fix:** pass the already-computed alerts into the reason builder.
-
-## Verified negatives (suspicions that did not reproduce)
-
-- `shouldWakeEarlyForAlerts` **is** consulted by the live sleep path, not just
-  published (`phase-advance.ts:299-312,338-355`; `clock.ts:66-78`).
-- `interrupt: 'none'` never wakes for alerts, and single-phase sleeps do not
-  consult the wake list (`realism/zone-observation.ts:98-104`;
-  `phase-controller.ts:53-70`).
-- Bankruptcy wake is independent of the interrupt mode and is checked before
-  each day step (`phase-advance.ts:317-326`).
+- `shouldWakeEarlyForAlerts` is consulted by the live sleep path and the clock
+  preview (phase-advance.ts:292-305, 331-347; clock.ts:78).
+- `none` never wakes and single-phase sleeps are unchanged
+  (zone-observation.ts:98; phase-controller.ts:45-52).
+- Wake-worthy alerts include critical zone stress, critical pen health and any
+  withdrawal (zone-observation.ts:71-78).
+- Immediate wake leaves the run unchanged with `simulatedDays: 0`
+  (phase-advance.ts:292-305).

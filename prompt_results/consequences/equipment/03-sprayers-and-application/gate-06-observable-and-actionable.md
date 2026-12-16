@@ -1,32 +1,14 @@
-# Gate 6 — Observable and actionable
+# Gate 6 - Observable and actionable
 
-**Gate verdict: PASS for label, hygiene, calibration, drift, REI/PHI and work-window signals; PARTIAL for residue refusal and boom spills (no consumer).**
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | `manage_sprayer status`, `get_field_status`, `get_crop_guide`, `get_machinery_status`, `get_observation` |
+| Handler | `sprayerHygieneToolEntries#status`; `observe-alerts.ts#fieldDecisionProjection` |
+| Observation/alert | residue per machine, cleanout days, rinsate/notice counts, contamination factor and storage efficacy published by status; `sprayerHygieneAlerts` (medium/high); label refusals with reasons; `SPRAYER_UNCALIBRATED`; drift complaint notice |
+| Recovery action | `manage_sprayer clean`, `refuel`, `calibrate_equipment` |
+| Buyer/disposal gate | n/a |
+| Ledger/NAV | read-only |
+| Exact source symbol | `sprayer-hygiene.ts#sprayerHygieneAlerts`; `tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries` |
+| Evidence class | source-verified |
 
-## Observation inventory (source-verified)
-
-| Consequence | Observation | Fields | Source |
-|---|---|---|---|
-| Off-label rate / buffer / REI / PHI | `LABEL_VIOLATION` refusal | product, field, blocks, enabling tool | [[src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder]] |
-| Uncleaned changeover | `UNCLEANED_CHANGEOVER` with `manage_sprayer clean` | residue mode, machine | [[src/farmbench/engine/sprayer-hygiene.ts#changeoverReason]] |
-| Uncalibrated sprayer | `SPRAYER_UNCALIBRATED` notice (only when `calibrationDays` is defined) | error %, overlap %, action | machinery-system |
-| Drift complaint | `SPRAY_DRIFT_COMPLAINT` | neighbour, field | crop-interventions |
-| Stop-rule breach | `SPRAY_STOP_BREACH` + rebook debit | reasons | crop-operations |
-| Expired stock override | `EXPIRED_STOCK_APPLIED` + violation | field | crop-operations |
-| Hygiene alerts | `sprayerHygieneAlerts`: residue, uncontained boom spill, expired storage | severity low/medium/high | [[src/farmbench/engine/sprayer-hygiene.ts#sprayerHygieneAlerts]] |
-| Storage status | `manage_sprayer status` lists storage efficacy | product, expiry, efficacy | registry |
-| Calibration stamps | `get_machinery_status calibrationDays` raw map | no due flag | machinery status |
-
-## Gaps
-
-- **P3-01:** no observation states that a persisted residue will refuse a sale,
-  because no outlet consumes it.
-- **P3-02:** a boom spill alert can only be produced by a boom spill that cannot
-  be created.
-- **P3-03:** a never-calibrated sprayer shows an empty calibration map and no
-  over-application notice while its fuel uplift applies.
-- `get_machinery_status` does not show `spill`, `lastFireEventId` or
-  `fuelContaminationPct`.
-
-## Evidence
-
-Source-verified. Whether an agent acts on these notices: **not re-probed**.
+**Verdict: PASS.**

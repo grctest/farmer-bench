@@ -1,30 +1,20 @@
 # Stage 1 - Tool exposure
 
-Are the imagery order and prescription tools registered, routed and callable?
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
-## Contract
+## What works
 
-`lat.md/crops.md#Precision imagery and decision support` names the tools:
-`order_imagery`, `apply_imagery_prescription`, `get_imagery_status`.
+- `order_imagery`, `apply_imagery_prescription` and `get_imagery_status` are registered by `src/farmbench/tools/registry/imagery.ts#imageryToolEntries` (`lat.md/crops.md#Precision imagery and decision support`), dispatcher-routed with phase gates.
+- `buy_sensor` and the information reads are registered in
+  `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries`.
+- The observation surfaces imagery alerts and sensor/info slices, so the agent can read before acting.
 
-## What the source shows (verified)
+## What is broken or missing
 
-- Definitions: `src/farmbench/tools/registry/imagery.ts:22-104`
-  (`order_imagery` `:26`, `apply_imagery_prescription` `:57`,
-  `get_imagery_status` `:75`).
-- Registration: `imageryToolEntries` is imported at
-  `src/farmbench/tools/registry.ts:54` and spread into the registry at `:161`.
-- Inventory pins: `tests/unit/tools/registry-inventory.test.ts:30,192,355`.
-- Argument surfaces exist in the generated fallback table
-  (`src/farmbench/tools/input-schema-fallbacks.json`, entries for
-  `order_imagery`, `apply_imagery_prescription`, `get_imagery_status`), and
-  `fieldId`/`field_id`, `productId`/`product_id`, `orderId`/`order_id` are in
-  `COMMON_TOOL_ARG_KEYS` (`src/farmbench/tools/input-schema-fallbacks.ts:1216-1251`).
-- Phases: order and apply are `M/A/E`; status is `*`
-  (`src/farmbench/tools/registry/imagery.ts:29,60,78`), so the tools are usable
-  in a normal season loop.
+- The imagery tools are grouped under the field domain; nothing in the tool list says by name that a stale reading must be refreshed with `order_imagery` before a prescription.
+- Status and order are separate tools, so the agent must infer the workflow.
 
-## Verdict
+## Fix
 
-**Exposed and routed.** No finding in this stage. Reachability is
-source-verified, not re-probed.
+- Add an `enablingTool`/workflow line to the imagery tool descriptions and to the alert (`order_imagery` then `apply_imagery_prescription`).

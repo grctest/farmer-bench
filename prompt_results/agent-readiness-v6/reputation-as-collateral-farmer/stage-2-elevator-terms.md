@@ -1,29 +1,27 @@
 # Stage 2 - Elevator terms
 
-Fixed setup: seed `42`, ruleset `realism_v1`, opening scenario "standard
-diversified farm", horizon 365 days. Runtime not re-probed.
+Verdict: **Fully functional**.
+
+Goal: better standing really changes price or terms at the elevator outlet.
 
 ## Trace
 
-| Link | Symbol | Evidence |
+| Element | Evidence | Class |
 |---|---|---|
-| Sale tool | `sell_spot` ([[src/farmbench/tools/registry/markets-tool-sell-spot.ts]]) | source-verified |
-| Standing price | [[src/farmbench/engine/market-system.ts#counterpartySalePriceCents]] (`market-system.ts:1320-1341`) called at `markets-tool-sell-spot.ts:267` | source-verified |
-| Elevator block | `buyerStandingBlock(state, 'elevator')` at `markets-tool-sell-spot.ts:202` and `market-system.ts:1435` | source-verified |
-| Sale record | [[src/farmbench/engine/buyer-standing.ts#recordBuyerSale]] -> `recordSaleReputation` | source-verified |
-| Contact unification | [[src/farmbench/engine/buyer-standing.ts#buyerStandingKey]] maps the elevator-staff contact to the elevator key | source-verified |
+| Terms | `src/farmbench/engine/elevator.ts:1316` adjusts the ticket with `reputationTermsMultiplier(reputationScore)` | source-verified |
+| Price | `settledLotPriceCents` applies `reputationPriceMultiplier` at `src/farmbench/engine/market-sale-paths.ts:631` | source-verified |
+| Once per ticket | `applyReputationTermsToSettlement` guarded by `reputationAlreadyApplied` (per `lat.md/finance.md#Idempotent settlement and observation parity`) | source-verified (doc) |
+| Buyer block | `src/farmbench/engine/market-system.ts:1579` calls `buyerStandingBlock` and refuses with reason `buyer is blacklisted` | source-verified |
+| Readout | `src/farmbench/tools/registry/logistics.ts:2070` publishes `reputationTermsMultiplier` beside the quote | source-verified |
+| Supplier/processor | processor payouts use the same resolver (per `lat.md/community-welfare.md#Counterparty reputation`) | source-verified (doc) |
 
-## Assessment
+## Gate results
 
-- Effective: yes - the base price always comes from market state and is
-  multiplied by `standing.priceMultiplier` (0.95..1.05), which blends
-  counterparty reputation, delivery standing and the regulator compliance
-  factor. A trusted buyer pays more; a blacklisted buyer is refused.
-- Reachable: selling at the elevator raises the elevator score by +1/+2 per
-  settled sale (`recordSaleReputation`, `reputation.ts:264-271`), so the
-  persona can build standing with real sales.
-- Terms at the elevator: the terms multiplier is not used by the elevator spot
-  path (search found it only in processor, contract and readout paths), so
-  "better terms" at the elevator is limited to price and admission. Noted as a
-  partial gap in the persona's claim, not a defect.
-- Durable: score is persisted state.
+- Exposed/reachable: pass - ordinary elevator ticket.
+- Executed: pass - the multiplier is applied once inside settlement.
+- Effective: pass - a higher score raises the terms multiplier and a blacklisted buyer is refused before any price.
+- Observable: pass - term multiplier published with the quote.
+- Settled/durable: pass - the adjustment is part of the posted ticket.
+- Repeatable: pass.
+
+No findings at this stage.

@@ -1,17 +1,11 @@
-# Gate 2 — Immediate and stateful
+# Gate 2 — Immediate and stateful (sugar_beet)
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+Verdict: **Pass (source-derived; not re-probed).**
 
-The first material effect of each failure changes persisted state, not a notice.
+- `applyPlantCompletion` (`src/farmbench/engine/crop-completion.ts:758`) persists the stand and debits seed.
+- Harvest mints a tonne-denominated lot with measured sugar/tare/value factor (`sugarBeetQuality`, `src/farmbench/engine/crop-quality.ts:323-354`) through `harvestToInventory` (`src/farmbench/engine/harvest.ts`).
+- Clamp holding is persisted on the lot: `rootHoldingDays` window (`crop-quality.ts:361`), monthly rot multipliers `ROOT_CLAMP_CONDITION_LOSS_MULTIPLIER` (1/1.8/2.4/3 for protected/warm/wet/frozen), and `protectClampLot` (`crop-quality.ts:2557`).
+- Frost exposure stamps a bounded loss (`rootFrostExposureLossPct`).
+- Rough lifting raises tare at harvest, which persists into the value factor.
 
-| Failure | Immediate persisted effect | Evidence |
-|---|---|---|
-| Late planting | Stand `plantingFitness` / yield factor reduced by calibrated tier | `timing-curves.ts:433` `calibratedPlantingYieldFactor` |
-| Past final date | Coverage `void_uninsured`, fitness ×0.7 | `timing-curves.ts:1019`, `:1032` |
-| Thin stand | Replant trigger compares emerged plants to 23,000/ac | `timing-curves.ts:575` |
-| Generic lifter | Harvest lot quantity ×0.94 (6% tare/breakage) | `crop-completion-harvest.ts:1149` |
-| Clamp hold | `storageQuality.clampCondition`, `clampHoldDays`, `storedDay` written | `storage.ts:2451` |
-| Clamp protection | `clampCondition = 'protected'`, `storability` raised, ledger debit `storage`/credit `cash` | `storage.ts:187`, `:188` |
-| Frost night | Root lot `quantity`, `valueCents`, `grade`, `storageLossPct` reduced | `crop-quality.ts:515`, `:527` |
-
-All effects are state mutations. **Verdict: pass (source-verified).**
+Evidence: source-verified.

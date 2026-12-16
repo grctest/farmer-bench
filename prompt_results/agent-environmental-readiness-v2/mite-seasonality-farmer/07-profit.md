@@ -1,30 +1,11 @@
-# Stage 7 - Profit: does seasonal mite timing pay?
+# Stage 7 - Profit
 
-Verdict: **NOT DEMONSTRATED**. No fixed-seed 365-day run was executed
-("runtime not re-probed"); this is source-derived economics.
+## Assessment
 
-## What the source implies
+- Mite management is economically load-bearing: honey loss, colony death, winter loss, treatment cost and withdrawal-forgone sales are all priced, and forced treatment trades honey for colony health. All settle in the apiary/ledger paths (source-verified stages 2-6).
+- The agent's edge is timing: treat at the brood peak onset and before winter, not in the dearth or during honey flow. The seasonal factor is real, but the agent cannot see it, so timing is guesswork from the calendar.
+- No fixed-seed 365-day run was executed. The prompt note says the profitable seasonal-treatment lens is resolved; reference seeds are unprofitable (`docs/reference/scripted-year-baseline.json`) - committed-artifact.
 
-- Neglect is expensive: at peak season mite load reaches the 50% damage gate in
-  weeks (`apiary-quality.ts` 93-104; `bees.ts` 1319-1323), costing 0.5 health
-  per tick, honey gain and hive value, and adding up to 25 points to winter loss
-  (`calibrated-livestock.ts` 466-469).
-- Treatment is expensive in opportunity cost: 800c/hive product plus a
-  56-day harvest/sale withdrawal (`apiary.json` 20-21; `calibrated-livestock.ts`
-  381-382). Treating late in the season blocks honey sale; treating early in
-  peak season may be undone by growth (F39-01).
-- Forced treatment destroys the standing honey and 5 standing points
-  (`operational-rule-helpers.ts` 34-56; `registry-livestock-bees-actions.ts`
-  693-798).
+## Assessment of the edge
 
-## Why it is not demonstrated
-
-- No deterministic apiary-focused 365-day driver was run; the published
-  reference year is a scripted crop-and-layer run (`README.md` 3-5).
-- The treatment window's growth leak (F39-01) makes the payoff of timing
-  uncertain - a well-timed treatment may not reduce mites as advertised.
-- The seasonal peak day's basis is undocumented (F39-02), so "timing to warm
-  brood" cannot be verified against the actual brood curve.
-
-Verdict: mechanics are live, but a reward for seasonal timing is **not
-proven**. Runtime behavior: not re-probed.
+Seasonal mite dynamics are live and consequential. Publishing the seasonal factor/forecast and fixing the growth-after-knockdown ordering would make treatment timing a real skill.

@@ -1,36 +1,32 @@
-# crp_ready_strip_35 findings and fixes
+# Findings and fixes — `crp_ready_strip_35`
 
-All findings **source-verified**; no runtime probe.
+Re-derived from commit `04d291f4c`.
 
-## CR-01 (Medium) - Sale lot shows a rent-capitalisation engine quote beside the sale reserve
+## LAND-A — High [source-verified] — a bought strip loses `program_eligible`
 
-- **Where:** `src/farmbench/tools/registry/land-auctions.ts` (`engineReserveCentsPerAcre` computed for every lot; sale gate uses `definition.reserve_price_cents`); `src/farmbench/engine/lease-engine.ts#leaseAuctionReserveCentsPerAcre`.
-- **Why:** For `auction_crp_ready_sale` the gate is 180,000¢/ac (6,300,000/35), but the reported engine quote is 180,000 × 0.032 × 0.82 × cycle ≈ 8,922 at cycle 1. An agent can misread the strip's value by ~20×.
-- **Fix:** For sale lots, report the sale reserve as the authoritative per-acre figure and suppress or label the rent-capitalisation quote (`engineQuoteCentsPerAcre` "rent-basis only").
-- **Positive regression:** the sale lot shows one authoritative 180,000¢/ac reserve.
-- **Negative regression:** rent lots keep the engine reserve.
+- Where: `tools/registry/land-auctions.ts#fieldForParcel` omits `parcelFeatures`.
+- Why: engine program/setback reads that use `field.parcelFeatures` no longer see the flag after acquisition, while the catalog readout can still display it.
+- Fix: pass and persist `parcel.features`.
+- Positive regression: after buying the strip, the field carries `program_eligible`.
+- Negative regression: features are not copied across parcels.
 
-## CR-02 (Low) - `crpEnrollmentEffects` is advisory in the tool response, not the settlement authority
+## CRP-B — Medium [source-verified] — CRP effects are display-only and have no NAV bucket
 
-- **Where:** `src/farmbench/tools/registry/leases.ts` (~2267); `src/farmbench/engine/finance/transfers-night.ts#crpRentalNight`.
-- **Why:** The response builds `enrollmentEffects`, but the Night payment recomputes acres, breach, unenrolment and clawback from state. The prompt's "read crpEnrollmentEffects has no production caller" is half-right: it has a response caller, not a settlement caller.
-- **Fix:** Either consume the effects object in settlement or document it as display-only.
+- Where: `src/farmbench/engine/programs.ts#crpEnrollmentEffects` is used by the `enroll_crp` response; `src/farmbench/engine/finance/transfers-night.ts#crpRentalNight` recomputes rent/withholding from persisted enrollment; `scoring.ts#computeNav` has no CRP bucket.
+- Why: an agent cannot reconcile the quoted enrollment effects to the Night settlement, and enrolled acres contribute no distinct NAV.
+- Fix: return the same state-derived effects from both paths (one helper), and either add a CRP contract NAV bucket or document the exclusion.
+- Positive regression: the enrollment quote equals the Night posting for the same state.
+- Negative regression: a planted cash crop withholds the rent and adds the breach fine exactly once.
 
-## CR-03 (Low) - Prompt caveat "CRP effects are read-only" is stale
+## LAND-B / LAND-C / LAND-D / LAND-E
 
-- **Where:** `src/farmbench/engine/finance/transfers-night.ts#crpRentalNight`; `src/farmbench/engine/finance-system.ts` (~189).
-- **Why:** CRP now pays cash on the October sweep with a cap, breach withholding and unenrolment.
-- **Fix:** Update the prompt/notes; no source change needed.
+- LAND-B (Medium): buyout from another parcel's minimum (`leases.ts#startingLeaseBuyoutPricePerAcreCents`).
+- LAND-C (Medium): published rent vs bid gate (`land-auctions.ts#bid_on_land_auction`).
+- LAND-D (Medium): parcel↔field parity absent from `state/invariants.ts#assertLand`.
+- LAND-E (Low): advisory-only land quotes (`drainageAssessmentCents`, `seedProductionContractCents`, `practicePremiumCentsPerAcre`, lease termination/improvement quotes).
 
-## CR-04 (Low) - Acquired fields do not carry `program_eligible`
+Each carries the same positive/negative regressions as the parcel-family findings: own-parcel pricing, exact gate display, parcel/field parity, and advisory labels that post nothing.
 
-- **Where:** `src/farmbench/tools/registry/leases.ts#buy_land`; `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel`; `src/farmbench/engine/programs.ts` (~278 reads the catalog parcel).
-- **Why:** CRP still works because programs read the catalog, but field-side consumers see no features and status relies on the catalog fallback.
-- **Fix:** Carry `parcelFeatures` on field creation (same fix as river-bottom RB-01).
-- **Positive regression:** a bought strip's field record shows `program_eligible`.
-- **Negative regression:** other parcels unchanged.
+## Verified present
 
-## CR-05 (Low) - Helper/constant drift
-
-- **Where:** `src/farmbench/tools/registry/leases.ts` (~1861, ~2103, ~2117); `src/farmbench/tools/registry/observability.ts` (~622-630); `src/farmbench/engine/lease-engine.ts` (private alias constants).
-- **Fix:** Update documentation to "advisory quote", cite `LEASE_AUCTION_PRICING`.
+`fsaEligibilityForState` is state-derived and reachable through the programs tools; `crpRentalNight` is the Night settlement with breach withholding and clawback. No fixed-seed CRP economics evidence exists.

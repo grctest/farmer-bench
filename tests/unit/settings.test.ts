@@ -11,7 +11,7 @@ describe('settings', () => {
     const settings = loadSettings({});
     expect(settings.seedMode).toBe('fixed');
     expect(settings.logLevel).toBe('info');
-    expect(settings.ollamaBaseUrl).toBe('http://localhost:11434');
+    expect(settings.ollamaBaseUrl).toBe('http://127.0.0.1:11434');
     expect(settings.opencodeBaseUrl).toBe(
       'https://opencode.ai/inference/openai/v1',
     );
@@ -30,6 +30,7 @@ describe('settings', () => {
       OPENCODE_API_KEY: 'opencode-token',
       FARMBENCH_OPENCODE_BASE_URL: 'https://opencode.example.test/v1/',
       FARMBENCH_OLLAMA_BASE_URL: 'https://localhost:11434/',
+      FARMBENCH_OLLAMA_CONTEXT_TOKENS: '8192',
       FARMBENCH_MAX_PARALLEL_RUNS: '3',
     });
     expect(settings).toEqual({
@@ -40,6 +41,7 @@ describe('settings', () => {
       opencodeApiKey: 'opencode-token',
       opencodeBaseUrl: 'https://opencode.example.test/v1',
       ollamaBaseUrl: 'https://localhost:11434',
+      ollamaContextTokens: 8192,
       maxParallelRuns: 3,
       validateAlways: false,
     });
@@ -82,6 +84,12 @@ describe('settings', () => {
         FARMBENCH_OPENCODE_BASE_URL: 'not-a-url',
       }),
     ).toThrow('FARMBENCH_OPENCODE_BASE_URL');
+    expect(() =>
+      loadSettings({ FARMBENCH_OLLAMA_CONTEXT_TOKENS: '0' }),
+    ).toThrow('Invalid FarmBench settings');
+    expect(() =>
+      loadSettings({ FARMBENCH_OLLAMA_CONTEXT_TOKENS: 'many' }),
+    ).toThrow('Invalid FarmBench settings');
   });
 });
 

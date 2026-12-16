@@ -1,28 +1,35 @@
 # Findings and fixes - paid-information-portfolio farmer
 
-Fixed setup: seed `42`, ruleset `realism_v1`, scenario "standard diversified farm", horizon 365 days. Runtime not re-probed; findings source-verified.
+Source-only audit; no runtime probe. Prior finding ids from the prompt's implementation notes are retained where the current source still supports them.
 
-Counts: Critical 0, High 0, Medium 1, Low 1.
+## F110-01 (High) - Purchased fidelity and trial inference never reach a priced decision
 
-## INF-01 (Medium) - Information fidelity has no engine-settled payoff, and the trial recommendation is a dead-end readout
+- Claim (source-verified): `sensorNoiseMultiplier` (`src/farmbench/engine/info-sensors.ts:203`), `subscriptionNoiseMultiplier` (`src/farmbench/engine/info-subscriptions.ts:162`) and `adviceQualityMultiplier` (`src/farmbench/engine/info-network.ts:490`) are consumed only by observation/advice/sensor-irrigation readouts (`src/farmbench/engine/observe.ts:4137`, `src/farmbench/tools/registry/info-advice.ts:566`, `src/farmbench/engine/sensor-irrigation.ts:215`). `stripTrialVarietyDecision`'s `recommendedVarietyId` (`src/farmbench/engine/strip-trials.ts:249,353,381`) has no reader outside `strip-trials.ts`.
+- Effect: bought information improves the agent's view but the engine offers no state-priced sale-timing or input-decision path that consumes it; the strategy's payoff is entirely manual agent interpretation. This matches the still-open F110-01/INF-01 and is a loop-completeness gap, not a state bug.
+- Fix: add a state-derived consumer, e.g. have `sell_spot`/`sign_marketing_contract` accept an optional `signalRef` resolved through the existing `market-advice.ts#adviceSaleDecision` pattern, and have `run_strip_trial`'s settled `varietyId` prefill `order_input`/`plant_field` variety defaults (echo, never caller-authoritative).
+- Positive regression: a fresh delivered price signal shifts the spot quote within `ADVICE_SALE_PRICE_CAP_BPS`; a settled high-confidence trial sets the planting variety default.
+- Negative regression: a stale/forged signal still returns `STALE_ADVICE`/`UNKNOWN_ID` with zero cash movement; a low-confidence trial changes no default.
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier`, `src/farmbench/engine/info-subscriptions.ts#subscriptionNoiseMultiplier`, `src/farmbench/engine/info-network.ts#adviceQualityMultiplier`; consumers `src/farmbench/tools/registry/info-economy.ts` (scouting/trial noise), `src/farmbench/tools/registry/info-advice.ts` (advice noise), `src/farmbench/engine/observe.ts#buildObservation`; `src/farmbench/engine/strip-trials.ts#stripTrialVarietyDecision` (consumed only in `settleStripTrialsNight`); `src/farmbench/tools/registry-work-order-planting.ts` (plant reads only caller `varietyId`).
-- Why: purchases genuinely tighten scouting/advice/trial noise and those observations are disclosed, but nothing converts fidelity into a state-priced sale-timing or input decision. The trial recommendation is persisted (`recommendedVarietyId`, public `varietyId`) yet no handler consumes it; planting applies whatever variety the caller names. The information edge is therefore decision support whose payoff depends entirely on the agent, with no value-of-information settlement or reconciliation.
-- Fix: let the completed trial recommendation feed the planting decision (for example a `useTrialRecommendation: true` plant argument that resolves `varietyId` from the high-confidence trial for that field/crop, or a scheduler advisory that binds it), and expose a value-of-information readout that compares realised outcome under recommended versus baseline variety so the spend reconciles.
-- Positive regression: after a high-confidence trial, planting with `useTrialRecommendation` selects the recommended variety and the harvested yield reflects its `yieldPotentialFactor`.
-- Negative regression: with no completed high-confidence trial, the argument is refused with an enabling tool and the caller's explicit variety still plants normally.
+## F110-02 (Medium) - Forecast and value-of-information readouts are display-only
 
-## INF-02 (Low) - Identical strip trials can be started repeatedly
+- Claim (source-verified): `createForecastSubmission` (`src/farmbench/engine/marketing-plan.ts:332`) and `forecastCalibrationReport` (`:466`) produce scored error statistics, and `get_value_of_information` projects them, but no settlement or input path consumes the result.
+- Effect: forecast skill is measurable but economically inert; the VoI readout never changes a decision, which the prompt itself classes as a finding.
+- Fix: attach the calibration report to marketing-plan evaluation (`evaluateMarketingPlan`) as a bounded score input, or gate a future advice discount on measured skill; keep it advisory until calibrated.
+- Positive regression: a forecast with lower realised MAE raises the plan's advisory score band.
+- Negative regression: pending forecasts stay pending and never alter a score.
 
-- Evidence class: source-verified.
-- Where: `src/farmbench/tools/registry/info-economy.ts` `run_strip_trial` handler (no duplicate guard; id is `TRIAL-<year>-<day>-<n>`).
-- Why: a second trial with the same field, crop and variety pair is accepted as a fresh paid trial. The true response is the same variety difference, so the agent can buy extra draws of one comparison and pool them, subject only to cash, owner hours and `MAX_STRIP_TRIALS`. The prompt's repeatability gate expects a trial not to be replayed for a second conclusion.
-- Fix: refuse a new trial when a running or completed trial with the same field/crop/variety pair exists, unless the prior one is explicitly abandoned; return the existing trial id as the enabling record.
-- Positive regression: a duplicate request returns `ALREADY_RUNNING` and charges nothing.
-- Negative regression: a trial comparing a different variety pair still starts.
+## F110-03 (Medium) - Strip-trial confidence interval is not bound to a decision surface
 
-## Prior F110 items
+- Claim (source-verified): `stripTrialEstimate` (`src/farmbench/engine/strip-trials.ts:173`) is projected by `get_trial_results`/`get_strip_trials` only; `get_value_of_information` shows estimates but no tool consumes them.
+- Effect: the agent can read a CI but must hand-carry it into a purchase; nothing records whether the decision used it.
+- Fix: expose the interval beside the variety picker in `order_input`/`plant_field` results (an annotation helper in the strip-trials module), and persist the chosen variety on the planting effect data for later attribution.
+- Positive regression: a high-confidence trial discloses its recommended variety and CI on the planting result.
+- Negative regression: a trial from a prior year is marked stale rather than silently suggested.
 
-- Single registry view, catalog-priced state-bound purchases, centralized fidelity and Night trial settlement are present and not re-reported.
-- F110-01 is re-derived as INF-01.
+## F110-04 (Low) - Identical strip trials can be started repeatedly
+
+- Claim (source-verified): the `run_strip_trial` branch in `src/farmbench/tools/registry/info-economy.ts` only checks `MAX_STRIP_TRIALS` and mints `TRIAL-<year>-<day>-<count+1>`; no field/crop/variety duplicate guard exists.
+- Effect: a conclusion can be re-bought at full fee; also two trials on the same field compete for the same strips.
+- Fix: in `createStripTrialRecord` (or the handler), refuse an active trial with the same `fieldId`+`cropId`+variety pair, returning `DUPLICATE_TRIAL` with the existing trial id.
+- Positive regression: a second identical trial is refused with the first id.
+- Negative regression: a different crop or variety on the same field is still accepted.

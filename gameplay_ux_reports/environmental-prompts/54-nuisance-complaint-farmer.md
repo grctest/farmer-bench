@@ -6,6 +6,42 @@
 
 Partially supported - the Neighbours desk shows a searchable relationship board, a standing strip, an unofficial standings table and buyer standing, and the engine models complaint kinds, proximity, standing multipliers and a bounded mitigation cost, but a complaint is never a readable card and there is no response dialog, map or market-terms card.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/54-nuisance-complaint-farmer.e2e.ts` · 10 expected · 4 unexpected · 0 flaky · 163 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The roster shows neighbours with distance, standing and history | UNEXPECTED FAIL | Error: the farm has neighbours · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0 (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-54-n-a8f73-tance-standing-and-history-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-54-n-a8f73-tance-standing-and-history-/error-context.md) |
+| Complaints include odour, runoff, noise and trespass, each with a source and date | UNEXPECTED FAIL | Error: the engine publishes complaint records · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-54-n-3b69c-ach-with-a-source-and-date-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-54-n-3b69c-ach-with-a-source-and-date-/error-context.md) |
+| Standing changes feed at least one visible market term | gap holds | gap: standing is not linked to any visible market term - the multiplier is engine math and no buyer or contract line says which term moved because of standing (community.ts:150-156); the spray standing multiplier is explicitly advisory, settlementInput: false (NC-03) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Complaint sources are spatially plausible on the map or roster | UNEXPECTED FAIL | Error: the bearing is published · expect(received).toBeDefined() · Received: undefined · 143 \| unknown (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-54-n-0a297-sible-on-the-map-or-roster-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-54-n-0a297-sible-on-the-map-or-roster-/error-context.md) |
+| Responses preview cost and standing effect before commit | UNEXPECTED FAIL | Error: POST /sessions/5f6e20ee-13a1-4882-8714-701a3739983d/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_06482fa4-5711-4cff-9cda-b9f700f76517","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"respond_to_complaint","message":"Unknown argument complaintId"}]}} · expect(received).toBe(e… (artifact: ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-54-n-d888b-nding-effect-before-commit-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-024/environmental-prompts-54-n-d888b-nding-effect-before-commit-/error-context.md) |
+| Unpublished neighbour details stay unavailable rather than invented | gap holds | gap: unpublished neighbour fields are silently omitted, so nothing distinguishes "unknown" from "zero" [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw neighbour or complaint id appears; the neighbour is a picker and the amount is… | gap holds | gap: neighbour records are listed by raw id, and there is no response form with a neighbour picker or a capped amount (the donation cap is invisible on the desk) [assertion: Error: no snake_case engine identifiers outside the allowed set] |
+| Each response option shows cost and standing effect before commit, and the market term… | gap holds | gap: no response options exist - only a priced mitigation is modelled (max(100, \|default standing delta\| x 100) cents), and it shows neither its cost nor its standing effect on its face (community.ts:1748-1850; NC-06) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The response ends in an in-dialog receipt with the standing delta, and the same… | gap holds | gap: there is no response receipt with a standing delta and no guard against answering the same complaint twice - the complaint is not even selectable; the engine does consume the notice and replace it with COMPLAINT_RESPONDED (stage 3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The map has a list equivalent and standing is a word plus a bar, never colour alone | gap holds | gap: there is no neighbour map and no list equivalent, and standing is a bare score rather than a five-band word plus a bar (neighbours-desk.tsx:406-460); the engine bands are ally/friendly/neutral/strained/hostile (stage 4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the "money does not solve a water complaint" path and asserts the fix is… | gap holds | gap: there is no water-complaint response path - only mitigation is modelled, so a payment refusal and the offered fix are never rendered (community.ts:1748-1850) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The roster shows neighbours with distance, standing and history` fails before its gap marker: Error: the farm has neighbours · expect(received).toBeGreaterThan(expected) · Expected: > 0 · Received: 0.
+- **New truth** - `Complaints include odour, runoff, noise and trespass, each with a source and date` fails before its gap marker: Error: the engine publishes complaint records · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false.
+- **New truth** - `Complaint sources are spatially plausible on the map or roster` fails before its gap marker: Error: the bearing is published · expect(received).toBeDefined() · Received: undefined · 143 | unknown.
+- **New truth** - `Responses preview cost and standing effect before commit` fails before its gap marker: Error: POST /sessions/5f6e20ee-13a1-4882-8714-701a3739983d/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_06482fa4-5711-4cff-9cda-b9f700f76517","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"respond_to_complaint","message":"Unknown argument complaintId"}]}} · expect(received).toBe(e….
+
+
+
+### Notes
+
+- 3 tests share one cause: nested payload keys never reach the turn `details` projection (only primitive top-level values are kept, sessions/manager.ts:337-350) - `neighbours` is absent for `The roster shows neighbours with distance, standing and history` and `Complaint sources are spatially plausible on the map or roster` (`Expected: > 0 · Received: 0`, then `first?.['bearing']` is `undefined`) and `complaintRecords` is absent for `Complaints include odour, runoff, noise and trespass, each with a source and date` (`Expected: true · Received: false`); neither result proves the engine publishes nothing.
+- `respond_to_complaint` rejects `{ complaintId: 'NOTICE-DOES-NOT-EXIST' }` at the turn validator (`Unknown argument complaintId`), so the `UNKNOWN_NOTICE` refusal assertion is never reached, although the handler reads `complaintId`/`noticeId` (community.ts:1780-1782).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A neighbour roster with names, distance, sensitivity and standing for each household.

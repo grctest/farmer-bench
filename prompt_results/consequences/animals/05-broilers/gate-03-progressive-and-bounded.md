@@ -1,28 +1,18 @@
 # Gate 3 - Progressive and bounded
 
-Litter decay, heat loss, FCR loss, mortality and disposal charge accrue under
-clamps with integer head and cash.
+Prompt `05-broilers` | Evidence: **source-verified**; no runtime probe.
 
-## Complete trace tuple
+Trace tuple:
 
-| Element | Value |
-|---|---|
-| Public tool/action and schema | Night tick; `manage_livestock`; `perform_species_chore`; `manage_predation` |
-| Registration/availability predicate | Stocked broiler herd; optional predation/species-detail seams |
-| Handler | `advanceHerdForTick`, `advanceSpeciesChoresNight`, `advanceDisposalCompounding` |
-| Engine mutation | Litter `-2`/night (floor 0) and `-2` health below 40%; brooder health `-1` out of 24-35 C; ammonia `AMMONIA_HEALTH_PENALTY` 0.5 and `AMMONIA_MORTALITY_RATE` 0.0002 above 25 ppm; heat factor floor 0.35; `conditionDrift`/`dailyMortality` clamps; `settleMortality` debt clamp `[-0.999, 0.999]`; survival/health clamps 0..100 |
-| Scheduler/Night caller | `runNightDomainPasses`; finance Night close |
-| Persisted state | `healthPct`, `conditionScore`, `tickMortalityDebt`, `head`, `movements`, `speciesDetail.litterConditionPct`, `predation.beddingConditionPct`, `disposalCompoundedMovementIds` |
-| Observation/alert | `SPECIES_CHORE_MISSED`, `CARE_OVERDUE`, `DISPOSAL_COMPOUND`, `HERD_ATTRITION` |
-| Recovery action | manage_litter, mortality_pickup/dispose, ventilation, microclimate |
-| Buyer/disposal gate | Dead-stock disposal before sale of dead stock; disposal gate blocks dead animals |
-| Ledger/NAV settlement | Mortality disposal fines post `fines`/`cash`/`accounts_payable`; herd value written down proportionally |
-| Exact source symbol | `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge`, `#advanceDisposalCompounding`; `src/farmbench/engine/livestock-reserves.ts#dailyMortality` |
-| Evidence class | source-verified |
+- **Trigger**: sustained overcrowding, wet litter, heat, water outage, wrong phase.
+- **Engine mutation**: shared `dailyMortality` clamps + integer head loss and debt;
+  `rationSwitchPenalty`; `heatIntakeFactor`; litter decay clamped at 0; disease severity bounded
+  with prevalence cap; FCR from `feedConversionAtWeight`.
+- **Persisted**: weight, health, litter, disease, mortality debt.
+- **Observation**: attrition/prevalence notices, chore alerts.
+- **Recovery**: thin, correct ration, water, litter, cooling, treatment.
+- **Ledger/NAV**: feed cost, mortality write-off, grade discount.
 
-## Assessment
+Caveat: disposal compounding is one-shot per death movement (BR-02).
 
-**Pass.** Every loss leg is clamped and monotone; disposal compounding is capped at
-`DISPOSAL_COMPOUND_CAP_CENTS` and guarded by a single-writer movement key. Note the
-litter and ammonia tracks are independent (M4), so the progressive litter decay the
-chore addresses is not the one ammonia prices.
+Result: **PASS with caveat**.

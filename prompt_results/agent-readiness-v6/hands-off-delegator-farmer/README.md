@@ -1,54 +1,33 @@
-# Hands-off delegator farmer - agent-readiness audit
+# Hands-off delegator farmer — agent readiness audit (v6)
 
-Entity: `prompts/scenario-prompts/88-hands-off-delegator-farmer.md`.
-Source audited: current `/workspace/farmer-bench/src/farmbench` on 2026-12-13.
-No dispatcher probe was authorized; runtime behavior is **not re-probed**.
-Claims are **source-verified** unless labelled otherwise.
+**Persona:** absentee-by-design manager. Edge is trust with guardrails: foreman autonomy, review thresholds, auto-verification, coaching on drift.
+**Verdict: Partially functional.** Technical support: hierarchy, policy, delegation, review and Night auto-verification are wired; the review outcome does not reach rankability and spend authority is open by default. Economic result: not established (source-only, no authorized probe).
 
-## Verdict
+## Audit basis
 
-**Overall: Partially functional.**
+- Standard ruleset, default opening, 365-day horizon; suggested `--seed 1` not probed (no dispatcher probe authorized).
+- Docs: all non-test `lat.md` (structural pass) with targeted machinery-labor, scheduler, community-welfare, finance, scoring, invariants, tool-domains, tool-catalog, tool-plumbing; root `README.md`, `CHANGELOG.md`.
+- Trace: `get_delegation_status`/`get_org_chart` → `hire_worker`/`promote_worker`/`assign_report` → `set_autonomy_policy` → `assign_task`/`delegate_work_order` → `verify_task`/`reinstruct_task` → `advanceDelegationNight`/`advanceWorkerPerformanceNight` → payroll → rankability/NAV.
 
-- **Technical support: partially functional.** The foreman tree, autonomy
-  policy, delegation and Night auto-verification all execute. But
-  delegated-review telemetry still never reaches rankability, and the
-  withheld-pay loop can strand wages and crash a legitimate owner review.
-- **Economic result: not established.** No fixed-seed season was run.
+## Stages
 
-## Fixed setup
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Foreman setup | fully functional | [stage-2-foreman-setup.md](stage-2-foreman-setup.md) |
+| 3 | Autonomy policy | fully functional | [stage-3-autonomy-policy.md](stage-3-autonomy-policy.md) |
+| 4 | Delegation | partially functional | [stage-4-delegation.md](stage-4-delegation.md) |
+| 5 | Review | fully functional | [stage-5-review.md](stage-5-review.md) |
+| 6 | Failure modes | partially functional | [stage-6-failure-modes.md](stage-6-failure-modes.md) |
+| 7 | Profit | partially functional | [stage-7-profit.md](stage-7-profit.md) |
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon -
-recorded; runtime not re-probed.
+## Findings
 
-## Documents
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| HD-1 | High | Delegation review outcomes never reach `verificationRankabilityConsequence`: the attempt manifest passes only outcome and failure class (prior D-01) | `src/farmbench/season/attempt.ts` (rankability assembly), `src/farmbench/runner/rankability.ts#verificationRankabilityConsequence` |
+| HD-2 | Medium | A foreman with no configured spend limit has unlimited delegation authority; limits are opt-in | `src/farmbench/engine/workforce.ts#withinSpendAuthority` |
+| HD-3 | Medium | Delegated-job cost is an acreage proxy, not the real order cost, so the spend gate can approve a job far above the foreman's limit | `src/farmbench/engine/workforce.ts#delegatedJobCostCents` |
+| HD-4 | Low | `delegationQuality` mixes reviewed and unreviewed tickets without publishing the denominator, so a threshold can appear met on thin evidence | `src/farmbench/engine/worker-performance.ts#delegationQuality` |
 
-| File | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | 1. Orientation |
-| [02-foreman-setup.md](02-foreman-setup.md) | 2. Foreman setup |
-| [03-autonomy-policy.md](03-autonomy-policy.md) | 3. Autonomy policy |
-| [04-delegation.md](04-delegation.md) | 4. Delegation |
-| [05-review.md](05-review.md) | 5. Review |
-| [06-failure-modes.md](06-failure-modes.md) | 6. Failure modes |
-| [07-profit.md](07-profit.md) | 7. Profit |
-| [findings-and-fixes.md](findings-and-fixes.md) | all |
-| [verification.md](verification.md) | method and limits |
-
-## Headline findings
-
-- **High HD-01** (prior D-01, still open) - delegated-task review outcomes do
-  not feed `verificationRankabilityConsequence`: no production caller passes
-  the telemetry (`season/attempt.ts:576`; `runner/results.ts:416`).
-- **Critical HD-02** - withheld pay accumulates for the same failed task
-  every Night it has fresh accrual, the owner-review release is capped at
-  `task.hours x wage`, and `assertWithholdingReconciled` then throws on the
-  leftover (`labor.ts:364-462`; `delegation.ts:367-410`).
-- **Medium HD-03** - delegation review records share the 200-entry
-  verification budget with field checks, so they can evict field evidence
-  (`verification.ts:689, 786-788`).
-- **Medium HD-04** - `delegateWorkOrder` never checks that the hand reports
-  to the delegating manager; the org tree is advisory for delegation
-  (`delegation.ts:686-737`).
-- **Medium HD-05** - a zero review threshold plus `autoVerify` lets a foreman
-  auto-approve every critical task without a performance floor
-  (`delegation.ts:459-470`).
+D-02/D-03 remain open in their prior Medium/Low classes; `get_delegation_status` is singly registered. See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

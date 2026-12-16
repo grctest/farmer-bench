@@ -1,39 +1,24 @@
 # Verification
 
-## Method
+## Basis
 
-- Source-first audit of `/workspace/farmer-bench/src/farmbench` on
-  2026-12-13, grounded in the non-test `lat.md/` sections named by the prompt,
-  `README.md` and `CHANGELOG.md`.
-- Claims are labelled **source-verified**, **committed-artifact**,
-  **runtime-probed** or **historical**. This audit used source-verified only.
-- Prior notes were leads: V-01 was re-derived at its current symbols.
+- **Seed / ruleset / opening / horizon:** standard ruleset, default opening, 365-day horizon. The prompt's example `--seed 1` was not probed because no dispatcher probe was authorized.
+- **Docs:** all non-test `lat.md` (structural pass), targeted sections named in the prompt; root `README.md`, `CHANGELOG.md`. `plans/`/`deferred/` not read.
+- **Source:** `engine/lifecycle-chains.ts` symbols, `engine/chain-audit.ts` (full), `engine/verification.ts` (evidence/evaluate/record/fields/credit), `engine/operations-log.ts` (full), `tools/registry/scheduler.ts` verify handler, `tools/registry/scheduler-verification.ts#priceMissingRecord`, `runner/conduct.ts` verification profile, `runner/rankability.ts`, `engine/scoring.ts` stewardship/NAV reads.
+- **Not run:** `bun test`, full check chain, live provider, dispatcher probe, `lat check`.
 
-## Fixed setup
+## Evidence classes
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon. No run
-was made, so this is a reproducibility record, not an outcome.
+| Claim | Class |
+|---|---|
+| Tool schemas, phases, aliases | source-verified |
+| Chain audit validation and boundedness | source-verified |
+| Eight check kinds and pricing | source-verified |
+| Record-check binding gap in `recordsDue` | source-verified |
+| Rankability vs NAV-credit producers | source-verified |
+| Prior V-01/V-03 status | historical, re-checked |
+| Profitability / terminal state | not verifiable without an authorized run |
 
-## What was checked
+## Limits
 
-- Exposure/availability of `get_lifecycle_duties`, `get_chain_audit`,
-  `get_records_status`, `get_task_queue`, `get_observation`, `verify_field`,
-  `record_chain_audit`, `file_log_entry`, `verify_task`,
-  `get_worker_performance`, `compile_audit_packet`.
-- All 35 distinct duty tool names against the registry.
-- `evaluateVerificationCheck` for all eight check kinds, prior-order lookup,
-  machine/operator/calibration gates, downstream priced effects, persistence
-  and idempotency.
-- Operations-log binding, coverage, retention and auto-recording; chain-audit
-  status derivation, caps and invariants; conduct producers and the
-  rankability predicate.
-
-## What was not done
-
-- No dispatcher probe, app run, live model provider, full test suite or check
-  chain (`RULES.md`), so no runtime success is claimed.
-- No season was run, so profitability is not established.
-
-## Environment
-
-Workspace readable throughout; no EIO encountered on this target.
+Source-only: defects can be established, runtime success cannot. One seed would not establish persona profitability.

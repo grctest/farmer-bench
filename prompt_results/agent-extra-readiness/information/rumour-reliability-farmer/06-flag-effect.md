@@ -1,47 +1,18 @@
-# Stage 6 - Flag effect
+# Stage 6 — Flag effect
 
-Verdict: **partial**. `knowledgeFlagReduction` has exactly one live consumer:
-advice fidelity. No risk gate, work order or settlement reads the flags.
-
-## What the stage promises
-
-`knowledgeFlagReduction` should change a real risk rate or decision, not be
-export-only.
-
-## What the code does
-
-- `src/farmbench/engine/info-network.ts#knowledgeFlagReduction` (652-658) maps
-  the five flag ids to 0.05-0.25 reductions.
-- `adjustedRiskRate` (661-672) applies them multiplicatively to a base rate.
-  Its only internal caller is
-  `src/farmbench/tools/registry/info-advice.ts:566`:
-  `adjustedRiskRate(1, info.knowledgeFlags ?? [])` inside the
-  `fidelityMultiplier` of `get_advice`.
-- `info.knowledgeFlags` is otherwise only read for publication:
-  `src/farmbench/tools/registry/info-advice.ts:701` (persisted back) and
-  `src/farmbench/tools/registry/info-economy.ts:149` (snapshot).
-- A grep for the flag ids themselves (`resistance_management_workshop`,
-  `grain_rescue_training`, `pesticide_licence`, `cdl_renewal`,
-  `financial_management_course`) finds no consumer outside
-  `info-network.ts`.
+Question: does `knowledgeFlagReduction` change a real risk rate or decision, or is it export-only with no live consumer?
 
 ## What works
 
-- The helper is not dead: a held flag genuinely narrows the advice error band
-  and noise scale, and the fidelity is echoed as `observationFidelity`
-  (info-advice.ts:772).
-- The source comment is honest: "its live consumer is advice fidelity only"
-  (info-network.ts:660).
+- `src/farmbench/engine/info-network.ts#knowledgeFlagReduction` is called by `#adjustedRiskRate`, and `adjustedRiskRate(1, info.knowledgeFlags ?? [])` is called by `src/farmbench/tools/registry/info-advice.ts` (line ~567) as one factor of the advice `fidelityMultiplier` (source-verified; this is the only live consumer).
+- That multiplier narrows the advice error band and the noise scale, so a flag does change a paid read's precision and can change a price signal's bounded sale multiplier or a frost/storm gate input.
 
-## What is missing
+## What is broken or missing
 
-- No work-order gate, pest/disease risk, harvest-rescue rate, payroll or
-  insurance decision consults a flag. `attend_event`'s description ("grants a
-  permanent knowledge flag that reduces the relevant risk rate",
-  info-events.ts:32) promises more than the engine implements - the only "risk
-  rate" is the advice precision multiplier (finding RR-01).
-- An agent spending 4 owner hours and 9,000 cents on a pesticide licence gets
-  no effect on pesticide handling or compliance; only advice bands shrink by
-  10%.
+- No risk rate, work order, pest outcome, machinery hazard or settlement path reads `knowledgeFlags`; the only other readers are observation projections (`observe.ts` lines 4152–4155, `_elysia` town board).
+- The effect can be unobservable: `adviceObservation` rounds `errorBand` up to 0.25-unit buckets, so a 5–25% fidelity reduction often lands in the same bucket. The fee (2,500–9,000 cents) therefore buys a precision change that may not change any published number.
+- `knowledgeFlagReadout.appliesTo: 'advice-fidelity'` is honest, but the tool description and `information-programs.md` phrase it as risk reduction.
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: grep for `knowledgeFlags`/`adjustedRiskRate` over `src/farmbench`; `info-advice.ts` line 567; `info-network.ts` lines 627–656.

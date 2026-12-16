@@ -1,27 +1,25 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Question: do `buildObservation` and the market reads surface lot IDs, grade and the live buyer bid before any sale?
-
-## Evidence chain
-
-- Inventory lots are projected with id, product, quantity, unit, grade, moisture, value and storage (`src/farmbench/engine/observe.ts` inventory view; per-lot `residueTest` at `observe.ts:3022-3024`).
-- Market prices come from `state.market` through `marketPrice` (`src/farmbench/engine/markets.ts:780-784` for crop id normalization), and the pre-sale lot quote is `spotQuoteForLot` (`markets.ts:852`), the same chain settlement uses.
-- Buyer terms and standing before the sale: `getBuyerStanding` in the spot handler (`markets-tool-sell-spot.ts:325-326`), with the block and enabling tool on refusal (`:326-340`).
-- Sale opportunities are in the observation's bounded opportunity slice (`observe.ts:643-697`), and input-schema fallbacks publish accepted extra args (`src/farmbench/tools/input-schema-fallbacks.ts:769-780`).
+Question: do `buildObservation` and the market reads surface lot IDs, grade and the live buyer bid
+before any sale?
 
 ## What works
 
-The agent can list saleable lots with grade/unit and read the engine quote and buyer standing before committing; the quote it reads is the same function settlement uses, so there is no parallel number to reconcile.
+- **source-verified** Inventory lots are published with id, product, unit, quantity, grade and value
+  through the inventory observation slice (`src/farmbench/engine/observe-views.ts`).
+- **source-verified** `get_market_prices`/`get_futures_curve` read the evening close, and
+  `manage_markets action:'bid'` returns a noisy read-only bid; with `lotId` it anchors to
+  `spotQuoteForLot` and returns the settleable quote, unit, spread and `sell_spot` action
+  (`lat.md/events-markets.md:65`).
+- **source-verified** The lot redirect (`cropSaleRedirectFor`) tells the agent which sale tools accept
+  the lot's unit before it tries (`lat.md/marketing-channels.md#Crop sale redirect`).
 
-## What is broken or missing
+## What is missing for an agent
 
-- The live bid is a single per-crop market price; there is no order book or depth in the observation, so "live buyer bid" is a model price, not a bid ladder.
-- Grade is a persisted lot fact but the observation does not show the grade-to-price haircut per lot; the agent must call the quote or sell to see it.
+- **source-verified** The bid readout is advisory and not the price the sale will settle at (the sale
+  recomputes the quote with destination standing and advice); the agent cannot see the final
+  friction-inclusive proceeds before selling.
+- **source-verified** The friction (spread + fee + slippage) is not shown in the pre-sale quote, only
+  charged after settlement (`markets-tool-sell-spot.ts:790-820`).
 
-## Agent impact
-
-Enough to decide what to sell; not enough to predict the exact ticket before calling the tool.
-
-## Fix
-
-Publish per-lot `quoteCentsPerUnit` and `gradeDiscountRate` in the inventory slice, sourced from `spotQuoteForLot`.
+Fix: include the estimated friction and the destination standing multiplier in the pre-sale quote.

@@ -6,6 +6,42 @@
 
 Partially supported - the journal already ranks and de-duplicates alerts, pins the nearest deadline, keeps truthful truncation counts, explains refusals as rules and traces rejected AI calls in plain language, but an alert has no detail view with progression and consequence, no resolved/ignored review, no year-boundary card and no in-game observability picker.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/12-observation-alerts-and-agent-accountability.e2e.ts` · 12 expected · 3 unexpected · 0 flaky · 285 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every alert names cause, severity, affected ids, deadline and an enabling action | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('region', { name: 'Journal alerts' }).getByText(/No alerts\.\|severity\|enabling/i).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--57cb9-ine-and-an-enabling-action-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--57cb9-ine-and-an-enabling-action-/error-context.md) |
+| The enabling action resolves to a tool the player can actually use | gap holds | gap: the journal opens the named tool without checking it against the installed tool list, so a tool the run does not allow still renders a button (report; boot-time assertRegisteredToolsInstalled validates references, but F12-03: the strict validator and buildBriefing have no live caller) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Truncation never silently drops a critical alert | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByText(/dropped\|folded\|more alerts/i).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--f23af-tly-drops-a-critical-alert-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--f23af-tly-drops-a-critical-alert-/error-context.md) |
+| Duplicate notices for one event appear once | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('heading', { name: 'Run a farm for a year.' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--9377e--for-one-event-appear-once-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--9377e--for-one-event-appear-once-/error-context.md) |
+| A domain refusal reads as a rule with a retry path, not a crash | gap holds | gap: the inbox row prints the raw refusal code in a badge and no retry path is offered; the rule wording exists only in the outcome banner after the call (report; gate 8 passes - classifyToolError keeps registered domain codes with harness:false so a refusal is retryable) [assertion: Error: expect(locator).toBeVisible() failed] |
+| An ignored warning still settles the same consequence on the record | gap holds | gap: no resolved-alert row keeps the consequence that settled after the warning, and there is no ignored-path view (report; gate 8 passes - the gates and Night postings read persisted state, not the alert list, so ignoring a warning cannot change settlement) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Deadlines and warnings survive the year boundary until resolved | gap holds | gap: no carried-warning card exists - deadlines come from the current TurnContext and the year-boundary panel carries finance rows only (report; gate 5 passes - deadlines recompute from persisted due year/day with year-aware absolute days) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw alert code, tool name or entity id appears on the inbox row; the technical code… | gap holds | gap: the inbox row prints the raw tool name and result code as badges, with no expandable detail layer holding the technical code [assertion: Error: expect(locator).toBeVisible() failed] |
+| The enabling action is a picker when several tools qualify, and an unavailable tool… | gap holds | gap: the alerts tab has no enabling-action picker - one tool is rendered as a plain button with no availability state (report; F12-03: the strict tool-reference validator is published but never called) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The alert detail states cost and consequence of inaction before the action, and the… | gap holds | gap: there is no alert detail drawer - the row is inline in the tab and states no cost or consequence of inaction before its action (report; F12-01: the forced-window alert advertises sell_spot, which the dispatcher blocks once the run is bankrupt) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Dismissing an alert does not clear it; it resolves only when the underlying state… | gap holds | gap: there is no read/dismiss control and no resolved state - an alert leaves the list only when the engine feed drops it (report; gate 9 notes the alert list is derived, not persisted, so it cannot double-count) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The inbox and deadline wall fit 360 px without horizontal overflow; axe reports no… | gap holds | gap: there is no deadline wall to lay out at 360 px - only the journal deadlines tab exists [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Every alert names cause, severity, affected ids, deadline and an enabling action` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('region', { name: 'Journal alerts' }).getByText(/No alerts\.|severity|enabling/i).first() · Expected: visible · Timeout: 20000ms.
+- **New truth** - `Truncation never silently drops a critical alert` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByText(/dropped|folded|more alerts/i).first() · Expected: visible · Timeout: 20000ms.
+- **New truth** - `Duplicate notices for one event appear once` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('heading', { name: 'Run a farm for a year.' }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The Journal alerts region shows no cause/severity/enabling text, and there is no dropped/folded alert disclosure.
+- One test never found the start screen heading after `/game` navigation within 20 s - watch for a recurring startup flake.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Every alert is complete: cause, severity, affected ids, progression, deadline and an enabling action.

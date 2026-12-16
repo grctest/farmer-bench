@@ -2,13 +2,16 @@
 
 Question: do M/A/E/N ticks update all running-day quality channels and weights per cell?
 
-## What the source shows
+## What works
 
-- `accumulateQualityTick` (`src/farmbench/engine/spatial/kernels.ts:240-270`) accumulates all six channels (water, nutrient, thermal×GDD, pest, physical, management), the unweighted thermal sum/count and both weights; `updateDirtyChunks` calls it for every cell of every dirty chunk (`src/farmbench/engine/spatial/grid-tick.ts:896-920`). **All six running channels advance. PASS.**
-- The six `q*` **raster layers** are a different story: they are written only by the opt-in reserved-kernel seam (`grid-tick.ts:936-948`; `lat.md/spatial-realism.md#Grid truth`). `reservedRasterKernelsEnabled` defaults absent (`src/farmbench/engine/run-config.ts`), so in a default run `qWater..qManagement` stay at their seeded zeros forever.
-- `emergence01` and `weedSeedbank01` are likewise read/written only in the reserved-kernel block (`grid-tick.ts:880-890`, `937-941`).
-- By default the tick reads/writes N/P/K, moisture, compaction, pH, OM, GDD, spray deposit and damage (`grid-tick.ts:745-850`). `gddAccum` is written but has no live reader outside the reserved seam.
+- **source-verified** on M/A/E ticks `updateDirtyChunks` accumulates all six running-day channels and both weights for every processed cell (`accumulateQualityTick`, kernels.ts:206-227; grid-tick.ts:1145-1170), and the Night close folds them into `qDay` (kernels.ts:259-287).
+- **source-verified** it writes `nitrogenKgHa`, `phosphorusKgHa`, `potassiumKgHa`, `moistureMm`, `compaction01`, `ph`/`organicMatterPct` (mirrored from field/zone soil), `gddAccum`, `sprayDeposit` and `damage01` (`grid-tick.ts:970-1070`).
 
-## Verdict
+## Gaps
 
-**Partial.** Running-day channels and weights: complete. Raster layers: 8 of 18 (emergence, weed seedbank, six q-channels) are inert unless an opt-in flag is set; the docs state this, but the lens "every declared layer is advanced" does not hold for a default season.
+- **Eight layers are never advanced in a default run:** `emergence01`, `weedSeedbank01` and the six `q*` rasters are written only by `advanceReservedKernels` under `enableReservedKernels` (`grid-tick.rs? reserved-kernels.ts`), and that flag has no CLI/tool producer (`run-config.ts:299-301`; `grid-tick.ts:1511`).
+- `lat.md/spatial-realism.md#Grid truth` understates the live set: it says only N/P/K, moisture and compaction are written, but pH/OM, GDD, spray deposit and damage are written too. The q* channels are the truly dormant ones.
+
+## Fix
+
+- Correct the doc, and either expose the reserved-kernel flag through the tool surface or remove the dormant layers from the inventory until a producer exists.

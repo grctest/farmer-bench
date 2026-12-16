@@ -1,22 +1,13 @@
-# Gate 5 — Persistent (`winter_wheat`)
+# Gate 5 — Persistent (winter_wheat)
 
-Gate verdict: **Partial**
+Verdict: **Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Day-365 boundary, terminate, replant |
-| Registration / availability | No annual stand reset (`crop-completion.ts:1773-1852`) |
-| Handler | `advanceFieldCrop` |
-| Engine mutation | Stand, stage and `vernalizationHours` carried; only perennial/flower special cases (`:1796-1820`) |
-| Scheduler/Night caller | Agronomy tick |
-| Persisted state / invariants | Stand + chill hours + lots survive |
-| Observation / alert | No wheat unharvested alert (`observe-alerts.ts:1063-1066`) |
-| Recovery action | `terminate_crop` (`crop-completion.ts:1703-1713`) |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | No writedown on terminate |
-| Source symbol | `crop-completion.ts#advanceFieldCrop` |
-| Evidence class | source-verified |
+Survives:
+- The `cropStand` and its `vernalizationHours` survive Day 365: rollover changes only the clock (`src/farmbench/engine/clock.ts#advancePhase`), and no code clears `cropStand` at rollover. This is the central persistence test and it passes by source inspection.
+- The 730-day horizon requirement is published (`HARVEST_HORIZON_REQUIREMENTS`, `src/farmbench/engine/run-config.ts:96-98`).
+- Seedbank, pathogen pressure, grain/straw lot condition and debts persist.
 
-## Assessment
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:689`) has no `winter_wheat` entry, so a mature unharvested wheat stand writes no carry-over marker and no successor fitness penalty, even though it blocks replanting via the existing-stand guard (`src/farmbench/tools/registry-work-order-planting.ts:793`).
 
-The central persistence claim holds: stand stage and chill hours are not silently reset at Day 365. However the persisted stand is not given a horizon marker or carryover penalty, and once the single year-1 harvest window is missed it can only be terminated (free) or left as a permanent occupant. [Enhanced: that permanent lock is the whole-field path; on the default zoned path the window is not checked, so the stand stays harvestable but the year-offset bound is unenforced.]
+Evidence: source-verified.

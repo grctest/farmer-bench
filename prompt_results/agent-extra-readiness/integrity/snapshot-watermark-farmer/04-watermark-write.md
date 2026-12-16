@@ -1,22 +1,16 @@
-# Stage 4 - Watermark write
+# Stage 4 — Watermark write
 
-Trace `writeWatermarks`; is it atomic with the row append so no gap or double advance occurs?
+Question: trace `writeWatermarks`; is it atomic with the row append so no gap or double advance occurs?
 
 ## What works
 
-- `writeWatermarks` (`snapshot-storage.ts:129-140`) updates `run_meta` after the append loop, inside `persistLedgerAndEvents`, which itself runs inside `commitPhase`'s transaction (`run-store.ts:1192-1202`). A failed append or a failed snapshot insert rolls the watermark back with the rows, so there is no gap.
-- The append loop inserts or reconciles every row in `[watermark, length)` before the watermark advances (`snapshot-storage.ts:184-229`); there is no early return between the loop and the update.
-- On a retry with unchanged state the loop is empty and the same watermark is rewritten - a no-op, not a second advance.
-- On rollback (`truncateRunAfterImpl`, `run-store.ts:1085-1115`) the watermark is reset to 0 in the same transaction that deletes the post-checkpoint rows, so the next commit rescans idempotently.
+- `src/farmbench/persistence/snapshot-storage.ts#writeWatermarks` updates `run_meta` with the current ledger/event lengths (source-verified, lines 128–140), and it is called at the end of `persistLedgerAndEvents` - which itself runs inside `commitPhaseImpl`'s transaction (Stage 3).
+- A crash before the transaction commits leaves both rows and watermark untouched; a crash after commits both. There is no window where the cursor is ahead of the rows.
 
-## What is missing
+## What is broken or missing
 
-- `W-02` (Low): the cursor is a count and is never checked against the content of the prefix it assumes. The persist loop starts at the watermark, so if a row *inside* the prefix were ever rewritten (in-memory code avoids this today - see the sibling post-commit audit), the write path would not notice; only the read-side row hashes verify stored rows. A defensive `last_row_hash` column in `run_meta`, compared on each commit, would close it.
+- `writeWatermarks` is exported and could be called outside a transaction by a future caller (F1). Today the only caller is inside the commit.
 
-## Exact fix
+## Evidence
 
-Persist the hash of the last committed posting/event with the watermark and verify it before appending; expose both on the reader slice (`W-01`).
-
-## Verdict
-
-Atomic and exactly-once; prefix verification is defensive hardening only.
+- Source-verified: `snapshot-storage.ts` lines 128–140, 218–225; `run-store.ts` lines 1288–1306.

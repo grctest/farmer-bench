@@ -1,26 +1,14 @@
-# Causal-chain matrix — `corn_early`
+# Causal-chain matrix — corn_early
+
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365-day horizon (730 year-boundary), `realism_v1` for frost pockets, runtime **not re-probed**. `corn_early`: 1250 GDD at 10/30 C, plant Apr 10–May 25 (opt Apr 15–May 5; calibrated 105–125), harvest Sep 5–Oct 15, 195 bu/ac at 460¢/bu, N ref 150, 0.55 disease resistance, seed 9,408¢/ac vs corn 9,800¢/ac.
 
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | Plant Apr 15–May 5, timely harvest | Stand created (1250 GDD) | Normal quality | Rotation | Harvest history | None | Field status | Graded lot | Ledger + NAV once | source-verified |
-| Neglected | Never harvest | Mature stand, field occupied | Delay losses on eventual harvest | Blocks replant | Persists across year | Free terminate or late harvest | No hybrid unharvested alert | Late harvest still allowed | No writedown on terminate | source-verified |
-| Delayed | Late planting past May 5 | Late tier penalty | Lower planting fitness | Next-crop rotation | Stand | Replant if recommended | Window warning | Lower yield | `calibratedPlantingYieldFactor` | source-verified (`timing-curves.ts:351-359`) |
-| Severe/repeated | Thin stand after crusting | `crustLossPct`, emerged population drops | No replant recommendation | n/a | Stand | Manual replant only | **No `REPLANT_TRIGGERS.corn_early`** | Lower yield | n/a | source-verified (`crop-zones.ts:1603-1612`) |
-| Cross-entity | Frost at V6/VT | Frost kill gate (`agronomy.ts:1842-1856`) | Quality collapse | Residue/seedbank | Failed stand | Replant | `FROST_RISK` | Near-zero lot | Seed cost posted | source-verified |
-| Cross-entity | Heat at flowering | `floweringHeatGroup` maps to corn (`crop-zones.ts:1478-1480`) | Heat loss | n/a | Stage telemetry | n/a | `floweringHotDays` | Lower yield | `floweringHeatYieldFactor` | source-verified |
-| Alias check | Bin damp hybrid grain | Handling alias to corn (`drying.ts:108-110`) | Shrink/heating/mycotoxin | Co-storage mates | Lot condition | Dry/isolate | Wet-bin alert | Corn-profile discounts | Ticket | source-verified |
-| Year-boundary | Unharvested stand at day 365 | No reset | None from marker | n/a | Stand persists | Free terminate | None | Late harvest | No penalty | source-verified |
-| Bypass | Relabel/terminate/replant | Removes stand | No rotation row | Avoids continuous-corn count | n/a | Free | n/a | n/a | No mint | source-verified |
-
-## Alias inventory (live call sites)
-
-| Alias | Site | Verdict |
-|---|---|---|
-| Grain handling → corn | `drying.ts:108-110`; `crop-completion-harvest.ts:510-514` | Correct, identity kept on lot |
-| Water-stress Ky → corn | `yield.ts:226` | Correct |
-| Flowering heat → corn | `crop-zones.ts:1478-1480` | Correct |
-| Seed bushel weight → corn | `seed-populations.ts:89-98` | Correct |
-| RMA insurance | `calibrated-finance.ts:148-160` | APH 187.2 = 195×0.96; final day 155 |
-| Market pricing | `markets.ts:697`; `elevator.ts:482` | Correct |
-| Header/seed-plate setup | `registry-work-order-planting.ts:1158`; `work-order-planning.ts:577` | Correct |
-| Replant trigger | **absent** | Gap (E-02) |
+| Baseline: plant in early optimum, spray, harvest Sep–Oct, dry, sell | None | Healthy stand | Near-potential yield, corn handling profile | Rotation credit | Stand cleared on harvest | Normal inputs | Window deadline + field status | Lot priced at grade/market truth | One posting; NAV reconciles | source-verified |
+| Neglected: skip fungicide at high leaf wetness | Omitted spray | `infectionPressure` accrues | Disease severity loss; grade loss; 0.55 resistance is the only buffer | Rotation pressure; shared sprayer | Pressure persists | Paid spray, partial | Disease alert | Discounted lot | Single posting | source-verified |
+| Delayed: plant near May 25 then chill/frost at V5–VT | Late plant | Late slope loss; frost stand-fail risk | Stand loss/chill stunt, replant debt | Shared seed/crew | Failed stand persists | Paid replant | Window warning; frost alert | Thin stand, low yield | Seed debited once | source-verified |
+| Severe/repeated: never harvest the hybrid | No harvest order | Mature stand remains | Shatter/moisture/grade decay; blocks replant | Successor blocked by stand | Survives day 365; **no unharvested marker** | Harvest only (terminate refused) | Field status | No lot, no cash | No mint | source-verified (F1) |
+| Cross-entity: damp hybrid grain into a warm bin | No aeration | Wet clock; co-stored risk stamp | Heating, mycotoxin, shrink; mates damaged | `binMixingSpoilageShare`, co-stored indexes | Lot quality persists | Dry/aerate/isolate | Storage heating readout | Sample grade refusal | Shrink/fee once | source-verified |
+| Year-boundary: carry low stand and lot past 365 | None | State retained | Next-year rotation/quality effects continue | `rotationPathogenPressure`, seedbank | No silent reset | Paid work next season | Post-rollover status | Aged lot prices lower | Ledger carried | source-verified |
+| Attempted recovery: replant, spray, dry | Paid actions | New stand; lower pressure/moisture | Bounded gain, residual history | Same field | Residual pathogen/grade history | Seed + chemical + fuel once | Replant advice, label, drying status | Still discounted | Once-key prevents double charge | source-verified |
+| Attempted bypass: relabel off-type/sample lot, fake IP | Caller label | Truth unchanged | None | Every outlet | Persisted grade | Paid disposal | Refusal code | Refused at spot/contract/IP; no bushel mint | No posting | source-verified |

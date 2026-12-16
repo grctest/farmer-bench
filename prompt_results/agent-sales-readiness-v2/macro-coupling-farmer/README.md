@@ -1,43 +1,31 @@
-# Macro-coupling farmer - agent sales readiness audit
+# Macro coupling — agent-readiness audit
 
 Lens: beta pass-through from commodity prices into input quotes, with a
-hard-coded zero energy leg. Fixed evidence setup: seed 1 (`--seed 1`), current
-ruleset, standard opening scenario, horizon 365 days. Runtime is **not
-re-probed**; every claim is source-verified against the current tree.
+hard-coded zero energy leg. Persona: an AI agent running one fixed-seed 365-day
+season through the public tool surface (no live model provider).
 
-## Overall verdict
+**Verdict: READY-WITH-GAPS.** The commodity leg is live: corn's deviation from
+its profile base scales every indexed input quote through published betas on
+both the read and order paths. The energy leg is inert: `energyMovePct` is
+hard-coded to 0 everywhere, so diesel's 0.6 energy beta never prices, and the
+FSA calibrated reference table is not the baseline the coupling uses.
 
-**Partially functional.**
+## Stage documents
 
-- Technical result: the commodity leg is genuinely live end-to-end.
-  `MACRO_COUPLING_BETAS` publishes real betas, `commodityReferenceMovePct`
-  reads the live corn close against its profile base, and
-  `macroAdjustedUnitPriceCents` is applied on the purchase path
-  (`order_input`), the read path (`get_input_market`) and the diesel quote used
-  by work orders, refuelling and observation. The adjusted unit price settles
-  into cash at order time (prepaid expense debit, cash credit) and into the
-  delivered inventory lot, so the coupling is not cosmetic.
-- Economic result: the energy leg is inert. `macroCouplingReadout` returns a
-  literal `energyMovePct: 0` and every caller omits the fourth argument, so the
-  published energy betas (diesel 0.6, fertilizer 0.25, chemical 0.15, feed
-  0.05) always multiply zero. The commodity benchmark is corn for every index,
-  and the "commodity move" is measured against the profile base rather than
-  the seasonal target that actually generates the close, so deterministic
-  seasonality is folded into input prices as if it were market news. The FSA
-  calibrated reference price is never part of the coupling.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Commodity close and input quotes are readable together. |
+| 2 | Beta table | [02-beta-table.md](02-beta-table.md) | Four real betas; energy leg never receives a move. |
+| 3 | Reference move | [03-reference-move.md](03-reference-move.md) | Corn evening close vs profile base, in percent. |
+| 4 | Adjusted quote | [04-adjusted-quote.md](04-adjusted-quote.md) | Beta applied to the supplier quote on read and order. |
+| 5 | Calibration | [05-calibration.md](05-calibration.md) | FSA reference table serves programs, not this coupling. |
+| 6 | Live wiring | [06-live-wiring.md](06-live-wiring.md) | `placeInputOrder` and the quote tool both call it. |
+| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | No caller macro move or price settles. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Adjusted cost hits cash; no pass-through artifact. |
 
-Counts: Critical 0, High 1, Medium 2, Low 2 (see
-[findings-and-fixes.md](findings-and-fixes.md)).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Files
+## Evidence labels
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-beta-table.md](stage-2-beta-table.md)
-- [stage-3-reference-move.md](stage-3-reference-move.md)
-- [stage-4-adjusted-quote.md](stage-4-adjusted-quote.md)
-- [stage-5-calibration.md](stage-5-calibration.md)
-- [stage-6-live-wiring.md](stage-6-live-wiring.md)
-- [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
-- [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

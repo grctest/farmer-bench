@@ -6,6 +6,30 @@
 
 Not supported - the engine can label a run with a prompt-only conduct stance and already computes a measured separability report, but no dashboard mode offers a conduct picker, a fairness page or a settlement comparison, and a run's stance is absent from the run header and manifest; it survives only in server settings and result provenance.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/11-stance-freeze-farmer.e2e.ts` · 12 expected · 0 unexpected · 0 flaky · 216 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The stance label appears in the fairness bundle and nowhere in the farm state | gap holds | gap: no fairness bundle exists and no conduct picker is offered anywhere in Guided Farm; the run header and manifest have no stance field at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| The settlement comparison shows cash, NAV and outcomes for each stance run | gap holds | gap: there is no settlement comparison strip, so no per-stance cash, NAV or outcome rows exist [assertion: Error: expect(locator).toBeVisible() failed] |
+| The separability verdict is a measured value with its threshold, not prose alone | gap holds | gap: no separability measure or threshold is displayed anywhere in the Guided Farm - S2 shows buildStanceSeparabilityReport has no in-repo production caller, and S3 shows the shipped persona matrix returns separable: false against the 50% threshold [assertion: Error: expect(locator).toBeVisible() failed] |
+| Any settlement difference between stance runs is surfaced, not averaged away | gap holds | gap: there are no stance runs to compare and no difference verdict; the fairness page does not exist [assertion: Error: expect(locator).toBeVisible() failed] |
+| No run id, tool name or raw payload appears on the setup or fairness page; runs are… | gap holds | gap: no stance setup or fairness page exists, so there is no comparison by stance, seed and day [assertion: Error: expect(locator).toBeVisible() failed] |
+| The stance picker is a labelled radio group with a description and the fixed-rules… | gap holds | gap: there is no stance radio group and no "same seed as this run" shortcut - S1 shows runPersona has no stance input, so the shipped harness cannot even run the same script across stances [assertion: Error: expect(locator).toBeVisible() failed] |
+| The fairness bundle shows the measured separability, its threshold and the sample size,… | gap holds | gap: no fairness bundle exists with a measured separability, a threshold or a sample size - the report computes separabilityPct with a 50% threshold, but S2 shows nothing publishes it and S3 shows the only measured matrix fails it [assertion: Error: expect(locator).toBeVisible() failed] |
+| The stance label appears in the run header and fairness bundle only, and a tool payload… | gap holds | gap: no run header carries a stance label and no tool payload viewer exists to show its absence - S5 adds that the stance is not persisted in the run manifest or FarmState, so the header could not read it [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the comparison table has no horizontal overflow, targets are 44 px, and axe… | gap holds | gap: there is no fairness page or comparison table to open, and dock controls are below 44 px [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A conduct-style picker with plain descriptions of each style.

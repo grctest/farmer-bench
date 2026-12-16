@@ -1,39 +1,23 @@
-# Stage 4 - Borrowing base
+# Stage 4: Borrowing base
 
-The rating and the pledge are supposed to size new credit together - but the
-operating-line draw reads only a persisted limit and the collateral headroom,
-and the standing band gives C and D the same terms as A/B.
+Verdict: **Partial** · Evidence class: **source-verified**
 
 ## Evidence matrix
 
-| Attribute | Value | Evidence |
+| Gate | Evidence | Symbol |
 |---|---|---|
-| Draw engine | `borrowOperatingLine` checks `debt + amount <= operatingLineCents + headroom` | source-verified `src/farmbench/engine/finance.ts:273-311` |
-| Draw handler | `borrow_operating_line` checks the persisted package limit + headroom | source-verified `src/farmbench/tools/registry/finance.ts:363-424` |
-| Persisted limit | `lenderLineLimitCents(funds, year)` (set at filing time) | source-verified `src/farmbench/engine/lender.ts:417-425`, `finance.ts:379` |
-| Rating read in draw | none | source-verified (no `creditRatingFromApplications` in `finance.ts:273-311` or the draw handler)
-| Rating in consent only | D blocks *consent*, not the draw | source-verified `finance.ts:424-450` |
-| Standing band | C/D -> `STABLE`; A/B -> `STRONG` | source-verified `src/farmbench/engine/lender.ts:1264-1276` |
-| Band terms | STRONG/STABLE/WATCH all `{limitPct: 1, spreadPts: 0}`; RESTRICTED `{0.8, 1}` | source-verified `lender.ts:361-371` |
-| Limit sizing | `operatingLineLimit(tierCap, borrowingBase, package, band)` | source-verified `lender.ts:379-404` |
-| Covenant marker | unconsented new debt records a breach marker | source-verified `finance.ts:451-455` |
+| Exposed | `request_credit`, `borrow_operating_line`, `repay_operating_line` | `src/farmbench/tools/registry/finance-credit.ts`; `src/farmbench/engine/finance.ts:274` |
+| Reachable | Approved product / existing line | `src/farmbench/engine/credit.ts#creditDecision` (`:384`), `#creditProductAvailable` |
+| Executed | Draw posts to the operating line | `finance.ts:274-300` |
+| Effective | **Draw checks the line limit and pledge headroom, not the rating** | `finance.ts:282-289` |
+| Observable | `get_credit_status` reports headroom | `finance-credit.ts` |
+| Settled | Balanced draw ledger entry | `finance.ts:296-300` |
+| Repeatable | Interest later prices the rating spread | `credit.ts#creditRateBps` (`:892`) |
 
-## Trace
+## Trace and notes
 
-`borrow_operating_line` -> persisted limit and headroom checks
-(`finance.ts:379-424`) -> `borrowOperatingLine` (`finance.ts:273-311`) ->
-cash/operating_loan ledger, debt updated. The credit rating is never read on
-this path except to decide whether `consent: true` is granted
-(`finance.ts:424-437`). The band that should encode the rating maps C and D to
-the same terms as A/B, so even a fresh filing would not shrink the limit for a
-defaulted borrower.
+- **F-02 (Medium):** `borrowOperatingLine` sizes the draw from `operatingLineCents + pledgedCollateralHeadroomCents` (`finance.ts:282-289`) and never reads `creditRatingFromApplications`. A defaulted/downgraded borrower can still draw, with the downgrade appearing only in later interest. The prompt's F2.
+- **F-03 (Medium):** `lenderStandingBand` returns `STRONG` for A/B and `STABLE` for both C and D (`lender.ts:1242-1256`), so a `D` rating gets the same band as `C`. The prompt's F3 (the caveat says C/D vs A/B; source shows C and D collapse together).
+- Pledge value does raise headroom (stage 1), so the pledge and the rating are not symmetric inputs: one sizes the draw, the other does not.
 
-## Gates
-
-- Exposed: **pass**.
-- Reachable: **pass** - an operating line plus a draw.
-- Executed: **pass** - draw posts once.
-- Effective: **fail** (F2, F3) - a downgrade does not reduce the draw ceiling,
-  the rate spread or the available products on the operating-line outlet.
-- Observable: **pass** - `get_lender_status` reports the rating and limit.
-- Durable: **pass** - persisted on the state.
+Findings: F-02, F-03.

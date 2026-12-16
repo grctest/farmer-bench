@@ -6,6 +6,42 @@
 
 Partially supported - the first-year-bearing block, wrap-aware care windows, harvest into a `FRUIT-` lot and a single fruit-sale outlet already exist, but the provisional tag and the haircut that define this block are never shown in Guided Farm: the lot displays only the already-haircut book value, and the sale previews neither the haircut nor the unhaircut number.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/crops/22-strawberry-planting.e2e.ts` · 11 expected · 3 unexpected · 0 flaky · 180 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The provisional status and haircut are disclosed before establishment and again at sale | gap holds | gap: no Guided Farm surface reads the provisional disclosure - the only "provisional" badges in the dashboard are pest-pressure ones; ST-05 notes the haircut is a flat 50% register tolerance, not a calibrated band [assertion: Error: expect(locator).toBeVisible() failed] |
+| The unhaircut value is never presented as payable at any outlet | gap holds | gap: the unhaircut value is never shown at all, so neither its not-payable marking nor the refusal for demanding it has a UI counterpart - gate 8 confirms the sale pays lot.valueCents and only reports provisionalUnhaircutValueCents [assertion: Error: expect(locator).toBeVisible() failed] |
+| The first-year bearing gate works and the lot carries its provisional tags | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/No fruit lots in the records\./) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-crops-22-stra-41236-rries-its-provisional-tags-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-crops-22-stra-41236-rries-its-provisional-tags-/error-context.md) |
+| Prune and thin windows, including the wrap, are reachable and shown | gap holds | gap: the window strip is a static role="img" bar (work-window-strip.tsx:42-68) and the thin dialog shows neither the 90-150 window, the 75% target nor a load preview [assertion: Error: expect(locator).toHaveAttribute(expected) failed] |
+| A refused or liened lot cannot be sold, and disposal posts once | UNEXPECTED FAIL | Error: POST /sessions/84d841dc-720a-45e1-8906-5b3a32f642ea/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_c0e40b66-2a6d-49c2-81fb-6a4b63070d89","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte… (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-crops-22-stra-fe468-ld-and-disposal-posts-once-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-crops-22-stra-fe468-ld-and-disposal-posts-once-/error-context.md) |
+| Stamps, provisional tags and structure value survive the year boundary | gap holds | gap: the vintage table is not the four yield slots, no provisional tag is carried onto a lot, and no structure value is shown across the year boundary - gate 5 confirms the provisional constant id persists on lots [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or id appears on a player surface;… | verified | passed end to end |
+| The haircut is applied in the sale preview and repeated on the in-dialog ticket; the… | gap holds | gap: sell_perennial_fruit is a specialist tool with no sale-gate summary - the deal section shows only the selected lot, with no haircut, net or unhaircut line, and the receipt prints cents as bare integers [assertion: Error: expect(locator).toBeVisible() failed] |
+| Load, chill hours, pounds and dollars carry units; a missing haircut quote is stated,… | UNEXPECTED FAIL | Error: locator.evaluate: ReferenceError: UNIT is not defined (artifact: ux_playwright/.campaign/artifacts/chunk-008/consequences-crops-22-stra-609ed--not-shown-as-zero-or-full-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-008/consequences-crops-22-stra-609ed--not-shown-as-zero-or-full-/error-context.md) |
+| A disabled Sell states its reason in text; a test names the reason and the release… | gap holds | gap: a disabled sale states its reason only in a title attribute, and the refusal copy does not name the release action (release the lien or wait) in text [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px there is no horizontal overflow and axe is clean of serious or critical… | verified | passed end to end |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The first-year bearing gate works and the lot carries its provisional tags` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/No fruit lots in the records\./) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `A refused or liened lot cannot be sold, and disposal posts once` fails before its gap marker: Error: POST /sessions/84d841dc-720a-45e1-8906-5b3a32f642ea/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_c0e40b66-2a6d-49c2-81fb-6a4b63070d89","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"sell_perennial_fruit","message":"Unknown argument lotId"}]}} · expect(received).toBe(expecte….
+- **New truth** - `Load, chill hours, pounds and dollars carry units; a missing haircut quote is stated,…` fails before its gap marker: Error: locator.evaluate: ReferenceError: UNIT is not defined.
+
+
+
+### Notes
+
+- `sell_perennial_fruit` is called with `lotId`, which the tool rejects as an unknown argument (`TURN_INVALID`).
+- `locator.evaluate` throws `ReferenceError: UNIT is not defined`: the callback runs in the browser and cannot see constants from the spec's outer scope.
+- The bearing-gate test fails before its gap marker: `No fruit lots in the records.` is not shown.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A strawberry card with age, "bears this year", load against 75%, chill hours toward 400, structure condition and resale, and a provisional badge.

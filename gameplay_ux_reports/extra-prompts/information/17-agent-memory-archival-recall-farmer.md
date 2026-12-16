@@ -6,6 +6,36 @@
 
 Partially supported - the farm notebook, a bounded archive page with reason and stamp, an overflow banner with a count, reason filters, a restore preview and a scratchpad card already exist; but there is no compare view, no page-size control, no save receipt, no "memory changed" journal line, and a dropped entry is counted in a banner rather than marked in place.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/17-agent-memory-archival-recall-farmer.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 160 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every overwritten entry can be paged back with its reason and stamp | verified | passed end to end |
+| Archive overflow is surfaced with a count, never silent | gap holds | gap: the overflow banner only exists after 1000 archived entries; a fresh run has no seeded overflow and no way to inspect the counted banner - M3 adds that the count is not even in the daily prompt memory digest [assertion: Error: expect(locator).toBeVisible() failed] |
+| The scratchpad clears only at the day boundary and a stamped copy is kept | verified | passed end to end |
+| Sections, entries and the archive survive a persist and restore | UNEXPECTED PASS | the known gap now passes - the test.fail marker is stale |
+| No raw section key, memory id, tool name or JSON appears on the notebook card, archive… | gap holds | gap: section entry ids and archive entry ids print raw in monospace, and there is no compare view [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every archive entry shows its value, its reason in plain words and its day stamp; a… | gap holds | gap: a dropped entry is never listed at all - the archive can only mention it in the overflow banner, so its "dropped" state cannot be read [assertion: Error: expect(locator).toBeVisible() failed] |
+| The overflow banner appears with a count as soon as entries drop, and the restore… | gap holds | gap: no overflow is reachable in a fresh run, so the counted banner cannot be inspected; the restore preview only exists once an archived entry does - M2 shows the index cursor can skip entries when overflow drops from the front [assertion: Error: expect(locator).toBeVisible() failed] |
+| The archive browser works at 360 px with no horizontal overflow and returns focus to… | gap holds | gap: there is no compare view or entry overlay to close, so focus return to the archive row cannot happen; page controls are also below 44 px [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the retention rule: paging back returns the previous value, and an… | gap holds | gap: paging is only offered when the archive exceeds one page and overflow is only counted after 1000 entries; a fresh run shows neither, so the retention rule is not demonstrable from the UI [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Sections, entries and the archive survive a persist and restore` was marked as a known gap but now passes; re-verify the surface and remove the marker.
+
+
+
+### Notes
+
+- `Sections, entries and the archive survive a persist and restore` is an UNEXPECTED PASS for the wrong reason: the final `office.getByText(/which entries persisted/i)` matches the same paragraph the test already asserted - `Save receipt: not published - the run store saves the notebook with the run snapshot, but it does not report which entries persisted or which are unsaved.` (`memory-notebook.tsx:429-432`) - so the pass does not demonstrate that persisted entries are reported and the gap marker still holds.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Every overwritten memory entry paged back with its reason and its stamp.

@@ -116,7 +116,12 @@ function createAdapter(
     });
   }
   if (provider === 'ollama') {
-    return new OllamaProvider(settings.ollamaBaseUrl);
+    return new OllamaProvider(
+      settings.ollamaBaseUrl,
+      settings.ollamaContextTokens === undefined
+        ? {}
+        : { effectiveContextTokens: settings.ollamaContextTokens },
+    );
   }
   if (provider === 'scripted') {
     return new ScriptedProvider(() => ({ calls: [] }), {

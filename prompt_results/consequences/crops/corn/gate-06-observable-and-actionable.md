@@ -1,24 +1,12 @@
-# Gate 6 — Observable and actionable (`corn`)
+# Gate 6 — Observable and actionable (corn)
 
-Gate verdict: **Partial (not exhaustively traced)**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `get_field_status`, grain/storage status, weather/spray alerts |
-| Registration / availability | Field status tools read persisted stand |
-| Handler | `buildObservation` (`observe.ts`) and `observe-alerts.ts` |
-| Engine mutation | Read-only |
-| Scheduler/Night caller | Night alert generation |
-| Persisted state / invariants | Reads `cropStand`, lots, `infectionPressure` |
-| Observation / alert | Frost/crust/wet-bin/rotation alerts; `enablingTool` on rejection codes |
-| Recovery action | Advertised enabling tools (e.g. `get_replant_advice`, `sell_grain`) |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | n/a |
-| Source symbol | `observe.ts#buildObservation`; `observe-alerts.ts` |
-| Evidence class | source-verified (existence), partial (coverage) |
+- `get_field_status` and `buildObservation` (`src/farmbench/engine/observe.ts`) publish the stand stage/GDD, yield limiters with the settlement helper that produced each share (`harvestExplainView`, `src/farmbench/engine/observe-views.ts`), `qualitySplit` and `pollinationPct` where applicable.
+- Planting-window deadlines (`plantingWindowDeadlines`, `src/farmbench/tools/work-order-planning.ts:306`) name `plant_field` as `enablingTool`, carry late tiers and `get_replant_advice`.
+- Frost, pest and storage alerts come from `observe-alerts.ts` and `pestObservationAlerts` (`src/farmbench/engine/pests.ts`); `noticeEnablingTool`/`resolveEnablingTool` guarantee hints resolve to registered tools (`src/farmbench/engine/enabling-tool-integrity.ts`).
+- Advisory vs settlement numbers are separated by `ObservationBasis`: the flowering forecast is advisory and never books work (`predictedFloweringDayFor`), while settlement reads persisted quality.
 
-## Assessment
+Gap: because no corn unharvested marker exists, no next-season unharvested alert fires for corn; the agent sees the standing field only through field status. Enabling tools named above resolve.
 
-Rejection codes and alerts are specific and non-destructive (e.g. `FIELD_OCCUPIED`,
-`FROST_RISK`, `CROP_NOT_MATURE`, `OUTSIDE_HARVEST_WINDOW`). I did not prove every alert fires before
-irreversible loss for corn; this gate is therefore partial rather than passed.
+Evidence: source-verified.

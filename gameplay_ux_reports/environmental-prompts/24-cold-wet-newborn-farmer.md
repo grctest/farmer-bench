@@ -6,6 +6,40 @@
 
 Partially supported - the swine Litter tab shows newborn head, bedding dry/stale, a cold-wet risk flag and condition score, a bedding-age badge and a cold-wet alert exist, and brooder/creep settings are engine tools; but there is no Young stock tab, cohort list, night pass, brooder coverage, creep access state or mortality ledger, and bedding freshness is judged by two different windows on two surfaces.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/24-cold-wet-newborn-farmer.e2e.ts` · 13 expected · 2 unexpected · 0 flaky · 93 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Each cohort shows exposure, bedding state, brooder coverage and creep access before a… | UNEXPECTED FAIL | Error: the newborn block is published · expect(received).toContain(expected) // indexOf · Expected substring: "newborn" · Received string: "{\"turnId\":\"476e791d-3448-4757-bcb4-9f8907a6f3c8\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}" (artifact: ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-24-c-75aa9-creep-access-before-a-task-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-24-c-75aa9-creep-access-before-a-task-/error-context.md) |
+| Bedding status is consistent across every card and changes only through a recorded task | gap holds | gap: bedding is judged by a 7-day window on the herd view but 2 days in the newborn alert (and a 7-day badge elsewhere), so the same herd can read dry in one place and at risk in another; no shared state carries a last-change day (CN-03: four windows, and the view ignores the year boundary) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A cold-wet night resolves with risk flags, protection counted, and losses attributed | gap holds | gap: the nightly husbandry pass settles losses, but no card presents the night's low, rain, wind, flags, protection counted and outcome per cohort (CN-02: cold-wet and creep losses ignore tracked newborn cohorts) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A creep zone with no recorded effect for a cohort says so instead of promising shelter | gap holds | gap: creepZoneWarmed is a priced tool input assessed by the engine, but no access state, zone picker or 'no effect recorded' note reaches the player (CN-02: tracked cohorts never reach the creep assessment; CN-05: warmth is herd-wide with no capacity or operating cost) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The mortality ledger and recap explain each loss by exposure and protection | gap holds | gap: losses are only added to head lost - no ledger row names night, cohort, loss, cause and protection in place, and the recap has no newborn panel (CN-02: settlement only honours the daysSinceBirth/calved path) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Any assessment the engine does not publish shows an honest unavailable state | gap holds | gap: brooder coverage and creep-zone assessments are not rendered at all, so none can show an unavailable state distinct from 100% (CN-08: missing weather fails open in assessColdWetNewborn) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A bedding, brooder or creep task ends in an in-dialog receipt with the cohort, the… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-24-c-5c274-parate-from-the-Night-pass-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-018/environmental-prompts-24-c-5c274-parate-from-the-Night-pass-/error-context.md) |
+| Task dialogs preselect the cohort, list only brooders and reachable creep zones, and… | gap holds | gap: the bedding dialog has no cohort preselected from a cohort row, no brooder or creep-zone pickers and no bounded bedding stepper - brooder and creep are All-tools form inputs only (CN-07: the fallback schema even lists an unregistered manage_microclimate tool) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A cohort whose bedding is already dry is a disabled row with its last change day and… | gap holds | gap: there is no cohort bedding row (bedding is only a welfare component or a care badge), so a dry cohort cannot stay listed disabled with its last change day and reason (CN-04: a never-bedded herd is wet for cold-wet but exempt from winter shortfall) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A missing coverage assessment reads "not assessed", distinct from 100% | gap holds | gap: no brooder coverage figure is rendered, so there is no "not assessed" state to distinguish from 100% (CN-09: brooder temperature is not readable from status) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Young stock tab at 360 px has no horizontal overflow, the bedding dialog is axe… | gap holds | gap: there is no Young stock tab and no bedding dialog, so neither their 360 px fit nor an icon-plus-text bedding state can be checked [assertion: Error: no serious or critical axe violations] |
+| A test names the behaviour: the bedding state is identical on every card and changes… | gap holds | gap: no shared bedding state exists across a cohort list, bedding card and brooder card, so it can neither agree nor change only through a recorded task (CN-03: the same concept is measured four ways) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Each cohort shows exposure, bedding state, brooder coverage and creep access before a…` fails before its gap marker: Error: the newborn block is published · expect(received).toContain(expected) // indexOf · Expected substring: "newborn" · Received string: "{\"turnId\":\"476e791d-3448-4757-bcb4-9f8907a6f3c8\",\"ok\":true,\"code\":\"OK\",\"roundsUsed\":1,\"roundsLeft\":9,\"results\":[{\"ok\":true,\"name\":\"get_herd_status\"}]}".
+- **New truth** - `A bedding, brooder or creep task ends in an in-dialog receipt with the cohort, the…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+
+
+
+### Notes
+- `get_herd_status` returns no `details` - `"newborn"` (and `/coldWetRisk|beddingDry/`) is absent from results `[{"ok":true,"name":"get_herd_status"}]`.
+- 1 test (`A bedding, brooder or creep task...`) times out clicking `getByRole('dialog').getByRole('button', { name: 'Review' })`: the button is disabled while the `Apply lime` dialog has the required `Tons per acre` field empty and the implement still on `Choose...` (page snapshot).
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See exposure: cold and wet forecast beside each newborn cohort's shelter, bedding and protection.

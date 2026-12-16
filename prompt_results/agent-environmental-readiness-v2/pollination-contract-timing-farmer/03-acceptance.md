@@ -1,37 +1,16 @@
-# Stage 3 - Acceptance: is the contract live and tracked?
+# Stage 3 - Acceptance
 
-Verdict: **WORKS** for tracking; **PARTIAL** because acceptance moves hives for free.
+## What works (source-verified)
 
-## Evidence
+- Accepting a contract validates the offer id (with a fallback key match), refuses a duplicate already-deposited contract (`DUPLICATE_YEAR`), requires enough cash for the 25% booking deposit, and selects living, healthy, unreserved colonies up to the hive count (`NO_LIVING_COLONIES` otherwise). It persists an `ApiaryPollinationContract` with fee, colony ids, window and risk.
+- `activePollinationContractColonyIds` marks contracted colonies so harvest excludes them, and `requiredHivesPerAcre`/coverage shortfall are recorded.
+- The invariant `assertApiaryContracts` validates that accepted contracts carry no settlement data and that settled ones recompute.
 
-- `accept_contract` (`registry-apiary-contracts.ts` 346-578) validates the
-  offer against a freshly generated list (351-359), refuses observation-only or
-  already-started windows (399-413), validates `hiveCount` against `maxHives`
-  (414-427), reserves live colonies not already reserved (428-450), refuses a
-  duplicate deposit via once-key or persisted marker (452-466), charges a 25%
-  booking deposit (`feeDepositCents`, 467-480; `POLLINATION_BOOKING_FEE_SHARE`,
-  `apiary-booking-fee.ts` 4), persists an `ApiaryPollinationContract`
-  (481-504), and writes a hive seam `fieldId` for every contracted colony
-  (505-519).
-- `activePollinationContractColonyIds` (`bees.ts` 761-777) returns the colony
-  ids reserved by accepted contracts inside their window; `effectiveHives`
-  callers exclude them (e.g. `agronomy.ts` 1260), and harvest excludes them
-  (`registry-apiary-harvest.ts` 93-100).
-- `ApiaryPollinationContract` (`bees.ts` 381-416) carries the window, fee,
-  colony ids, acceptance stamp, status, risk label, acres/required hives,
-  coverage shortfall, direction, field/crop, bloom overlap, delivery basis and
-  settlement fields.
+## Gaps for an agent
 
-## What is broken for an agent
-
-Acceptance silently relocates the hives onto the contracted field: the seam
-`fieldId` is overwritten (507-519) with no `repositionCost`, no
-`hiveMoveStress` and no notice, unlike `manage_bees place/reposition` which
-charge and stress a move (`registry-livestock-bees-actions.ts` 137-168,
-1294-1304). An agent gets a free, consequence-free move by accepting a
-contract. See F38-02.
+- **Acceptance relocates hives for free.** The contract simply claims colonies wherever they are; no movement, stress or transport cost is booked (`hiveMoveStress` is not applied), so a contract can be served by hives across the farm with no logistics (High - the prompt's caveat).
+- Colony selection is arbitrary (`slice(0, hiveCount)`) rather than best-sited, and no drift exposure is checked at acceptance (Low).
 
 ## Fix
 
-- Charge the reposition cost/stress (or require the hives to be already
-  seamed to the field) on acceptance, and emit a hive-move notice (F38-02).
+Require the contracted colonies to be at/near the target field (or book a real move with `hiveMoveStress` and transport cost) and select colonies by siting quality.

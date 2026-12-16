@@ -1,34 +1,17 @@
-# Stage 6 - Suggestion vocabulary
+# Stage 6 — Suggestion vocabulary
 
-Verdict: **works**. Suggestions are drawn from a closed vocabulary; no free-form
-hidden truth is possible.
-
-## What the stage promises
-
-Reply suggestions come from a closed vocabulary with no free-form hidden truth.
-
-## What the code does
-
-- `CONSULT_SUGGESTIONS` (`src/farmbench/engine/consultation.ts:170-178`):
-  investigate, treat, change_plan, seek_second_opinion, no_action.
-- `CONFIDENT_CONSULT_SUGGESTIONS` (185-190) is the concrete subset used for the
-  confident draw; `ConsultSuggestion` is the union type.
-- `advanceConsultationNight` picks `seek_second_opinion` when confidence < 0.6,
-  otherwise indexes the confident list by the biased draw (566-575).
-- Conflicted crop advice is redirected to `seek_second_opinion` (628-634) and
-  the conflict is recorded (`conflictNoted`, 639).
-- The accountant branch overrides the suggestion from the projection quality and
-  net cash flow, still within the same vocabulary (621-626).
+Question: are reply suggestions drawn from a closed vocabulary, with no free-form hidden truth?
 
 ## What works
 
-- The suggestion is always one of the five enum values; there is no string
-  interpolation of state into the reply.
-- The bias model changes the draw (`actionDraw = draw - biasShift`, 569-570)
-  rather than injecting truth.
+- `CONSULT_SUGGESTIONS = ['investigate','treat','change_plan','seek_second_opinion','no_action']` is the closed vocabulary; `CONFIDENT_CONSULT_SUGGESTIONS` is the subset a confident reply indexes (source-verified, lines 171–182).
+- The reply carries only `confidence`, `suggestion`, optional `conflictNoted`, optional `deliverable`/`taxDeliverables` and a derived `contractReview`; no hidden farm value is included (lines ~700–710).
+- Low confidence forces `seek_second_opinion`; a conflicted crop reply that would say treat/change_plan is overridden to `seek_second_opinion`.
 
-## Notes
+## What is broken or missing
 
-- `consultEnablingTool` maps each suggestion to a tool; `no_action` maps to
-  `none` (1112-1134), which is honest (no tool needed).
-- Runtime: **not re-probed**.
+- The suggestion is a deterministic function of the same `draw` used for confidence (`actionDraw = draw - biasShift`). Since accuracy, bias and briefQuality are persisted/published, an agent can recompute the suggestion from the published confidence, so the field is redundant rather than informative (F3).
+
+## Evidence
+
+- Source-verified: `consultation.ts` lines 171–182, 615–710.

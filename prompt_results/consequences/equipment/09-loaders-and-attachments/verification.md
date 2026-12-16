@@ -1,52 +1,35 @@
-# Verification
+# Verification - loaders and attachments
 
-## Run identity
+## Source-derived checks (performed)
 
-Seed 1 (repeats 2, 3); ruleset `standard` (`realism_v1` for zoned field access);
-standard diversified farm; observability `full`; livestock detail `herd`;
-perturbation `baseline`; difficulty `standard`; stance `pragmatist`; 365 days
-(730 for infrastructure persistence). **Runtime not re-probed.**
+- `equipment.json`: skid loader (`construct`, 5 L/h, 70 L, rated 1.5 T,
+  grade/dig/lift/carry) plus bucket (0.8 T, dig/lift/carry), blade (1.2 T,
+  grade), forks (1.0 T, lift/carry); none opening.
+- `application-constraints.ts`: `ATTACHMENT_CONSTRUCT_SUITABILITY` is the table
+  the gate reads; `constructAttachmentGate` refuses wrong attachment (unless
+  `misuseOverride`, +25% hours) and refuses overload; `loaderOverloadWearUpliftPct`
+  and `loaderTipHazardPct` exist.
+- `catalog/equipment.ts` parses `suitableConstructTasks` but no runtime reader
+  was found (grep across `src/`).
+- `labor.ts#loaderOperatorSafetyGate`: training certification, fatigue, injury
+  risk; `machineCapabilityVerdict` passes catalog `ratedLoadT` and order
+  `actualLoadT`.
+- `infrastructure-assets.ts`: construction gain 10 points, idempotency stamps,
+  weather/flood damage, due-day service.
 
-## Source-derived checks
+## Positive/negative scenarios (source-derived)
 
-| Check | Result | Evidence |
-|---|---|---|
-| Four catalog ids exist with `construct` | pass | `equipment.json:412,441,470,499` |
-| No opening loader in starting fleet | pass (premise corrected) | `equipment.json:1001+` |
-| Wrong attachment refused at configure | pass | `machinery.ts#checkMachineConfigure` |
-| Overload refused at configure | pass when sub-task supplied | `application-constraints.ts#constructAttachmentGate` |
-| Suitability enforced on construct work orders | **fail** | F2 |
-| Overload wear applied | **fail** | F1 |
-| Tip/rollover hazard settled | **fail** | F1 (`loaderHazardFires` no caller) |
-| Construct condition gain idempotent | pass | `infrastructure-assets.ts:1082`, `:1581` |
-| Infrastructure gain applied automatically on completion | **fail** | F7 |
-| Storm/flood damage reaches condition once | pass | `events.ts:1192-1230` |
-| Night asset failure + repair recovery | pass | `infrastructure-assets.ts:3217+`, `:902`, `:996` |
-| Fire/spill seams exist for the fleet | pass | `machinery-system.ts`; `machinery.ts` |
-| Attachment cleanout | **fail** | F6 |
-| Phantom attachment tank | **fail** | F4 |
-| Catalog suitability is the runtime authority | **fail** | F3 |
+- N: bucket on a grade job -> `WRONG_ATTACHMENT`. P: blade -> allowed.
+- N: load above rating -> `LOADER_OVERLOAD`. P: within rating -> allowed.
+- N: untrained operator -> `LOADER_TRAINING_REQUIRED`. P: trained -> gate passes.
+- N: failed culvert -> field work blocked. P: repair -> gate open.
 
-## Authorized probes
+## Replay / year-boundary assertions
 
-None.
+- Construct stamps and infrastructure failure flags persist across day 365;
+  no reset writer found.
 
-## Replay and year-boundary assertions
+## Explicit non-re-probed statement
 
-Source asserts idempotency by work-order id, event stamps and once-keys. Not
-executed: replay of a construct order, a 730-day infrastructure failure/repair
-cycle, or storm-event replay. Recommended before ranking.
-
-## Non-re-probed statements
-
-All runtime behavior is **not re-probed**. No tests, lint, typecheck,
-`lat check`, full checks or providers were run.
-
-## Queries used
-
-`skid_loader|skid_loader_bucket|skid_loader_blade|skid_loader_forks`,
-`loaderHazardFires|loaderOverloadWearUpliftPct|loaderTipHazardPct|misuseHoursUpliftPct|actualLoadT`,
-`applyMachineWear|MachineWearInput`, `applyInfrastructureConstruction|applyStructureConstruction|CONSTRUCT_CONDITION_GAIN_PCT`,
-`applyStructureWeatherDamage|applyMachineStormDamage|applyFloodAssetExposure`,
-`advanceInfrastructureNight`, `suitableConstructTasks|ATTACHMENT_CONSTRUCT_SUITABILITY`,
-`loaderFuelStamp|defaultFuelCapacityL`, `CLEANABLE_KINDS`.
+Runtime not re-probed; no probe authorized. No tests, lint, typecheck,
+`lat check`, full checks or providers were run. Verdicts are source-verified.

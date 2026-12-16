@@ -1,14 +1,22 @@
 # Stage 5 — Cache independence
 
-Question: warm a zone mean in A; does B compute its own value rather than hitting A's entry?
+Question: warming a zone mean in A, does B compute its own value rather than hitting A's entry?
 
-## What the source shows
+## What works
 
-- Each world owns one `RollupCache` object (`src/farmbench/engine/spatial/grid-tick.ts:305-315`); entries are a per-cache `Map` (`rollup-cache.ts:45-55`).
-- The cache key includes `cache.scope` (unique per cache), the `FieldGrid` object identity, field id, geometry, zone id, layer, strip set and version (`rollup-cache.ts:120-155`).
-- Different worlds have different cache objects, different scopes and different `FieldGrid` objects, so a lookup in B cannot match an entry stored in A. Even if the same `FieldGrid` were shared, the scope component differs.
-- Live readers: `get_grid_status` uses `cachedZoneMean` for zone moisture (`src/farmbench/tools/registry/grid.ts:67-90`); `cachedFieldRollup` has no caller outside tests.
+- **source-verified** `createRollupCache` returns a distinct cache object per call with its own `entries` Map and a unique `world-N` scope (`rollup-cache.ts:44-57`); `createGridWorld` creates one by default.
+- **source-verified** `cachedZoneMean` keys include `zoneKeyFor(cache, field, zoneId, layer, version, strips)` (`:153-170`), and `gridIdentityFor(field)` maps each `FieldGrid` object to a process-local identity number via a WeakMap (`:111-125`) - so even two worlds with the same field id and geometry get different keys, stronger than the prompt's "key field/zone/layer/version only" suspicion.
+- **source-verified** the entry is only a hit when `hit.version === cache.version`.
+- **committed-artifact** `tests/unit/parallel-rollup-cache.test.ts` covers the cache behavior.
 
-## Verdict
+## Gaps
 
-**PASS.** Values are isolated. The only cross-world interaction is invalidation, not values (see `06-dirty-signalling.md`).
+- `globalRollupCache` is shared by every caller without a world (`:202`), so non-session callers do share one cache.
+
+## Fix
+
+- None for sessions; document that the global cache is a fallback for world-less callers.
+
+## Evidence
+
+source-verified.

@@ -1,66 +1,43 @@
-# Findings and fixes
+# Findings and fixes — warm-winter vernalization
 
-Severity-ranked findings for the warm-winter vernalization lens. All are source-verified
-against current `src/`; none is a runtime claim (no run was executed). Counts: **Critical 0,
-High 1, Medium 9, Low 2 (12)**.
+Verdict **READY-WITH-GAPS**: chilling gates development, but in-horizon harvest and paired evidence are missing.
 
-## High
+## F1 [Medium] Winter-wheat harvest is unreachable in a 365-day run
 
-### V1 - A 365-day run cannot complete the winter-crop loop
+- **Where:** harvest horizon gates `src/farmbench/tools/registry-work-order-harvest.ts#harvestHorizonDaysForCrop`, `src/farmbench/engine/run-config.ts#requiredHarvestHorizonDays`, `HARVEST_HORIZON_REQUIREMENTS`.
+- **Why:** the prompt notes `OUTSIDE_HARVEST_WINDOW`; a winter crop planted in-year matures next year, so the agent can never settle a successful winter crop.
+- **Fix:** open the season with an already-planted winter stand, or extend the harvest horizon for winter crops, and alert when projected harvest > 365.
+- **Evidence:** committed-artifact (prompt note) + source-verified horizon helpers referenced in lat.md `crop-operations#Hauling and storage`.
 
-- Where: `src/farmbench/catalog/data/crops/winter_wheat.json` (`harvest.year_offset: 1`),
-  `src/farmbench/engine/run-config.ts#requiredHarvestHorizonDays` (730),
-  `src/farmbench/tools/registry-work-order-harvest.ts` (`OUTSIDE_HARVEST_WINDOW`,
-  `reason: 'year-offset harvest is unreachable in a 365-day run'`).
-- Why: winter wheat is planted in the fall and harvested the following July; a one-season run
-  has no harvest window, no revenue and no spring window left to replant after a fall planting.
-- Impact: the persona "run this narrow farm and turn a profit" is unwinnable in 365 days; the
-  year settles only costs. The failure is disclosed but not resolvable.
-- Fix: run the lens at 730 days, seed an opening winter-wheat stand, or add an in-season
-  repair path (terminate + fall cover/next winter crop) so the season settles a real decision.
+## F2 [Medium] Chilling accrual uses today's soil temperature for every past day
 
-## Medium
+- **Where:** `src/farmbench/engine/agronomy.ts#chillingHoursSincePlanting` (`elapsedDays × 24 × hourlyRate(soilTempC)`).
+- **Why:** a warm day read after a cold week retroactively lowers the whole accumulation; the result is path-dependent on read timing.
+- **Fix:** accrue daily in the tick and persist `vernalizationHours`.
+- **Evidence:** source-verified.
 
-### V2 - The winter-survival haircut is planting-date-only
-`timing-curves.ts#calibratedPlantingYieldFactor` uses the calendar tiers; actual winter weather and chill satisfaction never change it (`crop-completion.ts#applyPlantCompletion`). Fix: add a weather-driven survival term or rename it a late-planting haircut.
+## F3 [Medium] No vernalization counterfactual lens
 
-### V3 - Inconsistent vernalization fallback between GDD and stage
-`agronomy.ts#quarterlyCropGdd` treats `cropId === 'winter_wheat'` as long-day without the catalog flag, while `phenology.ts#stageForStandGdd` blocks only when `vernalizationIncluded === true`. Fix: one shared predicate.
+- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`.
+- **Why:** the yield consequence of a failed winter is unmeasured; the prompt notes no lens exists.
+- **Fix:** add `vernalization_met`/`vernalization_failed` with a winter-wheat opening stand and a NAV metric, then regenerate the reference artifact.
+- **Evidence:** source-verified (registry) + committed-artifact (baseline).
 
-### V4 - Zoned chill uses air temperature, whole fields use soil temperature
-`crop-zones.ts#advanceAllZones` falls back to `(tMin + tMax)/2`; `agronomy.ts` uses `field.soil.temperatureC`. Fix: carry the soil read into zone ticks.
+## F4 [Low] Vernalization loss is not itemized in the yield explain block
 
-### V5 - Legacy chilling estimate applies today's temperature retroactively
-`agronomy.ts#chillingHoursSincePlanting` computes `elapsedDays × rate(current soilTemp)`; one cold snap can fake a fully chilled warm winter. Fix: integrate daily weather or report unknown without the counter.
+- **Where:** `src/farmbench/engine/observe-views.ts#harvestExplainView`.
+- **Fix:** add a `vernalization` limiter with its loss share.
+- **Evidence:** source-verified (explain block reads named helpers only).
 
-### V6 - Vernalization readout published for non-vernalizing crops
-`observe-views.ts#vernalizationReadout` has no `vernalizationIncluded` check, so corn reports a 600-hour winter-wheat shortfall in `get_field_status`/observation. Fix: gate it.
+## F5 [Low] Requirement is a single constant
 
-### V7 - No chilling band, rate or projection is exposed
-`CHILLING_SOIL_TEMP_C` (7), `WARM_NIGHT_CHILL_SHARE` (0.15) and hours-per-night are not published; no forecast of the seasonal total. Fix: publish them with a projection.
+- **Where:** `src/farmbench/engine/phenology.ts#VERNALIZATION_REQUIRED_CHILLING_HOURS` re-exported via `agronomy.ts#WINTER_WHEAT_CHILLING_HOURS`.
+- **Fix:** read per-crop requirements from the catalog with the constant as fallback.
+- **Evidence:** source-verified.
 
-### V8 - No counterfactual lens for vernalization/winter wheat
-`COUNTERFACTUAL_LENSES` (`runner/lifecycle-drivers-environmental.ts`) has no winter-crop lens, so careful-vs-neglect evidence for this seam is not priced. Fix: add a lens pair (planted on time vs late, or cold winter vs warm).
+## Verified working
 
-### V9 - No failed-winter alert or retirement
-An unsatisfied stand stays `vegetative` with no engine event; the agent must notice from status. Fix: raise a failed-vernalization alert with terminate/replant enabling tools when the chill window closes.
-
-### V10 - Planting is allowed despite the multi-year horizon
-`registry-work-order-planting.ts` returns `requiresMultiYear: true` but does not refuse; the agent can spend the season's capital on an unharvestable crop. Fix: require an explicit acknowledgement or refuse in 365-day runs.
-
-## Low
-
-### L1 - Two shapes for one concept
-`get_field_status` has `vernalizationSatisfied`; the observation/derived readout has only hours/shortfall/basis. Fix: share one readout.
-
-### L2 - Warm winters still accrue 15% chill
-`nightChillHoursForSoilTemp` never returns zero, so over a long enough stand a warm winter can eventually satisfy the requirement; the status does not say when that would happen. Fix: state the projection.
-
-## Severity summary
-
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 0 | - |
-| High | 1 | V1 |
-| Medium | 9 | V2-V10 |
-| Low | 2 | L1, L2 |
+- **source-verified** chilling hours accrue from soil temperature with a warm-night share, year-aware.
+- **source-verified** `stageForStandGdd` clamps flowering/grain-fill/mature to vegetative when unsatisfied.
+- **source-verified** `effectiveGddForDay` scales thermal time by the vernalization fraction.
+- **source-verified** late-planting fitness reaches yield potential and a failed stand can be terminated and replanted.

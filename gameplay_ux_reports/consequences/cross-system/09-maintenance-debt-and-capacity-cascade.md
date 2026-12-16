@@ -6,6 +6,38 @@
 
 Partially supported - the Equipment desk already has a fleet list with condition gauges, a machine dossier with hours, service, fuel and resale, repair quotes, parts, a booking calendar, calibration stamps, auction impact and a guided machine-care wizard, and Work Orders shows paused orders with a TTL; but there is no upkeep-debt card, no parts back-order panel, no capacity panel that names the starved enterprise and no repair-or-replace comparison showing the condition after.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/cross-system/09-maintenance-debt-and-capacity-cascade.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 224 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every machine shows condition, hours, service state, calibration and fuel | gap holds | gap: the fleet row shows condition and down/repair badges only - hours, service state, calibration and fuel appear after selecting a machine, and there is no hazard band [assertion: Error: expect(locator).toBeVisible() failed] |
+| A breakdown pauses the affected order and gates both units with no phantom slot | gap holds | gap: the work-order queue never names the gating machine pair or shows the slot reconciled as gone - the paused rail has no link to the machine that blocks it; source confirms both pair halves gate the order and capacity derives from serviceable machines only [assertion: Error: expect(locator).toBeVisible() failed] |
+| Repair is once-only and shows its residual condition loss | gap holds | gap: F09-01 - repairQuote sums linked quote records with no completion key, so a second completion has no stated effect and no residual condition is shown; the direct repair also prices from the pre-repair resale basis, collapsing toward 1 cent at low condition [assertion: Error: expect(locator).toBeVisible() failed] |
+| Deferred-upkeep debt respects its cap and carries across the year boundary | gap holds | gap: there is no upkeep-debt card: nothing shows weeks accrued, the posted amount, the yearly cap, the carryover marker or the weekly postings - the engine caps accrual at 53 weeks a year and keeps the postings in the ledger [assertion: Error: expect(locator).toBeVisible() failed] |
+| Repair, resale and collateral all read the same condition and history | gap holds | gap: the repair quote, auction preview and collateral view are not shown against one condition figure with a residual-at-resale line - F09-02 also lets Night service restore condition to 100 for a flat fee [assertion: Error: expect(locator).toBeVisible() failed] |
+| The capacity panel names which enterprise is starved by a missing slot | gap holds | gap: the capacity board counts slots only - the fairness chips read queued orders, not the enterprise starved by a missing machine, crew or truck slot [assertion: Error: expect(locator).toBeVisible() failed] |
+| Machine and part fields are pickers over the fleet and the open job; no machine or part… | gap holds | gap: the parts card lists linked part records with no picker bounded to the open job and no back-order days [assertion: Error: expect(locator).toBeVisible() failed] |
+| The repair quote shows condition before and after, parts, labour, downtime and net NAV… | gap holds | gap: the shop-compare table is vendor, total and days only - no condition before/after, residual resale, net NAV effect or downtime difference [assertion: Error: expect(locator).toBeVisible() failed] |
+| The receipt reconciles to the quote or shows the delta with its record id, and the… | gap holds | gap: no repair receipt reconciles against its frozen quote or reports whether the order resumed [assertion: Error: expect(locator).toBeVisible() failed] |
+| The upkeep amount is bounded by the yearly cap and the card states what carries into… | gap holds | gap: no upkeep card states its yearly cap or the amount that carries - the only Upkeep text is a generic plan field from a record [assertion: Error: expect(locator).toBeVisible() failed] |
+| The fleet list and quote card fit 360 px without horizontal overflow; axe reports no… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--f10c8-ous-or-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-010/consequences-cross-system--f10c8-ous-or-critical-violations-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The fleet list and quote card fit 360 px without horizontal overflow; axe reports no…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- Axe reports `color-contrast` violations on the fleet list / quote card.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Fleet truth at a glance: condition, engine hours, distance, service due, calibration, fuel and breakdown risk per machine.

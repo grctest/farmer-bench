@@ -1,24 +1,27 @@
-# Stage 2 - Honey grade: does `honeyGrade` mutate onto a sellable lot and change price?
+# Stage 2 — Honey grade
 
-## What the loop needs
+**Question:** trace `honeyGrade`; does the grade mutate onto a sellable lot and
+change price?
 
-Hive/storage conditions should produce a grade, the grade should be written on the inventory lot that is sold, and it should change the payable price.
+## What the source shows
 
-## Source trace
+- `src/farmbench/engine/apiary-quality.ts#honeyGrade` grades from moisture
+  (A ≤18.6%, B ≤20%, C ≤22%), floral purity (≥90/80), crystallization, a
+  residue violation or ≥25% smoke taint forcing `processing`, with price
+  multipliers 1/0.9/0.72/0.4.
+- `honeyGradeFromHiveState` derives the grade from persisted hive state, and
+  `honeyStateGrade` in the sale path takes the worst of declared vs. derived
+  (a declared grade can only lower it).
+- At sale, `apiaryHoneyGrade` joins `worstGrade([settledLotGrade, apiaryHoneyGrade])`
+  → `settledLotPriceCents` → `qualityAdjustedPriceCents`, which reads the
+  canonical `GRADE_DISCOUNTS` table (florist/honey labels included).
+- `harvestApiaryHoney` stores the lot with its grade.
 
-- `src/farmbench/engine/apiary-quality.ts#honeyGrade` (128-180) grades A/B/C/processing from moisture, floral purity, crystallization, residue violation and smoke taint, with multipliers 1 / 0.9 / 0.72 / 0.4. Internal callers: `apiaryStorageQuality` (line 359), `honeyGradeFromHiveState` (703), and a projection at 282.
-- Harvest: `src/farmbench/tools/livestock/registry-apiary-harvest.ts:261-289` grades every harvested entry plus its storage quality, takes the worst grade, computes `lotGradeMultiplier = min(gradeMultiplier(lotGrade), stored priceMultipliers)` and books `valueCents = baseValueCents * lotGradeMultiplier`; line 385 writes `grade: lotGrade` on the new inventory lot.
-- Sale: `src/farmbench/tools/livestock/registry-livestock-sales.ts:226-241` (`honeyStateGrade`, worst grade over apiary entries, a declared grade may only lower it), line 660 feeds it into `productGrade`, and `settledLotPriceCents` applies `GRADE_DISCOUNTS`. The result echoes `honeyGradeMultiplier` at 1587.
+## Verdict
 
-## What works
+**Works.** Grade is persisted on the lot and reduces the settled unit price.
 
-The grade is a real lot mutation with a real booked-value and sale-price effect. A `processing` grade pays 0.4 and a residue violation can suspend the channel.
+## Evidence
 
-## What is broken or missing
-
-- The sale grade is recomputed from current hive state at sale time, not read from the lot's persisted grade; `worstGrade([settledLotGrade, apiaryHoneyGrade])` includes the lot, so this is conservative, but a hive improving after harvest can still only be capped by the lot - fine. No defect found.
-- The harvest result's `honeyGradeMultiplier` is a report field; price is already in the lot value and the canonical grade at sale (F-20-04: two tables that agree by value today).
-
-## Fix
-
-None required; keep the two tables identity-linked (or have the sale read `honeyGrade().priceMultiplier`).
+Source-verified: `engine/apiary-quality.ts#honeyGrade`,
+`tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`.

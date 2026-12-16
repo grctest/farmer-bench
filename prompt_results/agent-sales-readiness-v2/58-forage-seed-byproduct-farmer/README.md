@@ -1,30 +1,24 @@
-# Forage-seed-byproduct farmer audit (prompt 58)
+# 58 - The forage-seed-byproduct farmer
 
-Narrow lens: hay priced by tested RFV while seed has no revenue path.
+Audit of the forage/seed/byproduct lens: hay priced by tested RFV, and whether seed has any revenue path at all.
 
-Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime is *not re-probed*. Findings cite file/symbol pairs and live-caller chains.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention.
 
 ## Verdict
 
-**Works with findings.** `sell_forage` is a live tool, hay/silage lots are real inventory, RFV testing costs cash, resolves after a 3-day turnaround, revalues the lot and changes the settled price (clamped 0.6..1.2). Seed is deliberately buy-only: `byproductSaleGate` returns `NOT_SELLABLE` for seed with `enablingTool: order_input`. Byproducts have live outlets through the lot-sale gates. The main defect is an opportunity hint that advertises seed/byproduct sales through `sell_forage`, which cannot settle them.
-
-Severity counts: **0 high, 1 medium, 3 low** (plus 1 informational).
+Works for hay: `sell_forage` is a registered, reachable tool that prices the stored lot from catalog price adjusted by tested RFV and spoilage, applies the standard lot gates, debits inventory and posts cash; the RFV lab result is a real valuation event. Seed has no revenue path (it is a cost-only input; `relicense_seed` only clears a licence breach for planting), and "byproduct" sales are the generic livestock-product/bulk-lot paths rather than a dedicated byproduct channel.
 
 ## Stage documents
 
-| Stage | Document |
-| --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
-| 2 Storage | [stage-02-storage.md](stage-02-storage.md) |
-| 3 RFV test | [stage-03-rfv-test.md](stage-03-rfv-test.md) |
-| 4 Forage sale | [stage-04-forage-sale.md](stage-04-forage-sale.md) |
-| 5 Seed path | [stage-05-seed-path.md](stage-05-seed-path.md) |
-| 6 Byproduct path | [stage-06-byproduct-path.md](stage-06-byproduct-path.md) |
-| 7 Settlement ticket | [stage-07-settlement-ticket.md](stage-07-settlement-ticket.md) |
-| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
+| Stage | Document | Status |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Storage | [stage-2-storage.md](stage-2-storage.md) | works |
+| 3 RFV test | [stage-3-rfv-test.md](stage-3-rfv-test.md) | works |
+| 4 Forage sale | [stage-4-forage-sale.md](stage-4-forage-sale.md) | works |
+| 5 Seed path | [stage-5-seed-path.md](stage-5-seed-path.md) | dead/missing (buy-only) |
+| 6 Byproduct path | [stage-6-byproduct-path.md](stage-6-byproduct-path.md) | works (generic path) |
+| 7 Settlement ticket | [stage-7-settlement-ticket.md](stage-7-settlement-ticket.md) | works |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | works |
 
-Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
-
-## Grounding
-
-Design docs: `README.md`, `lat.md/marketing-channels.md`, `lat.md/crops.md#Forage enterprise`, `lat.md/catalog-domains.md`, `lat.md/livestock-systems.md` (forage test turnaround). Source roots: `src/farmbench/engine/forage.ts`, `forage-constants.ts`, `tools/registry/markets.ts` (`sell_forage`), `tools/registry-work-order-forage.ts`, `tools/livestock/registry-livestock-sales.ts`, `engine/input-market.ts`, `engine/diversified-enterprises.ts#byproductSaleGate`, `engine/profit-opportunities.ts`, `engine/observe*.ts`.
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

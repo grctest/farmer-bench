@@ -1,34 +1,62 @@
 # Findings and fixes - errata rerun and retention
 
-Verdict: **Conditional pass** (lens: a rule change forces a rerun and replacement-only retention bounds published evidence). Source-only audit; runtime not re-probed.
+## High
+
+### H1. Retention's "same seed" check is a season-identity check
+
+- Where: `src/farmbench/validity/retention.ts#assertReplacementChain`
+  (retention.ts:99-111) passes
+  `sameSeed: failed.seasonId === replacement.seasonId` into
+  `assertReplacementOnlyForHarnessError` (74-97), whose parameter is a
+  caller-supplied boolean; `RetainedEvidenceRecord` has no seed field.
+- Why it matters: a direct caller of the public retention helper can replace a
+  harness failure with a different seed and pass.
+- Fix: add `seed` to `RetainedEvidenceRecord` and compare
+  `failed.seed === replacement.seed` inside
+  `assertReplacementOnlyForHarnessError`; drop the boolean parameter.
+
+### H2. Rule-change rerun is enforced only by the release wrapper
+
+- Where: `scripts/release.ts#evaluateRuleChangeRerun` is the only caller of
+  `requiresRerunForRuleChange`; `farmbench publish`
+  (`src/farmbench/cli.ts:275-306`) and `writeSeasonReport`
+  (`src/farmbench/season/reports.ts:592`) never consult it.
+- Why it matters: old evidence can be republished through the tool surface
+  after a rule change; the errata register's `requiresRerun` is advisory
+  (`errataGateEvidence`, capabilities.ts:363-370).
+- Fix: make the rerun verdict part of `ValidityEvidence` (e.g. a V-check or a
+  `ruleChangeRerun` section) so `evaluatePublicationGate` fails on stale
+  evidence, and consult `ERRATA_REGISTER` there.
 
 ## Medium
 
-### M-1 Rule-change rerun is enforced only by the release wrapper
+### M1. Adapter drift reaches a decision only through V12
 
-- Evidence: `requiresRerunForRuleChange` (`src/farmbench/validity/errata.ts:114-120`) has one production caller, `evaluateRuleChangeRerun` (`scripts/release.ts:78-117`), invoked from `runReleaseWorkflow` (`release.ts:254-288`). Neither `evaluatePublicationGate` (`src/farmbench/validity/publish-gate.ts:47`) nor `writeSeasonReport` (`src/farmbench/season/reports.ts:587`) consults it.
-- Impact: after a rule change, old evidence can be republished through `farmbench publish --evidence` or a season report.
-- Fix: carry the committed rules/scoring hash in the evidence and reject mismatches in `evaluatePublicationGate` and `writeSeasonReport`.
+- Where: `detectAdapterDrift` → `assertSameAdapterEntry` → V12
+  (disclosure.ts:191), and V12 evidence is never produced in release.
+- Fix: call `assertSameAdapterEntry` from `writeSeasonReport` for every
+  manifest pair sharing a model key, or extend
+  `reports.ts#assertNoAdapterDrift` to include rules/catalog/scoring hashes.
 
-### M-2 The errata register's `requiresRerun` is advisory-only
+### M2. Leaderboard drift check omits rules, catalog and scoring
 
-- Evidence: `errataGateEvidence` (`src/farmbench/validity/errata.ts:128-143`) is attached to the V9 report but `pass` ignores it (`src/farmbench/validity/capabilities.ts:333-349`); `ERRATA_REGISTER` rows carry `requiresRerun` (`errata.ts:20-33`) and nothing in `scripts/release.ts` reads the register.
-- Fix: make a `requiresRerun` erratum fail a mandatory gate or block the release step.
+- Where: `assertNoAdapterDrift` (reports.ts:277-301) hashes provider, modelKey,
+  promptTemplateHash, modelSettings, stance, inspectionProbability.
+- Fix: add `rulesHash`, `catalogHash`, `scoringHash` (and `engineBuildHash`), as
+  `detectAdapterDrift` does.
+
+### M3. `writeSeasonReport` validates replacements only when attempts are passed
+
+- Where: `SeasonReportWriteOptions.attempts` is optional
+  (reports.ts:582-585, 598-600).
+- Fix: make it required when any manifest carries `replacementOfRunId`, or read
+  the season manifest by path.
 
 ## Low
 
-### L-1 `assertReplacementChain` passes season equality as `sameSeed`
+### L1. Errata version policy is not consulted anywhere
 
-- Evidence: `sameSeed: failed.seasonId === replacement.seasonId` (`src/farmbench/validity/retention.ts:109`) while the helper's check and message are about seed reuse (`retention.ts:85-87`). The report-level check does compare seeds (`src/farmbench/season/reports.ts:672-674`).
-- Fix: compare seeds in the retention helper (carry `seed` on `RetainedEvidenceRecord`).
-
-### L-2 Adapter drift is reachable only through V12
-
-- Evidence: `detectAdapterDrift` (`src/farmbench/validity/bundles.ts:86`) is called only by `assertSameAdapterEntry` (`bundles.ts:122`), which is called only from `evaluateDisclosureGate`'s adapter branch (`src/farmbench/validity/disclosure.ts:191`); V12 is conditional and never collected by release.
-- Fix: compare official vs candidate provenance when a submission is validated, not only in V12.
-
-## Info
-
-### I-1 Replacement-only retention works end-to-end
-
-`replaceHarnessFailedAttempt` rejects non-harness errors (`src/farmbench/season/manager.ts:286-292`), preserves the original seed and record, and is exported on the public season API (`src/farmbench/public/ops-season.ts:47`); `writeSeasonReport` validates the chain (`src/farmbench/season/reports.ts:593-595`, `:637-676`).
+- Where: `ERRATA_VERSION_POLICY.correctionKinds` and
+  `overwriteHistoricalEvidence` have no reader outside `errataGateEvidence`.
+- Fix: use the policy in the release rerun decision (e.g. refuse to overwrite a
+  manifest whose erratum kind is E2).

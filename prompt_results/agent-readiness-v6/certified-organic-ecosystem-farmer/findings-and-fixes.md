@@ -1,90 +1,47 @@
-# Findings and fixes - certified-organic-ecosystem-farmer
+# Findings and fixes - certified-organic ecosystem farmer
 
-All findings are **source-verified** against current source (no runtime probe
-authorized).
+Prior-audit notes are historical leads; each item was re-checked against current source.
 
-## Summary
+## ECO-01 - Annual ecosystem enrollment skips guards the season path enforces (Medium)
 
-Critical 0 - High 0 - Medium 1 - Low 2
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/tools/registry/advanced-systems.ts:1995-2065` (`enroll_ecosystem_market`):
+  - eligibility reasons are filtered to only `no_field`/`unknown_field`, so any other ineligibility reason (e.g. practice mismatch, missing evidence) does not block;
+  - no duplicate `recordId` check, no `ecosystemEnrollmentDuplicate`, no stacking check;
+  - default id `ECO-${year}-${day}-${records.length + 1}` is length-based and can be reused after records are cancelled/expired.
+  Compare `src/farmbench/tools/registry/programs.ts:1512-1575` (`enroll_ecosystem_market_season`), which rejects an existing `recordId` and checks duplicates.
+- **Why:** two public paths to the same economic program with different integrity; a replayed or cancelled enrollment can duplicate a field-year claim or reuse an id.
+- **Fix:** extract one `enrollEcosystemRecord(state, input, program, {shortTerm})` used by both handlers; allocate ids through `nextSequenceAfter`/a persisted high-water mark; require all eligibility reasons to be empty.
+- **Positive regression:** enrolling the same program/field/year twice via the annual path returns the same duplicate code as the season path.
+- **Negative regression:** a fresh annual enrollment still posts one registry fee and one record.
 
-| ID | Rank | Title |
-|---|---|---|
-| F09-01 | Medium | USDA Organic's 3-year transition is unreachable in a 365-day run |
-| CEO-04 | Low | `allocateExtendedPrograms` has no live caller |
-| CEO-05 | Low | Expected-record readout disagrees with the premium gate for multi-year claims |
+## ECO-02 - Unknown practice falls back to `['plant']` (Medium)
 
-## F09-01 (Medium): USDA Organic's 3-year transition is unreachable in a 365-day run
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/ecosystem-markets.ts#requiredActionsForPractice` (230-241): a catalog miss returns `['spray']`/`['harvest']` by keyword, else `['plant']`.
+- **Why:** a mistyped or new practice can be verified by an unrelated filed action, weakening the evidence gate the credit depends on.
+- **Fix:** return `[]`/throw for an unknown practice so verification fails closed; keep the catalog mapping as the only source.
+- **Positive regression:** `practice: 'no-till'` (not catalog) is rejected with `unknown_practice` rather than accepted on a plant record.
+- **Negative regression:** catalog practices still resolve to their exact action sets.
 
-- **Evidence:** source-verified. `src/farmbench/catalog/data/certifications/certifications.json`
-  gives `organic` `transition_years: 3`, `premium_pct: 18`; its description says the
-  premium is carryover-only and cannot be earned within one 365-day run.
-  `src/farmbench/engine/certifications.ts#certificationUnreachableThisRun` is
-  `transition_years * 365 > 365 - clock.day`, which is true every day of the horizon;
-  `#certificationStatus` keeps the application `applying` until
-  `startedOrdinal + 1095`; `#activeCertifications` therefore never includes it, so the
-  premium is 0. `organic_transitional` is 0 years / 9%.
-- **Where:** `certifications.ts#certificationUnreachableThisRun`,
-  `#certificationStatus`, `#activeCertifications`, `#certificationPremiumPct`;
-  `src/farmbench/tools/registry/certification.ts:158` (`CONFIRM_REQUIRED`).
-- **Why:** the persona's headline certification cannot pay in the audited horizon. The
-  system discloses the limit and requires `confirm: true`, so it is a documented scope
-  limitation rather than hidden state - but an agent can still spend the fee with no
-  in-run premium.
-- **Fix:** either publish a run-length-aware transition (e.g. a one-season organic
-  `certified_transitional` profile that upgrades to full organic in later seasons), or
-  make `apply_certification` refuse an unreachable claim without `confirm: true` and
-  return `premiumCarryoverOnly: true` in the success data. Add a multi-season carryover
-  test showing the claim finishing in year 2.
-- **Positive regression:** applying for `organic` on day 1 yields no premium in a
-  365-day run, the result says `premiumCarryoverOnly: true`, and a carried-over state
-  at year 3 day 1 is `certified` with the 18% premium available.
-- **Negative regression:** `organic_transitional` pays 9% only after two dated records
-  in the year, and no caller answer can shorten the organic transition.
+## F09-01 - Multi-year organic certification cannot complete in one run (Medium)
 
-## CEO-04 (Low): `allocateExtendedPrograms` has no live caller
+- **Evidence class:** source-verified.
+- **Where:** `src/farmbench/engine/certifications.ts:187-223` (`certificationUnreachableThisRun`), catalog `organic` with a 3-year transition; the reachable profile is `ORGANIC_TRANSITIONAL_DEFINITION` (`transition_years: 0`, 9% premium) at line 25.
+- **Why:** a core advertised program is a carryover-only claim inside the benchmark horizon. It is disclosed, so this is a horizon limitation, not a hidden failure.
+- **Fix:** either add a one-season organic pilot program or document in the observation that only the transitional claim is reachable (already partly done through the unreachable reason).
+- **Positive regression:** applying to `organic` returns `unreachableThisRun` with the reason; applying to `organic_transitional` reaches certified status.
+- **Negative regression:** no premium is paid without complete records.
 
-- **Evidence:** source-verified. `src/farmbench/engine/programs.ts:646` defines it;
-  grep over `src` and `tests` finds references only in
-  `src/farmbench/public/engine-finance.ts:196` and `src/farmbench/public/engine.ts:278`
-  (barrel re-exports). No Night sweep or tool invokes it.
-- **Where:** `programs.ts#allocateExtendedPrograms`.
-- **Why:** a program-allocation helper with no live caller is not an implemented loop;
-  either a scripted API is expected to call it or it is dead code that can drift.
-- **Fix:** call it from the extended-program settlement in `settlementSweepsNight`
-  (or the tool that allocates the pool), or move it out of the engine public API into
-  the scripted-only surface with a doc note; add a test that a pool allocation is
-  posted once.
-- **Positive regression:** two applications against one capped pool allocate exactly
-  the pool in one Night pass and the second call is idempotent.
-- **Negative regression:** allocation never exceeds `poolCents` and never pays an
-  application rejected by `evaluateExtendedProgram`.
+## CERT-01 - No fixed-seed certification/credit margin (High)
 
-## CEO-05 (Low): expected-record readout disagrees with the premium gate for multi-year claims
+- **Evidence class:** committed-artifact (absence).
+- **Where:** `docs/reference/scripted-year-baseline.json` is mixed and unprofitable on seeds 1-3; no certification-only attempt.
+- **Fix:** add a certification+credits lifecycle driver with paired evidence and a provisional band.
+- **Positive regression:** 365-day attempt completes with invariants holding.
+- **Negative regression:** no-op golden hash unchanged.
 
-- **Evidence:** source-verified. `certifications.ts#certificationExpectedRecords`
-  subtracts `transition_years` before counting required records
-  (`max(1, certifiedYears + 1) * annual`), while `#certificationRecordsComplete`
-  requires `annual` records for every year from `startedAt.yearIndex` through the
-  current year, including transition years. For `organic` at the moment of
-  certification the readout reports 1 year x annual while the gate needs 4 x annual.
-- **Where:** `certifications.ts#certificationExpectedRecords`,
-  `#certificationRecordsComplete`.
-- **Why:** an agent that files the number the readout reports still loses the premium,
-  which is material friction exactly when a multi-year claim completes.
-- **Fix:** make both functions share one record-year basis (either both include
-  transition years or both exclude them), publish the per-year record list, and keep
-  the sale-time gate as the authority.
-- **Positive regression:** the reported expected-record count equals the count the
-  premium gate checks for a certified multi-year claim.
-- **Negative regression:** a claim with a record gap in any required year is withheld
-  with `CERTIFICATION_PREMIUM_WITHHELD`, regardless of the reported count.
+## Not confirmed / not re-reported
 
-## Prior findings re-checked
-
-- `pollinator_friendly` is 0 years / 6% in the current catalog (earlier 3-year/18%
-  values were stale).
-- `auditCertificationsNight` is called by `settlementSweepsNight`
-  (`src/farmbench/engine/finance/lending-night.ts`).
-- `recordCompletedWorkOrder` is called by `src/farmbench/engine/scheduler/index.ts`.
-- The `executeCommand` auto-log path is intentionally dead; the scheduler hook is the
-  live path.
+- `pollinator_friendly` values were re-checked: the catalog is the current source (0 years, 6%), so the older 3-year/18% claim is stale and not repeated.
+- `auditCertificationsNight` is called by `src/farmbench/engine/finance/lending-night.ts:134`; `recordCompletedWorkOrder` is called by the scheduler; `executeCommand` is intentionally unwired.

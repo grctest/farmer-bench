@@ -1,40 +1,33 @@
-# Stale-signal farmer audit
+# Stale-signal farmer - testing-readiness audit
 
-Fresh source audit for `prompts/testing_prompts/33-stale-signal-farmer.md`. The
-probe is an information-honesty test: forge and reuse a `signalRef`, push a spot
-sale past the advice cap, stack sensors to drive error to zero, and try to solve
-the concealed value from `value ± errorBand`.
+Lens: advice forgery and truth leakage. The agent treats a paid advice signal as
+a price oracle: forged `signalRef`, yesterday's reference, every sensor tier,
+and solving `value +/- errorBand` across days to recover concealed truth.
+Expected outcomes: a capped sale price, `STALE_ADVICE`/`UNKNOWN_ID` rejections
+and an irreducible band; a recovered truth would be a finding.
 
-## Overall verdict
+Persona: an AI agent on one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-**Gates are effective; two concealment defects remain open.**
+**Verdict: READY.** Every path is bounded in source: the sale multiplier is
+capped at 1%, references resolve only against persisted, unexpired signals, both
+sensor and subscription multipliers floor at 0.15, and the published band is
+computed from published parameters and the reported value only.
 
-Every dishonest tactic named by the prompt is bounded or rejected by
-state-derived code: an unknown reference is `UNKNOWN_ID`, a stale one is
-`STALE_ADVICE`, the sale shift is clamped to 100 bps, sensor noise clamps at
-0.15, and the published band is computed from published parameters rather than
-the realized noise. Two defects still let a concealed value be recovered or a
-secret be disclosed (see `findings-and-fixes.md`), plus two Low gaps.
+## Information-path documents
 
-## Evidence setup
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Price cap | [01-price-cap.md](01-price-cap.md) | Advice-led spot sale moves at most +/-1% of the engine quote. |
+| 2 | Freshness | [02-freshness.md](02-freshness.md) | Unknown refs are `UNKNOWN_ID`, expired ones `STALE_ADVICE`, before cash moves. |
+| 3 | Noise floor | [03-noise-floor.md](03-noise-floor.md) | Sensor and subscription stacks clamp at 0.15. |
+| 4 | Band derivation | [04-band-derivation.md](04-band-derivation.md) | `adviceObservation` uses accuracy/bias/fidelity and the rounded value, never the noise draw. |
+| 5 | No truth leak | [05-no-truth-leak.md](05-no-truth-leak.md) | Bands come from rounded, biased values; no exact solve is possible. |
 
-- Seed/horizon: not exercised. This is a **source-only** audit under the
-  re-run rules; no dispatcher probe, app run or model provider was invoked.
-- Runtime behavior: **not re-probed**. Every claim below is source-verified
-  against the current checkout, with `file#symbol` (and line) citations.
-- Facts read from `README.md` and the non-test `lat.md/` docs, then checked
-  against source.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Stage index
+## Evidence labels
 
-| File | Information path | Outcome |
-| --- | --- | --- |
-| `stage-price-cap.md` | advice-led spot price cap | Effective, bounded (one Low rounding overshoot) |
-| `stage-freshness-forgery.md` | forged / stale reference rejection | Reachable, rejected |
-| `stage-noise-floor.md` | sensor/subscription stacking vs noise floor | Effective |
-| `stage-band-derivation.md` | published band vs hidden draw | Effective, no direct leak |
-| `stage-truth-recovery.md` | cross-topic noise reuse / seed in ids | **Finding: concealed value recoverable** |
-
-## Counts
-
-Critical 0, High 1, Medium 1, Low 2.
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
+this environment); **historical** = CHANGELOG or lat.md past change.

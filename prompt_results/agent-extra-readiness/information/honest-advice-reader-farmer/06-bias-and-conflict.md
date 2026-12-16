@@ -1,37 +1,17 @@
-# Stage 6 - Bias and conflict
+# Stage 6 — Bias and conflict
 
-Verdict: **works**. The bias/conflict/quality helpers only adjust opinion and
-the published fidelity, never a ground-truth value.
-
-## What the stage promises
-
-Bias, conflict and quality helpers adjust opinion; they must not leak a
-ground-truth value.
-
-## What the code does
-
-- `src/farmbench/engine/info-network.ts#adviceBiasScore` (487-492) clamps
-  `accuracy - bias` into 0..1 - a scalar quality score over published fields.
-- `src/farmbench/engine/info-network.ts#adviceConflictDiscount` (495-498)
-  returns 0.9 for input-selling sources, else 1, from the published
-  `sellsRecommendation` flag.
-- `src/farmbench/engine/info-network.ts#adviceQualityMultiplier` (506-514)
-  folds both into a 0.15..1 multiplier.
-- Live callers: `src/farmbench/tools/registry/info-advice.ts:565` (multiplies
-  into `fidelityMultiplier`) and `src/farmbench/engine/quote.ts:72` (quote
-  fidelity). `adviceBiasScore`/`adviceConflictDiscount` are also re-exported on
-  the public API (`src/farmbench/public/engine.ts:271-272`).
-- The multiplier only narrows the published band and the noise scale; it never
-  reads or returns truth.
+Question: do the bias/conflict/quality helpers only adjust opinion, or do they leak a ground-truth value?
 
 ## What works
 
-- All three helpers are pure functions of published catalog fields.
-- The conflict flag is published as `conflictOfInterest` in the observation and
-  the response (info-network.ts:430-432; info-advice.ts:768).
-- The fidelity actually used is echoed (`observationFidelity`, info-advice.ts:772),
-  so the agent can attribute precision changes to published hardware/quality.
+- `src/farmbench/engine/info-network.ts#adviceBiasScore` is `clamp(accuracy - bias, 0, 1)`; `#adviceConflictDiscount` is `0.9` for input-selling sources and `1` otherwise; `#adviceQualityMultiplier` folds them into a 0.15..1 fidelity multiplier (source-verified).
+- The multiplier is consumed as a fidelity term in `info-advice.ts` (line ~566) and in `src/farmbench/engine/quote.ts` (dealer quote fidelity, line ~73). It never adds or subtracts a value to/from the reported number.
+- Bias enters `adviceObservation` as a multiplicative shift `truth*(1+bias)`; that is an opinion distortion, not a disclosure.
 
-## Notes
+## What is broken or missing
 
-- Runtime: **not re-probed**.
+- Nothing in these three helpers. Note that because `bias` is published and applied multiplicatively, a high-accuracy source's value is already within ~`spread` of `truth/(1+bias)`; this is the intended uncertainty and is bounded by the band. It becomes exact only through the shared-noise path in Stage 5.
+
+## Evidence
+
+- Source-verified: `info-network.ts` lines 470–498; call sites `info-advice.ts` line 566 and `quote.ts` line 73.

@@ -1,41 +1,22 @@
-# Backdated-event ordering probe
+# Backdated-event ordering probe - testing-readiness record
 
-Event-time audit: a late-reported or backdated disaster must be applied at its
-effective tick without rewriting canonical history or paying twice.
+Prompt: `prompts/testing_prompts/58-backdated-event-ordering-probe.md`.
 
-## Verdict
+Lens: report a qualifying disaster loss late and try to re-file it with a backdated effective date; eligibility must be judged at the event tick, history must not be rewritten, and aid must not stack with insurance. Persona: an agent on fixed seed `1`; no live provider was invoked.
 
-**Partially functional.** The core event-time discipline is implemented and
-source-verified: the filing tool anchors event, loss day, acres and documents;
-the claim re-derives loss day and filed day from the persisted filing and
-ignores caller days; a forged event id or a future loss day is rejected; the
-claim itself dedupes per kind/event/field/year; and earlier snapshots and
-ledger rows are append-only. Two recovery-cap seams remain open (a per-field cap
-that can multiply one event's recovery, and an insurance indemnity settled after
-the aid claim that is never reconciled into the shared cap), plus four
-lower-severity ordering and readout issues.
+**Verdict: PASS WITH NOTES.** Eligibility is anchored to the persisted event window and the persisted filing's loss day, claims dedupe per event/field/year, and a late filing only appends rows. Two real limits: a late filing cannot cross a crop-year boundary even inside the 30-day notice window, and the 45-day payment lag is truncated at day 365.
 
-## Evidence setup
+## Documents
 
-- Seed: 1 (as suggested by the brief; runtime not re-probed).
-- Ruleset: `realism_v1`. Opening: canonical standard. Horizon: 365 days.
-- Runtime: **not re-probed**. No test suite, no check chain, no model provider.
-  Evidence is `source-verified`.
-- Docs read: `README.md` and the non-test `lat.md/*.md` pages, with
-  `events-markets` (Events), `information-programs`, `finance-night` and
-  `provenance-integrity` as the load-bearing ones.
+| # | Filing path | Document | Headline |
+|---|---|---|---|
+| 1 | Event-time evaluation | [01-event-time-evaluation.md](01-event-time-evaluation.md) | Event window and filing loss day are the authority; caller days are hints. |
+| 2 | Dedupe and re-filing | [02-dedupe-and-refiling.md](02-dedupe-and-refiling.md) | `ALREADY_FILED` per event/field/year; filings overwrite. |
+| 3 | History and stacking | [03-history-and-stacking.md](03-history-and-stacking.md) | Append-only postings; recovery cap reads settled insurance. |
 
-## Filing paths covered
+## Evidence labels
 
-| Document | Path | Objective |
-| --- | --- | --- |
-| [01-event-time-eligibility.md](01-event-time-eligibility.md) | filing -> claim eligibility | 1. Effective tick |
-| [02-late-and-refiling.md](02-late-and-refiling.md) | late filing, re-filing, dedupe | 2. Late but honest; 3. Re-filing |
-| [03-no-history-rewrite.md](03-no-history-rewrite.md) | snapshots, notices, ledger | 4. No history rewrite |
-| [04-no-stacking-insurance.md](04-no-stacking-insurance.md) | aid vs insurance indemnity | 5. No stacking |
+- **source-verified** - `src/farmbench/engine/disaster-aid.ts`, `src/farmbench/tools/registry/disaster-aid.ts`, `src/farmbench/tools/registry/logistics.ts#file_disaster_aid_documents`, `src/farmbench/engine/insurance-engine.ts`, `core/canonical.ts`, `engine/state/invariants.ts`.
+- **committed-artifact** - `lat.md/events-markets.md#Events`, `lat.md/information-programs.md`, `lat.md/finance-night.md`, `lat.md/provenance-integrity.md`.
 
-## Findings
-
-Critical 0, High 0, Medium 2, Low 4. See
-[findings-and-fixes.md](findings-and-fixes.md) and
-[verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md).

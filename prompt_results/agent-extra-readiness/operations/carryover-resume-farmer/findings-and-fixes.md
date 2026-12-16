@@ -1,61 +1,45 @@
-# Findings and fixes
+# Findings and fixes — carry-over and resume
 
-Severity-ranked, source-verified on this tree. No runtime probes were executed (source-only batch), so every finding cites a file/symbol pair and its live-caller chain instead of an observed dispatcher result.
+Verdict **READY-WITH-GAPS**: gates, hold and caps are enforced on live Night passes, but the
+cap boundaries disagree, the documented single comparator is bypassed, and two refusals are
+harness faults.
 
-Counts: Critical 0 · High 0 · Medium 0 · Low 5.
+## F1 [Medium] Resume-decision refusals escape as `HARNESS_ERROR`
 
-- [FB-07-01 - Night stale-cancel bypasses the documented single comparator and the resume-decision bookkeeping (Low)](#fb-07-01)
-- [FB-07-02 - The priced cancellation is advisory-only: sunkCostPerAcre has no caller (Low)](#fb-07-02)
-- [FB-07-03 - machineHoldRemainingDays is off by one against the actual release (Low)](#fb-07-03)
-- [FB-07-04 - set_resume_conditions mutates terminal orders (Low)](#fb-07-04)
-- [FB-07-05 - Operator pauses are auto-resumed after a machine repair, contrary to the doc (Low)](#fb-07-05)
+- **Where:** `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision` throws `TypeError` for a non-paused order (carry-over.ts:648); `#reassignStaleMachine` throws `TypeError` (:427); `#parseResumeConditions` throws `RangeError` (:160-194). `src/farmbench/tools/tool-codes.ts#classifyToolError` maps all of these to `HARNESS_ERROR` (`harness: true`, tool-codes.ts:912-928), applied at `src/farmbench/runner/dispatcher.ts:1558`.
+- **Why:** agent input errors are attributed to the harness.
+- **Fix:** throw `FarmBenchValidationError`/`FarmBenchError('VALIDATION_ERROR', ...)` with the offending key.
+- **Evidence:** source-verified.
 
-## FB-07-01
+## F2 [Medium] Pause TTL and overdue cap use different boundaries
 
-**Night stale-cancel bypasses the documented single comparator and the resume-decision bookkeeping.** Low.
+- **Where:** `#isPastAutoCancelThreshold` uses `daysPaused >= AUTO_CANCEL_PAUSED_DAYS` (carry-over.ts:99-101); `#overdueCancelDue` uses `overdueDays(...) > OVERDUE_AUTO_CANCEL_DAYS` (:550-559).
+- **Why:** the constants both equal 21 and the second is documented as mirroring the first, yet an overdue order survives one extra day. `#isStale` similarly uses strict `>` against the published countdown in `observe.ts:3767`.
+- **Fix:** use `>=` consistently (or document each deliberate strictness) and share one comparator.
+- **Evidence:** source-verified.
 
-- Where: `src/farmbench/engine/scheduler/index.ts:2286-2289` (inline `pausedDays(...) >= AUTO_CANCEL_PAUSED_DAYS` + `cancelWorkOrder`); authority `src/farmbench/engine/scheduler/carry-over.ts#isPastAutoCancelThreshold` (`:105-107`), `#applyResumeCancel` (`:784-831`); doc `lat.md/scheduler.md#Carry-over and resume`.
-- Live-caller chain: `runTick` -> scheduler Night carry-over block -> direct compare/cancel; versus resume path `autoResumeDecision` -> `isPastAutoCancelThreshold` -> `applyResumeCancel`.
-- Why it is a defect: the doc claims one shared comparator; the Night path re-derives it and skips the notice/sunk-cost helper, so the same order has different bookkeeping depending on the path.
-- Fix: call the helper and share one cancel function.
-- Evidence status: source-verified; not re-probed.
+## F3 [Low] Night TTL bypasses the documented comparator
 
-## FB-07-02
+- **Where:** `scheduler/index.ts:2360-2364` compares `pausedDays(...) >= AUTO_CANCEL_PAUSED_DAYS` inline; `isPastAutoCancelThreshold`'s doc claims both paths call it.
+- **Why:** two comparisons can drift independently.
+- **Fix:** call `isPastAutoCancelThreshold` in the Night pass.
+- **Evidence:** source-verified.
 
-**The priced cancellation is advisory-only.** Low.
+## F4 [Low] Resume-condition failures share one code
 
-- Where: `src/farmbench/engine/scheduler/carry-over.ts:640-641,672-675,784-831`.
-- Live-caller chain: `resume_work_order` / `activate_work_order` / Night resume -> `autoResumeDecision` -> `sunkCostCents` (always 0 because `sunkCostPerAcre` is never supplied) -> `applyResumeCancel`.
-- Why it is a defect: a published context field with no caller makes the documented sunk-cost booking inert; the metric cannot change a decision or the books.
-- Fix: supply a real `sunkCostPerAcre` from the caller, or delete the field and the posting.
-- Evidence status: source-verified; not re-probed.
+- **Where:** `autoResumeDecision` hold with `code: 'FIELD_NOT_TRAFFICABLE'` for both a closed work window and a failed gate (carry-over.ts:690-737).
+- **Why:** the agent cannot tell which condition blocked it from the code.
+- **Fix:** add `failedCondition` to the hold payload.
 
-## FB-07-03
+## F5 [Low] No boundary tests
 
-**machineHoldRemainingDays is off by one against the actual release.** Low.
+- **Where:** no committed test pins the exact day at which machine hold, pause cap or overdue cap fires.
+- **Fix:** add day 4/5/6, 20/21/22 boundary tests.
+- **Evidence:** committed-artifact (test inventory).
 
-- Where: `src/farmbench/engine/observe.ts:3147-3150` (readout) versus `src/farmbench/engine/scheduler/carry-over.ts:397-427` (`isStale`: age > `MACHINE_HOLD_DAYS`).
-- Live-caller chain: `carryoverObservation` -> agent; `releaseStaleMachine` <- Night carry-over block (`scheduler/index.ts:2301-2305`).
-- Why it is a defect: at age 5 the observation says 0 days remain, but the machine is released only at age 6.
-- Fix: align the formula with the `>` boundary or expose the absolute expiry day.
-- Evidence status: source-verified; not re-probed.
+## Verified working
 
-## FB-07-04
-
-**set_resume_conditions mutates terminal orders.** Low.
-
-- Where: `src/farmbench/tools/registry/scheduler.ts:1224-1285`; `src/farmbench/engine/scheduler/carry-over.ts:206-219`.
-- Live-caller chain: `set_resume_conditions` tool -> `setResumeConditions`/`clearResumeConditions` on any existing order.
-- Why it is a defect: the description promises a paused order, but a complete/cancelled/failed order can be mutated after settlement; no resume decision will ever read the gates.
-- Fix: refuse non-paused orders with a domain code.
-- Evidence status: source-verified; not re-probed.
-
-## FB-07-05
-
-**Operator pauses are auto-resumed after a machine repair, contrary to the doc.** Low.
-
-- Where: `src/farmbench/engine/scheduler/index.ts:1783-1870` (`allowOperatorResume: true` for `paused_operator` + `machine breakdown`); `src/farmbench/engine/scheduler/carry-over.ts:739-748`.
-- Live-caller chain: scheduler Night pass -> repaired-machine recovery loop -> `autoResumeDecision(..., allowOperatorResume: true)` -> `resumeWorkOrder`.
-- Why it is a defect: `lat.md/scheduler.md#Carry-over and resume` states an operator pause is never auto-resumed; the engine has a deliberate exception that the doc does not mention.
-- Fix: document the exception, or remove the flag and let the agent resume.
-- Evidence status: source-verified; not re-probed.
+- **source-verified** resume conditions persist and are re-validated against state-derived observations (carry-over.ts:201-290; scheduler/index.ts:1837-1849).
+- **source-verified** the Night pass releases stale machines after the hold and cancels stale/overdue orders with notices (scheduler/index.ts:2360-2427).
+- **source-verified** the overdue bump is capped at `OVERDUE_BUMP_CAP` (7) and anchored across the year boundary (scheduler/index.ts:2386-2432).
+- **source-verified** `resumeWorkOrder` runs only after `autoResumeDecision` returns `resume` (scheduler/index.ts:1854-1862; registry/scheduler.ts:403).

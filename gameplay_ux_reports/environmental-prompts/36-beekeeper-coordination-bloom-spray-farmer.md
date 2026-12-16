@@ -6,6 +6,38 @@
 
 Partially supported - hive drift exposure, nearest sensitive target distance and the siting basis already reach the Apiary desk's Siting tab, pollinator notices appear on the sprayer hygiene card, and the crop record shows a bee-hazard chip at bloom, but there is no spray board, no notice composer with lead time and effective/too-late wording, no standing ledger, no fallout receipt and no season recap of coordinated versus careless sprays.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/36-beekeeper-coordination-bloom-spray-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 293 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The spray board shows bloom stage, hive distance, wind and legality for each window | gap holds | gap: there is no spray window board; no scheduled application row carries bloom stage, hive distance, wind or a legality chip, and F36-01 makes the gate read "any apiary exists" rather than real foraging adjacency [assertion: Error: expect(locator).toBeVisible() failed] |
+| Spraying a blooming field beside hives is blocked or warned with a reason | gap holds | gap: the spray action has no pollinator legality chip; the engine constraint is not surfaced as blocked or warned with its reason, and F36-01 bases the block on crop stage plus any apiary rather than hives near the field [assertion: Error: expect(locator).toBeVisible() failed] |
+| A timely notice visibly reduces exposure; a late notice visibly does not | gap holds | gap: there is no Notify control and no lead-time state, so no notice can be sent early or late and no exposure change is shown; results stage 5 confirms a notice does suppress the drift roll and the fee dock engine-side, but F36-03 shows it never changes timing or legality and is field-wide for 30 days [assertion: Error: expect(locator).toBeVisible() failed] |
+| Drift exposure appears on the hive card and in the fallout receipt | gap holds | gap: drift exposure is a bare multiplier on the siting card (or absent with no hive); there is no fallout receipt at all, and F36-05 computes the drift from the hive placement standoff rather than the actual field distance [assertion: Error: expect(locator).toBeVisible() failed] |
+| Standing changes are itemized and linked to their cause | gap holds | gap: the standing strip lists current values only; no ledger itemizes a change or links it to a spray or fallout event, and results stage 6 shows the fallout hit lands on a beekeeper neighbour standing, not the apiary standing the player sees [assertion: Error: expect(locator).toBeVisible() failed] |
+| The season recap distinguishes coordinated and careless sprays | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }).getByRole('heading', { name: 'Weather and environment' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-36-b-656d7-inated-and-careless-sprays-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-020/environmental-prompts-36-b-656d7-inated-and-careless-sprays-/error-context.md) |
+| Field, recipient, lead time, hive, site and spray window are pickers; no hive, field or… | gap holds | gap: there is no notice composer; no field, recipient, lead-time or spray-window picker exists [assertion: Error: expect(locator).toBeVisible() failed] |
+| The notice composer states "effective" or "too late" before sending, and the receipt… | gap holds | gap: no notice composer exists, so there is no effective/too-late statement before sending and no notice receipt with sent time; F36-03 leaves the notice out of the legality gate entirely [assertion: Error: expect(locator).toBeVisible() failed] |
+| Drift exposure is labelled an estimate with the wind band, and the fallout receipt… | gap holds | gap: the drift exposure multiplier is not labelled an estimate and carries no wind band; there is no fallout receipt with settled losses; F36-02 also makes the bee-hazard yield factor a flat 0.88 that ignores hive coverage, health and coordination [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unknown neighbour distance says "not published", never 0 m | gap holds | gap: no hive exists at farm start, so no neighbour distance is published to inspect [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Apiary desk at 360 px has no horizontal overflow; axe is serious/critical clean… | gap holds | gap: there is no notice composer to open, so axe can only run over the Apiary desk [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The season recap distinguishes coordinated and careless sprays` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }).getByRole('heading', { name: 'Weather and environment' }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- 1 test fails because the Season recap dialog never opens after `advanceDay` from day 1: the ARIA snapshot shows no `dialog "Season recap"` and the locator finds no `heading "Weather and environment"` in 20 s, while GameScreen.tsx:1210 renders the recap only when `recapOpen && seasonRecap !== undefined`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Spray windows, pollinator restrictions, hive adjacency and standing in one place.

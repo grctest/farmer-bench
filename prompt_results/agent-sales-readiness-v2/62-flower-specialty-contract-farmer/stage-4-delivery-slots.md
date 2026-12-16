@@ -1,53 +1,20 @@
 # Stage 4 - Delivery slots
 
-Does a booked `ContractDeliverySlot` bind the florist delivery to a real due day, with
-`contractPricingType` driving the settlement variant?
+- Status: **works at booking; not enforced at settlement**.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `markets-specialty.ts` slot validation (`:413-440`), slot reservation (`:881-890`), `src/farmbench/engine/markets.ts#ContractDeliverySlot` (246), `#ForwardMarketingContract` (274), `#contractPricingType` (248), callers `marketing-contracts.ts:740`, `:1122`, `advanced-systems.ts:1432`, `:1533`.
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, sign with
-  `deliverySlot: "morning", deliveryDay: 160`, then settle on day 100 and again on day
-  161 in the "afternoon" slot and diff the ledger.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (source-only). The diff below is a source
-  trace, not a run.
+## What works
 
-## Source symbols inspected
+- A signed florist contract stores a `deliverySlot` chosen from the programme's published slots; an unpublished slot is refused with the published list (`:425-440`), and slot reservation requires both buyer and slot (`:881-890`).
+- `ContractDeliverySlot` is a closed `morning|afternoon|evening` union on the forward contract record, and `contractPricingType` drives forward/HTA/min-price settlement elsewhere.
 
-- `sign_specialty_contract` (`markets-specialty.ts:414-443` slot validation, :461-467
-  due day/year, :492-517 contract fields, :518-535 scheduled booking).
-- `settle_specialty_contract` - no read of `contract.deliverySlot` or
-  `contract.deliveryDay` anywhere in :826-1650 (verified by search: only
-  `specialtyContractDeadlines` :102-126 and `observe-alerts.ts:577-594` read them).
-- `postSpecialtySettlement` cleanup at :1859-1871.
-- `applyDeliveryWindowMisses` (`market-system.ts:1026-1134`, filter :1030-1033).
+## What is broken
 
-## Verdict: dead/missing
+- The specialty settlement path never reads `contract.deliverySlot` - only quantity, documents, identity and grade matter - so a delivery outside the booked slot has no settlement consequence (the only slot-like consequence is the separate market delivery-miss penalty if a delivery booking exists).
+- `contractPricingType` has no caller in the specialty path; a florist contract's pricing variant cannot change its settlement.
+- There is no due-day check tying the slot to the delivery day.
 
-Works:
+## Fix
 
-- Signing validates the slot against the published list (`morning`/`afternoon`) and
-  rejects arbitrary slots with `VALIDATION_ERROR` and `acceptedSlots` (:427-443).
-- The due day and year are persisted and surfaced as a deadline.
-
-Broken:
-
-- The booked slot and due day never gate settlement. A florist lot can be settled on any
-  day, before or after the due day, in no slot at all, and still receive the full 18c
-  premium; `contract.deliverySlot` is written but never read by any settlement path.
-- The booking created at signing (`SPEC-DELIVERY-<contractId>`, :518-535) is never
-  removed: `postSpecialtySettlement` removes only ids with the `SPEC-DELIV-` prefix
-  (:1863), and `SPEC-DELIVERY-` does not start with `SPEC-DELIV-` (the next character is
-  `E`, not `-`). The scheduled list grows for the life of the run.
-- The miss detector requires `item.quantity > 1e-9` (market-system.ts:1030-1033); the
-  signing booking has no `quantity`, so a missed florist window never lowers standing or
-  posts the 8c/bu delivery-miss penalty that ordinary haul bookings get.
-
-Fix:
-
-- At settlement, require the contract's `deliverySlot` and a clock day inside the due
-  window (or an explicit late tolerance); otherwise forfeit the premium and book the
-  shortfall.
-- Clear the `SPEC-DELIVERY-` booking on settlement (prefix match) and give it a
-  quantity so `applyDeliveryWindowMisses` can price a missed window, or add a
-  contract-aware miss handler.
-
-Findings: F62-02, F62-03.
+At settlement, compare the clock against the contract's delivery day/slot and apply a late or missed-slot charge (or buyer-standing hit) before paying the premium; if the recurring florist programme is meant to use forward pricing variants, read `contractPricingType` there.

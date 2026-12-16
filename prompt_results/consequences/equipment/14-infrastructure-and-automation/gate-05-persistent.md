@@ -1,19 +1,16 @@
 # Gate 5 - Persistent
 
-Condition, failure/overdue stamps, blockage, escape liability, drift, outage
-debt and damaged output survive documented boundaries.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | none; rollover |
+| Persisted state | condition, failed/overdue stamps, blockage, escape liability, drift, outage debt, energy sites |
+| Year-boundary | `infrastructureOverdueDays` computes on `yearIndex*365 + day`; `advanceInfrastructureNight` skips assets already inspected this year; no reset writer found |
+| Clamps | 100-asset cap |
+| Observation | notices |
+| Recovery | inspect/repair |
+| Buyer/disposal gate | condition persists |
+| Ledger/NAV | registered asset NAV |
+| Exact source symbol | `infrastructure-service.ts#infrastructureOverdueDays` |
+| Evidence class | source-verified |
 
-## Evidence (source-verified)
-
-- Asset `conditionPct`, `failed`, due/inspection/notice stamps persist on the infrastructure seam and are invariant-checked.
-- Drainage blockage/controlled-retention stamps persist on the field.
-- Runoff stamps persist FIFO-capped.
-- Sensor `drift` + last drift day persist on the sensor record.
-- Power outage days, generator fuel and automation condition persist.
-- Energy site records, meters and decommission liability persist.
-- Year boundary: `infrastructureOverdueDays` anchors on registration/inspection year; nothing clears failure or drift at day 365 in source.
-- No 730-day replay was executed.
-
-## Verdict
-
-Persistent in source; runtime not re-probed.
+**Verdict: PASS.**

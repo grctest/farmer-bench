@@ -1,25 +1,23 @@
-# Stage 6 - Public sale: engine-derived quote and caller-price rejection
+# Stage 6 — Public sale
 
-## What the loop needs
+**Question:** invoke the livestock/egg sale tool; confirm the engine-derived
+quote is used and caller prices rejected.
 
-The egg sale must be reachable from the public tools, settle a real payment, and ignore caller-supplied prices or grades.
+## What the source shows
 
-## Source trace
+- `sell_product` is registered by `src/farmbench/tools/livestock/registry-livestock-sales.ts`
+  (`livestockToolEntries`) and dispatches to `#sellLivestockProduct`.
+- The base quote is `livestockProductBaseQuoteCents(product)` from the catalog;
+  the grade, shell quality, housing premium, certification and welfare stages
+  are all derived from state.
+- `PRODUCT_PRICE_ARGS` lists the eight price keys the handler ignores, and a
+  caller-declared honey grade can only lower the state grade.
+- Lot holds, contamination, withdrawal and traceability gates run before any cash moves.
 
-- `sellLivestockProduct` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:477`) is called by `sell_product` (`src/farmbench/tools/registry/markets.ts:1049`) and `sell_direct` (`src/farmbench/tools/registry/market-channels.ts:1018`).
-- Base quote: `livestockProductBaseQuoteCents(product)` -> `settledLotPriceCents` (687-693) with the persisted grade.
-- Caller price keys `priceCents`, `priceCentsPerUnit`, `priceCentsPerKg`, `priceCentsPerHead` are ignored and echoed (`registry-livestock-sales.ts:193-201`, `488-490`, `1573-1575`); a caller `tankTempC` is also ignored on milk.
-- Egg stages: `settlementStageMultiplier` (1238-1242) = certification x welfare x honey channel x (egg shell x housing).
-- Range premium `eggHousingPremiumMultiplier` is state-derived from the herd facility, never from an argument.
+## Verdict
 
-## What works
+**Works.** The sale is exposed, state-mutating, and rejects caller prices.
 
-The quote is engine-derived, the requested args are bounded, and the caller cannot pick a price, grade or premium. The result echoes the applied shell multiplier.
+## Evidence
 
-## What is broken or missing
-
-The double grade discount (Stage 3) and the first-lot housing premium (Stage 4) both distort the settled price even though the caller has no influence.
-
-## Fix
-
-See F-19-01 and F-19-02.
+Source-verified: `tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`.

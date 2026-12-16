@@ -1,35 +1,31 @@
-# Partial-coverage application farmer audit
+# Partial-coverage application farmer — agent-readiness audit
 
-Lens: half-field applications burn locally, spread pests and respect buffers, across the public tool surface and a 365-day season.
+Lens: half-field applications burn locally, spread pests and respect buffers. Persona: an AI
+agent treating half a field at double the per-acre rate and checking deposits, burn, drift and
+setbacks on a fixed-seed run (no live model provider).
 
-**Verdict: NOT READY** (3 High, 3 Medium, 3 Low)
+**Verdict: READY-WITH-GAPS.** Deposits and burn stay local to the worked zones, the worked
+fraction caps the rate, and pest spillover runs from live zone commits. But `bufferMaskBlocked`
+is test-only, manure setbacks are recorded rather than refused, and the cell mask is not carried
+into the deposit helpers (only zone ids plus a worked fraction).
 
-Evidence policy: source-only audit. No dispatcher probe, app run, full test suite or live model provider was used, per `_rerun/RULES.md`. Every finding cites a file/symbol pair and its live-caller chain; runtime behavior is marked **not re-probed**.
+## Stage documents
 
-## Documents
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Zone geometry visible; mask/setback geometry not. |
+| 2 | Coverage truth | [02-coverage-truth.md](02-coverage-truth.md) | Mask marks worked cells; application uses zones + fraction. |
+| 3 | Local nutrient deposit | [03-local-nutrient-deposit.md](03-local-nutrient-deposit.md) | Only target zones gain N/P/K. |
+| 4 | Manure and buffers | [04-manure-and-buffers.md](04-manure-and-buffers.md) | Setback breach reported, not refused. |
+| 5 | Spray damage and pests | [05-spray-damage-and-pests.md](05-spray-damage-and-pests.md) | Over-spray local; pests spread additively. |
+| 6 | Weather coupling | [06-weather-coupling.md](06-weather-coupling.md) | Wind/hail enter via per-cell deltas. |
+| 7 | Live callers | [07-live-callers.md](07-live-callers.md) | Zone commit and crop ops call the kernels. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Committed tests cover the pure helpers. |
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: coverage masks, zone acreage, setback geometry |
-| [stage-2-coverage-truth.md](stage-2-coverage-truth.md) | Is the worked mask carried into the application? |
-| [stage-3-local-nutrient-deposit.md](stage-3-local-nutrient-deposit.md) | Half-field doubled-rate fertilizer deposit and burn |
-| [stage-4-manure-and-buffers.md](stage-4-manure-and-buffers.md) | Manure partial coverage and setbacks |
-| [stage-5-spray-damage-and-pests.md](stage-5-spray-damage-and-pests.md) | Local spray damage and pest spillover |
-| [stage-6-weather-coupling.md](stage-6-weather-coupling.md) | Wind, drift and hail coupling to a local spray |
-| [stage-7-live-callers.md](stage-7-live-callers.md) | Live callers of the four deposit helpers |
-| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fixed-seed evidence |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
-| [verification.md](verification.md) | Method and coverage limits |
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Core reading
+## Evidence labels
 
-- `lat.md/spatial-internals.md#Cell nutrient and spray health`, `#Coverage masks`
-- `lat.md/weather.md#Field weather`
-- `lat.md/scheduler.md#Coverage and zones`, `#Coverage encoding and zone commits`
-- `src/farmbench/engine/spatial-nutrients-spray-health.ts`
-- `src/farmbench/engine/spatial/coverage.ts`
-- `src/farmbench/engine/crop-zone-commit.ts`
-
-## Headline
-
-Zones touched by a partial pass do receive the (rate-capped) deposit and unworked zones are left alone, and pest spillover between zones is live. But the coverage mask never reaches the application, buffer masking has no caller, and neither the deposited nutrients nor the spray damage feed the grid quality/settlement path, so a half-field application has no observable local burn or NAV consequence.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

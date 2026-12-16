@@ -1,48 +1,25 @@
 # Stage 3 - Crew configuration
 
-Question: do roster/spend-limit/specialty/certify/gaps/run-round, training, autonomy policy, coaching/warning, performance read and PPE all have real effects with skill floors, seeded exams, spend authority, standing duties, safety coverage and observable gaps?
+Goal: roster/spend-limit/specialty/certify/gaps/run-round, training, autonomy policy, coaching, warnings, performance readout, PPE - each moves a real effect.
 
 ## Evidence matrix
 
-| Item | Surface | Source symbol | Evidence |
-| --- | --- | --- | --- |
-| Workforce actions | `manage_workforce` | roster/spend_limit/specialty/certify/gaps/run_round | `src/farmbench/tools/registry/workforce.ts` (`workforceToolEntries`) |
-| Specialty | engine | `setWorkerSpecialty` (skill floor) | `src/farmbench/engine/workforce.ts:958-990` |
-| Certification | engine | `attemptCertification` (seeded paid exam) | `src/farmbench/engine/workforce.ts` |
-| Spend limit | engine | `setSpendLimit` (cap `MAX_SPEND_AUTHORITY_CENTS`) | `workforce.ts:850-870`, `:68` |
-| Standing duty | engine | `setStandingDuty`, `advanceStandingDuties` | `workforce.ts`; `delegation.ts:430` (Night) |
-| Skill factor | engine | `workerSkillFactor` | `workforce.ts` |
-| Duty invariant | state | `assertStandingDutiesState` | `src/farmbench/engine/state/invariants-extra.ts:1616`; `state/invariants.ts:150` |
-| Train | `train_worker` | labor registry | `src/farmbench/tools/registry/labor.ts` |
-| Autonomy | `set_autonomy_policy` | `setAutonomyPolicy` | `src/farmbench/engine/worker-performance.ts:220-260` |
-| Coach/warn | tools | `coachWorker`, `warnWorker` | `worker-performance.ts` (per `lat.md/machinery-labor.md`) |
-| Performance read | `get_worker_performance` | `performanceScore`, `delegationQuality` | `worker-performance.ts:62-140`, `:375-400` |
-| PPE | `buy_ppe` | `buyPPE` | `src/farmbench/engine/labour-compliance.ts` |
+| Gate | Verdict | Evidence | Class |
+|---|---|---|---|
+| Exposed | pass | `manage_workforce` (`workforceToolEntries`), `set_autonomy_policy`, `coach_worker`, `warn_worker`, `get_worker_performance`, `buy_ppe` | committed-artifact |
+| Reachable | pass | needs an employed hand; spend limit capped by `MAX_SPEND_AUTHORITY_CENTS` (10,000,000) | source-verified (`src/farmbench/engine/workforce.ts:68,891`) |
+| Executed | pass | `attemptCertification` charges a seeded exam on `labour.cert`; `setStandingDuty` books a rotation materialised by the Night pass | committed-artifact |
+| Effective | pass | a passed exam grants a real safety certificate and raises skill; `workerSkillFactor` prices skill into harvest settlement; `setAutonomyPolicy` gate is consulted by `advanceDelegationNight` | committed-artifact |
+| Observable / recoverable | pass | `gaps` reads roster and overdue alerts; a failed exam commits fee + cooldown and must be invoked alone | committed-artifact |
+| Settled / durable | pass | `assertStandingDutiesState` validates the seam; PPE lines bounded at 12 | committed-artifact |
 
-## What works
+## Trace
 
-- Specialties enforce a minimum skill, certifications are earned through a seeded paid exam (never declared), and spend limits are bounded by `MAX_SPEND_AUTHORITY_CENTS`; the delegated spend check reads the same seam.
-- Standing duties advance at Night inside the delegation pass, and their state is invariant-checked.
-- Autonomy policy (`autoVerify`, `reviewThreshold`) is stored on the worker seam and consumed by both manual foreman review and the Night auto-verify path.
-- Worker performance and delegation quality are separate published scores, and coaching/warning are bounded feedback actions that move them.
+- Tools: `manage_workforce` (roster/run/gaps/spend/specialty/certify), `train_worker`, `set_autonomy_policy`, `coach_worker`, `warn_worker`, `get_worker_performance`, `buy_ppe`.
+- Owner symbols: `src/farmbench/engine/workforce.ts#setWorkerSpecialty`, `#attemptCertification`, `#setSpendLimit`, `#setStandingDuty`, `#advanceStandingDuties`, `#workerSkillFactor`; `src/farmbench/engine/labour-compliance.ts#buyPPE`.
+- Invariants: `assertStandingDutiesState`, delegation quality bounds.
+- Ledger/NAV: exam fees, PPE.
 
-## What is broken or missing
+## Findings
 
-- **PPE and safety coverage effects were verified only at their registration/helper level**; whether PPE changes injury outcomes in the Night pass was not traced.
-- **`manage_workforce run_round` and `gaps`** were not traced field by field; gaps are described as observable but the exact payload was not opened.
-- **Training cost/effect parity with the exam path** was not verified.
-- **Autonomy policy can be set on the owner?** `setAutonomyPolicy` per lat is for an employed foreman; the tool's worker validation was not traced.
-
-## Verdict for this stage
-
-Partially functional: the core workforce levers are real and state-bound, with PPE/safety and the round/gaps reads untraced.
-
-## Fixes
-
-- Add a test matrix: each workforce action changes exactly one persisted seam field and (where paid) one ledger posting.
-- Trace PPE from purchase to injury probability.
-
-## Regression scenarios
-
-- Positive: certifying a worker charges the exam fee once and records the earned credential; a specialty below the skill floor returns `SKILL_TOO_LOW`.
-- Negative: a spend limit above the published authority cap returns `AUTHORITY_EXCEEDED`; standing duties survive the Night and the year boundary.
+None confirmed.

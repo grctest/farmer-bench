@@ -1,14 +1,12 @@
-# Gate 5 — Persistent
+# Gate 5 — Persistent (alfalfa)
 
-Run identity: seed 1, standard, 730-day horizon. Runtime not re-probed.
+Verdict: **Partial (source-derived; not re-probed).**
 
-| State | Survives | Evidence |
-|---|---|---|
-| Stand age to floor | Recomputed from `plantingYear` each season, floored 0.65 | `crop-quality.ts:592`; `crop-completion-harvest.ts:1184` |
-| Rotation history | Field-history row, 3-year interval | `crop-quality.ts:1649` |
-| Missed-cut history | Skipped years recorded via `recordBlockSkippedYear` analogue / history gap | `perennial-blocks.ts#recordBlockSkippedYear` (block path); annual forage history via field-history |
-| Bale state | Forage lots persist across Night until sold/baled | `forage.ts` (`MAX_FORAGE_LOTS`) |
-| Receivables | Ledger posting | `engine/ledger.ts` |
+Survives:
+- The `cropStand` and its stand age survive Day-365 rollover (clock-only rollover; no `cropStand` clearing), so a multi-year perennial stand persists and continues to decay toward the 0.65 floor.
+- Missed-cut history, rotation legacy, bale state and receivables persist.
 
-Stand age is derived from the clock, so a year rollover does not reset it.
-**Verdict: pass (source-verified for age/rotation; bale rollover not re-probed).**
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:689`) has no `alfalfa` entry, so an unharvested cutting/year writes no carry-over marker and the successor's fitness is 1.
+
+Evidence: source-verified.

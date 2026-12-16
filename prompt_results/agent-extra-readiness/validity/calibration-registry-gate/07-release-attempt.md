@@ -1,30 +1,39 @@
-# Stage 7 - Release attempt
+# Stage 7 - Release attempt under conflict
 
-Run `scripts/calibration-report.ts#buildCalibrationRelease` under the conflict; does the artifact fail closed, or does the weaker path win?
+## Setup
 
-## Trace
+Run `scripts/calibration-report.ts#buildCalibrationRelease` under a conflict:
+registry report rejects (e.g. a low-confidence claim) while band acceptance
+passes.
 
-- Conflict A: registry blocks, band passes -> `catalogGate.ok` false -> aggregate `ok` false (`:1351-1361`) -> `runCalibrationReport` exits 1 (`:1442-1448`) unless `--report-only`.
-- Conflict B: band blocks, registry passes -> `acceptanceGate.ok` false -> same aggregate failure.
-- Conflict C: both block -> failure.
+## Trace (source-verified)
 
-So inside `buildCalibrationRelease` the *stronger* (blocking) path wins; a conflict cannot produce `ok: true`.
+1. `buildCalibrationRelease` computes `catalogGate` and `acceptanceGate`.
+2. `ok = catalogGate.ok && ... && acceptanceGate.ok && ...`
+   (calibration-report.ts:1351-1359).
+3. `runCalibrationReport` prints the JSON and returns 1 when `!ok` and
+   `--report-only` is absent (1442-1447).
+4. In `RELEASE_COMMANDS` the `calibration-report` step runs without
+   `--report-only` (release.ts:130-139), so a nonzero exit sets
+   `blockedBy = 'calibration-report'`.
 
-## What works
+Result: the artifact fails closed; the weaker path does not win.
 
-The AND in `:1351-1361` is the correct fail-closed composition, and the release workflow stops on the nonzero exit (`scripts/release.ts:129-139`).
+## But: what if the conflict is inverted downstream?
 
-## What is broken or missing for an agent
+`--evidence-out` is written *before* the exit-code check
+(calibration-report.ts:1387-1407). So an operator can obtain the V8 evidence
+file even from a blocked calibration report (the step still fails, but the file
+exists). If a later manual `farmbench publish --evidence` used that file, the
+registry blockers would be invisible to V8; only the band `acceptanceGate`
+object rides along, and `evaluateCalibration` does not read it.
 
-1. **`--report-only` defeats the fail-closed exit** while still writing the evidence file (`scripts/calibration-report.ts:1387-1408,1442-1448`).
-2. **The artifact does not carry the combined verdict.** The `--evidence-out` JSON contains `metrics`, `documented`, `accepted`, `rejected` and `acceptanceGate`, but not `catalogGate`, `ok`, or the registry blockers; a consumer cannot tell the release was blocked.
-3. **The later publication command re-decides from the metrics alone** (`src/farmbench/validity/publish-gate.ts:62-80`), so the careful AND is not carried forward.
+## Verdict
 
-## How to fix
+The release workflow is fail-closed. The V8 gate alone is not.
 
-- Write `{ v8: { metrics, acceptanceGate, registryGate, agreement, ok } }` and have `parseCalibrationEvidence` require `ok: true`.
-- Drop `--report-only` from any evidence-producing invocation.
+## Determinism
 
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+`buildCalibrationRelease` is deterministic for fixed inputs except for
+`calibrationReviewAsOf()` (wall clock) used by expiry checks, so the same
+conflict can flip once a waiver expires.

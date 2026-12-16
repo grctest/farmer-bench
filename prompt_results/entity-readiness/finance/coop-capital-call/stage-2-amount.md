@@ -1,28 +1,12 @@
-# Stage 2 - Amount
+# Stage 2 — Amount (co-op capital call)
 
-Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+Verdict: **Fully functional**. Evidence class: **source-verified**.
 
-## Sizing
+| Gate | Evidence | Result |
+|---|---|---|
+| Sized from equity | `capitalCallCents(equityCents, COOP_CAPITAL_CALL_PCT)` with 10% | Pass |
+| Integer cents | `Math.round`, non-negative equity | Pass |
+| Unique id | `COOPCALL-ENGINE-<year>`; a second call per year rejected (`CALL_ALREADY_SCHEDULED`) | Pass |
+| Due date | Issue day + notice days, rolling to the next year when past 365 | Pass |
 
-`coopCapitalCallTerms` reads `extendedSystems.coop.equityCents` (rounded, floored at 0) and
-returns:
-- `callPct = COOP_CAPITAL_CALL_PCT = 0.1`;
-- `amountCents = capitalCallCents(equity, 0.1)` - integer cents (rounding owned by the coop
-  helper);
-- `dueDay = today + COOP_CAPITAL_CALL_NOTICE_DAYS (14)`, wrapped into the crop year, with
-  `dueYearIndex` incremented when it wraps.
-
-The call id is `COOPCALL-ENGINE-<dueYearIndex>` and the scheduled item stores the integer
-amount. Callers cannot set the percentage: `callPct`/`call` are ignored and echoed.
-
-## Evidence matrix
-
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Amount is 10% of persisted equity | `coop.ts#COOP_CAPITAL_CALL_PCT`; `#coopCapitalCallTerms` | source-verified |
-| Integer cents and year wrap | `#coopCapitalCallTerms` | source-verified |
-| Caller percentage ignored | tool handlers | source-verified |
-
-## Verdict
-
-Fully functional.
+Trace: `src/farmbench/engine/coop-system.ts#coopCapitalCallTerms`; `COOP_CAPITAL_CALL_PCT`. No finding.

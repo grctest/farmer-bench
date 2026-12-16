@@ -1,51 +1,27 @@
-# Findings and fixes - IPM threshold scout
+# Findings and fixes - IPM scout
 
-## IPM-01 - Medium - Threshold decision is not re-checked when a spray is activated or resumed
+Config: seed 1 (no run), `realism_v1`, `standard`, 365 days.
 
-- **Evidence class:** source-verified.
-- **Where:** `sprayThresholdBlock` is called only from `spray_field` (`src/farmbench/tools/registry/field-work.ts:417`); activation (`src/farmbench/tools/registry-work-order-activation.ts:725`) and resume (`src/farmbench/tools/registry/scheduler.ts:1297-1400`) run only label/weather/resource checks.
-- **Why:** `SPRAY_SCOUT_FRESHNESS_DAYS = 45` (`field-work-resistance.ts:18`). A spray booked with a fresh above-threshold read can be paused by weather and resumed weeks later, after the scout expired or after a newer below-threshold read. The gate that gives the persona its whole edge is only enforced at booking.
-- **Fix:** call `sprayThresholdBlock(state, order.fieldId, order.effectData?.productId)` in the activation/resume path for `spray` orders before binding capacity, returning the same `ENABLING_TOOL_REQUIRED` / `BELOW_ACTION_THRESHOLD` / `RESISTANCE_LIMIT` codes.
-- **Positive regression:** book a spray on a fresh treat read, re-scout below threshold, activate → expect `BELOW_ACTION_THRESHOLD`, no machine or operator bound, no inventory consumed.
-- **Negative regression:** fresh above-threshold scout → activation succeeds and completion consumes the same product once.
+## IPM-01 - Medium - Threshold decision is not re-checked at activation or resume
 
-## IPM-02 - Medium - Zone-scoped scout persists a field-level pressure record
+- **Evidence (SV):** `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` is called when a spray work order is created, while `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` re-derives capacity and machine capability only. A queued order can activate after the scouting read expires or pressure falls.
+- **Impact:** the agent can bypass the scout-before-spray rule by booking early and activating later, so restraint is not enforced at the moment of application.
+- **Fix:** re-run `sprayThresholdBlock` (and the label gate) in `activateOperationWorkOrder` and on resume, refusing with `SCOUT_REQUIRED` when the read is stale.
+- **Positive regression:** a stale scouting read blocks activation and names `scout_field`.
+- **Negative regression:** a fresh matching read activates normally.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/tools/registry/field-work.ts:709-756` (zone scope and `pressureOverride`), `:930-946` (record without a zone field).
-- **Why:** `scout_field zoneId=...` replaces all three pressure components with the zone's values and writes one field-history entry. `sprayThresholdBlock` (`field-work-resistance.ts:118-221`) and `pestObservationAlerts` (`pests.ts:634-700`) read that entry as whole-field truth, so a hot zone can justify spraying the whole field and a cool zone can block a justified whole-field spray.
-- **Fix:** persist `zoneId` on the scouting entry and either require a whole-field entry for the spray gate or map zone coverage to the sprayed area.
-- **Positive regression:** scout one zone at high pressure, attempt a whole-field spray → refused (or restricted to that zone), and the alert names the zone.
-- **Negative regression:** whole-field scout above threshold → spray allowed and the alert names the field.
+## IPM-02 - Medium - Zone-scoped scouting persists a field-level record
 
-## IPM-03 - Low - Alert uses a 7-day peak while the booking gate uses the latest read
+- **Evidence (SV):** `scout_field` accepts `zoneId` (`src/farmbench/tools/registry/field-work.ts:716`), but `src/farmbench/engine/scouting.ts#createScoutingRecord` writes only `fieldId`/`focus`/observation, with no zone. `sprayThresholdBlock` later matches that record against the whole field.
+- **Impact:** a zone read can satisfy the spray gate for the whole field, or hide that only one zone was checked.
+- **Fix:** add an optional `zoneId` to `ScoutingRecord` and require the spray gate to match the sprayed zone(s).
+- **Positive regression:** a zone-1 scout does not clear a zone-2 spray.
+- **Negative regression:** a whole-field scout clears all zones.
 
-- **Evidence class:** source-verified.
-- **Where:** `pestScoutingAccumulatedPressure` (`pests.ts:249-275`) with `PEST_SCOUTING_WINDOW_DAYS = 7` (`:25`) feeds `pestObservationAlerts` (`:634-700`); `sprayThresholdBlock` reads only the newest matching record (`field-work-resistance.ts:164-221`).
-- **Why:** after a high read followed by a low re-scout, the alert still says "exceeds the economic threshold; scout_field then spray_field" while the gate refuses with `BELOW_ACTION_THRESHOLD`, or the reverse when the latest record lacks a treatment block. Contradictory guidance is material friction.
-- **Fix:** have the alert evaluate the same latest treatment/pressure decision as the gate (or include the peak's day and a "latest read below threshold" qualifier).
-- **Positive regression:** high read on day 10, low read on day 11 → no spray alert on day 11.
-- **Negative regression:** high read on day 10 with no newer read → alert persists for 7 days.
+## F40-02 - Low - Multi-season resistance projector has no live caller
 
-## IPM-04 - Low - Implementation-map documents named by the prompt are absent
-
-- **Evidence class:** source-verified (directory listing of `lat.md/`).
-- **Where:** `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md` do not exist.
-- **Fix:** restore the maps or point the prompts at the current documents.
-- **Positive regression:** every `lat.md/...` path in the prompt resolves.
-- **Negative regression:** removing a referenced map fails the prompt-lint check.
-
-## IPM-05 - Low - Scouting-history pressure ignores the weather input used at settlement
-
-- **Evidence class:** source-verified.
-- **Where:** `scout_field` calls `pestPressureComponents` with no options (`field-work.ts:745-751`); harvest settlement passes `{ weather: pestWeatherInputFor(localWeather) }` (`agronomy.ts:1625-1637`).
-- **Why:** the recorded `pressure` (consumed by alerts and the fallback threshold block) can diverge from the pressure that settles the loss, and from the advisory `epidemiology` block in the same tool result, which uses live weather.
-- **Fix:** pass the field weather input into the scout's `pestPressureComponents` call, the same way settlement does.
-- **Positive regression:** on a wet day the recorded pressure equals the advisory's component pressures within the noise band.
-- **Negative regression:** on a dry day both remain at the seeded baseline.
-
-## Notes
-
-- H-40-1 does not reproduce as stated and is not carried as a finding: `pestDegreeDayPressure` has live callers and stand infection is persisted by the crop-zone path through `diseaseInfectionPressure`; the advisory-only role is documented design.
-- No Critical or High finding: no dead advertised capability, money mint or state corruption was established.
-- All runtime behaviour is not re-probed.
+- **Evidence (SV):** `src/farmbench/engine/pests.ts#projectResistanceTrajectory` has no caller outside its definition (grep). Live resistance is `src/farmbench/engine/agronomy.ts#fieldMoaResistance`.
+- **Impact:** planning is limited to the current season; the agent cannot see a treadmill forming.
+- **Fix:** expose the projection as a read-only field-status row (`projectedResistanceNextSeason`) or delete it.
+- **Positive regression:** a field with two same-mode passes shows a higher projected next-season resistance than a rotated field.
+- **Negative regression:** a fresh field projects no increase.

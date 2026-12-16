@@ -6,6 +6,38 @@
 
 Partially supported - the Apiary desk ships a per-hive Siting tab (placement, water stress, siting hazard, drift exposure, nearest-target distance, water litres, drift basis) plus the `assess_hive_siting` read and reposition/plan-move verbs, but there is no candidate-site list, no per-hazard score breakdown, no relocation preview with stress or timing, no wind uncertainty, no water setback row and no site-comparison recap.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/41-hive-siting-environmental-hazards-farmer.e2e.ts` · 13 expected · 1 unexpected · 0 flaky · 293 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Candidate sites show a score with each hazard component | gap holds | gap: there is no site scout or site score card; the siting tab shows one hazard multiplier per hive with no stock/sprayer/water/neighbour component breakdown - HS-09 keeps the siting code out of every readout and HS-08 leaves the hazard magnitudes uncalibrated [assertion: Error: expect(locator).toBeVisible() failed] |
+| Stock, sprayer, water and neighbour hazards each affect the site | gap holds | gap: no per-hazard rows exist; only a single siting hazard factor and a water litre figure are published - results stage 2 has stock 1.5/1/0.25, water 1.5/0.6/0.2 and sprayer 0.375/0/0.15 real engine-side, but HS-04 shows the inputs are caller labels never checked against the landscape and HS-07 scores the same site 5x differently for a missing neighbour [assertion: Error: expect(locator).toBeVisible() failed] |
+| Drift exposure varies by site and is shown with wind uncertainty | gap holds | gap: drift exposure is one multiplier per hive with no site comparison and no wind uncertainty band; HS-05 shows two disagreeing drift models - the persisted factor is the damage roll geometry, not the siting assessment [assertion: Error: expect(locator).toBeVisible() failed] |
+| Relocation previews move stress and timing and clears the old site's hazards | gap holds | gap: there is no relocation dialog and no move-stress or settle-day preview; HS-01 means a plain place never persists the chosen site kind, HS-10 means a move cannot target stock_route or water_point, and HS-13 charges 3 health for an unbriefed first set-down [assertion: Error: expect(locator).toBeVisible() failed] |
+| Hazards reduce colony strength or honey where the engine applies them | gap holds | gap: the siting hazard multiplier is not attributed to any colony-strength or honey change; no before/after readout exists - results stage 6 confirms it does cut nectar, forage, health and hive value, but HS-06 shows it is a bounded debuff with no mortality and a farm-wide herd debit [assertion: Error: expect(locator).toBeVisible() failed] |
+| The season recap compares site outcomes | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }).getByRole('heading', { name: 'Weather and environment' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-41-h-1580f-cap-compares-site-outcomes-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-021/environmental-prompts-41-h-1580f-cap-compares-site-outcomes-/error-context.md) |
+| No raw tool name, JSON or site/hive id appears on a player surface; the relocation… | gap holds | gap: the siting card prints the raw colonyId in monospace, and there is no relocation dialog with a before/after score, stress, distance or receipt; HS-01 and HS-10 also mean the site a move targets is not reliably the site that is persisted [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every score component is a bounded number with a word level, and an unknown component… | gap holds | gap: components have no word level ("poor"/"fair"/"good") and no total score; unknown rows print "not published" but are not marked provisional - HS-08 has no calibration for the magnitudes, HS-07 has no agreed neighbour default, and HS-06 always returns allowed: true [assertion: Error: expect(locator).toBeVisible() failed] |
+| Site and hive choices are pickers with context (current site, worst hazard), and the… | gap holds | gap: there is no site picker or map; the siting tab is a plain list of already-placed hives - HS-03 also makes assess_hive_siting ignore the advertised `site` argument and accept unknown kinds as a safe yard [assertion: Error: expect(locator).toBeVisible() failed] |
+| The site card and relocation dialog have no horizontal overflow at 360 px and pass axe… | gap holds | gap: there is no relocation dialog to open; only the Apiary desk could be measured [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: a move updates the hive's site, starts the settle period,… | gap holds | gap: there is no move action, no settle period and no score total to reconcile against its components; HS-01 means the hive site can stay stale after placement and HS-10 blocks a move to the hazardous kinds [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The season recap compares site outcomes` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }).getByRole('heading', { name: 'Weather and environment' }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The season-recap test times out after 20 s on `getByRole('dialog', { name: 'Season recap' }).getByRole('heading', { name: 'Weather and environment' })` with `Error: element(s) not found`; the captured snapshot still reads `Day 1 · Year 1` with `Do it` and `End run` disabled, and no Season recap dialog is present after `advanceDay`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Scout candidate sites with their scores and hazard breakdowns, not one opaque number.

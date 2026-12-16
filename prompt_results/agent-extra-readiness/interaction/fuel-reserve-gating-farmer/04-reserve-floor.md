@@ -1,44 +1,23 @@
 # Stage 4 - Reserve floor
 
-Prompt stage 4: is `FUEL_TANK_RESERVE_L` consumed by burn/refuel/gating, or just
-a dead constant?
+**Verdict:** WORKS
+**Evidence:** source-verified; runtime-probed: none.
 
-## What works - it is a real floor with five consumers
+## What works
 
-`FUEL_TANK_RESERVE_L = 5` (`src/farmbench/engine/machinery.ts:1461`) is read by:
+`FUEL_TANK_RESERVE_L = 5` (`src/farmbench/engine/machinery.ts`, machinery.ts:1384) is consumed, not dead:
 
-1. **Burn cap**: `fuelBurnAgainstReserve` never burns below it and reports
-   `dry` when the request exceeds the usable litres
-   (`machinery.ts:1562-1582`), used by the machinery tick
-   (`machinery-system.ts:416-430`) and the TMR path (`inputs.ts:986-1000`).
-2. **Dispatch gate**: `machineCapabilityVerdict` refuses `fuelTankL <= 5` with
-   `FUEL_EMPTY`, `reserveL` and `enablingTool: 'refuel'`
-   (`scheduler/machine-capability.ts:293-305`), and the verdict gates
-   `capableMachineIds` in dispatch (`scheduler/index.ts:1203-1222`).
-3. **Refuel readout**: the tool reports `fuelReserveL` and `usableL`
-   (`machinery-logistics.ts:1018-1021`, `1194-1200`).
-4. **Low-reserve observation/alert**: `lowFuelReserveObservation`
-   (`machinery.ts:1538-1554`), surfaced in the observation fuel block
-   (`observe.ts:228-254`) and the reserve notice
-   (`machinery-system.ts:2371`).
-5. **Fuel-buffer constraint**: `governingConstraintForWorkOrder` reports the
-   `fuel-buffer` kind at the reserve (`scheduler/capacity.ts`).
-
-So the constant is not dead.
+- dispatch gate: a machine at or below the reserve is refused with `FUEL_EMPTY` and `enablingTool: 'refuel'` (`src/farmbench/engine/scheduler/machine-capability.ts`, machine-capability.ts:290-305);
+- burn clamp: `fuelBurnAgainstReserve` never draws below it (machinery.ts:1477-1497);
+- readout: `lowFuelReserveObservation` reports `usableL` and `FUEL_RESERVE_LOW` (machinery.ts:1454-1470);
+- notices: the machinery pass emits a reserve notice (machinery-system.ts:2318);
+- refuel/inputs tools quote it back to the agent (machinery-logistics.ts:1012-1016; inputs.ts:1000).
 
 ## What is broken or missing
 
-- **The floor is only enforced as a *cap*, not as a *precondition* on the active
-  path.** A tank at 5.1 L passes the dispatch gate and works a full phase
-  (FR-02); the draw is capped, but the order is not refused until the next
-  tick's pause. The reserve is therefore a floor for the *tank*, not a gate on
-  *work*.
-- **No refuel trigger at the floor.** The low-reserve flag is advisory; nothing
-  refuses a resume or an active order because of it (FR-03).
+- The reserve is a fixed 5 L for every machine kind (a 500 L combine and a 70 L loader), so it is a near-zero floor for big machines and a large one for small ones.
+- Yard tank and generator reserves are separate concepts (`generatorReserveHoursForState`), with no shared reserve vocabulary.
 
 ## Fix
 
-- Make the reserve a work gate: refuse progress when `fuelTankL - requiredBurn
-  <= FUEL_TANK_RESERVE_L`, with `refuel` as the enabling tool, instead of
-  silently capping the draw (FR-02).
-- Surface the same gate in `get_work_order_resume` (FR-03).
+- Make the reserve proportional to tank capacity (with 5 L as a floor), or document why one absolute floor is intentional; name the reserve in the `FUEL_EMPTY` refusal (already done via `reserveL`).

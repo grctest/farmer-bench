@@ -1,56 +1,32 @@
-# Conception-to-weaning farmer - agent-readiness audit
+# Conception-to-weaning farmer — agent readiness audit (v6)
 
-Entity: `prompts/scenario-prompts/90-conception-to-weaning-farmer.md`.
-Source audited: current `/workspace/farmer-bench/src/farmbench` on 2026-12-13.
-No dispatcher probe was authorized; runtime behavior is **not re-probed**.
-Claims are **source-verified** unless labelled otherwise.
+**Persona:** calf-crop maximiser. Edge is live births that survive: conception, gestation, dystocia, colostrum, weaning.
+**Verdict: Partially functional.** Technical support: breeding, gestation, calving, dystocia, colostrum, mortality, weaning and sale gates are wired; a lost pregnancy is invisible and the legacy mortality stub remains. Economic result: not established (source-only, no authorized probe).
 
-## Verdict
+## Audit basis
 
-**Overall: Partially functional.**
+- Standard ruleset, default opening, 365-day horizon; suggested `--seed 1` not probed (no dispatcher probe authorized).
+- Docs: all non-test `lat.md` (structural pass) with targeted livestock-systems, livestock, nutrient-herd-detail, community-welfare, finance, scoring, invariants, tool-domains, tool-catalog, tool-plumbing; root `README.md`, `CHANGELOG.md`.
+- Trace: `get_herd_status`/`inspect`/`growth_curve`/`reserves` → `manage_livestock breed`/`schedule_sync_protocol` → Night `advanceHerdGestation`/`advanceHerdForTick` → calving + dystocia → colostrum/neonatal mortality → wean → sale/processing gates → NAV.
 
-- **Technical support: partially functional.** Breeding, gestation, calving,
-  assist-birth, colostrum and sale gates all execute on live paths, and
-  caller gestation/skill overrides are ignored. But a lost calf still banks a
-  colostrum newborn, an AI/natural retry in the same phase reuses the same
-  seeded draw, and the calving-loss path is silent.
-- **Economic result: not established.** No fixed-seed season was run.
+## Stages
 
-## Fixed setup
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Conception | fully functional | [stage-2-conception.md](stage-2-conception.md) |
+| 3 | Gestation | partially functional | [stage-3-gestation.md](stage-3-gestation.md) |
+| 4 | Calving | fully functional | [stage-4-calving.md](stage-4-calving.md) |
+| 5 | Neonatal | fully functional | [stage-5-neonatal.md](stage-5-neonatal.md) |
+| 6 | Weaning and sale gates | fully functional | [stage-6-weaning-and-sale-gates.md](stage-6-weaning-and-sale-gates.md) |
+| 7 | Profit | partially functional | [stage-7-profit.md](stage-7-profit.md) |
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon -
-recorded; runtime not re-probed.
+## Findings
 
-## Documents
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| CW-1 | High | `mortalityCheck` is a compatibility stub with no caller; live neonatal mortality runs through `dailyMortality`/`colostrumMortalityInputs` (prior C-01) | `src/farmbench/engine/livestock.ts#mortalityCheck` |
+| CW-2 | Medium | A lost pregnancy silently reopens the herd: no notice, movement row or loss counter distinguishes it from an open herd | `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` |
+| CW-3 | Low | Forecast `parturition` rows are cleared by species, not herd id, so a multi-herd farm can clear the wrong row | `src/farmbench/engine/livestock.ts` (scheduled sweep at 722-736) |
 
-| File | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | 1. Orientation |
-| [02-conception.md](02-conception.md) | 2. Conception |
-| [03-gestation.md](03-gestation.md) | 3. Gestation |
-| [04-calving.md](04-calving.md) | 4. Calving |
-| [05-neonatal.md](05-neonatal.md) | 5. Neonatal |
-| [06-weaning-sale-gates.md](06-weaning-sale-gates.md) | 6. Weaning and sale gates |
-| [07-profit.md](07-profit.md) | 7. Profit |
-| [findings-and-fixes.md](findings-and-fixes.md) | all |
-| [verification.md](verification.md) | method and limits |
-
-## Headline findings
-
-- **Medium CW-01** - the calf-loss branch of `assist_birth` calls
-  `recordHerdBirth` with a full colostrum reserve, so a dead calf still
-  appears as a newborn that can be fed (`registry-livestock-husbandry.ts:869-896`;
-  `livestock-nutrition.ts:410-431`).
-- **Medium CW-02** - `nitrogenTankLevelPct` is caller-supplied and persisted;
-  re-declaring 100 on every AI service keeps conception at the best tank
-  state (`registry-livestock-husbandry.ts:401-414, 435-440`).
-- **Medium CW-03** - AI/natural retries in the same phase reuse the same RNG
-  coordinate, so a failed conception deterministically fails again in that
-  phase while still charging fees (`registry-livestock-husbandry.ts:472-544`).
-- **Medium CW-04** - a gestation loss reopens the dam silently: no notice or
-  alert is emitted (`livestock-breeding.ts:295-327`; `livestock-tick.ts:787-800`).
-- **Medium CW-05** - prior C-01 remains: `mortalityCheck` is a compatibility
-  shim with no caller; the live mortality path is `dailyMortality`
-  (`livestock.ts:181-190`; `livestock-tick-helpers.ts:424`).
-- **Low CW-06** - the forecast-only parturition item is never retired at calving.
-- **Low CW-07** - `technicianId` is stored but never validated or priced.
+C-02 is resolved (due day/year published with `forecastOnly`); C-04 is partially closed (scratch files reduced). See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

@@ -1,68 +1,64 @@
-# Findings and fixes
+# Findings and fixes - opportunity rotation
 
-Severity counts: **1 Medium, 4 Low** (5 findings). Source-verified only; no
-dispatcher probe was run in this batch (`verification.md`).
+**Verdict: READY-WITH-GAPS.** The feed is live and relevance-driven with an
+enforced case per lever, but rotation to new domains is neither guaranteed nor
+tested.
+Evidence: source-verified; runtime-probed: none.
+
+## High
+
+### F1 - The opportunity slice has no rotation policy
+
+- Evidence: `src/farmbench/engine/observe.ts#selectObservedOpportunities`
+  (observe.ts:726-746) reserves one persona-critical slot and fills by
+  relevance; `MAX_OBSERVED_OPPORTUNITIES = 8` (observe.ts:131). Ordering comes
+  from `src/farmbench/engine/profit-opportunities.ts#visibleProfitOpportunities`
+  (profit-opportunities.ts:1036-1059).
+- Impact: a newly active domain's lever can stay below permanently high-
+  relevance levers forever; "opportunities rotate to newly active domains" is
+  not guaranteed.
+- Fix: add bounded activation-recency to relevance or round-robin across active
+  domains using a persisted `lastShownPhase`; add a fixed-seed pivot test.
 
 ## Medium
 
-### O-01 - Rotation is possible but neither guaranteed nor tested
+### F2 - Manure domain has no lever
 
-- **Evidence:** `src/farmbench/engine/profit-opportunities.ts#assertOpportunityRelevanceCoverage`
-  (lines 1009-1028) only asserts that each lever id has a relevance case.
-  `engine/observe.ts#selectObservedOpportunities` (647-667) keeps the top eight
-  after relevance sorting. No test references the selection function or the cap
-  (content search over `tests/`).
-- **Caller chain:** `profit-opportunities.ts#visibleProfitOpportunities:1031-1066`
-  -> `observe-views.ts:4679` -> `observe.ts:647-667` -> `Observation.opportunities`.
-- **Impact:** the doc claim "no lever is permanently starved"
-  (`lat.md/tools.md:31`) is not enforced. A newly active domain's lever can stay
-  below the permanently high-relevance levers (`crop` is a constant 30,
-  `safety_training` 24 with any herd/worker, ...) for the whole season.
-- **Fix:** add a rotation test over a pivot state (activate a domain and assert
-  its lever enters the eight), or enforce fairness explicitly (e.g. a
-  least-recently-shown tie-break per session or a per-family reserved slot), and
-  correct the doc claim if starvation remains possible.
+- Evidence: `PROFIT_OPPORTUNITIES` ids (profit-opportunities.ts) contain no
+  manure entry.
+- Fix: add one (apply stored manure / pollution rider) with a relevance case.
+
+### F3 - Relevance and omissions are hidden
+
+- Evidence: observed rows carry only id/tool/label/requires/enablingTool
+  (observe.ts:4342-4349); totals are absent.
+- Fix: publish relevance and `opportunitiesTotal`.
+
+### F4 - No activation-recency signal
+
+- Evidence: `opportunityRelevance` reads state facts, not when a domain became active (profit-opportunities.ts); no activation timestamp exists in state.
+- Fix: persist a bounded domain-activation day and use it in relevance.
 
 ## Low
 
-### O-02 - Reserved persona lever is hoisted ahead of relevance order
+### F5 - No opportunity delta
 
-- **Evidence:** `observe.ts:651-666` puts `critical.slice(0, reserved)` before
-  the relevance-sorted `rest`; `tools.md:31` describes descending relevance with
-  a reserved slot.
-- **Fix:** keep the global relevance order and reserve the slot only as a
-  fallback when no critical lever is already in the top eight.
+- Evidence: `observationDelta` covers fields/herds/workOrders/alerts/notices/
+  deadlines/postings/events only (observe.ts:4759-4776).
+- Fix: add added/removed opportunity ids.
 
-### O-03 - `domains` is not the rotation trigger
+### F6 - No committed pivot-season probe
 
-- **Evidence:** `profit-opportunities.ts` never imports `activeDomains` or
-  `hasDomain`; relevance reads state seams directly (748-960).
-  `active-domains.ts:11-35` is a separate, narrower list.
-- **Fix:** either derive relevance from the domain list (and complete the list)
-  or restate `state-model.md#Active domains` as an index rather than the
-  rotation mechanism.
+- Evidence: no test asserts a new domain's lever becomes visible (stage 8).
+- Fix: add the probe described in stage 8.
 
-### O-04 - Zero-relevance available levers fill unused slots
+## Verified working (not findings)
 
-- **Evidence:** `observe.ts:647-667` slices `rest` without a relevance filter;
-  `profit-opportunities.ts:1031-1066` does not filter zero relevance.
-- **Fix:** filter `relevance > 0` (or mark such rows `dormant: true`) before
-  filling the slice.
-
-### O-05 - Levers with unvalidated tools are dropped silently
-
-- **Evidence:** `profit-opportunities.ts:1050-1060` and `observe.ts:3641-3655`
-  return `[]` when validation fails.
-- **Fix:** keep the row with a fallback enabling tool or emit a
-  `PROFIT_LEVER_UNRESOLVED` notice naming the lever id.
-
-## Verified negatives (suspicions that did not reproduce)
-
-- The documented count matches the source: `tools.md:31` says up to eight and
-  `MAX_OBSERVED_OPPORTUNITIES = 8` (`observe.ts:102`). The suspected "doc says
-  four" is false in this tree.
-- The slice is not a fixed leading catalog slice: it is relevance-sorted and
-  availability-filtered (`profit-opportunities.ts:1031-1066`), so rotation to a
-  newly active domain is possible.
-- `get_profit_levers` does publish the full validated list rather than the
-  truncated observation slice (`tools/registry/profit-levers.ts:34`).
+- The list is rebuilt from state per read, not frozen at session creation
+  (profit-opportunities.ts:1036-1059; observe.ts:4337-4351).
+- Every lever id has an enforced relevance case
+  (`assertOpportunityRelevanceCoverage`, profit-opportunities.ts:1014-1033).
+- Every advertised tool is validated against the live registry
+  (profit-opportunities.ts:1058-1059; observe.ts:4339-4341).
+- The documented count (eight) matches the source cap
+  (`lat.md/tools.md#Observations`; observe.ts:131).

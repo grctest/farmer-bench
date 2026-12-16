@@ -1,18 +1,17 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-Do observation tools surface committed rows and their integrity metadata before any mutation?
+Question: do observation tools surface committed rows and their integrity metadata before any mutation?
 
 ## What works
 
-- `get_observation` (`src/farmbench/tools/registry/observe.ts:337`, built by `observe.ts:3336`) exposes the clock, ledger summary, notices and events derived from committed state, so the agent sees what has been committed before acting.
-- The `RunStore` reader slice exposes verified normalized rows: `readLedgerRows`/`readEventRows` (`run-store.ts:579-582`) verify per-row digests before returning anything.
-- `snapshot`/`stateHash` (`facade.ts:435-449`) give the agent-visible canonical digest of the current state, which is the same digest persisted with each snapshot.
-- Run inspection is read-only by construction: `inspectRun` exposes a `RunStoreReader` with no write methods (`lat.md/persistence-formats.md#Run lifecycle helpers`).
+- The `RunStoreReader` interface publishes `readLedgerEvidence`, `readEventEvidence` and `listEventEvidenceWithSeq`, all of which verify each row's digest on read (`src/farmbench/persistence/run-store.ts` lines 178–182; `snapshot-storage.ts#readLedgerRows`/`#readEventRows`).
+- The CLI `verify-run` command re-checks the state hub, manifest and archive (`src/farmbench/cli/commands/verify-run.ts`), and replay/timeline commands read the committed rows.
+- The observation exposes posting/notice summaries with ids, so an agent can see committed rows.
 
-## What is missing
+## What is broken or missing
 
-- There is no tool that reports per-row ledger/event integrity metadata (row hash, watermark) to the agent; integrity is enforced at the store boundary and surfaced only as a typed error when it fails. That is sufficient for fail-fast, but an agent cannot proactively audit a row before acting.
+- Row hashes are not exposed to the agent in the observation (only the verified payloads); integrity metadata is operator-facing. Minor.
 
-## Verdict
+## Evidence
 
-Functional.
+- Source-verified: `run-store.ts` lines 178–182; `snapshot-storage.ts` lines 270–300.

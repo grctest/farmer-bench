@@ -6,6 +6,36 @@
 
 Partially supported - the Integrity desk already lists the three mutation boundaries, refuses to borrow a pass colour when the engine publishes no verdict, separates advisory chains from settlement, and derives probe families from the journal witness; but there is no boundary drawer, no live caller chain, no labelled probe, no per-boundary verdict or check count, and no seeded audit bundle, so the gate can only be inspected indirectly.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/integrity/01-failfast-invariant-farmer.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 200 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every mutation boundary is listed with an enforced or advisory verdict | gap holds | gap: all three boundaries are listed but each says "not published" - no enforced or advisory verdict is attached to any boundary row; F-06 adds that dawn/morning/afternoon ticks can mutate without the full hub and the summary tier is env-gated off [assertion: Error: expect(locator).toBeVisible() failed] |
+| An invalid probe is rejected with the field named and the balances unchanged | gap holds | gap: no labelled probe can be submitted - there is no dry-run endpoint for an intentionally invalid order - so no rejection with a named field is shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| A boundary with no live caller is shown as a finding, never as a pass | gap holds | gap: a boundary without a published caller is shown as "not published", but there is no caller chain and no "no caller found" finding marker - F-07 records that the canonical envelope codec has no production caller at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| The seeded audit bundle marks any boundary that was not checked | gap holds | gap: no seeded audit can be started or read from the desk, so no bundle exists to mark an unchecked boundary [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw boundary id, tool name or JSON appears on the Gate card; the plain check name… | gap holds | gap: the plain boundary names are shown, but no boundary drawer exists where the technical id could live one layer down [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every boundary row states enforced or advisory in words, and an advisory row is never… | gap holds | gap: no boundary row carries an enforced/advisory word or a verdict shape - each row only says "Not published" [assertion: Error: expect(locator).toBeVisible() failed] |
+| The probe dialog names the boundary, field and rule before running, and the rejection… | gap holds | gap: no probe dialog exists to name the boundary, field and rule before running [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Gate card and evidence viewer work at 360 px without horizontal overflow | gap holds | gap: the Boundary verdicts card fits at 360 px, but no evidence viewer exists to measure [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the fail-fast rule: an invalid mutation is refused with the field named… | UNEXPECTED FAIL | Error: POST /sessions/d5fba2f0-e3ff-4ff8-b674-49d5f8009287/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_de35f345-776b-4dcf-8da1-eac031f03aaf","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"plant_crop","message":"Unknown tool"}]}} · expect(received).toBe(expected) // Object.is equa… (artifact: ux_playwright/.campaign/artifacts/chunk-031/extra-prompts-integrity-01-e8cbf-d-named-and-no-state-delta-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-031/extra-prompts-integrity-01-e8cbf-d-named-and-no-state-delta-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A test names the fail-fast rule: an invalid mutation is refused with the field named…` fails before its gap marker: Error: POST /sessions/d5fba2f0-e3ff-4ff8-b674-49d5f8009287/turn failed with 400: {"kind":"api_error","schemaVersion":1,"requestId":"req_de35f345-776b-4dcf-8da1-eac031f03aaf","code":"TURN_INVALID","message":"Invalid tool calls","details":{"errors":[{"index":0,"name":"plant_crop","message":"Unknown tool"}]}} · expect(received).toBe(expected) // Object.is equa….
+
+
+
+### Notes
+
+- `A test names the fail-fast rule: an invalid mutation is refused with the field named and no state delta.` throws before it can inspect the refusal: the turn endpoint answers HTTP 400 `TURN_INVALID` with `{"index":0,"name":"plant_crop","message":"Unknown tool"}`, so `apiData`'s `expect(response.ok()).toBe(true)` fails at `support/flows.ts:102` (called from `submitTurn`, `flows.ts:213`) instead of returning an envelope whose `ok` the test could assert is `false`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A boundary map: tool commit, Night tick and persisted reload, each with the check it runs and its last verdict.

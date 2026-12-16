@@ -1,27 +1,12 @@
-# Gate 08 — Valued and refused correctly
+# Gate 8 - Valued and refused correctly
 
-Every sale, processing, donation and collateral outlet consumes the same propagated truth.
+**Verdict: PASS**
 
-## Trace tuple
+- Evidence class: source-verified.
+- One animal gate: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` with `#LIVESTOCK_SALE_GATE_CODES`; processor delivery uses `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` and `#withProcessorSlotBooking` before `src/farmbench/engine/livestock-value.ts#removeHeadAndValue`.
+- One lot gate: `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` + `#sharedOutletLotBlock`; donation/neighbour reuse them (`src/farmbench/engine/community.ts#neighbourSaleBlock`, `#donationOutletDecision`).
+- Pricing: `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (engine quote authoritative, booked value only as cost basis), `src/farmbench/engine/elevator.ts#buildSettlementTicket`/`#persistElevatorSettlement`, `src/farmbench/engine/grade-discounts.ts#CANONICAL_GRADE_DISCOUNTS`.
+- Standing: `src/farmbench/engine/buyer-standing.ts#buyerStandingBlock` refuses a suspended buyer before quoting.
+- Collateral: `src/farmbench/engine/lender.ts#lienSaleGuard` blocks pledged assets at every sale outlet (committed-artifact, `lat.md/catalog.md`).
 
-- **Public tool/action and schema**: `sell_product`, `process_livestock`, `donate`, `send_to_processing`, insurance/collateral tools.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: sale/processing handlers.
-- **Engine mutation**: none (gate read).
-- **Scheduler/Night caller**: `markets`.
-- **Persisted state read**: herd disease/treatment/milk hold, lot grade/hold/residue, processing quality, machine condition.
-- **Observation/alert**: refusal notice.
-- **Recovery action**: break the chain.
-- **Buyer/disposal gate**: [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]], [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]], [[src/farmbench/engine/food-safety.ts#sharedOutletLotBlock]], [[src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock]], [[src/farmbench/engine/community.ts#neighbourSaleBlock]], [[src/farmbench/engine/community.ts#resolveDonationLot]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]], [[src/farmbench/engine/scoring.ts#computeNav]].
-- **Exact source symbols**: `bushelOnlyLotBlock`, `NON_BUSHEL_LOT_CODE` (`market-sale-paths.ts`), `directStandingDelta` (`direct-channels.ts`).
-- **Evidence class**: source-verified.
-
-## Assessment
-
-- Live-animal outlets gate through `livestockSaleGate` before head removal and before processor acceptance (F2 notes the helper's own defense-in-depth drift, not a live bypass).
-- Lot outlets converge on `lotConsumptionBlock`/`sharedOutletLotBlock`; bushel-denominated outlets refuse non-bushel products via `bushelOnlyLotBlock`.
-- Donation and neighbour sale use the same hold truth, and standing multipliers price the community consequence.
-- Processing captures `processingQuality` so a later herd change cannot reprice the carcass.
-
-**Result: PASS.**
+No weaker outlet was found that skips the persisted truth.

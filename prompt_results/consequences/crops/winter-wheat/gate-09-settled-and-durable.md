@@ -1,22 +1,11 @@
-# Gate 9 — Settled and durable (`winter_wheat`)
+# Gate 9 — Settled and durable (winter_wheat)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Harvest completion, sale, ledger, save/reload |
-| Registration / availability | `applyCropWorkOrderCompletion` (`crop-completion.ts:1663`) |
-| Handler | `applyHarvestCompletion` (`crop-completion-harvest.ts:357`) |
-| Engine mutation | Lot(s), stand clear, history (`:150-241`, `:1551-1557`) |
-| Scheduler/Night caller | Stored quality; market Night |
-| Persisted state / invariants | Ledger balanced; inventory |
-| Observation / alert | n/a |
-| Recovery action | n/a |
-| Buyer / disposal gate | Ticket |
-| Ledger / NAV settlement | `computeNav` (`scoring.ts:777`): inventory, receivables, liabilities; `forcedLiquidationNav` (`:979`) |
-| Source symbol | `scoring.ts#computeNav`; `ledger.ts#postLedgerEntry` |
-| Evidence class | source-verified |
+- Autumn costs post in year one and summer revenue in year two through `postLedgerEntry` (`src/farmbench/engine/ledger.ts`); the clock rollover carries the ledger.
+- Single-shot keys: order-keyed completion postings (`src/farmbench/engine/crop-operations.ts`), `dryerBatchOnceKey` (`src/farmbench/engine/drying.ts`), straw once-key (`src/farmbench/engine/market-sale-paths.ts#strawIncomeOnceKey`), haul receipt `L-<order.id>-ELEV` (`src/farmbench/engine/crop-haul.ts`).
+- Inventory mint/consume choke points: `harvestToInventory` (`src/farmbench/engine/harvest.ts`), `consumeInventoryQuantity` (`src/farmbench/engine/storage-logistics.ts`).
+- Cross-year `HarvestSummaryRecord` keeps the December/July harvest readable after rollover (`src/farmbench/engine/harvest-summary.ts`); `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`) reconciles the summary and daily totals.
+- NAV via `computeNav` (`src/farmbench/engine/scoring.ts`); canonical hashing (`src/farmbench/core/canonical.ts`) makes replay deterministic.
 
-## Assessment
-
-Autumn costs post in year one and harvest revenue posts in year two through the same ledger, and NAV spans both. Snapshot-reload double-posting was not re-probed.
+Evidence: source-verified.

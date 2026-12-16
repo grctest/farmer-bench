@@ -1,40 +1,67 @@
-# Beef cow-calf consequence audit
+# Consequence audit - beef cow-calf (`beef_cow_calf`)
 
-**Overall verdict: Partially functional.** The source-verified chain from neglect/omission to persisted herd damage, sale refusal and ledger settlement exists and is wired through public tools. The gaps are in propagation fidelity (shared-water contact is not passed), observation of pre-death hunger tiers at herd detail, and two disposal-settlement defects, one of which was fixed since the prior audit.
+Source-first refresh of the beef cow-calf consequence chain: feed/water/shelter/health
+omission -> condition and health loss -> dystocia/colostrum failure -> cow-to-calf and
+herd-wide spread -> cull downgrade, butcher refusal, disposal and year-boundary carry-over.
+
+## Scope
+
+- Enterprise: catalog species `beef_cow_calf` only (`src/farmbench/catalog/data/animals/animals.json`:
+  6-40 head, `pasture + hay barn`, 12 kg feed / 50 L water per head per day,
+  products `beef-calf`, `cull-cow`, `manure`).
+- Shared systems are followed only as coupling paths: reserves, disease, health,
+  sale gate, processing, movement, disposal, observation, ledger, NAV.
+- Out of scope: crops, general finance and weather as independent audits.
 
 ## Run identity
 
 | Field | Value |
 |---|---|
-| Seed | `1` (repeat `2`, `3` for determinism claims) |
-| Ruleset | `standard` as requested; this repo now ships a single mode whose baseline is the former `realism_v1` physics (`docs/rulesets.md`, `README.md` §Rulesets) |
-| Opening scenario | `buildStartingState`: one layer herd `H-001` (60 head); no beef herd is seeded (`src/farmbench/engine/scenario.ts#LIVESTOCK`) |
-| Observability / detail | `full` / `herd` as requested; note `resolveRunConfig` resolves `individual` in the shipped single mode (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Perturbation | `baseline` |
-| Difficulty / stance | `standard` / `pragmatist` |
-| Horizon | 365 days (730 days for year-boundary carry-over) |
-| Runtime | **Not re-probed** in this re-run. All claims are source-verified or committed-artifact unless labelled otherwise. |
+| Seed | `1` (default); repeats `2`/`3` specified, not executed |
+| Ruleset | `standard` (prompt default). Source note: `src/farmbench/engine/run-config.ts#resolveRunConfig` resolves `realism_v1` and `#resolveLivestockDetail` resolves `individual` when no override is supplied |
+| Opening scenario | canonical opening; `src/farmbench/engine/scenario.ts#LIVESTOCK` seeds only layer `H-001`, so a beef herd must be bought through `buy_livestock` and its generated `herd.id` read from state |
+| Observability / detail | `full` / `herd` (mammals get a full per-head table under `individual` - `src/farmbench/engine/livestock-cohorts.ts#FULL_INDIVIDUAL_TABLE_CAP`) |
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days; 730 for carry-over claims |
+
+No runtime probe was authorized: every behavioural claim below is source-derived, not observed
+on a live seed.
 
 ## Evidence classes
 
-- **source-verified** - read from the current source at the cited symbol.
-- **committed-artifact** - read from committed docs/catalog (`lat.md/`, `animals.json`).
-- **historical** - an earlier `prompt_results/` report, used only as a lead.
-- **runtime-probed** - none in this re-run.
+- **source-verified** - read directly in `src/farmbench/**` at the cited symbol.
+- **committed-artifact** - catalog JSON, lat.md design text, README/CHANGELOG.
+- **runtime-probed** - none in this audit.
+- **historical** - prior `prompt_results/` audits, used only as leads.
 
-`survivorsAfterDays` is advisory and is never credited with a death or sale (`src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays`).
+`src/farmbench/engine/calibrated-livestock.ts#survivorsAfterDays` is advisory and is never
+credited with a death or a sale; `settleMortality` in
+`src/farmbench/engine/livestock-tick-helpers.ts` is the only live mortality settlement.
 
-## Technical support result
+## Overall verdict
 
-Supported. `buy_livestock` creates a persisted beef herd with a generated `herd.id`, starter reserves and a purchase movement (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`); `advanceHerdForTick` runs feed/water sufficiency, condition drift, disease, dystocia, mortality and settlement every phase, with the Night-only branches doing the heavy work (`src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`). Every live and product outlet I traced funnels through `livestockSaleGate` (`src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`).
+**Partially functional.** Technical support: **partial**. Economic support: **partial**.
 
-## Economic result
+The core chain is real and settles through the live tick: reserve shortfall ->
+`conditionDrift`/`dailyMortality` -> integer head loss and mortality debt in
+`settleMortality` -> book-value write-off -> disposal clock -> sale gate. Dystocia,
+colostrum, disease spread, movement and refusal gates are reachable from public tools.
+The gaps are in classification and upkeep accounting, not in the basic chain:
 
-Not verifiable from source alone. Beef feed cost is 12 kg/head/day against a 150,000-cent purchase price and a state-derived cull value; whether a season is profitable depends on pasture share, weight gain and sale timing that require a runtime run. No runtime claim is made.
+1. The beef cull class (`src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd`,
+   generic fallback branch) ignores disease, low health and lameness.
+2. The per-head manure handling wage is posted for swine only
+   (`src/farmbench/engine/livestock-tick.ts` Night block) although the constant is generic.
+3. Pen cleaning is a care reason only for feedlot (`src/farmbench/engine/care.ts#penCleaningDueDays`).
+4. Disposal "compounding" is one-shot per death movement, not nightly escalation
+   (`src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding`).
+5. Colostrum counters reset only at the next birth, not at year rollover
+   (`src/farmbench/engine/livestock-nutrition.ts#resetColostrumForYear`).
 
 ## Coverage caveats
 
-- Only `lat.md/*.md` (excluding `tests/` and `.cache/`), root `README.md` and `CHANGELOG.md` were used as design evidence; `plans/` and `deferred/` were not used as current truth.
-- `prompt_results/` prior text was read only as a historical lead.
-- Some catalog weights for beef are `estimate`/`low` confidence (`src/farmbench/catalog/data/animals/animals.json`), so magnitudes are provisional by the project's own admission.
-- No tests, lint, typecheck, `lat check` or providers were run.
+- No runtime evidence: gate 10 is source-only.
+- No prior beef audit exists in this checkout, so `Resolved since prior audit` records none.
+- Fire for animals is the shared herd-incident seam
+  (`src/farmbench/engine/species-husbandry.ts#seedHerdIncidentsFromEvents`); there is no
+  beef-specific fire mechanic beyond it (recorded as a coverage note, not invented).

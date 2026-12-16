@@ -6,6 +6,41 @@
 
 Partially supported. Per-nutrient sufficiency, the limiting nutrient and pH quality already read as words and numbers, but the stage-shaped demand curve, the uptake gap and the harvest export ledger are missing, and the units mix lb/ac with kg/ha.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/09-nutrient-sufficiency-uptake-farmer.e2e.ts` · 11 expected · 3 unexpected · 0 flaky · 280 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| N, P, K pools and pH are visible before an application | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Soil N \d+ lb\/ac\|Not published - no field reports nutrient sufficiency\./).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-09-n-52256-ible-before-an-application-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-09-n-52256-ible-before-an-application-/error-context.md) |
+| A product's nutrient units are itemized and visibly added to the pool | gap holds | gap: no frontend surface itemizes a product's N-P-K composition, and the gauges show no before -> after move when a product is applied; the urea rain-before-incorporation penalty is evaluated with zero rain at completion, so the documented drop to 0.55 can never fire (N-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The stage demand curve and cumulative uptake are shown over thermal time | gap holds | gap: relativeThermalTime is published by the engine but dropped by the client view, and neither the demand curve nor cumulative uptake is projected or drawn; the beta-CDF interval demand is real in the engine, but on the spatial path a cell credits organic-matter mineralization without debiting the pool (N-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A limiting nutrient or pH factor is attributed to the growth or yield cap | gap holds | gap: the limiting nutrient and pH quality are badged as percentages, but no yield-cap number is attached to either; the sufficiency readout is also computed against full-season potential (N-3), and the cell path diverges from the field path on fixation, fruit-set and N sufficiency (N-4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Harvest export is reconciled against applied and remaining nutrients | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-09-n-409e8-ed-and-remaining-nutrients-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-09-n-409e8-ed-and-remaining-nutrients-/error-context.md) |
+| Any uptake or sufficiency value the engine does not publish shows an honest unavailable… | gap holds | gap: there is no per-stage state - the chart that would keep the demand curve and say "actual uptake not published for this stage" does not exist; the one sufficiency read is systematically pessimistic early because it divides cumulative uptake by the full-season potential (N-3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears on the Nutrition tab or planner; fields and… | gap holds | gap: the Crop desk labels the field by its raw engine id F-001, and there is no Nutrition tab or planner that names it [assertion: Error: the tool name "get_nutrient_status" must not appear] |
+| Every nutrient figure names its element and unit (kg N/ha), pH is labelled unitless,… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Soil N \d+ lb\/ac\|Not published - no field reports nutrient sufficiency\./).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-09-n-c7a45-e-is-bounded-and-defaulted-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-015/environmental-prompts-09-n-c7a45-e-is-bounded-and-defaulted-/error-context.md) |
+| The planner shows each gauge's expected move and the cost before Confirm, and the… | gap holds | gap: the fertilize form previews no gauge move and its receipt is the generic settlement ticket, not the nutrient before -> after lines; the retention the preview would quote is itself blind to rain for urea (N-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The limiting nutrient is named in text, and an unpublished uptake value says so instead… | gap holds | gap: the limiting nutrient is a badge, not a sentence with a demand share, and an unpublished uptake value has no per-stage "not published" line; the band that would name the limit is computed against full-season potential (N-3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: the demand curve outruns the pool, the limiting gauge… | gap holds | gap: there is no demand curve, no gauge history and no application preview that could show the gauge falling and recovering; the beta-shaped draw is real, but a zoned field can throw "nutrient nitrogen flux exceeds available soil pool" when a cell credits mineralization it never debited (N-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `N, P, K pools and pH are visible before an application` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Soil N \d+ lb\/ac|Not published - no field reports nutrient sufficiency\./).first() · Expected: visible · Timeout: 20000ms.
+- **New truth** - `Harvest export is reconciled against applied and remaining nutrients` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `Every nutrient figure names its element and unit (kg N/ha), pH is labelled unitless,…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/Soil N \d+ lb\/ac|Not published - no field reports nutrient sufficiency\./).first() · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The `Season recap` opens only once the session is `completed`; the final day settle takes ~18 s (measured through the API on a 1-day session), which is right at the 20 s expect timeout - the recap assertions time out, so give this wait a longer timeout instead of building a recap.
+- No nutrient-sufficiency text (`Soil N … lb/ac` or the not-published statement) is shown on the desk.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - N, P, K pools and pH per field before any decision, with pH shown as an availability factor rather than a bare number.

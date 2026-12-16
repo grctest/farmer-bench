@@ -1,45 +1,31 @@
-# 23 - Certification-premium farmer
+# Certification premium — agent-readiness audit
 
-Lens: active certification multiplies sale price while a failed audit must remove it.
+Lens: active certification multiplies sale price while a failed audit must
+remove it. Persona: an AI agent running one fixed-seed 365-day season through
+the public tool surface (no live model provider).
 
-**Verdict: works with gaps.** The premium is live on every major sale path and a failed audit suspends the claim and zeroes the premium, but the premium percentage is prorated by a unit-mismatched ratio (acres / sale units) that guts it on normal volumes, and one sale path rolls the audit consequence back on a later refusal.
+**Verdict: READY.** Certification applications are exposed and persist real
+state; the premium is resolved at four sale outlets from the same helper; records
+are required for payment; and a seeded audit both at sale time and nightly can
+suspend the claim and zero the premium for that sale. The reachable transitional
+profile has zero transition years by design.
 
-## Method
+## Stage documents
 
-Source-only audit. No runtime probe, no dispatcher run, no full test/check chain (batch rules). Every claim is a file/symbol trace; runtime behaviour is "not re-probed". Design docs read: `lat.md/compliance-trade.md#Certifications`, `lat.md/marketing-channels.md`, `lat.md/community-welfare.md`, `README.md`.
-
-## Documents
-
-| # | Stage | Document |
-|---|-------|----------|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) |
-| 2 | Application | [02-application.md](02-application.md) |
-| 3 | Transition definition | [03-transition-definition.md](03-transition-definition.md) |
-| 4 | Premium helper | [04-premium-helper.md](04-premium-helper.md) |
-| 5 | Sale resolution | [05-sale-resolution.md](05-sale-resolution.md) |
-| 6 | Audit failure | [06-audit-failure.md](06-audit-failure.md) |
-| 7 | Channel access | [07-channel-access.md](07-channel-access.md) |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).
-
-## Scorecard
-
-| Stage | Exposed | Reachable | Functional |
-|-------|---------|-----------|------------|
-| 1 Orientation | yes (`credentials.certifications`) | yes | partial - headline premium, not prorated |
-| 2 Application | yes (`create_certification`) | yes | yes - fee posts, state mutates |
-| 3 Transition | yes | yes | yes - one-season profile reaches certified day 1 |
-| 4 Premium helper | yes | yes | yes - only caller is `resolveCertificationSale` |
-| 5 Sale resolution | yes | yes | yes on 6 sale paths; proration bug |
-| 6 Audit failure | yes | yes | yes - suspend + fine + zero premium; one rollback path |
-| 7 Channel access | yes | yes | yes - `CERTIFICATION_REQUIRED` after suspension |
-| 8 Settlement/evidence | partial | yes | premium reaches cash; audit history not in observation |
-
-## Severity summary
-
-- High: 1
-- Medium: 2
-- Low: 3
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Status, transition and premium channels are readable. |
+| 2 | Application | [02-application.md](02-application.md) | `apply_certification` mutates persisted state. |
+| 3 | Transition definition | [03-transition-definition.md](03-transition-definition.md) | One-season profile, certified immediately, record-heavy. |
+| 4 | Premium helper | [04-premium-helper.md](04-premium-helper.md) | `certificationPremiumPct` feeds four sale paths. |
+| 5 | Sale resolution | [05-sale-resolution.md](05-sale-resolution.md) | `resolveCertificationSale` pays via public tools. |
+| 6 | Audit failure | [06-audit-failure.md](06-audit-failure.md) | Failed audit suspends and pays zero this sale. |
+| 7 | Channel access | [07-channel-access.md](07-channel-access.md) | Suspension zeroes premiums across channels. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Real cash; no committed probe. |
 
 See [findings-and-fixes.md](findings-and-fixes.md).
+
+## Evidence labels
+
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

@@ -1,116 +1,36 @@
-# Findings and fixes - withdrawal subset
+# Findings and fixes — withdrawal-subset farmer
 
-Ranked by severity; source-confirmed, runtime not re-probed.
-Summary: **1 medium-high, 1 medium, 2 low-medium, 1 low**.
+Source-verified; none runtime-probed.
 
----
+## W-1 (Medium) — no invariant cross-checks a completed sale against an active withdrawal
 
-## F1 - MEDIUM-HIGH - `animalIds` subset clears individual withdrawal while milk is drawn herd-wide
+- **Where:** `assertStateInvariants` (`src/farmbench/engine/state/invariants.ts`) and
+  `src/farmbench/engine/state/invariants-livestock.ts`; the only `withdrawal` reference is a
+  note-length bound in `invariants-foundation.ts:256`.
+- **What:** the "no sale survives with an active withdrawal" property is enforced only by
+  tool-layer gates. A settlement path or a restored/replayed state that removed head under
+  an outstanding course would pass the invariant hub.
+- **Fix:** add a livestock invariant that, for each sale/death movement recorded while a
+  treatment course was active, either the movement predates the treatment or a
+  `withdrawalClearedAtTick` stamp exists; and that no herd's treatment record references a
+  removed animal id. Keep it structural and optional-seam safe so opening states stay valid.
 
-**Evidence.** Dairy milk path:
-`checkLivestockSaleAllowed(herd.id, herd.treatments, tick)` without ids
-(`src/farmbench/tools/livestock/registry-livestock.ts:1631-1655`), then
-`saleGateForHerd(..., rawIds)` (lines 1659-1668). In `saleGateForHerd`
-(`src/farmbench/engine/livestock-cohorts.ts:1828-1873`) animal-scoped records
-outside the listed ids are skipped and individuals outside the listed ids are
-not checked. Copper poisoning with tracked individuals stamps only
-`individuals[]` and adds no herd treatment record
-(`src/farmbench/engine/livestock-nutrition.ts:791-819`). The collected milk is
-the herd bucket (`registry-livestock.ts:1779-1798`).
+## W-2 (Low) — per-animal scoping can exclude treated animals when the record is scoped
 
-**Fix.**
-- `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd`: always evaluate
-  all active individuals; a subset may select which animals are sold, never
-  which animals are checked.
-- `src/farmbench/tools/livestock/registry-livestock.ts`: draw only the selected
-  cows' milk when a subset is accepted.
-- `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning`: append the
-  herd-level treatment record alongside individual stamps.
+- **Where:** `checkLivestockSaleAllowed` (`src/farmbench/engine/livestock-health.ts:205`),
+  `saleGateForHerd` (`src/farmbench/engine/livestock-cohorts.ts:1706`).
+- **What:** passing `animalIds` narrows a treatment record that carries its own ids. That is
+  the documented per-head design, but it means the caller's subset decides which animals the
+  gate evaluates. A herd-wide record still blocks all. The risk is a caller passing a
+  subset that omits individually-treated animals.
+- **Fix:** when a scoped sale is requested, intersect the requested ids with the herd's
+  treated ids and refuse if any requested animal is outside the scope's treatment view; or
+  always evaluate the whole herd and use the subset only for pricing.
 
-**Positive scenario.** A clean herd collects milk normally.
+## Confirmed-strong behaviours
 
-**Negative scenario.** Listing clean ids while a treated cow is under
-withdrawal returns `WITHDRAWAL_ACTIVE` and no milk is collected from the
-treated cow.
-
----
-
-## F2 - MEDIUM - individual withdrawals invisible to the shared residue and movement gates
-
-**Evidence.**
-- `herdWithdrawalActive` (`src/farmbench/engine/food-safety.ts:61-69`) reads only
-  `herd.treatments`, so `matchingWithdrawalActive` (lines 77-102) and
-  `lotWithdrawalProbe` (lines 138-160) miss `individuals[].withdrawalUntil*`.
-- `issueMovementCertificate`
-  (`src/farmbench/engine/livestock-movements.ts:264-271`) uses
-  `checkLivestockSaleAllowed`, which also reads only `herd.treatments`
-  (`livestock-health.ts:201-245`).
-
-**Fix.** Fold individual withdrawal into `herdWithdrawalActive`
-(`max` of group and individual remainders) and reuse it in the movement
-certificate path; keep the species-wide fallback for untraceable lots.
-
-**Positive scenario.** Group-record withdrawal still blocks and raises residue
-risk.
-
-**Negative scenario.** A herd whose only active withdrawal is stamped on
-individuals still blocks the sale/movement and raises residue risk.
-
----
-
-## F3 - LOW-MEDIUM - no invariant backstops a withdrawal sale
-
-**Evidence.** `assertStateInvariants`
-(`src/farmbench/engine/state/invariants.ts:121-171`) calls `assertLivestock`
-(`src/farmbench/engine/state/invariants-livestock.ts:328`), which validates
-reserve quantities, health bounds, sow caps, vaccination records and depth, but
-there is no check tying a sale/transfer row to an active treatment window. The
-only enforcement is the sale gate, so any gate bypass (F1) produces a
-structurally valid state.
-
-**Fix.** Add a livestock invariant that a movement row of kind `sale`/`transfer`
-cannot be dated inside an active `herd.treatments` withdrawal window without a
-withdrawal-clear evidence record; compare `yearIndex*365 + day` with
-`startedTick/4 + withdrawalTicks/4`.
-
-**Positive scenario.** A sale after the course completes passes.
-
-**Negative scenario.** A state produced by a subset bypass fails the invariant.
-
----
-
-## F4 - LOW - standstill evasion fine is deferred to a later sale
-
-**Evidence.** `issueMovementCertificate`
-(`src/farmbench/engine/livestock-movements.ts:298-357`) allows an `unreported`
-HPAI standstill move and persists an evasion marker. The 25,000c fine
-(`UNREPORTED_MOVEMENT_EVASION_FINE_CENTS`,
-`src/farmbench/engine/livestock-sale-gate.ts:94`) is posted only when a later
-sale gate reads the marker (lines 345-454, 745-746).
-
-**Fix.** Post the fine when the evasion marker is created (or record a standing
-obligation), keeping the once-key so a later sale cannot charge twice.
-
-**Positive scenario.** A lawful move under no standstill is free.
-
-**Negative scenario.** An unreported HPAI-standstill move is fined once even if
-the herd is never sold.
-
----
-
-## F5 - LOW - scoped movement does not record the moved animal ids
-
-**Evidence.** `movementFollowup`
-(`src/farmbench/tools/livestock/registry-livestock-followups.ts:167-197`) parses
-`animalIds` into a scope and uses its length as the default head, but passes no
-ids to `issueMovementCertificate`, whose movement row has no `animalIds`
-(`src/farmbench/engine/livestock-movements.ts:381-394`; `appendHerdMovement`
-supports ids at lines 157-159).
-
-**Fix.** Pass the scoped ids into `issueMovementCertificate` and persist them on
-the movement row (bounded by the existing 500-id cap).
-
-**Positive scenario.** A batch movement records no ids as today.
-
-**Negative scenario.** A scoped movement records exactly the listed ids, so a
-chain audit can trace them.
+- Longest outstanding course wins and names the blocking treatment.
+- Caller clear flags are inert and echoed in `ignoredArgs`.
+- The `unreported` escape is limited to avian HPAI, leaves a persisted evasion marker, and
+  still respects treatment withdrawal.
+- Control-zone and standstill gates are state-owned and persist across the window.

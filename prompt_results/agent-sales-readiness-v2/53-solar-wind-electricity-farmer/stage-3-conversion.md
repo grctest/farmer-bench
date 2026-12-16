@@ -1,21 +1,24 @@
 # Stage 3 - Conversion
 
-Question: `convertFieldToEnergy` - is it a real state mutation that creates an income-bearing asset?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` (639-801), `src/farmbench/tools/registry/diversification.ts#convert_field_to_energy` (190).
 
 ## What works
 
-- `convertFieldToEnergy` (`src/farmbench/engine/diversified-enterprises.ts:639+`) is a full mutation, not a notice:
-  - refuses a field with a crop stand (`FIELD_HAS_CROP`, enabling `terminate_crop`), an already converted field (`ALREADY_CONVERTED`), a full record cap, and insufficient cash (`INSUFFICIENT_FUNDS` with `borrow_operating_line`);
-  - clamps requested acres to the field (`energyConversionQuote`, 168-206);
-  - creates an `EnergySite` with capacity, performance ratio, capital, annual revenue and decommission liability;
-  - posts `equipment` debit / `cash` credit for the capital behind an `energy-capital:` once key, and books the decommission liability to `losses` / `accounts_payable` behind a `decommission-book:` once key (`diversified-enterprises.ts:686-760`);
-  - records `field.energyUse` so the field stops cropping, and adds a structure so NAV and forced-liquidation haircuts apply (`lat.md/enterprise-economics.md` energy section).
-- A replay cannot mint a free site: the once keys are checked before the asset is added (`diversified-enterprises.ts:695-710`).
+`convertFieldToEnergy` is a real mutation, not a notice:
 
-## What is broken or missing
+- refuses a field with a crop (`FIELD_HAS_CROP`, enabling `terminate_crop`), an already converted field, a full site book or insufficient cash (enabling `borrow_operating_line`);
+- posts capital: debit `equipment`, credit `cash`, behind an `energy-capital:` once key;
+- books the 10% decommission: debit `losses`, credit `accounts_payable`, behind a `decommission-book:` once key;
+- sets `field.energyUse`, appends an `EnergySite` with capacity/performance, and appends a NAV-bearing structure whose resale is 60% of capital.
 
-- No defect found: capital, liability, site, structure and field seam are written together, and the tool is reachable (`convert_field_to_energy`, `src/farmbench/tools/registry/diversification.ts:189-260`).
+Replay is refused because both once keys are checked before any asset is added (`:704-712`).
+
+## What is broken
+
+The capital is debited to `equipment` while the offsetting NAV asset is a *structure* valued at 60% of capital, so the conversion immediately writes down 40% of the capital plus the 10% decommission - a deliberately disclosed negative NAV delta (`navDeltaCents`), but the account classification is inconsistent.
 
 ## Fix
 
-No fix required.
+Debit a structures/energy-asset account (not `equipment`) so the ledger classification matches the asset record.

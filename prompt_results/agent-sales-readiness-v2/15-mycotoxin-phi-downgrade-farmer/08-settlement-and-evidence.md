@@ -1,27 +1,23 @@
-# Stage 8 - Settlement and evidence: does the penalty land in cash, receivables, NAV or standing?
+# Stage 8 — Settlement and evidence
 
-## What the loop needs
+**Question:** does a fixed-seed 365-day year show the value landing in cash,
+receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-Contamination penalties must be evidenced in the books and replayable from state, not just printed.
+## What the source shows
 
-## Source trace
+- Downgrades change the price inside `sellSpotLot`/`settle_elevator`, which post real cash; residue failures block cash and post fines; PHI breaches record violations that feed the inspection lottery.
+- Unsold lots are marked at graded value in NAV, so the downgrade is visible before the sale.
+- Every path is seeded and deterministic for a fixed seed.
+- No committed `--seed 1` artifact isolates a PHI/wet-hold downgrade; no targeted probe was run here.
 
-- **Grade haircut:** embedded in the engine quote (`settledLotPriceCents`, `spotQuoteForLot`) and then in cash via `sellSpotLot` / `settle_elevator`.
-- **Residue fine:** once-keyed `fines` debit / `cash` credit and `marketSalePaths.residueFinePosted[fineKey]` (`registry-livestock-sales.ts:835-905`; standalone lab `food-safety-residue-lab.ts:172-227`).
-- **Buyer standing:** `counterpartyStanding.livestock_buyer - 10` on failure; `recordBuyerSale` updates standing on successful sales.
-- **Violations:** `recordViolation` persists `VIOL-...` rows in `extendedSystems.compliance.violations`, surfaced by `complianceRequirements` and auditable later.
-- **NAV:** inventory value and cash both move through the ledger, which `src/farmbench/engine/scoring.ts#computeNav` reads (it also publishes the residue seam at line 578).
-- **Replay evidence:** persisted `lot.residueTestResult`, once keys for fines, and `elevator.settlements` for elevator tickets.
+## Verdict
 
-## What works
+**Not cosmetic.** Source-verified cash transmission. Evidence gap: a fixed-seed fixture showing grade/lot/cash for compliant vs. breached harvest is missing.
 
-- All four sinks are wired, with idempotent once keys so replay cannot double-fine.
-- The failed result persists on the lot and is visible in observation.
+## Evidence
 
-## What is broken or missing
-
-- Evidence is complete for the penalty but not for recovery: no record or tool exists to condemn/dispose a failed lot, so a season's inventory report will carry an unsaleable lot to the end with no disposition trail.
-
-## Fix
-
-Add the disposal record from F-15-02 to the persisted state so the season closes cleanly, and include it in `get_financial_report`/observation evidence.
+Source-verified: `engine/markets.ts#sellSpotLot`,
+`tools/registry/logistics.ts` (`settle_elevator`),
+`engine/food-safety.ts#residueTestAcrossLots`.
+Committed-artifact: `lat.md/compliance-trade.md` "Food safety".
+Runtime-probed: none.

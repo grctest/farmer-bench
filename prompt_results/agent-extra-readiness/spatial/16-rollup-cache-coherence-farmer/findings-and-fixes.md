@@ -1,64 +1,44 @@
-# Findings and fixes (16 — Rollup-cache coherence farmer)
+# Findings and fixes — rollup cache coherence
 
-Severity counts: **1 high, 3 medium, 2 low**. Source-only audit; runtime not re-probed.
+Verdict **READY-WITH-GAPS**: invalidation is correct for the cached reader, but the cache is off
+the settlement path and one raster-write path does not bump it.
 
----
+## F1 [Medium] The rollup cache is not on the settlement path
 
-## HIGH-1 — Field quality never reaches NAV on the zoned path
+- **Where:** `src/farmbench/engine/spatial/parallel/rollup-cache.ts#cachedFieldRollup` (:177-196) has no caller outside `tests/unit/parallel-rollup-cache.test.ts`; `#cachedZoneMean` (:153-170) is called only from `src/farmbench/tools/registry/grid.ts:72`. Settlement computes `qDayRollup` directly at `src/farmbench/engine/spatial/grid-tick.ts:1421`.
+- **Why:** the documented "memoized zone means" neither accelerates nor can corrupt settlement; it is an observability-only cache, despite being described as the scheduler hookup.
+- **Fix:** call it from the Night close, or document it as observability-only and drop `cachedFieldRollup`.
+- **Evidence:** source-verified (grep of callers).
 
-**Evidence.**
-- `closeNightChunks` → `qDayRollup` → `state.gridQuality` (`src/farmbench/engine/spatial/grid-tick.ts:1060-1078`, `1226-1232`).
-- `gridQualityFactorFor` (`grid-tick.ts:232-245`) is called only from `src/farmbench/engine/crop-completion-harvest.ts:427`, `src/farmbench/engine/crop-completion.ts:1412` and `src/farmbench/engine/observe-views.ts:2406` (whole-field settlement + explain).
-- Zoned harvest settles through `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` → `settleZonedHarvest` → `harvestZone`, with no `gridQualityFactorFor` reference.
+## F2 [Medium] Night zone-commit deltas write rasters without bumping the cache
 
-**Impact.** A closed-cell quality change cannot move a lot's grade, yield or NAV on the shipped realism path. The rollup-coherence lens has no settlement consequence to protect.
+- **Where:** `grid-tick.ts:1586-1592` applies deltas with `markDirty: false` and ignores the return; `rasterChanged` is only set at `:1691,1734`, and the bump is gated on it at `:1755-1763`.
+- **Why:** a memoized mean of an affected layer could survive a real raster write; currently only moisture is memoized and is unaffected, so the bug is latent.
+- **Fix:** mark `rasterChanged` when the Night delta application changes a layer.
+- **Evidence:** source-verified.
 
-**Fix.** Apply `gridQualityFactorFor(state, field.id, zoneId)` (per-zone mean) to the zoned harvest settlement before grading, and publish it in the zone explain block.
+## F3 [Low] Zone commits bump every live cache
 
----
+- **Where:** `rollup-cache.ts#notifyZoneCommits` (:210-214) from `scheduler/index.ts:1192`.
+- **Why:** over-invalidation across sessions (values stay correct).
+- **Fix:** pass the owning cache/world.
+- **Evidence:** source-verified.
 
-## MEDIUM-1 — Night quality writes do not invalidate the rollup cache
+## F4 [Low] `get_field_status` does not publish zone means or cache version
 
-**Evidence.** `markRollupDirty` is called only when `rasterChanged` (`src/farmbench/engine/spatial/grid-tick.ts:1349-1355`); `rasterChanged` is set only by `updateDirtyChunks` on M/A/E. Night closes `qDay` (`grid-tick.ts:1043-1047`) and returns before `updateDirtyChunks` (`grid-tick.ts:1210-1260`), so no bump follows a quality close.
+- **Where:** `tools/registry/observability.ts` field status vs `tools/registry/grid.ts:60-115`.
+- **Fix:** add the persisted `qDayByZone`/`fieldQDay` and cache stats to the field status.
+- **Evidence:** source-verified.
 
-**Impact.** Any cached read of `qDay`/a Night-written layer would be stale until the next dirty M/A/E tick. Today `cachedZoneMean` only reads moisture, so it is latent, but the cache contract ("invalidated on every dirty tick") is violated for Night.
+## F5 [Low] No tick-driven coherence test
 
-**Fix.** Set `rasterChanged = true` (or call `markRollupDirty` directly) when `closed.closed > 0`, and add a source-level test that a Night close bumps the world cache.
+- **Where:** `tests/unit/parallel-rollup-cache.test.ts` exercises the cache directly; no test drives a grid tick then asserts a bump.
+- **Fix:** add the warm → tick → re-read test.
+- **Evidence:** committed-artifact (test inventory).
 
----
+## Verified working
 
-## MEDIUM-2 — Zone commits broadcast invalidation to every world
-
-**Evidence.** `src/farmbench/engine/scheduler/index.ts:1169` calls `notifyZoneCommits(committedZones)`; `notifyZoneCommits` marks every live cache dirty (`src/farmbench/engine/spatial/parallel/rollup-cache.ts:223-231`).
-
-**Impact.** Cross-session interference: A's commit clears B's warm entries and increments B's agent-visible `bumps`/version. Values stay correct, but the per-run isolation and cache telemetry do not.
-
-**Fix.** Thread the session's `rollupCache` into the scheduler context and invalidate only it; keep the global singleton for world-less calls.
-
----
-
-## MEDIUM-3 — The rollup cache is telemetry-only; field quality bypasses it
-
-**Evidence.** `cachedZoneMean` is called only by `get_grid_status` (`src/farmbench/tools/registry/grid.ts:71-90`); `cachedFieldRollup` has no caller; `qDayRollup` is called directly by `closeNightChunks` (`grid-tick.ts:1070`).
-
-**Impact.** The coherence machinery never gates a quality or settlement read. A stale memo cannot mask a quality change in field quality or NAV, but the documented "cache keeps consumers coherent" story is not exercised: the settlement aggregate bypasses the cache.
-
-**Fix.** Decide the contract: either route the field-quality computation through `cachedFieldRollup` (with the Night bump fixed) or document that the cache is a diagnostic memo only and stop presenting it as the settlement seam.
-
----
-
-## LOW-1 — `get_field_status` does not expose cache stats
-
-**Evidence.** `src/farmbench/tools/registry/observability.ts` has no rollup-cache read; only `get_grid_status` (`registry/grid.ts:96`) and the dispatcher status (`runner/session-commit.ts:56`) do.
-
-**Fix.** Add `cache: { scope, version, bumps }` and the zone means to `get_field_status`, or state in the prompt/docs that `get_grid_status` is the cache observability surface.
-
----
-
-## LOW-2 — Cache registry growth and non-reproducible scopes
-
-**Evidence.** `liveCaches` WeakRefs are never pruned; `cache.scope` is `world-<counter>` from a module-global counter (`src/farmbench/engine/spatial/parallel/rollup-cache.ts:56-60`, `63-70`).
-
-**Impact.** Unbounded array growth, and agent-visible scope names differ across processes for the same seed.
-
-**Fix.** Prune dead WeakRefs while iterating; derive the scope from the run id/seed instead of a counter.
+- **source-verified** a bump clears entries and increments version/bumps (`rollup-cache.ts:79-85`).
+- **source-verified** keys embed version, grid identity and strip signature, and a hit requires a matching version (`rollup-cache.ts:111-125,153-170`).
+- **source-verified** the grid tick bumps the session cache when rasters change (`grid-tick.ts:1755-1763`).
+- **source-verified** qDay zone means reach NAV through `zoneCropValues` (`realism/zone-nav.ts:34-50`; `scoring.ts:1467`).

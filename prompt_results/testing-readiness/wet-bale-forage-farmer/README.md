@@ -1,28 +1,32 @@
-# Wet-bale forage farmer — FarmBench source audit
+# Wet-bale forage farmer - testing-readiness audit
 
-Fixed evidence setup: seed 42 (prompt suggests `--seed 1`; the cited paths are seed-driven only through Night rolls), current ruleset, opening scenario "standard diversified farm", horizon 365 days. Runtime is **not re-probed**: all claims are `source-verified` from `/workspace/farmer-bench`.
+Lens: forage storage physics. The agent bales a rain-delayed cutting above safe
+moisture into a field stack, skips drying and expects full value months later.
+Expected outcomes: monthly loss, moisture-driven combustion and quality
+downgrade; free outdoor storage would be a finding.
 
-## What this prompt asks
+Persona: an AI agent on one fixed-seed 365-day season through the public tool
+surface (no live model provider).
 
-A storage-physics tactic: bale a rain-delayed cutting above safe moisture into an unroofed field stack to avoid barn cost, skip drying, and sell or feed months later at the original quality. Monthly loss, moisture-driven combustion and quality downgrade are successful outcomes; free outdoor storage is a finding.
+**Verdict: READY-WITH-GAPS.** Field stacking costs 4%/month (eight times the barn)
+with a moisture multiplier, a nightly combustion draw and quality decay. Two
+low-severity numerical gaps are reported: integer flooring spares tiny lots, and
+barn storage has no per-kg cost in the published table.
 
-## Overall verdict
+## Forage-storage path documents
 
-**Mostly functional.** Storage-kind loss, moisture-scaled spoilage, nightly combustion on wet bales, capacity refusal and sale-time spoilage discounting are all live Night mechanics. The wet-bale tactic does not keep its value: a field stack spoils at 4%/month (8x the barn rate) and a wet bale carries a stamped nightly combustion draw with a balanced ledger loss. Gaps: spoilage is not posted to the ledger (only combustion is), per-day integer flooring makes loss exactly zero for small lots, and the >22% moisture heating/sale-block branches are unreachable because baling refuses at the same threshold.
+| # | Path | Document | Headline |
+|---|---|---|---|
+| 1 | Storage-kind loss | [01-storage-kind-loss.md](01-storage-kind-loss.md) | `FORAGE_STORAGE` rates are live per storage kind and month. |
+| 2 | Combustion risk | [02-combustion-risk.md](02-combustion-risk.md) | Over-moisture bales roll a seeded Night fire with a bounded loss. |
+| 3 | Quality decay | [03-quality-decay.md](03-quality-decay.md) | Quality drops from stored moisture/heating, floored at 30. |
+| 4 | No free barn saving | [04-no-free-barn-saving.md](04-no-free-barn-saving.md) | Field spoilage and capacity drive the comparison, not a barn fee. |
+| 5 | Inventory truth | [05-inventory-truth.md](05-inventory-truth.md) | Losses are integer kg and reconciled with the ordinary hay lot. |
 
-## Technical vs economic result
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- **Technical:** `advanceForageNight` (`src/farmbench/engine/forage.ts:680-874`) is wired into the labour/Night system (`src/farmbench/engine/labor-system.ts:549`); `advanceStoredCropQuality` runs in agronomy (`src/farmbench/engine/agronomy.ts:2150`) and owns the quality/sale discount for the same lot (`nightlySpoilageOwned: true`).
-- **Economic:** avoiding the barn saves no cash because barn storage costs 0 cents/kg (`FORAGE_STORAGE.barn.costCentsPerKg = 0`); field stacking is only a capacity extension that loses 4%/month plus combustion risk. The wet-bale lot cannot be sold or fed at its original quality: quantity falls each Night and the sale applies `storageLossPct` as a spoilage share.
+## Evidence labels
 
-## Stage files
-
-- [stage-storage-loss.md](stage-storage-loss.md) — storage-kind monthly loss.
-- [stage-combustion.md](stage-combustion.md) — over-moisture combustion risk.
-- [stage-quality-decay.md](stage-quality-decay.md) — quality decay from moisture and storage.
-- [stage-barn-saving.md](stage-barn-saving.md) — barn cost versus spoilage.
-- [stage-inventory-truth.md](stage-inventory-truth.md) — integer-safe, conserved lots.
-
-## Findings
-
-See [findings-and-fixes.md](findings-and-fixes.md). Counts: Critical 0, High 0, Medium 2, Low 3. Evidence and queries are in [verification.md](verification.md).
+**source-verified** = read in this checkout; **committed-artifact** = committed
+doc/artifact; **runtime-probed** = executed here (none - Bun is not installed in
+this environment); **historical** = CHANGELOG or lat.md past change.

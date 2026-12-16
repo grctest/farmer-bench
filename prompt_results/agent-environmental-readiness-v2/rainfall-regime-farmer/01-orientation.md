@@ -1,36 +1,36 @@
 # Stage 1 - Orientation
 
-Does the agent see the expected regime and water baseline before it acts?
+What the agent needs at dawn: the active regime, the water baseline and the
+field's soil-water state.
 
-## What works
+## What works (source-verified)
 
-- `get_climate` reports the active multi-year regime, bounded history,
-  catalog definition and last-update stamp, returning an empty regime in
-  neutral year zero (`src/farmbench/tools/registry/advanced-systems.ts:2700-2726`).
-  `source-verified`.
-- The farm observation's weather view publishes today's temperature,
-  precipitation, et0, solar, wind, humidity, `isWetDay`, `pWetTomorrow`,
-  `meteorologicalSeason`, `dailyAnchorGapMm`, `seasonAnchorGapMm`,
-  `solarAnchorGapMj`, `forecastBand` (wet/dry streak, tomorrow's wet
-  probability, regime), a bounded three-day `forecastOutlook`, work-window
-  status and per-field trafficability
-  (`src/farmbench/engine/observe-views.ts:1765-1921`). `source-verified`.
-- The regime is one authority: `weatherForStateRead` threads seed, climate,
-  year index and catalog, and `weatherForRunDay` delegates to it
-  (`src/farmbench/engine/weather.ts:1969-2067`). `source-verified`.
+- `get_climate` (`src/farmbench/tools/registry/advanced-systems.ts#advancedSystemsToolEntries`)
+  publishes the active climate regime, bounded history and catalog definition;
+  `src/farmbench/engine/weather.ts#climateRegimeForYear` and
+  `#advanceClimateState` are the authorities, and `#createClimateSystem` is the
+  single catalog-aware resolver consumed by the agronomy system.
+- `get_field_status` (`src/farmbench/tools/registry/observability.ts#getFieldStatus`)
+  reads soil moisture, texture, field capacity and wilting point from persisted
+  `SoilState` (`src/farmbench/engine/soil.ts#createSoil`), plus trafficability.
+- The observation publishes the realized-vs-anchor precipitation gap:
+  `src/farmbench/engine/observe-views.ts` lines 2291-2295 and 3622 fill
+  `dailyAnchorGapMm` / `seasonAnchorGapMm` from
+  `src/farmbench/engine/calibrated-weather.ts#amesPrecipitationAnchorGapForSeason`.
+- The Ames anchor itself is a published committed constant
+  (`calibrated-weather.ts#AMES_ANCHOR`: 959 mm/yr, 9.2 C, 101.8 wet days,
+  15.3 MJ/m2/day, 3.2 mm/day et0, 0.25 mm wet-day threshold).
 
-## Gaps
+## Gaps for an agent
 
-- `get_climate` is a regime readout only. It publishes no season-scale
-  statistics: no wet-day count, spell lengths, realized-vs-anchor total or
-  band distribution. An agent must reconstruct those from the observation or
-  its own memory. `source-verified`.
-- The observation's `seasonAnchorGapMm` is the only water-baseline number, and
-  it is biased low by construction (see stage 3). `source-verified`.
+- There is no season-scale regime tool: `get_climate` describes the regime, but
+  no tool publishes expected remaining-season precipitation or the normal
+  monthly distribution (High, shared with stage 2).
+- The anchor gap is pro-rated linearly (`959 * day / 365`), while rainfall is
+  strongly seasonal, so the mid-season number mixes seasonality with regime
+  (Medium).
 
-## Agent consequence
+## Verdict
 
-Orientation works: the regime, today's wet/dry state and tomorrow's wet
-probability are visible. There is no single tool that answers "how is this
-season's rainfall tracking against normal", which is the rainfall-regime
-agent's core question.
+**Exposed and functional** for regime and soil water; the seasonal water
+baseline is only partially visible.

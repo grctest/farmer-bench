@@ -1,26 +1,12 @@
-# Gate 4 — Propagating (`soybean`)
+# Gate 4 — Propagating (soybean)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Harvest, next planting, shared bins/machines/apiary |
-| Registration / availability | Legume credit at harvest (`crop-completion-harvest.ts:616-641`); rotation at planting (`field-history.ts:644-663`) |
-| Handler | `applyHarvestCompletion`; `applyPlantCompletion` |
-| Engine mutation | Soil N pool credit; `refinedRotationQualityFactor` +2% legume predecessor |
-| Scheduler/Night caller | Agronomy (`agronomy.ts:2031`) |
-| Persisted state / invariants | Soil nitrate/ammonium pools; `fieldHistory` |
-| Observation / alert | Rotation warnings |
-| Recovery action | Rotate |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | Yield effect |
-| Source symbol | `crop-zones.ts#legumeNCreditForCrop` (`:1262-1264`); `field-history.ts#legumePredecessorQualityCredit` |
-| Evidence class | source-verified |
+- Rotation credit: `legumeNCreditForCrop` (`src/farmbench/engine/crop-zones.ts:1505`) banks the catalog legume credit on termination; `rotationQualityCreditEligibleSuccessor` (`src/farmbench/engine/crop-quality.ts:636`) and `refinedRotationQualityFactor` grant the +2% predecessor credit except to canola. The 40 lb/ac credit comes from `soybean.json` (`nitrogen_credit_lb_ac: 40`) and reaches the successor through the live zone/soil path, not a notice.
+- Consecutive soybean raises host-group pathogen pressure through `refinedRotationQualityFactor` (`src/farmbench/engine/crop-quality.ts`), clamped 0.72–1.05.
+- Weed seedbank (`advanceWeedSeedbank`) carries to the successor.
+- Shared bin: `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts`).
+- Apiary: flowering spray hazard reaches hives via `beeHazardYieldFactor`; hives are a capacity path, not a separate enterprise.
+- Adjacency alone spreads nothing (`OFF_FARM_SPREAD_SCOPE`).
 
-## Assessment
-
-The 40 lb/ac credit reaches the following crop through real soil state, not a notice
-(`crop-completion-harvest.ts:625-641`). Consecutive soybean does not stack a second credit because
-the guard checks the last history row (`:621-624`). Propagation is weakened only where unharvested
-years leave no history. [Enhanced: the default zoned harvest path never reaches this credit - see
-NEW-01 in findings-and-fixes.md.]
+Evidence: source-verified.

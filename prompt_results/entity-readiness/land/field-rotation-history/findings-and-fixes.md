@@ -1,35 +1,24 @@
-# field_rotation_history findings and fixes
+# Findings and fixes — field history and rotation memory
 
-All findings **source-verified**; no runtime probe.
+Re-derived from commit `04d291f4c`.
 
-## FH-01 (Medium) - Consecutive-crop penalty is applied twice
+## FH-A — High [source-verified] — the consecutive-crop penalty is applied twice on zoned fields
 
-- **Where:** `src/farmbench/engine/agronomy.ts` (1992-2005) multiplies `refinedRotationQualityFactor(field.fieldHistory, cropId)` by `zonedRotationPenaltyFactor(field, cropId, yearIndex)`; the factors live in `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor` (640-679) and `src/farmbench/engine/field-history.ts#rotationAcceptance` (154-215).
-- **Why:** both authorities derive from the same harvest history (zone histories are merged into the field series). For a second consecutive corn season the stand pays `0.94 × 0.96 ≈ 0.902`, not the published 0.96; the third pays `0.91 × 0.92`. The documented factors are not the realized factors.
-- **Fix:** give each authority a disjoint job (e.g. interval/pathogen in one, weed pressure in the other) or collapse them to one rotation factor; publish the product if layering is intended.
-- **Positive regression:** for a given history, the realized management-quality rotation factor equals the sum (or published composition) of the documented factors.
-- **Negative regression:** a first-season crop with no history is exactly 1.0 in both authorities, and a legume predecessor still gets exactly one +2% credit.
+- Where: `src/farmbench/engine/agronomy.ts:2038-2042` multiplies `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor(field.fieldHistory, cropId)` by `src/farmbench/engine/field-history.ts#zonedRotationPenaltyFactor(field, cropId, yearIndex)`.
+- Why: both factors encode the same history penalty; on a zoned field with zone histories the stand pays it twice, so a legal rotation is over-penalised and the published 0.7 floor no longer bounds the combined effect.
+- Fix: apply exactly one authority (prefer the zoned factor when zones exist, else the refined factor), or have the refined helper delegate to the zoned one.
+- Positive regression: a zoned field with a one-year corn interval receives the same yield factor as the published `plantingRotationQuality`.
+- Negative regression: a monoculture still gets the maximum penalty, and a legume predecessor still gets its credit.
 
-## FH-02 (Low) - Zone+field history writer is test-only
+## FH-B — Low [source-verified] — no field/zone mirror invariant
 
-- **Where:** `src/farmbench/engine/field-history.ts#withFieldAndZoneHistory` (424-455), `#withFieldAndZoneHistoryOncePerCropYear` (460-490); only callers are `tests/unit/engine/zone-persistence.test.ts` (184-217). Live writers: `src/farmbench/engine/crop-completion-harvest.ts#withHarvestHistoryOncePerCropYear` (154-172), `src/farmbench/engine/crop-zone-commit.ts` (1104).
-- **Why:** the documented one-entry-per-harvest zone+field writer is not used in production, so docs overstate its role.
-- **Fix:** use it in the harvest path or document the two live writers as the authorities.
-- **Positive regression:** a doc/test asserts the live writer symbols.
-- **Negative regression:** no harvest records two rows for one crop-year.
+- Where: `src/farmbench/engine/state/invariants-extra.ts:2169` validates the zone series but not the merged field series.
+- Fix: assert the merged series equals `mergeFieldZoneHistoriesToField(zoneHistories)` after each write.
+- Positive regression: a zoned harvest keeps both views equal.
+- Negative regression: a tampered field series fails the sweep.
 
-## FH-03 (Low) - Planting-rotation helpers are test-only
+## Prompt notes
 
-- **Where:** `#plantingRotationQuality` (660-679), `#withPlantingHistoryQuality` (685-701); live: `src/farmbench/engine/agronomy.ts` (1992-2005).
-- **Why:** the exported "planting quality" helpers are not on the live path; a reader assumes they settle the next stand.
-- **Fix:** document them as seeded-history utilities or wire them into the planting commit.
-- **Positive regression:** the doc names `refinedRotationQualityFactor`/`zonedRotationPenaltyFactor` as live.
-- **Negative regression:** no second penalty is introduced.
-
-## FH-04 (Low) - Strict rotation refusal is unreachable
-
-- **Where:** `#rotationAcceptance` (206-214); callers `#plantingRotationQuality` (671-678), `#rotationPenaltyForZoneHistory` (493-510) never pass `policy: 'strict'`; `src/farmbench/tools/registry-work-order-planting.ts` (290-334) only warns.
-- **Why:** `ROTATION_REJECTED` and its `enablingTool` advice can never be produced in a run, so the "refused" half of the documented contract is dead.
-- **Fix:** pass a configured policy at planting (or remove the strict branch and document warn-only).
-- **Positive regression:** under a strict run config, back-to-back potato is refused with `ROTATION_REJECTED` and no state change.
-- **Negative regression:** default policy still plants with a priced penalty.
+- F-04 and F-06 are resolved in current source (zoned harvest mirrors `field.zoneHistories`; invariants check zone-series order, dedup and cap). They were re-verified, not re-reported.
+- FH-01 remains open and is reported above as FH-A.
+- No fixed-seed economics evidence.

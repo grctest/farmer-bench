@@ -1,43 +1,59 @@
-# Findings and fixes - Grain dryer
+# Findings and fixes - The grain-dryer operator (grain_dryer)
 
-1 High, 3 Medium, 1 Low. No Critical. Source-verified unless noted.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## GD-06 (High) - The dryer fixed asset cannot be acquired, sold or valued
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| GD-ASSET-DEAD | High | Historical, not re-verified | The dryer fixed asset cannot be acquired, sold or valued |
+| GD-NO-WEAR | Medium | Historical, not re-verified | No dryer wear, breakdown or service caller |
+| GD-NO-REPAIR | Medium | Historical, not re-verified | No public repair/service and no weather or flood exposure for the dryer |
 
-- Where: `src/farmbench/engine/state/types.ts#DryerAssetState` 587-595; `src/farmbench/tools/registry/storage.ts` `dry_batch`/`refuel_dryer`; `src/farmbench/engine/infrastructure-assets.ts#serviceDryer` 2638-2682; `src/farmbench/engine/machinery.ts#dryerResaleValueCents`/`#dryerAuctionSettlement`/`#withDryerDisposed` 2145-2179; `src/farmbench/engine/scoring.ts`.
-- Why: no tool writes `state.dryer`; the standard opening has none; disposal helpers are test-only; the dryer is absent from NAV and observation. Drying runs on the provisional fallback, and the bought `grain_dryer_controller` idles with `AUTOMATION_NO_DRYER`.
-- Fix: expose dryer acquisition/build and disposal (settle `dryerAuctionSettlement`, call `withDryerDisposed`, clear the controller), include the dryer in NAV/observation, and require it for the controller.
-- Positive regression: buying a dryer sets `state.dryer`; the controller dries at Night; selling posts net proceeds once and removes asset + controller.
-- Negative regression: without a dryer the controller idles and no fuel posts; a second sale returns unknown and posts nothing.
+## GD-ASSET-DEAD - The dryer fixed asset cannot be acquired, sold or valued
 
-## GD-05 (Medium) - No dryer wear, breakdown or service caller
+**Severity:** High  
+**Status:** Historical, not re-verified
 
-- Where: `src/farmbench/engine/automation-effects.ts#autoGrainDrying`; `src/farmbench/tools/registry/storage.ts#dry_batch`; `infrastructure-assets.ts#serviceDryer`.
-- Why: `conditionPct` is only ever written to 100 by the unwired service function; no wear from hours, no breakdown roll, no pre-failure alert. The `DRYER_BROKEN` gate cannot be produced in a standard run.
-- Fix: a shared `useDryer` wear/hazard in both batch paths, a bounded breakdown stamping `outOfService`/ready tick, a condition alert, and a wired service action.
-- Positive regression: many batches lower condition; a service restores it.
-- Negative regression: one small batch leaves condition unchanged and raises no alert.
+**Claim.** The dryer exists as state but has no purchase, disposal or NAV path, so its capital cost and residual value never enter the agent's economics.
 
-## GD-07 (Medium) - No public repair/service and no weather/flood exposure for the dryer
+**Evidence.** Prompt note records GD-06 as High; disposal helpers `src/farmbench/engine/machinery.ts#dryerAuctionSettlement` and `#withDryerDisposed` exist, but no registry entry was verified to call them. Not re-probed.
 
-- Where: `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` and `#repairStructureToolEntries` 646-657; `INFRASTRUCTURE_ASSET_KINDS` (`infrastructure-assets.ts` 149-176); `applyStructureWeatherDamage`/`protectAssetsFromFlood` (infrastructure-assets.ts).
-- Why: `state.dryer` is neither a machine nor a structure nor a supported infrastructure kind, so `DRYER_BROKEN` names `repair_infrastructure_asset` which rejects it; storms and flood cannot reach it.
-- Fix: model the dryer as an infrastructure asset kind (or add explicit dryer branches) with repair, inspection, storm/flood protection and a double-claim guard.
-- Positive regression: a broken dryer is serviced for the published cost and dries again; a storm lowers its condition and flood protection covers it.
-- Negative regression: a second service in the same tick is refused without a second debit; a protected dryer takes no flood damage.
+**Fix.** `src/farmbench/tools/registry/storage.ts#storageToolEntries`
 
-## GD-01 (Medium) - Split heat-damage onset and a dead, inconsistent helper
+**Regression scenarios.**
 
-- Where: `src/farmbench/engine/drying.ts#MAX_DRYING_AIR_TEMP_C` 1888, `#DRY_BEAN_MAX_DRYING_AIR_TEMP_C` 1904, `#heatDamageShare` 1937-1955, `#cropHeatDamageShare` 1960-1985; `src/farmbench/tools/registry/infrastructure.ts#dryingHeatShare` 118-128.
-- Why: generic grain damages above 60 C but dry bean above 35 C (documented), while `dryingHeatShare` is dead and its comment claims a 35 C default though it defaults to 60. There is no calibration action for the fuel-rate field.
-- Fix: name the crop ceilings in the tool description/readouts, delete or correct and wire `dryingHeatShare`, and publish the fuel band/rate as read-only status.
-- Positive regression: 40 C damages dry bean, not corn.
-- Negative regression: 70 C damages both.
+- Positive: Buying and selling a dryer posts cash and NAV once, and a disposed dryer disappears from scoring.
+- Negative: A run without a dryer is unchanged by the fix.
 
-## GD-08 (Low) - Dryer burn is priced through the diesel delivered-fuel authority
+## GD-NO-WEAR - No dryer wear, breakdown or service caller
 
-- Where: `src/farmbench/engine/drying.ts#dryerFuelCostCents` 1045-1058; `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents`.
-- Why: the burner's gallons are converted to litres and priced at the delivered diesel price/tiers; there is no propane product or dryer-fuel quote, so a fuel shock moves dryer cost as if it burned diesel.
-- Fix: add a dryer/propane fuel product (or a dedicated price constant) and post it to the same fuel ledger accounts.
-- Positive regression: a propane-specific price change moves the dryer bill.
-- Negative regression: a diesel-only shock leaves the dryer bill unchanged.
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** Dryer running hours do not reduce a condition or trigger a breakdown, so a dryer never removes drying capacity.
+
+**Evidence.** Prompt note records GD-05; condition would live beside `DryerAssetState` in `src/farmbench/engine/drying.ts`. Not re-probed.
+
+**Fix.** `src/farmbench/engine/drying.ts#dryGrainLot`
+
+**Regression scenarios.**
+
+- Positive: A long drying season raises wear and a failed dryer leaves the wet lot on its holding clock with an alert.
+- Negative: A single batch does not break a new dryer.
+
+## GD-NO-REPAIR - No public repair/service and no weather or flood exposure for the dryer
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** The dryer is not reachable through the repair tools and takes no storm or flood damage, so there is no recovery loop for it.
+
+**Evidence.** Prompt note records GD-07; repair is `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` and weather damage is `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`
+
+**Regression scenarios.**
+
+- Positive: A storm damages the dryer, the damage is observable, and a repair restores it once.
+- Negative: A protected dryer takes no damage.
+
+Back to the [pack index](README.md).

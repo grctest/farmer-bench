@@ -174,6 +174,85 @@
         "operationId": "getApiConfig"
       }
     },
+    "/api/config/ollama": {
+      "put": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "type": "object",
+                "properties": {
+                  "baseUrl": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "contextTokens": {
+                    "minimum": 1,
+                    "maximum": 1000000,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "type": "object",
+                "properties": {
+                  "baseUrl": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "contextTokens": {
+                    "minimum": 1,
+                    "maximum": 1000000,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "minProperties": 1,
+                "type": "object",
+                "properties": {
+                  "baseUrl": {
+                    "minLength": 1,
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "contextTokens": {
+                    "minimum": 1,
+                    "maximum": 1000000,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "operationId": "putApiConfigOllama"
+      },
+      "delete": {
+        "operationId": "deleteApiConfigOllama"
+      }
+    },
     "/api/config/provider-keys/{provider}": {
       "put": {
         "parameters": [

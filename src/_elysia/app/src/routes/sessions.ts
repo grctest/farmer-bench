@@ -109,7 +109,10 @@ export function createSessionRoutes(context: ServerContext) {
       }: RouteContext & { body: TurnSubmission }) =>
         ok(
           request,
-          context.sessions.submitTurn(routeParam(params, 'sessionId'), body),
+          await context.sessions.submitTurn(
+            routeParam(params, 'sessionId'),
+            body,
+          ),
         ),
       {
         params: SessionIdParamsSchema,
@@ -126,7 +129,10 @@ export function createSessionRoutes(context: ServerContext) {
       }: RouteContext & { body: AdvanceRequest }) =>
         ok(
           request,
-          context.sessions.advance(routeParam(params, 'sessionId'), body.to),
+          await context.sessions.advance(
+            routeParam(params, 'sessionId'),
+            body.to,
+          ),
         ),
       {
         params: SessionIdParamsSchema,

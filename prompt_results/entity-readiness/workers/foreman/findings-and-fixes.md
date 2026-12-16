@@ -1,47 +1,29 @@
-# Findings and fixes
+# Findings and fixes - foreman
 
-Five findings: **0 Critical · 0 High · 1 Medium · 4 Low**. Every entry names an exact source symbol and a positive and negative regression scenario. No source, test, catalog, config or `lat.md` file was modified by this audit.
+## F-FOR-A1 - Critical-review override is unreachable at default values (High)
 
-## FOR-01 (Medium) — Critical-override floor is unreachable at default performance
+- Evidence: override requires `taskReviewScore >= FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` (0.9) at `src/farmbench/engine/delegation.ts:330-345,41`; `taskReviewScore` is `min(delegationQuality, performanceScore(seam))` (`src/farmbench/engine/worker-performance.ts:86-100`); defaults are 0.85 performance (`:27`, `:53-55`) and 0.5 delegation quality (`:29`, `:66`). A freshly promoted foreman can therefore never auto-verify critical work, and even a perfect hand caps at 0.85 until performance is coached above 0.9.
+- Fix: derive the floor from the published performance band (or clamp the floor to `min(DEFAULT_PERFORMANCE_SCORE, configured threshold)`) and document it; alternatively expose the floor in `set_autonomy_policy`.
+- Positive regression: foreman with `autoVerify` and threshold 0.8, hand performance 0.85, clean review history - critical failed task is overridden at Night.
+- Negative regression: same setup with threshold 0.95 - task stays failed and the notice names the floor.
 
-- Evidence: `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE = 0.9` (`delegation.ts:41-42`) compared with `taskReviewScore` (`delegation.ts:296-307`); `taskReviewScore = min(delegationQuality, performanceScore(seam of task.workerId))` (`worker-performance.ts:86-106`); `DEFAULT_PERFORMANCE_SCORE = 0.85` (`worker-performance.ts:27`). The foreman's own performance is never part of the score.
-- Impact: a foreman cannot override a failed critical review for any hand at default performance, however good the foreman is; the advertised refinement is effectively dead until the hand is coached above 0.9.
-- Fix: include the reviewer's performance in the score (e.g. `min(delegationQuality, performanceScore(reviewerSeam))`) or lower/publish the floor against the hand's achievable band.
-- Positive regression: a foreman with `performanceScore ≥ 0.9` reviewing a hand at default performance can override a failed critical task.
-- Negative regression: a foreman without `autoVerify`, or below the floor, still gets `AUTONOMY_POLICY_BLOCKED`.
+## F-FOR-A2 - Allowlist and blocklist are different vocabularies enforced on different paths (Medium)
 
-## FOR-02 (Low) — Two assignment authorities, chore allowlist and operation blocklist
+- Evidence: the chore allowlist (`FOREMAN_TASK_ALLOWLIST`, `delegation.ts:660-670`) gates only chore re-delegation, while the work-order blocklist (`FOREMAN_BLOCKED_OPERATIONS`, `:678`) gates scheduler binding; a foreman can be assigned a non-blocked work order outside the chore allowlist, so "allowed oversight tasks" is broader than the published allowlist.
+- Fix: publish one table mapping chore kinds to work-order operations, or state in the observation that the allowlist applies to chores only.
+- Positive regression: `get_delegation_status` distinguishes chore allowlist from work-order blocklist.
+- Negative regression: spray/harvest still refuse on both paths.
 
-- Evidence: `FOREMAN_TASK_ALLOWLIST`/`foremanCanAssign` (`delegation.ts:524-539`) enforced in `assign_task` (`tools/registry/labor.ts:1210-1220`); `FOREMAN_BLOCKED_OPERATIONS`/`foremanCanAssignOrder` (`delegation.ts:541-552`) enforced in `delegateWorkOrder` (`722-724`) and at binding (`scheduler/index.ts:318-321`).
-- Impact: the vocabularies do not overlap, so a foreman may delegate any work-order operation except spray/harvest while every non-allowlisted chore is refused; no single document states the combined authority.
-- Fix: publish the combined authority in one predicate (e.g. `foremanAuthorityFor(kindOrOperation)`) and document it in the tool description.
-- Positive regression: a foreman delegating a `plant` order succeeds while `assign_task` for a non-allowlisted chore fails.
-- Negative regression: spray/harvest are refused by both surfaces.
+## F-FOR-A3 - Injury roll is private to the labour Night pass (Low)
 
-## FOR-03 (Low) — `rollInjury` has no direct seam
+- Evidence: `rollInjury` is a non-exported function (`src/farmbench/engine/labor-system.ts:245`); only the Night pass can injure the foreman, and no tool surfaces the seeded injury probability.
+- Fix: export the hazard readout through the labour status payload.
+- Positive regression: status shows injury risk for a fatigued foreman.
+- Negative regression: no caller-supplied injury can be injected.
 
-- Evidence: `rollInjury` is a module-private function (`labor-system.ts:253-323`), reachable only through the Night pass.
-- Impact: deterministic audit/testing of foreman injury requires driving a whole Night.
-- Fix: export a pure injury-roll helper (draw + thresholds) and keep the Night pass as the state writer.
-- Positive regression: a unit test can force a serious injury from a fixed seed.
-- Negative regression: an uninjured Night leaves state unchanged.
+## F-FOR-A4 - Prompt cites a stale Night-helper location (Low)
 
-## FOR-04 (Low) — Stale Night-helper citation
-
-- Evidence: the delegation Night pass is `advanceDelegationNight` (`delegation.ts:429-521`), invoked from `runNightDomainPasses` (`labor-system.ts:533-572`).
-- Fix: update the contract/docs to cite `advanceDelegationNight` for delegation and `runNightDomainPasses` for the containing pass.
-- Positive regression: documentation references resolve.
-- Negative regression: Night behavior is unchanged.
-
-## FOR-05 (Low) — Misleading rejection code on failed-critical review
-
-- Evidence: `verifyTask` returns `NOT_TASK_MANAGER` when the reviewer is a foreman who is the task manager but lacks override conditions (`delegation.ts:305-307`).
-- Impact: the agent is pointed at the wrong recovery (it is the manager; it needs policy/score).
-- Fix: return `AUTONOMY_POLICY_BLOCKED` (or `FOREMAN_NOT_AUTHORISED`) with the enabling tool when `reviewerId === task.managerId` but `foremanOverride` is false.
-- Positive regression: the rejection names `set_autonomy_policy`.
-- Negative regression: a genuinely wrong reviewer still gets `NOT_TASK_MANAGER`.
-
-## Re-verified prior findings (not re-reported)
-
-- The earlier run's NEW-01 (Night auto-verify ignored foreman availability/employment) is fixed: `advanceDelegationNight` checks `canSupervise`, `supervisorAvailable` and the manager seam (`delegation.ts:463-470`).
-- NEW-02 (haul review not scoped to the operator's manager) is fixed: `verifyTask` checks `managerFor(state, order.operatorId) !== reviewerId` for non-owner reviewers (`delegation.ts:252-259`).
+- Evidence: `rollInjury`/`rollWorkerIllness`/`runNightDomainPasses` are private functions in `src/farmbench/engine/labor-system.ts:245,316,520`, not exported symbols; the prompt's citation resolves to real code but cannot be imported.
+- Fix: update the prompt/lat citation to name the private functions and their caller `createLaborSystem`.
+- Positive regression: citation check passes against the current tree.
+- Negative regression: n/a (documentation only).

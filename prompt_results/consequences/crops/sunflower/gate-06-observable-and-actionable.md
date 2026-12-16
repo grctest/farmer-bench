@@ -1,17 +1,10 @@
 # Gate 6 — Observable and actionable (sunflower)
 
-Verdict: **Partial (not fully verified).**
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Status/observation tools. |
-| Handler | `buildObservation` (`src/farmbench/engine/observe.ts`); alerts in `observe-alerts.ts`. |
-| Engine mutation | Read-only. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | n/a. |
-| Observation/alert | Frost, head rot, pollination and self-heating hooks exist in the alert module; exact `enablingTool` resolution not verified. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | n/a. |
-| Source symbol | `buildObservation`. |
-| Evidence class | source-verified hooks; wording not verified. |
+- `get_field_status`/`buildObservation` show stage/GDD, limiters with their settlement helper, quality split and `pollinationPct` (sunflower is pollinated; `harvestExplainView`, `src/farmbench/engine/observe-views.ts`).
+- Planting-window deadlines name `plant_field` and `get_replant_advice` (`src/farmbench/tools/work-order-planning.ts:306`).
+- Head-rot/pest, frost, pollination and storage-heat alerts flow through `observe-alerts.ts`, `pestObservationAlerts` and storage notices; enabling-tool hints resolve (`noticeEnablingTool`, `src/farmbench/engine/enabling-tool-integrity.ts`).
+- Advisory forecasts are labelled non-settlement (`ObservationBasis`).
+
+Gap: no next-season unharvested alert (marker absent). Evidence: source-verified.

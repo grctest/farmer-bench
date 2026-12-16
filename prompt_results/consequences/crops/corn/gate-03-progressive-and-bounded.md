@@ -1,26 +1,11 @@
-# Gate 3 — Progressive and bounded (`corn`)
+# Gate 3 — Progressive and bounded (corn)
 
-Gate verdict: **Pass (modelled loss paths) / Partial (unharvested years)**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Harvest delay, storage holding, pest exposure |
-| Registration / availability | Harvest any time after maturity for corn (`registry-work-order-harvest.ts:326-370` gates only dry_bean, sugar_beet, year-offset crops) |
-| Handler | `applyHarvestCompletion` (`crop-completion-harvest.ts:357`) |
-| Engine mutation | `daysDelayed = harvestDelayDays(stand, clock)` (`crop-completion.ts:555-563`); shatter and wet-loss factors (`crop-completion-harvest.ts:576-608`) |
-| Scheduler/Night caller | `advanceStoredCropQuality` (`agronomy.ts:2139`); `grainNightShrinkLoss` (`drying.ts:388`) |
-| Persisted state / invariants | Lot `moisturePct`, `grade`, `wetHoldingHours`, `grainTemperatureC` |
-| Observation / alert | Wet-bin / heating alerts (not exhaustively traced) |
-| Recovery action | Dry / aerate / isolate (`drying.ts:1437`) |
-| Buyer / disposal gate | `effectiveGradeForLot` (`drying.ts:970`) |
-| Ledger / NAV settlement | Inventory writedown through `computeNav` |
-| Source symbol | `timing-curves.ts#shatterLossFactor`; `drying.ts#grainNightShrinkLoss` |
-| Evidence class | source-verified |
+- GDD advances only when the seedbed is trafficable and the thermal gate is open; a cold/waterlogged field loses growing days instead of banking heat (`src/farmbench/engine/agronomy.ts` pass; `src/farmbench/engine/soil.ts#isTrafficable`).
+- Daily quality is a geometric product of stress channels, so one failed channel drags the stand toward zero instead of averaging away (`src/farmbench/engine/phenology.ts#dailyQualityProduct`).
+- Water stress is the ET-deficit path `1 − Ky·(1 − ETa/ETm)` (`src/farmbench/engine/yield.ts#etDeficitYieldFactor`, `#WATER_STRESS_KY`); corn Ky is `overall 1.3`, `VT_R1 1.5`, `R2_R5 0.8` (`src/farmbench/engine/yield.ts:199-200`).
+- Harvest moisture/delay losses are bounded: `drydownMoisture` floors at `min(8%, start)` and `moistureCoupledHarvestLossPct` adds 0.4/point above safe moisture, 0.5/point below the dry-shatter threshold and 0.3/day delayed (`src/farmbench/engine/harvest-moisture.ts`).
+- Storage decay is clamped: `advanceStoredCropQuality` caps cumulative loss at 0.95 and drops zero-quantity lots (`src/farmbench/engine/crop-quality.ts`); integer lot quantities are quantized in `src/farmbench/engine/drying.ts`.
 
-## Assessment
-
-Loss grows with elapsed exposure and is clamped: `shatterLossFactor` is floored at 0
-(`timing-curves.ts:720-734`), `grainNightShrinkLoss` caps cumulative loss and drops zero lots, and
-mycotoxin risk is bounded 0–100 (`drying.ts:918-962`). No instant reset was found. The caveat is that
-a corn stand left standing is not itself degraded by the calendar once mature except through the
-eventual harvest delay factor; it can persist into later years.
+No instant arbitrary reset was found. Evidence: source-verified.

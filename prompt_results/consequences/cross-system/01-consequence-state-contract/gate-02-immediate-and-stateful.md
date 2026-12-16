@@ -1,27 +1,11 @@
-# Gate 02 — Immediate and stateful
+# Gate 2 - Immediate and stateful
 
-The first effect changes a persisted health, condition, quality, contamination, capacity or liability field, not a notice or an advisory projection.
+**Verdict: PASS**
 
-## Trace tuple
-
-- **Public tool/action and schema**: `husbandry_task`, `manage_storage`, `store_grain`, `sell_product`.
-- **Registration / availability**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]], [[src/farmbench/tools/registry.ts#availableToolsForState]].
-- **Handler → engine mutation**:
-  - `husbandry_task` → [[src/farmbench/engine/care.ts#recordCareTask]] writes `HerdState.care.lastFed*`/`recentTasks` and adds `spec.healthDelta` to `healthPct` (clamped 0..100 at `care.ts:583-592`).
-  - `manage_storage` dry → [[src/farmbench/engine/drying.ts#dryGrainLot]] writes `moisturePct`, `grade` and the `heatDamageApplied` idempotency stamp.
-  - Wet holding → [[src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks]] adds elapsed hours to `InventoryLotState.wetHoldingHours`.
-  - Neglect → [[src/farmbench/engine/care.ts#careStatus]] derives `healthPenaltyPerDay` from persisted stamps, consumed by the livestock tick.
-- **Scheduler/Night caller**: `livestock` and `agronomy` slots in [[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]].
-- **Persisted state**: `HerdState.healthPct`, `HerdState.care`, `InventoryLotState.wetHoldingHours`/`moisturePct`/`heatDamageApplied`, `FieldState.compaction`.
-- **Observation/alert**: [[src/farmbench/engine/observe.ts#buildObservation]].
-- **Recovery action**: care/dry/dispose tools.
-- **Buyer/disposal gate**: [[src/farmbench/engine/food-safety.ts#lotConsumptionBlock]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]] for paid recovery; [[src/farmbench/engine/scoring.ts#computeNav]] marks down the lot.
-- **Exact source symbol**: [[src/farmbench/engine/care.ts#careStatus]], [[src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-Each first effect is a persisted numeric field, and any notice is downstream of it: the notice is generated from the field, never the reverse. `careStatus` computes penalties only from stored stamps and reserves; `advanceWetHoldingClocks` maps inventory to a new persisted value. No finding.
-
-**Result: PASS.**
+- Evidence class: source-verified.
+- First persisted effect: herd health episodes are persisted rows `src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState` (pathogen, `startedYearIndex`, `startedDay`, optional `herdId`, `materialLotId`, `vectorKind`), written by `src/farmbench/engine/livestock-movements.ts#appendMaterialVectorEpisode`.
+- Field soil: `src/farmbench/engine/state/field-state.ts#FieldState` carries compaction, `deepCompaction`, weed seedbank, herbicide carryover and bounded `fieldHistory`; written by `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` and Night soil passes.
+- Inventory: `src/farmbench/engine/state/storage-state.ts#InventoryLotState` carries `wetHoldingHours`, `heatDamageApplied`, `lotHoldUntilTick`, grade and source ids.
+- Records: `src/farmbench/engine/state/record-state.ts#NoticeState` carries `yearIndex` and optional `enablingTool`.
+- The first effect is a state mutation, not a notice: notices are appended beside the mutation (for example `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` posts the ledger entry before the notice).
+- No caller label was found as the first writer in the sampled paths; grade/hold writers read persisted lot state (`src/farmbench/engine/drying.ts#effectiveGradeForLot`).

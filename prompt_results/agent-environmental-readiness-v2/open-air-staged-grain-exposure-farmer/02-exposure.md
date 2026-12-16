@@ -1,58 +1,23 @@
-# Stage 2 - Exposure
+# Stage 2 — Exposure
 
-Does `openAirExposureLossBu` apply the uncovered and vermin multipliers from persisted
-stage state?
-
-**Verdict: PARTIAL.** The multipliers are applied, but they are hard-wired constants, not
-persisted stage state, and nothing can change them.
-
-## Source path
-
-`src/farmbench/engine/market-system.ts`, Night pass, lines 610-682:
-`stagedOutdoor` is true when the lot is unstored, or its structure is missing, or the
-structure's capacity unit does not match the lot unit. `grainNightShrinkLoss` then takes
-the staged branch.
-
-`src/farmbench/engine/drying.ts#grainNightShrinkLossBase` (lines 666-677):
-
-```
-if (input.stagedOutdoor) {
-  loss: openAirExposureLossBu(
-    input.lot.quantity, 1, 0.001, input.prepMultiplier,
-    OPEN_AIR_UNCOVERED_MULTIPLIER, OPEN_AIR_VERMIN_MULTIPLIER)
-}
-```
-
-with `OPEN_AIR_UNCOVERED_MULTIPLIER = 1.5` and `OPEN_AIR_VERMIN_MULTIPLIER = 1.4`
-(lines 513-515). `openAirExposureLossBu` (lines 555-590) validates all multipliers and
-returns `round(quantity * (1 - (1 - rate)^days) * prep * cover * vermin)`.
+Question: does `openAirExposureLossBu` apply the uncovered and vermin multipliers from persisted stage state?
 
 ## What works
 
-- The multipliers really reach the loss calculation for every unstored grain/oilseed lot
-  with a recorded moisture. A covered-vs-uncovered difference of 1.5x is therefore not
-  inert arithmetic.
-- The doc comment above the constants states the design ("covered ground piles track the
-  old baseline; uncovered piles and vermin-cut piles rot faster",
-  `src/farmbench/engine/drying.ts`, lines 506-511).
+- **source-verified** `openAirExposureLossBu(quantityBu, days, lossRatePerDay, prepMultiplier,
+  coverMultiplier, verminMultiplier)` compounds `1 − (1 − rate)^days` with all three multipliers,
+  validates bounds (multipliers 0..3) and returns safe whole bushels.
+- **source-verified** the Night shrink calls it for a staged outdoor lot with `days = 1`,
+  `lossRatePerDay = 0.001`, and both `OPEN_AIR_UNCOVERED_MULTIPLIER` (1.5) and
+  `OPEN_AIR_VERMIN_MULTIPLIER` (1.4) - always, from constants (`drying.ts:668-679`).
+- **source-verified** the multipliers are exported and documented as provisional.
 
-## What is broken
+## Gaps
 
-- There is no cover state to read. `coverMultiplier` is always the uncovered 1.5 and
-  `verminMultiplier` is always 1.4; the covered baseline (1.0) and any baiting reduction
-  are unreachable. `manage_storage` has `bait` and `prep_bin` actions, but they act on a
-  `StructureState`, not on a staged lot (`src/farmbench/tools/registry/storage.ts`,
-  storageToolEntries, order 25). This is OAS-01.
-- `stagedOutdoor` is a storage-assignment heuristic, not a persisted staging record, so
-  the exposure branch can fire for grain inside a structure of a different capacity unit
-  (line 660-661) and cannot represent a deliberately covered pile.
-- Baiting a bin lowers `prepMultiplier` (via `binPrepSpoilageMultiplier`,
-  `src/farmbench/engine/storage-logistics.ts`, lines 687-717) but never the vermin
-  multiplier, so the two vermin controls are disconnected.
+- **source-verified** the coverage and vermin multipliers are not read from any lot or farm state: there is no `covered` flag, no tarp action and no vermin-control record on the lot. The prompt's "[High] staged outdoor lots always pay both multipliers: there is no cover or vermin-control state and no covering tool" is confirmed exactly.
+- The multipliers are applied even to a one-hour staging; there is no hourly term.
+- Bin prep/baiting affects a stored bin's spoilage, not a staged lot.
 
-## References
+## Fix
 
-- Design intent: `lat.md/machinery-labor.md#Machinery, labor, and stores`.
-- Source: `src/farmbench/engine/drying.ts#openAirExposureLossBu`,
-  `src/farmbench/engine/drying.ts#grainNightShrinkLoss`,
-  `src/farmbench/engine/market-system.ts` (Night shrink pass).
+- Add `stagedCover` and a `bait`/`cover` action (or reuse `manage_storage action=bin_prep`) that writes a cover state, and pass `coverMultiplier`/`verminMultiplier` from state (1 when covered/baited) in `grainNightShrinkLoss`.

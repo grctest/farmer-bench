@@ -1,30 +1,31 @@
-# Test-weight / protein farmer readiness audit
+# Test weight and protein — agent-readiness audit
 
-Sales-readiness audit of the quality-band chain: can an AI agent manage nitrogen toward a protein target, read test weight and protein at harvest, and see both bands change the price it is paid?
+Lens: test weight and protein bands move price, and nitrogen-derived protein
+must reach settlement. Persona: an AI agent running one fixed-seed 365-day
+season through the public tool surface (no live model provider).
 
-**Method:** source-only trace of `src/farmbench/**` and the non-test `lat.md` docs, per the rerun rules. No dispatcher or model probes; runtime outcomes are marked *not re-probed*, and every finding cites a file/symbol pair with its live-caller chain.
+**Verdict: READY-WITH-GAPS.** Test weight drives `harvestGrade` and therefore the
+canonical grade discount; nitrogen-derived protein is computed at harvest, stored on the lot, and priced both as a feed discount and through malting
+contract settlement. Gaps: `harvestGrade` does not consume protein at all, and a
+malting `valueFactor` above 1 cannot raise a spot quote (the lot value is a
+cost-basis cap), so the malting premium is contract-only.
 
-**Verdict:** READY WITH DEFECTS. Protein from the N program does land on the lot and drives the malting/feed grade and premium, but `harvestGrade` ignores protein entirely, there is no protein-band pricing for wheat or other crops, and the malting premium is only paid on the elevator/specialty settlement paths, not plain spot sales.
+## Stage documents
 
-## Index
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Test weight, protein and the price schedule are readable. |
+| 2 | Yield and protein setup | [02-yield-and-protein-setup.md](02-yield-and-protein-setup.md) | Yield potential is quality-blind; quality folds in at harvest. |
+| 3 | Nitrogen to protein | [03-nitrogen-to-protein.md](03-nitrogen-to-protein.md) | N program → protein, stamped on the lot. |
+| 4 | Grade formation | [04-grade-formation.md](04-grade-formation.md) | `harvestGrade` reads test weight, not protein. |
+| 5 | Malting band | [05-malting-band.md](05-malting-band.md) | Malting accepted pays via contract; spot caps at quote. |
+| 6 | Public sale | [06-public-sale.md](06-public-sale.md) | `sell_spot` settles the engine quote. |
+| 7 | Band discrimination | [07-band-discrimination.md](07-band-discrimination.md) | Feed discount is real; premium band needs a contract. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Cash effects real; no committed band probe. |
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 | [01-orientation.md](01-orientation.md) | Works: test weight, protein and quotes visible per lot |
-| 2 | [02-yield-and-protein-setup.md](02-yield-and-protein-setup.md) | Works: yield potential, quality applied downstream |
-| 3 | [03-nitrogen-to-protein.md](03-nitrogen-to-protein.md) | Works: N program stored and carried to the lot |
-| 4 | [04-grade-formation.md](04-grade-formation.md) | Partial: `harvestGrade` uses test weight but not protein |
-| 5 | [05-malting-band.md](05-malting-band.md) | Works with defect: premium only on some outlets |
-| 6 | [06-public-sale.md](06-public-sale.md) | Works: engine quote authoritative |
-| 7 | [07-band-discrimination.md](07-band-discrimination.md) | Works: the malting/feed gap is real (analysis only) |
-| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works: cash, ticket, standing |
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Severity summary
+## Evidence labels
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| High | 0 | - |
-| Medium | 2 | F-16-01, F-16-02 |
-| Low | 3 | F-16-03, F-16-04, F-16-05 |
-
-Detail and fixes: [findings-and-fixes.md](findings-and-fixes.md). Non-probe notes: [verification.md](verification.md).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

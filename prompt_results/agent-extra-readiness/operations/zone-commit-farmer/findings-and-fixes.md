@@ -1,50 +1,39 @@
-# Findings and fixes
+# Findings and fixes — zone commit
 
-Severity-ranked, source-verified on this tree. No runtime probes were executed (source-only batch), so every finding cites a file/symbol pair and its live-caller chain instead of an observed dispatcher result.
+Verdict **READY-WITH-GAPS**: exactly-once composition holds (commit bit + proportional factor),
+but incomplete-zone refusals are harness faults and the live caller double-commits.
 
-Counts: Critical 0 · High 1 · Medium 0 · Low 3.
+## F1 [Medium] Incomplete-zone commit escapes as `HARNESS_ERROR`
 
-- [FB-06-01 - Zone-committed inventory is discarded by the dispatch reconciliation (High)](#fb-06-01)
-- [FB-06-02 - The replay no-op from applyZoneCompletion is ignored; D/E commits lack a commit-bit guard (Low)](#fb-06-02)
-- [FB-06-03 - Incomplete-zone refusal is a TypeError (harness-classified) (Low)](#fb-06-03)
-- [FB-06-04 - Zone composition is not observable (Low)](#fb-06-04)
+- **Where:** `src/farmbench/engine/scheduler/zone-commit.ts#applyZoneCompletion` throws `TypeError` (zone-commit.ts:62-64); `src/farmbench/engine/scheduler/work-orders.ts#commitZone` throws `TypeError` (:1379). `src/farmbench/tools/tool-codes.ts#classifyToolError` maps non-`FarmBenchError` to `HARNESS_ERROR` (`harness: true`, tool-codes.ts:912-928), applied at `src/farmbench/runner/dispatcher.ts:1558`.
+- **Why:** an agent-visible refusal becomes a harness fault, corrupting failure attribution exactly as the prompt suspects.
+- **Fix:** throw `FarmBenchError('VALIDATION_ERROR', ...)` with `{ zoneId, progressPct }` in both guards.
+- **Evidence:** source-verified; committed-artifact (prompt seam note).
 
-## FB-06-01
+## F2 [Low] Live path commits each zone twice
 
-**Zone-committed inventory is discarded by the dispatch reconciliation.** High.
+- **Where:** `applyZoneCompletion` returns `order: commitZone(order, zoneId)` (zone-commit.ts:88-92) and `scheduler/index.ts:1163` calls `commitZone(committed, zoneId)` again.
+- **Why:** idempotent today, but a future side effect in `commitZone` would double-apply.
+- **Fix:** assign `committed = result.order`.
+- **Evidence:** source-verified.
 
-- Where: `src/farmbench/engine/scheduler/index.ts` dispatch loop zone commits (`:1130-1168`) and final reconciliation (`:1486-1513`); inventory mint `src/farmbench/engine/crop-zone-commit.ts:1150-1215`; skipped re-settlement `src/farmbench/engine/scheduler/index.ts:2576-2590`; no-op harvest completion hook `src/farmbench/engine/crop-operations.ts:1645-1656`.
-- Live-caller chain: `runTick` -> `scheduler` system -> `runScheduler` -> `advanceWorkOrder` (zone completes) -> `applyZoneCompletion`/`applyZoneDECommit` -> `zoneFieldState` -> final `next` with `inventory: seedState.inventory` -> `createSchedulerSystem` completion settlement -> phase commit.
-- Why it is a defect: `applyZoneDECommit` appends harvest crop and straw-bedding lots to `state.inventory`, but the reconciliation takes inventory from `seedState`, which never sees zone commits (`seedState` is only reassigned by seed consumption at `:1447`). Later settlement for zoned D/E orders is explicitly skipped, so the lots are lost. The order and field still show the zone as harvested, so the loss is silent.
-- Fix: reconcile instead of overwrite - carry `zoneFieldState` as the base for subsequent seed consumption, or apply the seed-consumption delta onto `zoneFieldState.inventory`. Add a `runScheduler`-level regression test for zoned harvest inventory.
-- Evidence status: source-traced; **not re-probed** - the top item to confirm with a fixed-seed dispatcher probe when probes are allowed.
+## F3 [Low] `zoneFactor` has no external caller
 
-## FB-06-02
+- **Where:** `zone-commit.ts#zoneFactor` (:38); grep shows only internal calls in the same module.
+- **Why:** a published helper with no live caller is a defect per the audit rules.
+- **Fix:** un-export it, or consume it from a zone-commit preview in the observation/tool layer.
+- **Evidence:** source-verified.
 
-**The replay no-op from applyZoneCompletion is ignored; D/E commits lack a commit-bit guard.** Low.
+## F4 [Low] Coarse rollup invalidation
 
-- Where: `src/farmbench/engine/scheduler/zone-commit.ts:75-77`; caller `src/farmbench/engine/scheduler/index.ts:1137-1165`; `applyZoneDECommit` `src/farmbench/engine/crop-zone-commit.ts:747-1490`.
-- Live-caller chain: `runScheduler` -> `newlyCompletedZones` -> `applyZoneCompletion` -> caller re-commits and runs `applyZoneDECommit` regardless of `result.committed`.
-- Why it is a defect: the no-op contract exists but is not honored; D/E effects (fertilize/spray/irrigate/terminate/harvest) have no committedZones guard of their own (only `plant` re-checks the stand), so any future replay path would double-apply. Today `newlyCompletedZones` prevents it.
-- Fix: `if (!result.committed) continue;`, and guard `applyZoneDECommit` with the commit bit.
-- Evidence status: source-verified; not re-probed.
+- **Where:** `spatial/parallel/rollup-cache.ts#notifyZoneCommits` called with a count from `scheduler/index.ts:1192`.
+- **Why:** every world-scoped cache is dropped instead of only the committed field/zone scopes; correct but wasteful.
+- **Fix:** pass the committed zone ids/field id and invalidate selectively.
+- **Evidence:** source-verified.
 
-## FB-06-03
+## Verified working
 
-**Incomplete-zone refusal is a TypeError (harness-classified).** Low.
-
-- Where: `src/farmbench/engine/scheduler/zone-commit.ts:72-74`; classifier `src/farmbench/tools/tool-codes.ts:944-958`.
-- Live-caller chain: any future caller -> `applyZoneCompletion` -> `TypeError` -> `classifyToolError` -> `HARNESS_ERROR` (`harness: true`).
-- Why it is a defect: a domain precondition (zone not complete) is reported as a harness fault; the sole current caller filters complete zones, so it is latent. There is also no public tool to commit a zone on demand, so the persona cannot retry a completion through the tool surface.
-- Fix: throw a `FarmBenchError`/`ToolInputError` with a domain code; optionally expose an idempotent `commit_zone` tool.
-- Evidence status: source-verified; not re-probed.
-
-## FB-06-04
-
-**Zone composition is not observable.** Low.
-
-- Where: `src/farmbench/engine/scheduler/zone-commit.ts:85-89` (`ZONE_COMPLETE` has no factor/before/after); `src/farmbench/engine/observe.ts:1007-1060,1651-1680`; `src/farmbench/engine/observe-views.ts:4183-4205`.
-- Live-caller chain: scheduler commit -> effect stream -> notice; agent reads the field slice and raw orders.
-- Why it is a defect: the agent can see residue/stone/weed pressure and `zoneProgress`, but not the per-zone factor, the composed multiplier, or `committedZones` in the compact view, so it cannot verify that a commit did what it expected before acting.
-- Fix: publish `committedZones` and a `zoneComposition` view (`factorPerZone`, `composedFactor`, `maskMode`) in `WorkOrderObservation`, and include the zone's scalar deltas in the `ZONE_COMPLETE` record.
-- Evidence status: source-verified; not re-probed.
+- **source-verified** a repeated commit returns unchanged state and a `null` event (zone-commit.ts:64-67; work-orders.ts:1374-1388).
+- **source-verified** per-zone factors compose to the legacy multiplier, including headland normalization (zone-commit.ts:100-110).
+- **source-verified** integral ops (stone, bale) and lime incorporation fire only on the final zone.
+- **committed-artifact** `tests/unit/engine/work-orders-zones.test.ts:158-175,266-299` covers idempotency and composition.

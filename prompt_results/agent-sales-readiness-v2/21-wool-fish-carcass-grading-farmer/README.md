@@ -1,30 +1,28 @@
-# Wool / fish / carcass grading farmer readiness audit
+# Wool, fish and carcass grading — agent-readiness audit
 
-Sales-readiness audit of animal-product grading: which products exist, whether wool, fish and carcass grades reach settled cash, and whether dressing yields are consistent.
+Lens: lot grades and dressing yields set animal-product value; check which
+products and grading paths actually exist. Persona: an AI agent running one
+fixed-seed 365-day season through the public tool surface (no live model
+provider).
 
-**Method:** source-only trace of `src/farmbench/**` and the non-test `lat.md` docs, per the rerun rules. No dispatcher or model probes; runtime outcomes are marked *not re-probed*, and findings rest on file/symbol evidence with live-caller chains.
+**Verdict: READY-WITH-GAPS.** Wool, carcass and fish outlets all exist and price grade from state: wool at `WOOL_CENTS_PER_LB × gradeMultiplier`, fish through its sole outlet with a grade multiplier, and meat through processor acceptance with dressing yield. The gap: fish is not a catalog product, so it bypasses the generic sale paths and can only be sold through `sell_fish`.
 
-**Verdict:** READY WITH DEFECTS. Wool, fish and carcass grades all reach real settlement, but a C-grade fish lot is a permanent unsaleable dead end, and dressing share is species-specific at the processor yet hard-coded 0.74 for every species at the auction.
+## Stage documents
 
-## Index
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Animal-product lots, grades and yields are readable. |
+| 2 | Product existence | [02-product-existence.md](02-product-existence.md) | Wool/carcass are catalogued; fish is minted ad hoc. |
+| 3 | Wool price | [03-wool-price.md](03-wool-price.md) | `WOOL_CENTS_PER_LB` reaches two settlement paths. |
+| 4 | Fish grade | [04-fish-grade.md](04-fish-grade.md) | Grade at harvest prices the sole fish outlet. |
+| 5 | Grade multipliers | [05-grade-multipliers.md](05-grade-multipliers.md) | The table is consumed through `gradeMultiplier`. |
+| 6 | Processor acceptance | [06-processor-acceptance.md](06-processor-acceptance.md) | Rejection refuses before head/value removal. |
+| 7 | Dressing yield | [07-dressing-yield.md](07-dressing-yield.md) | Weight × dressing share × grade price. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Cash posts; no committed yield probe. |
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 | [01-orientation.md](01-orientation.md) | Partial: lot grades visible, dressing yield not |
-| 2 | [02-product-existence.md](02-product-existence.md) | Works with note: fish is engine-only, not a catalog product |
-| 3 | [03-wool-price.md](03-wool-price.md) | Works: rate books value; catalog settles |
-| 4 | [04-fish-grade.md](04-fish-grade.md) | Works with defect: grade prices and blocks, no cure |
-| 5 | [05-grade-multipliers.md](05-grade-multipliers.md) | Works: consumed by animal-product sales |
-| 6 | [06-processor-acceptance.md](06-processor-acceptance.md) | Works: rejection blocks; multiplier is a readout |
-| 7 | [07-dressing-yield.md](07-dressing-yield.md) | Broken consistency: 0.74 vs species shares |
-| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works: cash, receivables, standing |
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Severity summary
+## Evidence labels
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| High | 0 | - |
-| Medium | 2 | F-21-01, F-21-02 |
-| Low | 4 | F-21-03, F-21-04, F-21-05, F-21-06 |
-
-Detail and fixes: [findings-and-fixes.md](findings-and-fixes.md). Non-probe notes: [verification.md](verification.md).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

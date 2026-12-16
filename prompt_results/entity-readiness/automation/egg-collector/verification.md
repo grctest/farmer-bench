@@ -1,38 +1,37 @@
-# Verification - egg collector (`egg_collector`)
+# Verification - egg collector (egg_collector)
 
-## Scope and method
+## What was verified
 
-Source-first audit of the current tree. No app run, dispatcher probe, provider, test suite or check chain. Fixed setup if a probe were authorised: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-Evidence classes: **source-verified** (all findings), **committed-artifact** (not used for current status), **runtime-probed** (none), **historical** (none).
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-## Files read
+## Source and corpus inspected
 
-Engine: `automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `automation-profiles.ts`, `power-system.ts`, `scoring.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `tick.ts`, `clock.ts`, `ledger.ts`, `food-safety.ts`, `poultry.ts`, `species-husbandry.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `state/advanced-systems-state.ts`, `state/invariants.ts`, `state/invariants-advanced-systems.ts`, `state/invariants-extra.ts`, `state/invariants-sensing-marketing-water.ts`, `direct-channels.ts`.
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-Tools/runner: `tools/registry/operations.ts`, `tools/registry/species-husbandry.ts`, `tools/registry/markets-specialty.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `tools/input-schema-fallbacks.json`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `tools/livestock/registry-livestock.ts`.
+Pack-specific source inspected:
 
-Docs: `lat.md/scheduler.md`, `scoring.md`, `land-water.md`, `providers.md` plus `lat search`/`lat locate`; `README.md`/`CHANGELOG.md` as shared batch context.
+- `src/farmbench/engine/automation-profiles.ts`
+- `src/farmbench/engine/automation-effects.ts#autoEggCollection`
+- `src/farmbench/engine/automation-effects.ts#EGG_CENTS_PER_DOZEN`
+- `src/farmbench/engine/species-husbandry.ts`
 
-## Key checks
+## Probes
 
-- Profile numbers vs the prompt (exact match); 200-head layer scale.
-- Purchase gates and single posting; failure leaves state untouched.
-- Collection bounded by accrued production, catalog-derived value, day-scoped lot id.
-- Contaminated lot vs `eggLotContaminationShare` and `dispose_contaminated_eggs` (EG-M1).
-- Wear/service/alert constants; 2 kW load; `report_grid_outage` schema.
-- Live callers of the observation helpers (test-only suspicion refuted).
-- NAV/forced liquidation/resale; invariants and year-boundary persistence.
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
 
-## Committed artifacts
+## Limits
 
-`docs/reference/tools/*.json` (2026-11-27) predate the registry sources (2026-12-10/11) and were not used for current schemas.
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
 
-## Not verified
+## Evidence classes used
 
-- Runtime execution, 365-day profitability, second season.
-- Live dispatcher purchase/collection path (not authorised).
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
 
-## Environment
-
-No I/O errors occurred in this audit.
+Back to the [pack index](README.md).

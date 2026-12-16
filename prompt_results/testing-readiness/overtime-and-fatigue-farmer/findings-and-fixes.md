@@ -1,67 +1,29 @@
-# Findings and fixes
+# Findings and fixes — overtime-and-fatigue farmer
 
-Ranked by severity for the overtime-and-fatigue strategy. Evidence is
-source-read only; runtime behaviour was not re-probed.
+Source-verified; none runtime-probed.
 
-## F1 - MEDIUM - Night accrues the same duty hours twice and bypasses the 1.5x cap
+## O-1 (Low) — night-work exposure and recovery are not surfaced as a single ledger
 
-- **Where:** `src/farmbench/engine/labor-system.ts:778-797`,
-  `dailyLaborCycle` (`:172-204`), `updateWorkerDay`
-  (`src/farmbench/engine/labor.ts:171-191`).
-- **What:** at Night, `bookedHours = max(operatorHoursWorkedOnDay, rawHours)`
-  where `rawHours` includes the day-scoped duty hours. `dailyLaborCycle` then
-  adds fatigue (capped at 1.5x shift) and the overtime premium for
-  `bookedHours` to the worker. Immediately after, `updateWorkerDay` is called
-  again with `hoursWorked = rawHours` and adds uncapped fatigue and full pay for
-  the same hours. When duty hours set `bookedHours`, one day's hours are
-  counted twice, and the second accrual is not bounded by
-  `DAILY_SHIFT_CAP_MULTIPLIER`.
-- **Why it matters:** the documented 1.5x cap is not a hard cap on the Night
-  accrual, and a 20-hour duty day can add fatigue/pay for 20 hours after the
-  cycle already priced 12.
-- **Fix:** settle each hour once at Night - either use the `dailyLaborCycle`
-  result as the final worker state and skip the second `updateWorkerDay`, or
-  pass only the unbooked remainder
-  (`max(0, rawHours - operatorHoursWorkedOnDay(state, id, day))`).
+- **Where:** `nightFatigueAfterRecovery` and the Night labour pass
+  (`src/farmbench/engine/labor-system.ts:740`).
+- **What:** the 12-point recovery is applied and night-work exposure is charged separately,
+  but the worker seam keeps only the resulting fatigue. An agent cannot see how much of the
+  change was recovery versus exposure, so it cannot tell whether a hand is net recovering.
+- **Fix:** persist `lastNightFatigueDelta = { recovered, nightExposure }` on the worker seam
+  and publish it in `get_labor_status`/`readiness`.
+- **Why it matters:** fatigue gating is central to this test, and the input is currently opaque.
 
-## F2 - LOW - crew slots ignore hired-hand fatigue
+## O-2 (Low) — `settleWorkerPay` accepts a caller-supplied withholding amount
 
-- **Where:** `src/farmbench/engine/scheduler/capacity.ts:403-425`.
-- **What:** `fatigueMultiplier` is derived from `extendedSystems.wellbeing`
-  (the owner), not from hired `WorkerState.fatigue`. An exhausted hand still
-  contributes a full crew slot; only the dispatch gate
-  (`src/farmbench/engine/scheduler/index.ts:321-329`) refuses them.
-- **Fix:** derive the crew-hours factor from per-worker availability (or
-  document that the dispatch gate is the sole authority).
+- **Where:** `settleWorkerPay` (`src/farmbench/engine/labor.ts:391`), parameter
+  `failedCriticalPayCents`.
+- **What:** the review-state branch is state-derived, but a caller can also pass an arbitrary withholding amount. The tool layer is the only caller and derives it, but the engine signature allows an unrelated number to hold wages.
+- **Fix:** replace the number with a review id or drop the parameter, deriving the withheld amount from the persisted review record.
 
-## F3 - LOW - `schedulableCrewSlots` is fatigue-blind
+## Confirmed-strong behaviours
 
-- **Where:** `src/farmbench/engine/scheduler/capacity.ts:700-713`.
-- **What:** the helper only subtracts one reserve slot; it never reads fatigue,
-  injury or time off. It is a capacity helper, not the availability authority.
-- **Fix:** rename or document it as a reserve-only helper, or fold the
-  availability-derived crew count into its input.
-
-## F4 - INFO - onboarding drag is hours, not task effect
-
-- **Where:** `src/farmbench/engine/labour-ramp.ts:87-95`,
-  `src/farmbench/engine/scheduler/capacity.ts:367-390`.
-- **What:** the 1.25x ramp factor raises the crew hours a new hand consumes; it
-  does not scale down a completed operation's effect. A day-one hire with skill
-  >= `FIELD_WORK_MIN_SKILL` (0.5) runs the same per-order effect at extra crew
-  cost. This matches the documented `ONBOARDING_HOURS_MULTIPLIER` design but is
-  weaker than objective 5's "full effect" wording.
-
-## Verified paths (no finding)
-
-- Fatigue accumulation and the 90-point availability cutoff:
-  `src/farmbench/engine/labor.ts:163-168`, `:465-476`;
-  `src/farmbench/engine/scheduler/index.ts:321-327`.
-- Night recovery: `src/farmbench/engine/labor.ts:336`,
-  `src/farmbench/engine/labor-system.ts:104-113`, `:951-958`.
-- Critical-review withholding and release:
-  `src/farmbench/engine/labor.ts:364-441`,
-  `src/farmbench/engine/delegation.ts:227-426`, `:440-483`.
-- Daily 1.5x seam at dispatch:
-  `src/farmbench/engine/scheduler/index.ts:326-329`,
-  `src/farmbench/engine/labor.ts:562-610`.
+- Fatigue gain, cap, Night recovery and the 90-point availability cutoff are real and shared.
+- The 1.5× daily shift cap spans chores and scheduled work through one hours ledger.
+- `verify_task` is the sole review writer; failed or unreviewed critical work withholds pay with a release path.
+- Onboarding ramp lowers effective hours for the full persisted window.
+- Capacity holds back overhead reserve and refuses exhausted hands.

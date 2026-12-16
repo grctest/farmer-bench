@@ -1,32 +1,29 @@
-# Maintenance-shop farmer (preventive-maintenance manager) - agent-readiness v6 re-audit
+# Maintenance-shop farmer - FarmBench agentic readiness audit
 
-Persona: an agent running an always-ready fleet for uptime per dollar - ordering parts ahead of need, scheduling service, opening repair jobs against parts and bay hours, and keeping machines out of breakdowns. Shop discipline is the whole edge; machine trading, crews and grain marketing are out of scope.
+Prompt: `prompts/scenario-prompts/45-maintenance-shop-farmer.md` (v6 contract).
+Opening scenario: default starting farm, ruleset `realism_v1`, fixed seed (e.g. `--seed 1`), 365-day / 1,460-tick horizon. No runtime run was executed; runtime behavior is **not re-probed** (probe not authorized).
 
-Fixed setup for every claim in this folder: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm" (`buildStartingState`), horizon 365 days. No fixed-seed dispatcher probe was authorized for this batch, so runtime behavior is **not re-probed**: every claim is **source-verified** (current source), **committed-artifact** (dated repo artifact) or **historical** (prior report), as labeled.
+## Overall verdict
 
-## Overall verdict: Partially functional
+**Partially functional.**
 
-- **Technical support: Partially functional.** The shop loop is wired end to end: `manage_shop` registers once in `TOOL_REGISTRY`, is available every interactive phase, orders parts with lead times, gates repair jobs on on-hand parts and bay hours, and completes through the same `repairMachine` condition write the direct repair path uses. `schedule_maintenance` is an Evening booking executed by the Night machinery pass, and wear/breakdown/grounded/repair all have live callers. The loop is still materially defective: the provider-visible `manage_shop` schema drops `quantity`, `machineId` and `hours`; completed shop jobs are never pruned so the shop dies after 12 lifetime jobs; and the two service/repair pricing paths mint NAV (one restores 100 condition for a flat fee, one charges from an un-haircut basis).
-- **Economic result: Not established by a run; source arithmetic shows the maintenance economics are exploitable.** No 365-day run was executed. Source-derived arithmetic (not runtime) shows service and repair both return more NAV than they cost below full condition, so the persona's "uptime per dollar" edge is currently dominated by a value mint rather than a maintenance trade-off.
+- Technical support: the shop tools are registered and the Night service path is live, but the provider schema hides three handler arguments, completed jobs are never pruned against a 12-job invariant, and the shop repair quote uses a different value basis than the NAV it restores.
+- Economic viability: **not established**. The preventive-vs-reactive comparison is dominated by the overpriced repair basis; no fixed-seed lane measures it.
 
-Both `standard` and `realism_v1` were read: the shop, service, repair and wear paths above are ruleset-independent; `realism_v1`-only differences (odometer writer, deferred-upkeep debt) are called out in [07-profit.md](./07-profit.md).
+## Stage documents
 
-## Index
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Parts | [stage-2-parts.md](stage-2-parts.md) | Fully functional |
+| 3 Scheduling | [stage-3-scheduling.md](stage-3-scheduling.md) | Partially functional |
+| 4 Repair jobs | [stage-4-repair-jobs.md](stage-4-repair-jobs.md) | Partially functional (Critical basis defect) |
+| 5 Breakdown avoidance | [stage-5-breakdown-avoidance.md](stage-5-breakdown-avoidance.md) | Fully functional |
+| 6 Value effects | [stage-6-value-effects.md](stage-6-value-effects.md) | Partially functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
-| Document | Scope |
-| --- | --- |
-| [01-orientation.md](./01-orientation.md) | Stage 1: orientation (`get_machinery_status`, `manage_shop action=due|status`, `get_observation`) |
-| [02-parts.md](./02-parts.md) | Stage 2: parts ordering, lead times, stock caps |
-| [03-scheduling.md](./03-scheduling.md) | Stage 3: `schedule_maintenance` and the Night service pass |
-| [04-repair-jobs.md](./04-repair-jobs.md) | Stage 4: shop jobs versus dealer/yard `repair_machine` |
-| [05-breakdown-avoidance.md](./05-breakdown-avoidance.md) | Stage 5: wear, breakdown roll, grounding, pause/return |
-| [06-value-effects.md](./06-value-effects.md) | Stage 6: valuation and quote bases |
-| [07-profit.md](./07-profit.md) | Stage 7: profit reconciliation, repeatability, ruleset split |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
-| [verification.md](./verification.md) | Evidence classes, source map, what was and was not verified |
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Reproducibility: [verification.md](verification.md).
 
-Finding counts (this re-audit): **Critical 1, High 3, Medium 8, Low 3**.
+## Evidence labels
 
-## Prior-audit state
-
-IDs MSH-01..MSH-03 are preserved from the previous run of this folder and re-verified against current source. MSH-12 (event damage set `condition:0` without recomputing resale) is confirmed resolved for machine fire: `applyMachineFireDamage` now writes through `withRecomputedResale` (`src/farmbench/engine/machinery.ts:2574-2594`). The structure half of the same class remains on the pivot-fire path (MSH-03). Prior reports were consulted only after the source pass and are not used as current-status proof.
+Every claim is labeled **source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. This folder contains no runtime-probed claims.

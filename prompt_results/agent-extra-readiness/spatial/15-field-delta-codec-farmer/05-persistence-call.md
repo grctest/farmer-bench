@@ -1,14 +1,17 @@
 # Stage 5 — Persistence call
 
-Question: find the live caller that writes grid records; does it carry the field-level delta, not the bench delta?
+Question: does the live caller that writes grid records carry the field-level delta, not the bench delta?
 
-## What the source shows
+## What works
 
-- `persistGridSnapshots` (`src/farmbench/persistence/grid-snapshots.ts:53-84`) is called with `GridSnapshotRecord[]` produced by `snapshotSessionGrid` (`src/farmbench/runner/session-commit.ts:29-41`) on phase commits.
-- For each record it calls `encodeAllLayerDeltas`, which runs `encodeRecordFieldDelta(record, layer)` for every layer (`grid-snapshots.ts:75-84`). Those are `grid-chunk-delta-v1` field-level records built on the shared `encodeDelta`.
-- It stores `{ ...record, kind: 'grid-chunk-delta-v1', deltas }` as canonical JSON with a SHA-256 `record_hash` (`grid-snapshots.ts:57-70`).
-- The bench codec `computeDirtyChunks` is not used here; `encodeDelta`/`decodeDelta` are the shared primitives and are also used by the field codec.
+- **source-verified** `runner/session-commit.ts#commitSessionPhase` → `RunStore.commitPhase(..., () => snapshotSessionGrid(session))` → `persistence/snapshot-storage.ts#writeSnapshot` → `persistGridSnapshots(db, runId, snapshotId, records)` (`run-store.ts:1286-1300`; `snapshot-storage.ts:103-105`).
+- **source-verified** `persistGridSnapshots` (`grid-snapshots.ts:40-69`) rewrites each record as `{ seed, record: { ...record, kind: 'grid-chunk-delta-v1', deltas: encodeAllLayerDeltas(record) } }`, where each delta comes from `encodeRecordFieldDelta` - i.e. the field-level `GridChunkDelta`, not the bench `GridDelta`.
+- **source-verified** the JSON is canonical and stored with a sha256 `record_hash`.
 
-## Verdict
+## Gaps
 
-**PASS for the codec identity.** Persistence writes the field-level delta built on the shared deterministic codec, not the bench dirty-chunk scanner. The redundancy of storing both the full base and the deltas is covered in `07-replay.md`.
+- The record still carries the full base rasters alongside the deltas, so the delta is not the sole source of truth on replay.
+
+## Fix
+
+- Persist an allocation descriptor plus deltas instead of full rasters (or document the base as authoritative).

@@ -1,35 +1,30 @@
-# Stage 7 - Profit
+# Stage 7 - Profit over a fixed-seed 365-day year
 
-Does a fixed-seed 365-day year reward avoiding or replanting crusting, or is
-emergence loss cosmetic?
+## What works
 
-## Evidence
+- The crust penalty reduces realized yield and therefore revenue, so avoiding
+  heavy rain after planting or replanting early has a priced upside
+  (source-verified in the yield chain of stage 6).
+- Replant economics compare the remaining-season GDD path against second seed
+  and pass costs (`src/farmbench/engine/varieties.ts#remainingSeasonGddForDay`,
+  `replantAssumptionsFor`), so the decision is priced rather than cosmetic.
+- `taxAuditNight`/scoring read the same ledger, so the year's outcome is one
+  NAV number; no crust-specific score bonus exists (which is correct - the
+  reward is through yield, not a hidden bonus).
 
-- `committed-artifact`: the published scripted-year reference is unprofitable
-  on seeds 1-3 (`README.md`; `docs/reference/scripted-year-baseline.json`), so
-  there is no committed profitable baseline against which a crust strategy can
-  be shown to pay.
-- `source-verified`: the replant path charges a real seed and work-order cost
-  (`provisionalCropSeedCostCents` in the `REPLANT_REQUIRED` quote,
-  `src/farmbench/tools/registry-work-order-planting.ts:803-808`) while the
-  avoided loss is only the diluted one-day quality term (see
-  `06-stand-recovery.md`). On the current settlement math a replant is likely
-  to cost more than the crust penalty it avoids unless the fresh stand's
-  population is materially better.
-- `not re-probed`: no fixed-seed year was run, so no measured profit delta
-  exists for a crusted versus replanted versus ignored field.
+## Not verified at runtime
 
-## Verdict
+No fixed-seed season was executed in this audit. Whether a given seed actually
+rewards avoidance over replanting is a runtime question; the committed
+reference-year artifact (`docs/reference/scripted-year-baseline.json`, seed 3,
+120 lenses) is the closest committed evidence, and it is all-unprofitable, so
+it cannot by itself prove a crust-response edge. Label: **historical /
+committed-artifact**.
 
-Inconclusive, leaning negative. The decision is economically inverted: the
-agent is asked to pay for a replant to avoid a penalty that is not actually
-settled. Until emergence loss reaches the harvested population, a crust
-strategy cannot reliably turn a profit, and the reference year's unprofitable
-baseline means even a correct strategy is not guaranteed to be net positive.
+## Assessment
 
-## What would make it measurable
-
-1. Persist crust survival into the stand's yield population (finding H-2).
-2. Re-run a fixed seed with three policies - ignore, replant at trigger, and
-   delayed replant - and compare NAV. That run is outside this source-only
-   audit.
+The loop is economically live: crust loss lowers yield, replanting costs cash
+and capacity and recovers stand, and both settle through the same ledger.
+What is missing for an agent is a decisive readout - the advice tool's stale
+rain value (stage 4) can delay the replant past its deadline, which is exactly
+where profit is lost. Fixing that is the highest-value change for this lens.

@@ -6,6 +6,32 @@
 
 Partially supported - the Crop inputs card now renders a Nitrogen planner with the soil pool, mineralization, denitrification, leaching, uptake, MRTN and credits, and the Water desk shows drainage beside pore space and ponding; but there is no Nitrogen tab, no saturation band in words, no wet-spell card, no balance receipt with a residual, no wet-spring retention note at application, and no season N ledger that connects the losses to yield or profit.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/04-wet-soil-nitrogen-loss-farmer.e2e.ts` · 14 expected · 0 unexpected · 0 flaky · 241 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The pool card shows mineral N and saturation before any application | gap holds | gap: there is no pool card - the Nitrogen planner prints one "Soil pool kg/ha" sentence and a saturation word or reason exists nowhere; get_nitrogen_balance reads daily-rate estimates while the tick applies them four times a day, so the orientation number is a quarter of the settled flux (M-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A saturated spell visibly removes N, split into denitrification and leaching | gap holds | gap: denitrification and leaching appear at most as one lowercase "Daily N flux" sentence - there is no wet-spell card and no separate signed rows per pathway; both daily rates are applied on every quarter-day tick, so a wet day loses roughly four times the published rate (H-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Tile drainage is shown as an influence on saturation and loss timing | gap holds | gap: tile state, retention and ponding are tabled, but nothing ties drainage to saturation or to the timing of N loss (the leaching formula uses them invisibly); tile drainage is also called without the quarter-day hours, so up to four times the design drainage is available per day (H-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The balance receipt reconciles applied, uptake, export and losses against the pool… | gap holds | gap: no N balance receipt exists - there is no added/removed ledger, no pool change and no residual line; conservation is asserted inside updateSoilWithFlux but no tool publishes opening pool + applied - uptake - losses = closing pool (M-4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The wet-spring retention state is shown honestly, including "not applied" when the… | gap holds | gap: the engine settles a retention factor at completion, but no surface reads it and the fertilize form shows neither the factor nor "retention not applied"; springPrecipMm is caller-asserted (default 0) and the wet_spring_loss warning is dropped at booking (H-3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Any N flux the engine does not publish shows an unavailable state rather than a zero | gap holds | gap: unpublished N fluxes are omitted from the planner (its flux sentence drops undefined rows), which reads as no flux rather than "not published"; the readout and the ledger also disagree because the readout evaluates one daily rate while the ledger records four ticks (M-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears on the pool card, flux list or fertilize… | gap holds | gap: the Crop desk labels the field by its raw engine id F-001, and there is no pool card, flux list or fertilize wizard that names it [assertion: Error: the tool name "get_nutrient_status" must not appear] |
+| The rate is bounded and unit-labelled (kg product/ha) with nutrient units itemized, and… | gap holds | gap: rate_lb_ac is bounded only by min 0 with no maximum, carries a lb/ac unit rather than kg product/ha, has no itemized N-P-K units and no defensible default [assertion: Error: expect(locator).toBeVisible() failed] |
+| The wizard shows pool, saturation, cost and the wet-spring state before Confirm, and… | gap holds | gap: the fertilize form shows neither pool, saturation nor wet-spring state before Confirm, and its receipt does not repeat them; the retention factor reaches the application (L-1) but the wet-spring state is never surfaced to the player (H-3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The balance receipt shows its residual rather than forcing it to zero, and an… | gap holds | gap: there is no balance receipt to show a residual, and an unpublished flux is silently omitted instead of saying "not published"; the engine asserts the mass balance internally (residual above 1e-6 kg/ha fails closed) but the residual is never published (M-4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the behaviour: a saturated spell posts denitrification and leaching as… | gap holds | gap: a saturated spell cannot be driven from the UI, the pathways have no separate rows, and there is no receipt that balances against a pool change; the engine does debit both pathways from nitrate through applyNutrientFlux, but at roughly four times the published daily rate (H-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A Nitrogen tab on the Field desk with the mineral-N pool and a saturation band with its reason.

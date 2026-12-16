@@ -1,45 +1,16 @@
-# Stage 5 - Claim status
+# Stage 5 — Claim status
 
-Does `maltingContractClaimStatus` gate the claim with a reason the agent can
-read?
+Question: does `maltingContractClaimStatus` gate the claim with a reason the agent can read?
 
 ## What works
 
-- `maltingContractClaimStatus` (`src/farmbench/engine/specialty-contracts.ts:458-497`)
-  returns `missingSpec`, `specsMet` and a `reason`, and delegates the numeric
-  check to `maltingBarleyQuality` (`:483-491`). A claim without protein,
-  moisture and germination is `missingSpec: true` with the reason
-  "malting contract requires protein, moisture and germination spec".
-- The specialty settlement calls it with persisted values - harvest-report
-  protein/germination, lot moisture, lot DON, lot Fusarium
-  (`markets-specialty.ts:1468-1482`) - and echoes caller spec fields as ignored
-  (`:1438-1442`).
-- A missing protein spec is a hard refusal (`MALTING_SPEC_REQUIRED`,
-  `markets-specialty.ts:1443-1467`, `1494-1519`) rather than a silent malting
-  payment.
+- **source-verified** `maltingContractClaimStatus` (`specialty-contracts.ts:456-495`) returns `missingSpec` when protein, moisture or germination is absent, `specsMet` from `maltingBarleyQuality`, and a human-readable `reason`.
+- **source-verified** It is called by the specialty settlement (`markets-specialty.ts:1490-1510`) and by `fileForceMajeureRecord`-style helpers? No: its live caller is the specialty settlement; the harvest path computes quality separately.
+- **source-verified** A missing spec returns `MALTING_SPEC_REQUIRED` with the band and enabling tool (`markets-specialty.ts:1440-1485`).
 
-## What is broken or missing
+## What is broken
 
-- **The refusal names the wrong enabling tool.** `MALTING_SPEC_REQUIRED`
-  returns `enablingTool: 'get_specialty_terms'`
-  (`markets-specialty.ts:1450`, `1500`), but a terms read cannot record the N
-  program the spec comes from (`field.proteinInputs`,
-  `crop-completion-harvest.ts:750-780`). An agent following the hint loops.
-- **The claim reads a stale germination source.** `report.germinationPct` is
-  the planted seed's germination at harvest (`crop-completion-harvest.ts:756`),
-  not `lot.germinationPct` after storage decay (`crop-quality.ts:1519-1585`).
-- **The claim reason is not exposed before settlement.** It is computed only
-  inside the settle handler (`markets-specialty.ts:1468`); observation has no
-  claim readout.
-- **`specsMet` requires `harvestedGrade === 'malting'`** (`:1491`) from
-  `lot.grade`, which storage decay does not rewrite; a decayed lot keeps the
-  label and can pass with a premium.
+- **source-verified** The elevator outlet does not call it at all (stage 4), so the claim gate applies to only one of two malting outlets.
+- **source-verified** `specsMet: null` (missing spec) and `specsMet: false` (failed spec) are distinguished in the helper, but the settlement collapses them: the elevator treats a missing report as feed (price - 40) while the specialty outlet refuses with `MALTING_SPEC_REQUIRED`. Inconsistent.
 
-## How to fix
-
-1. Return `enablingTool: 'apply_nutrients'` / the N-program recording tool (or
-   `get_specialty_terms` plus a named `record_crop_plan` step) on
-   `MALTING_SPEC_REQUIRED`.
-2. Recompute the claim from current lot state at settlement (moisture,
-   germination, DON) and with `maltingBarleyQuality`.
-3. Add a read-only claim-status tool or observation row.
+Fix: use the claim status everywhere and make missing spec a refusal (or a clearly labelled feed fallback) on both outlets.

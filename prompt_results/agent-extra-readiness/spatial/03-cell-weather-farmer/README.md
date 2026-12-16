@@ -1,37 +1,32 @@
-# Cell-weather farmer audit
+# Cell-weather farmer — agent-readiness audit
 
-Lens: the live per-cell weather path (`cellDelta`) drives grid-tick water, thermal and hail state while the exported `cellWeatherInputs` helper is intentionally unwired.
+Lens: the live per-cell weather path (`cellDelta` feeding `cellWeatherInputs`) drives grid-tick
+water, thermal and hail state. Persona: an AI agent driving field operations under
+`realism_v1` and reading grid diagnostics from a bun probe at a fixed seed (no live model
+provider).
 
-**Verdict: PARTIAL** (0 High, 2 Medium, 3 Low)
+**Verdict: READY-WITH-GAPS.** The tick computes the seeded delta inline and writes it into
+moisture, thermal/GDD and physical quality, and drift exposure is priced into spray deposit.
+The per-cell inputs have an unused override that bypasses the delta, the hail probability is
+collapsed to 0/1 in the live path, and per-cell outcomes are not agent-readable.
 
-Premise correction: in the current source `cellWeatherInputs` **is** wired. `src/farmbench/engine/spatial/grid-tick.ts:138` imports it and `:736` calls it inside `updateDirtyChunks`. The helper the authority map records as unwired is `standardCellWeatherFor` (`src/farmbench/validity/authority-map.ts:113-118`). This audit reports the source, not the prompt's premise.
+## Stage documents
 
-Evidence policy: source-only audit. No dispatcher/script probe, app run, full test suite or live model provider, per `_rerun/RULES.md`. Runtime behavior is **not re-probed**.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | LOD notice is visible; grid deltas are not. |
+| 2 | Seeded cell delta | [02-seeded-cell-delta.md](02-seeded-cell-delta.md) | Pure seeded function of chunk/cell/day. |
+| 3 | Live tick wiring | [03-live-tick-wiring.md](03-live-tick-wiring.md) | `updateDirtyChunks` calls it inline. |
+| 4 | Thermal and hail | [04-thermal-and-hail.md](04-thermal-and-hail.md) | Temp offset → GDD/thermal; hail → physical. |
+| 5 | Hail swath | [05-hail-swath.md](05-hail-swath.md) | Column band from seeded centre and width. |
+| 6 | Helper wiring | [06-helper-wiring.md](06-helper-wiring.md) | `cellWeatherInputs` consumed; `standard` override unused. |
+| 7 | Crop and spray outcome | [07-crop-and-spray-outcome.md](07-crop-and-spray-outcome.md) | Drift priced into deposit/damage. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Determinism tested; agent readout missing. |
 
-## Documents
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-| File | Stage |
-| --- | --- |
-| [stage-1-orientation.md](stage-1-orientation.md) | Orientation: grid weather state and LOD notice |
-| [stage-2-seeded-cell-delta.md](stage-2-seeded-cell-delta.md) | Seeded determinism of `cellDelta` |
-| [stage-3-live-tick-wiring.md](stage-3-live-tick-wiring.md) | `updateDirtyChunks` wiring |
-| [stage-4-thermal-and-hail.md](stage-4-thermal-and-hail.md) | Temperature delta, GDD, thermal quality, hail debit |
-| [stage-5-hail-swath.md](stage-5-hail-swath.md) | `hailSwathForDay` geometry to physical quality |
-| [stage-6-unwired-helper.md](stage-6-unwired-helper.md) | Live versus unwired weather helpers |
-| [stage-7-crop-and-spray-outcome.md](stage-7-crop-and-spray-outcome.md) | Crop development, spray outcome, `driftExposure01` |
-| [stage-8-evidence-and-settlement.md](stage-8-evidence-and-settlement.md) | Fixed-seed evidence |
-| [findings-and-fixes.md](findings-and-fixes.md) | Severity-ranked findings and fixes |
-| [verification.md](verification.md) | Method and coverage limits |
+## Evidence labels
 
-## Core reading
-
-- `lat.md/weather.md#Field weather`
-- `lat.md/spatial-realism.md#Grid truth`
-- `lat.md/spatial-internals.md#Cell kernels`
-- `src/farmbench/engine/spatial/weather-field.ts`
-- `src/farmbench/engine/spatial/grid-tick.ts`
-- `src/farmbench/engine/spatial/kernels.ts`
-
-## Headline
-
-Per-cell precipitation, temperature and hail are computed inline in the live grid tick and do reach moisture, GDD/thermal quality and physical quality. Drift exposure is passed to a spray kernel whose deposit input is never written by an application, so it has no observable effect in a fresh run. The weather itself is deterministic by construction; only the per-cell readout is missing from the agent surface.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

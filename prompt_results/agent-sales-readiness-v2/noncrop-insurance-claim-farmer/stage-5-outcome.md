@@ -1,43 +1,17 @@
 # Stage 5 - Outcome
 
-Does a fixed-seed year show one real cash posting and no duplicate claim?
+- Status: **works**.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: claim posting `insurance.ts:1608-1639`, settled key helpers `nonCropSettledClaimKey`/`isNonCropClaimSettled`, claim count premium uplift `renewalPremiumCents`.
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, claim once, replay the
-  same claim, then claim the same loss through its incident id and its event id; diff cash
-  and `programsState.funds`.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (source-only). Ledger legs below are read from
-  the posting code.
+## What works
 
-## Source symbols inspected
+A successful claim posts one balanced `cash` debit / `other_income` credit for the computed payout, records the settled key in `programsState.funds`, stamps a notice and increments the claim count that raises the next renewal premium. A second claim on the same policy/reference/year is refused (`ALREADY_FILED` or `alreadySettled`), so one damage event pays once. Over a fixed-seed year the premium settles at renewal and a claim is real cash - not cosmetic.
 
-- `src/farmbench/tools/registry/insurance.ts:1551-1665` (settled key, posting, funds).
-- `src/farmbench/engine/non-crop-insurance.ts#nonCropSettledClaimKey` :378-384,
-  `#isNonCropClaimSettled` :392-401,
-  `#settleDueNonCropPremiums` :767-812; Night caller
-  `src/farmbench/engine/finance/lending-night.ts:117`.
-- `src/farmbench/engine/emergency-response.ts:318` - `IncidentState.eventId`.
+## What is broken
 
-## Verdict: works with a duplicate-claim gap
+The claim pays immediately (no adjuster hold for non-crop policies), and the same event could be claimed under two different policies covering overlapping assets if both resolve the same reference; the settled key is per policy, not per event.
 
-Works:
+## Fix
 
-- A successful claim posts one balanced entry (cash debit / `other_income` credit) and
-  stamps `noncrop_settled_claim:<policy>:<reference>:<year>` in funds; a replay on the
-  same reference returns `ALREADY_FILED` before any posting.
-- The claim count is persisted and raises the next renewal premium (15% per claim, capped
-  at 60%), and the premium Night pass has a live caller.
-- `policyActive` at claim time uses the full year context, so a lapsed policy pays nothing
-  until re-enrolled.
-
-Gap (F68-02):
-
-- The settled key is per reference. One underlying loss can be named twice - once by its
-  incident id and once by the incident's linked event id (`IncidentState.eventId` exists,
-  and `deriveNonCropLossCents` accepts either). Both produce different keys, so both pay
-  in the same year against the same asset.
-
-Fix: key the settled-claim marker on the asset + loss year (or record the incident/event
-pair) so one loss pays once.
-
-Findings: F68-02.
+Key the settled marker by loss reference across policies (`noncrop:<reference>:<year>`) so one event cannot pay twice across policies, and consider an adjuster hold for consistency with crop claims.

@@ -1,20 +1,16 @@
-# Causal-chain matrix — swine
+# Causal-chain matrix - swine
 
-Run identity: seed `1` (repeats `2`, `3`), ruleset `standard`, observability `full`,
-livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance
-`pragmatist`, horizon 365 days (730 for persistent state). Runtime **not re-probed**;
-source-derived. Baseline: opening `HerdState.id` (dynamic), up to 100 head / 8 sows,
-health 100, condition 3, no care ledger, no disease, no manure storage unless built.
+**source-verified** unless marked; no runtime probe. Ids are generated and read from state.
 
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | Buy swine, do nothing | Catalog feed/water need; no ledger | Reserve empties; health/condition drift | Own herd | Herd row | Feed/water; sell | `get_herd_status` empty-reserve reasons | Grade falls with health/condition | Purchase posted; Night write-off | source-verified |
-| Neglected action | Skip feed and water several nights | Reserve drawdown, `healthPct -2.5` when starved, condition drift, mortality debt | Integer head loss as debt crosses 1; grade and welfare fall | Shared water trough if undersized | Debt/health persist | Feed/water tasks, repair water | `HERD_HUNGER_THIRST`, care reasons | Out-of-condition pigs downgraded/refused | Feed expense; mortality write-off | source-verified |
-| Delayed action | Keep pigs in dirty pen, no cleaning stamp | Bedding stale; ammonia rises | Ammonia ≥25 ppm: health `-0.5`/night, mortality `+0.0002`; pests/disease pressure | Disease introduction from hygiene multiplier | `predation.beddingConditionPct`/`pestCount` | Pen cleaning 1200c; remediation 3500c | Discipline ammonia notice; **no swine pen-cleaning due alert** | Lower welfare premium; processor floor risk | Repairs/cash | source-verified |
-| Severe/repeated failure | Sow neglect + cold-wet piglets, repeated litters | Piglet chilling/crushing head loss, sow health down | Litter loss, poor sow condition, cull class aged/unproductive | Disease pen-to-pen; next-cycle herd smaller | `newbornHead`, health, breeding state | Warm creep, bedding, colostrum, feed | Newborn/cold notices | Processing refusal if welfare below 50 | Feed/bedding cost | source-verified |
-| Cross-entity propagation | Let a herd stay infected | `disease` severity 0.3, quarantine | Prevalence grows, mortality share, neighbour hazard rises | `neighbourIntroductionMultiplier` to other herds; pen SEIR within | Quarantine/vaccination/prevalence persist | Vaccinate/treat, quarantine | `HERD_PREVALENCE`, gate codes | Sale blocked until cleared | Vet cost/cash | source-verified |
-| Year boundary | Carry disease, withdrawal, manure debt across day 365 | No reset | Next-cycle sales still blocked | Neighbour pressure persists | Ordinal-based stamps | Treat, wait, spread manure | Gate codes | Refused next season too | No silent reset | source-verified |
-| Attempted recovery | Treat sick pig, clean pen, sell | Treatment record + withdrawal; health recovers bounded | Gate reopens only after withdrawal | None | History kept | Vet + pen cleaning | Withdrawal countdown | Sale may still grade low | Fees posted | source-verified |
-| Attempted bypass | Relabel alias / split lot / send to another buyer | Alias normalizes to the same herd; every outlet runs the sale gate | Refusal `CLINICAL_SICK`/`QUARANTINE_BLOCK`/`WITHDRAWAL_ACTIVE` | Auction, processor, cull, product share the gate | Persisted flags | Treat or lawful cull | Gate code + enabling tool | Refused before head/cash removal | No NAV compounding | source-verified |
-| Manure overflow | Spread manure without capacity/setbacks | Storage kg up; field `manureKgHa` up | Winter-ban/setback halved efficacy, MMP penalties, water risk | Fields, water, neighbours | Storage/applications persist | Build capacity, file MMP, spread legally | Compliance notices | Manure cannot be sold as a bypass | Fines/cash; MMP fee | source-verified |
-| Grade/gate seam | Withdrawn pig, ask for a delivery grade | `swineCarcassGradeForHerd` can say `A` | Gate refuses delivery with `withdrawal` | Every outlet gate-first | Withdrawal record | Wait out withdrawal | Gate code | Refused; grade is not a bypass | No cash removed | source-verified |
+| Baseline | Buy pigs, feed/water, clean pens | Normal gain | Market weight, grade A | None | Herd + ledger | Real feed/labour | Clean status | Prime pork | Balanced | source-verified |
+| Neglected | Withhold water/feed | Thirst/hunger tiers | Condition/health loss, debt | Pen | Reserves/debt | Feed/water | Reserve alerts | Lower cull value | Write-off | source-verified |
+| Delayed | Skip pen cleaning | Manure accrues | Pen condition and disease pressure rise | Pen, manure zone | Manure kg | Paid removal | Manure status | Grade/health fall | Handling cost | source-verified |
+| Severe/repeated | Overstock + ration gap + disease | Density stress, disease stamp | Prevalence, mortality, withdrawal | Pen-to-pen, workers | Quarantine | Thin, correct ration, treat | Health alerts | Refused load | Vet + write-off | source-verified |
+| Sow/piglet | Neglect sow and creep heat | Cold-wet assessment | Litter loss, poor condition | Piglet cohort | Records | Creep heat, sow care | Alert | Lower piglet value | Cost | source-verified |
+| Cross-entity | Manure overflow to water/fields | Stored manure exceeds capacity | Field/water exposure, fines | Shared water/fields/neighbours | Compliance records | Haul/apply | MMP notices | N/A (pigs unaffected directly) | Fines | source-verified |
+| Year-boundary | Carry disease/withdrawal/manure over 365 | No reset | Next cycle blocked | Same fields | Persisted | Pay to clear | Same readouts | Still blocked | No duplicate fine | source-verified |
+| Recovery | Treat/cull early, clean pen | Bounded recovery | Residual history | Herd | Records | Paid once | Alerts resolve | Sale after withdrawal | Balanced | source-verified |
+| Bypass | Alias relabel, alternate buyer, donation, custom slaughter | Gate runs | Label ignored | Every outlet | History | None free | Refusal | No premium | No NAV compounding | source-verified |
+| Carcass downgrade | Quarantine or poor condition at processing | Grade `processing`/B/C | Lower payout | Lot | Grade history | Improve condition | Grade readout | Discounted | No re-grade mint | source-verified |

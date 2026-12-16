@@ -1,31 +1,35 @@
-# Stage 4 - Premium
+# Stage 4 — Premium
 
-Question: trace `ipPremiumCents` and `identityPreservedSettlementCents`; is the cap enforced in real cash?
-
-## Evidence chain
-
-- `src/farmbench/engine/specialty-contracts.ts#ipPremiumCents` (`specialty-contracts.ts:229-240`) = `round(quantityBu * premiumCentsPerBu)`, rejecting negative/non-finite inputs. Its only production caller is `identityPreservedSettlementCents` (`:358-377`).
-- `identityPreservedSettlementCents` pays `round(quantityBu * commodityPriceCentsPerBu) + ipPremiumCents(...)` when `passedSpec`, else `round(quantityBu * failedLotPriceCents(...))`.
-- Cap: `markets-specialty.ts:1363-1368` computes `ipPremiumCentsPerBu = min(MAX_IP_PREMIUM_CENTS_PER_BU, specialtyProgrammePremiumCentsPerBu(programmeId)) / (oilseedLbPerBu ?? 1)`; `MAX_IP_PREMIUM_CENTS_PER_BU` is 500 (`market-sale-paths.ts:715`).
-- Cash: `ipSettlementCents` is the payable basis when `usesPersistedGates` (`markets-specialty.ts:1413-1417`) and is posted by `postSpecialtySettlement` (`:1611-1648`, `:1800-1822`).
-- `passedSpec` comes only from persisted gates: `usesPersistedGates && gates?.allMet === true` (`:1237`).
+Question: trace `ipPremiumCents` and `identityPreservedSettlementCents`; is the cap enforced in
+real cash?
 
 ## What works
 
-The cap is enforced in the actual settlement expression, the premium is state-derived, and a conforming lot is paid `price × quantity + capped premium` in cash. A caller cannot set `ipPremiumCentsPerBu` or `passedSpec` (both echoed as ignored, `:1369-1382`).
+- **source-verified** `identityPreservedSettlementCents` (`specialty-contracts.ts:356`) pays
+  `round(quantityBu * commodityPriceCentsPerBu) + ipPremiumCents(quantityBu, premium)` when
+  `passedSpec`, else `round(quantityBu * failedLotPriceCents(...))`.
+- **source-verified** Its only live internal caller is `settle_specialty_contract`
+  (`markets-specialty.ts:1379`); `ipPremiumCents` has no callers outside that settlement helper
+  (public re-exports in `src/farmbench/public/engine.ts:570-575` and `engine-finance.ts:230-231`).
+- **source-verified** The premium is capped in the live path:
+  `Math.min(MAX_IP_PREMIUM_CENTS_PER_BU, specialtyProgrammePremiumCentsPerBu(...))`
+  (`markets-specialty.ts:1358-1363`), with `MAX_IP_PREMIUM_CENTS_PER_BU = 500`
+  (`src/farmbench/engine/market-sale-paths.ts:723`). At least one programme publishes 800 c/bu
+  (`specialty-contracts.ts:982`), so the cap actually binds rather than being cosmetic.
+- **source-verified** The capped premium is posted to cash by `postSpecialtySettlement`
+  (`markets-specialty.ts:1745`), not merely quoted.
 
-## What is broken or missing
+## What is missing for an agent
 
-- **The premium is per lot unit with no unit guard outside flower programmes.** `quantityBu` is the raw `quantity` (`:1385`), and the only unit check is the florist/flower block (`:1098-1125`). `ware_potato`'s own comment says it is "applied per lot unit ... cents per cwt" (`specialty-contracts.ts:945-949`) and `premium_alfalfa` is "per-tonne" (`:981-984`) while `specialtyProgrammeUnit` reports `bu` for both (`:1061-1070`, echoed as `settlementUnit` at `markets-specialty.ts:1638`). A kg-denominated hay lot settling under `premium_alfalfa` would be paid the 500-cent capped premium per kg rather than per tonne - a 1000x unit error. Whether such a lot is reachable depends on the hay market quote; the code has no guard that would stop it.
-- For oilseed lots the premium is divided by `oilseedLbPerBu` (`:1357-1368`) but the commodity price is not similarly normalized in the same expression; it relies on the lot's per-unit quote already being per pound, which is the intended convention but not asserted.
-- The premium is added to `price` (the lower of lot value and market quote), so a high premium can be paid on a lot whose own value is much lower than the quote; the cap is the only ceiling.
+- **source-verified** The premium is only paid when `usesPersistedGates` is true, i.e. a signed
+  contract or persisted lot/field identity exists (`markets-specialty.ts:1154-1158`). A bare lot
+  with no programme and no identity settles at the commodity amount with `ipPremiumCentsPerBu = 0`
+  (`markets-specialty.ts:1406`). That is deliberate but means the premium is unreachable without
+  first sampling a lot or signing a contract.
+- **source-verified** `specialtyProgrammePremiumCentsPerBu` returns 0 for an unknown programme
+  instead of throwing (`specialty-contracts.ts:1045-1056`), so a mislabelled programme silently
+  zeroes the premium instead of naming the error. The settlement still refuses earlier on
+  `IDENTITY_GATES_FAILED`, so this is a robustness nit.
 
-## Agent impact
-
-A conforming lot earns the premium as intended. An agent cannot know from the response which unit the premium was interpreted in, and a non-bushel lot can be mispriced by orders of magnitude.
-
-## Fix
-
-- Enforce `lot.unit === specialtyProgrammeUnit(programmeId)` (or convert explicitly) for every programme, not just flowers; fix `specialtyProgrammeUnit` to return `cwt` for `ware_potato` and `t` for `premium_alfalfa`.
-- Assert the per-unit convention for oilseed lots, or convert both price and premium onto the same basis in one place.
-- Echo `premiumUnit` and the effective (`capped`) `ipPremiumCentsPerBu` in the settlement response.
+No cap-bypass found: caller `ipPremiumCentsPerBu`/`passedSpec` arguments are echoed in
+`ignoredArgs` (`markets-specialty.ts:1364-1377`).

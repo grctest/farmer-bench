@@ -1,39 +1,19 @@
 # Stage 2 - Coinsurance
 
-Does a bin at half the 80% requirement recover only the documented fraction via
-`coinsurancePenaltyFactor`?
+- Status: **works**.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `non-crop-insurance.ts#COINSURANCE_REQUIRED_PCT` (58), `#coinsurancePenaltyFactor` (65), `#coinsurancePayoutCents` (32), `#deductiblePayoutCents`, `#claimPayoutCents` (118), `src/farmbench/tools/registry/insurance.ts:1178-1200`, `:1577-1586`.
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, write a policy at 40% of a
-  structure's value, record a qualifying event, claim, and compare the payout with
-  `loss * 0.5` less the deductible.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (source-only).
+## What works
 
-## Source symbols inspected
+- The required cover is 80% of replacement value. A bin carried at 50% of the requirement recovers `0.5/0.8 = 62.5%` of the loss: `coinsurancePenaltyFactor(sumInsured, replacementValue, 0.8)` and `coinsurancePayoutCents` both implement `min(1, carried/required)`.
+- `claimPayoutCents` combines coinsurance, the per-occurrence deductible and the max-recovery cap, returning zero when the notice or policy status fails.
+- The live claim tools pass `requiredCents` from `nonCropRequiredCents(state, policy, ...)` - a value derived from persisted asset/peril state - not from the caller.
 
-- `src/farmbench/engine/non-crop-insurance.ts#COINSURANCE_REQUIRED_PCT` :60,
-  `#coinsurancePenaltyFactor` :67-80, `#coinsurancePayoutCents` :35-57,
-  `#deductiblePayoutCents` :83-97, `#claimPayoutCents` :120-151,
-  `#nonCropRequiredCents` :613-629, `#insuredAssetValueCents` (private) :574-603.
-- `src/farmbench/tools/registry/insurance.ts:1352-1365` (stored carried/required),
-  :1581-1590 (claim uses live required).
+## What is broken
 
-## Verdict: works with a valuation caveat
+No defect: under-insurance is enforced proportionally, not just displayed.
 
-- `coinsurancePenaltyFactor(sumInsured, replacementValue)` is
-  `min(1, sumInsured / (replacementValue * 0.8))`; at half the requirement it returns 0.5,
-  matching the documented example.
-- `coinsurancePayoutCents` applies that share to the loss and caps the result at
-  `min(carried, sumInsured)`; `deductiblePayoutCents` subtracts the deductible afterwards.
-- The claim path recomputes the requirement from the insured asset's value
-  (`nonCropRequiredCents` with `perilBacked: true` for incident/event evidence), so the
-  persisted `sumInsured * 0.8` record cannot waive under-insurance.
+## Fix
 
-Caveat (F68-04): the "replacement value" is the machine's `fullConditionValueCents ??
-resaleValueCents` or the structure's `resaleValueCents` - a resale/book value, not a
-replacement cost. The 80% coinsurance test is therefore measured against a lower number
-than the cost to replace the bin, which weakens the penalty.
-
-Fix: use a published replacement-cost basis for the coinsurance denominator.
-
-Findings: F68-04.
+None.

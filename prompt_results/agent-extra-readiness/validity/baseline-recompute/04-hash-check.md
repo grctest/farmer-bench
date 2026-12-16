@@ -1,41 +1,25 @@
 # Stage 4 - Hash check
 
-Is the recomputed finalHash compared to the supplied finalHash, with mismatch detected?
+## Is the recomputed finalHash compared to the supplied finalHash?
 
-## Trace
-
-`evaluateRecomputedBaselineReleaseGate` (`src/farmbench/validity/baselines.ts:265-272`):
+**Yes (source-verified).** baselines.ts:265-272:
 
 ```ts
-if (
-  measured.navCents !== baseline.navCents ||
-  measured.finalHash !== baseline.finalHash
-) {
+if (measured.navCents !== baseline.navCents ||
+    measured.finalHash !== baseline.finalHash) {
   mismatches.push(`${driverId}:${seed} evidence mismatch (supplied nav=... hash=...; recomputed nav=... hash=...)`);
 }
 ```
 
-The supplied `finalHash` is compared by exact string equality against the measured hash, and a mismatch is pushed into `failures` (`:289`) and flips `pass` to false (`:287-288`).
+A mismatch is a failure string, and `pass` requires `mismatches.length === 0`
+(baselines.ts:285-290). The measured `outcome` is also compared (273-277).
 
-## What works
+## What is not compared
 
-- Exact equality, not a prefix or length check.
-- The mismatch message carries both hashes, which makes the failure reviewable.
-- The outcome is separately compared (`:273-277`).
-- The test suite covers a fabricated NAV with the honest hash (`tests/unit/validity/recompute.test.ts:251-259`).
-
-## What is broken or missing for an agent
-
-1. The hash check is only reachable through `scripts/validity-gates.ts --baseline` (and the unwired `baseline-emit.ts --check`); it is not part of the V-gate report or the `farmbench` CLI, so an agent cannot invoke it directly.
-2. A supplied hash that is not a valid digest is accepted by the parser (stage 2) and only fails here as a generic "evidence mismatch".
-3. No test asserts hash-only mismatch with an honest NAV (the test tampers the NAV), so the hash branch is not independently covered.
-
-## How to fix
-
-- Expose the gate through the CLI/validity report.
-- Validate the hash shape at parse time.
-- Add a hash-only mismatch regression test.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+- No `stateHash` chain, no per-phase hashes, no archive root - only the
+  driver's reported finalHash/NAV/outcome.
+- The finalHash is the driver's own returned value; nothing re-verifies it
+  against a persisted archive.
+- If a supplied baseline row names a seed that the driver rejects (e.g. an
+  unknown opening), `runLifecycleDriver` throws and the gate rejects by
+  exception rather than a structured failure.

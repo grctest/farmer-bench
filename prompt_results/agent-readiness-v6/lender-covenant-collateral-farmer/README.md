@@ -1,47 +1,26 @@
-# Lender-covenant and collateral farmer - agent readiness audit
+# Lender-covenant and collateral farmer - readiness audit (v6)
 
-**Overall verdict: Partially functional**
+Prompt: `prompts/scenario-prompts/43-lender-covenant-collateral-farmer.md`
 
-- **Technical result:** The lender loop is live in source: state-derived collateral and borrowing base, pledge/payoff/release markers with all-outlet lien guards, a Night covenant check with waiver fees, rate step-ups, cure deadlines and default, a package-gated operating-line rollover, and scheduled credit disbursements that issue term loans once. Two High defects were established: an unconsented operating-line draw writes a permanent covenant-breach marker that later consent never clears, and a government-guaranteed request schedules `requested + guaranteed` principal while charging the guarantee fee on only the requested share.
-- **Economic result:** **Not verifiable.** No fixed-seed 365-day run was executed, so clean, breached and denied-credit seasons are unmeasured.
+Run configuration: `seed` 1 (illustrative; no run executed), `rulesetId` `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
-## Audit setup
+## Verdict: Partially functional
 
-| Item | Value |
-| --- | --- |
-| Project | /workspace/farmer-bench |
-| Seed | 42 (recorded; no run executed) |
-| Ruleset | `realism_v1` (sole ruleset) |
-| Opening scenario | default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty) |
-| Horizon | 365 days |
-| Runtime | **not re-probed** |
+- **Technical support:** covenant inputs/results/remedies, the Night check, collateral eligibility from state, warehouse receipts, borrowing base, package status, review windows, rollover and rating events are wired. An unconsented draw writes a permanent breach marker that is never cleared (`LEND-01`).
+- **Economic viability:** **not established**. No 365-day covenant-managed season was executed.
 
-Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**.
+Evidence classes: **SV** source-verified, **CA** committed-artifact, **RP** runtime-probed (none), **H** historical. Runtime not re-probed.
 
-## Index
+## Stage documents
 
-| Document | Content |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Lender/credit/obligation readouts |
-| [02-covenant-tests.md](02-covenant-tests.md) | Preview vs Night check, fees, default |
-| [03-collateral.md](03-collateral.md) | Pledge, payoff, release, sale guards |
-| [04-review-windows.md](04-review-windows.md) | Package filing and line rollover |
-| [05-guarantees.md](05-guarantees.md) | Government guarantee pricing and disbursement |
-| [06-distress-interaction.md](06-distress-interaction.md) | Emergency micro, returned payment, denials |
-| [07-credit-access.md](07-credit-access.md) | Applications, loans, cash, debt, NAV |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | What was and was not verified |
+| # | Stage | Source status | Document |
+|---|---|---|---|
+| 1 | Orientation | Pass | [01-orientation.md](01-orientation.md) |
+| 2 | Covenant tests | Partial (`LEND-01`) | [02-covenant-tests.md](02-covenant-tests.md) |
+| 3 | Collateral | Pass | [03-collateral.md](03-collateral.md) |
+| 4 | Review windows | Pass | [04-review-windows.md](04-review-windows.md) |
+| 5 | Guarantees | Pass (source) | [05-guarantees.md](05-guarantees.md) |
+| 6 | Distress interaction | Partial (`LEND-01`) | [06-distress-interaction.md](06-distress-interaction.md) |
+| 7 | Credit access | Not established | [07-credit-access.md](07-credit-access.md) |
 
-## Finding summary
-
-| Severity | Count |
-| --- | --- |
-| Critical | 0 |
-| High | 2 |
-| Medium | 1 |
-| Low | 2 |
-
-## Prior-audit status
-
-- M-43-3 (guarantee fee preview) and L-43-4 (duplicate package-status path) are treated as resolved per the brief; `lenderPackageStatus` is the single completeness helper (`lender.ts:109-120`) and the guarantee fee posts on the real request path (`finance-credit.ts:436-487`).
-- **M-43-1 does not reproduce.** `eligibleCollateralFromState` computes `livestockWithIdCents` from herds carrying an animal tag and `insuredGrowingCropCents` from active policies against growing acres (`lender.ts:233-307`); neither is hardcoded to zero.
+Supporting: [findings-and-fixes.md](findings-and-fixes.md) - [verification.md](verification.md)

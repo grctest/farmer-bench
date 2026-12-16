@@ -1,14 +1,11 @@
-# Gate 6 — Observable and actionable
+# Gate 6 — Observable and actionable (alfalfa)
 
-Run identity: seed 1, standard, full observability, 365-day horizon. Runtime not re-probed.
+Verdict: **Pass/Partial (source-derived; not re-probed).**
 
-| Alert / status | Content | Evidence |
-|---|---|---|
-| Field status stand age | `standAgeFactor`, `forageStage` | `observe-views.ts:1979`, `:1983`, `:1991` |
-| Cut window | `forageCutWindow` with `enablingTool: manage_forage`, `operation: mow_forage` | `registry-work-order-forage.ts:312` |
-| Moisture band advice | `moistureBandReason`, `cureAdvice` | `registry-work-order-forage.ts:279` |
-| Combustion risk | `combustionRiskPct` on lots | `registry-work-order-forage.ts:309` |
-| Intercrop/termination alerts | `intercropAlerts` | `intercropping.ts:515` |
+- `get_field_status`/`buildObservation` show stage/GDD, limiters and quality split (`src/farmbench/engine/observe.ts`, `harvestExplainView`).
+- Seeding deadline and replant advice are published through `plantingWindowDeadlines` (`src/farmbench/tools/work-order-planning.ts:306`).
+- Storage/bin-heat alerts flow through storage notices (`siloHeatingRisk`); enabling-tool hints resolve (`noticeEnablingTool`, `src/farmbench/engine/enabling-tool-integrity.ts`).
+- Stand-age value is visible through `perennialStandValueCents` (`src/farmbench/engine/crop-valuation.ts:70`) in NAV.
+- Advisory projections are labelled non-settlement (`ObservationBasis`).
 
-The alerts disclose cause, ids, band and enabling tool. Prune/thin windows are a
-block concept and not applicable to the annual alfalfa stand. **Verdict: pass (source-verified for the cited fields).**
+Gap: no next-season unharvested alert (marker absent); no dedicated cutting-window alert verified. Evidence: source-verified.

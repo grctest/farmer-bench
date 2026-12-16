@@ -6,6 +6,37 @@
 
 Partially supported - the engine already computes a standing band and a weighting, publishes both on `get_advice`, and the inbox renders a band/weight chip on the result; but there is no advisor shelf, no standing detail, no compare view, no pre-commit weighting chip, and the standing the player can actually see is the farm's credit band or a counterparty's trust score, not an advisor's track record.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/14-advisor-standing-farmer.e2e.ts` · 10 expected · 2 unexpected · 0 flaky · 177 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every advisor shows a standing band and the advice row shows the weight applied | gap holds | gap: the source catalog shows accuracy, bias, cost and lag, but no advisor carries a standing band and no advice row shows a weight applied - A2: the only band is the farm's own credit standing, and A1: standingWeight is interpolated into prose only [assertion: Error: expect(locator).toBeVisible() failed] |
+| No advice payload reveals the engine's hidden truth | gap holds | gap: the withheld-truth marker exists only inside a per-tip Evidence drawer, which cannot be opened without an advice row; no always-visible payload boundary marks the truth withheld - A3 also persists the request-time truth as groundedValue in canonical state [assertion: Error: expect(locator).toBeVisible() failed] |
+| A standing-weighted recommendation can change a real work order | gap holds | gap: no advice row is weighted by standing and no recommendation is linked to a work order - A1 shows the weight never enters an advice value, source choice, error band or work-order gate, and get_advice reports standingEffect: none [assertion: Error: expect(locator).toBeVisible() failed] |
+| Confirmed and contradicted outcomes visibly move the band | gap holds | gap: no advice outcome can be marked confirmed or contradicted, so no band can move - there is no per-advisor track record at all (A2), only the farm credit band [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw advisor id, tool name or JSON appears on the shelf, advice row or standing card;… | gap holds | gap: the catalog prints each source id (title-cased) plus its raw kind, and the advice row repeats the raw source id in monospace; there is no standing card [assertion: Error: expect(locator).toBeVisible() failed] |
+| The standing band is always shown with its sample size and a word, never colour or a… | gap holds | gap: no standing band or meter is rendered, so no band word or sample size accompanies one - the band that exists is derived from cash, debt and the operating line (advisories.ts:38-51), with no advisor sample behind it [assertion: Error: expect(locator).toBeVisible() failed] |
+| The advice row shows the advisor, band, weight and age before the work order is queued,… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-031/extra-prompts-information--ff187-receipt-repeats-them-after-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-031/extra-prompts-information--ff187-receipt-repeats-them-after-/error-context.md) |
+| A keyboard-only player can reach the shelf, open a standing card, compare two advisors… | gap holds | gap: there is no advisor shelf or standing detail card to open, compare or Escape back from [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test names the weighting behaviour: the same question yields different emphasis for… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-031/extra-prompts-information--376fa-is-for-two-different-bands-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-031/extra-prompts-information--376fa-is-for-two-different-bands-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The advice row shows the advisor, band, weight and age before the work order is queued,…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements:.
+- **New truth** - `A test names the weighting behaviour: the same question yields different emphasis for…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Advice reads') resolved to 3 elements:.
+
+
+
+### Notes
+
+- Both unexpected failures (2 tests) share one cause: `office.getByText('Advice reads')` is ambiguous - it resolves to 3 elements: the `<h3>` heading `Advice reads`, the paragraph `No active advice reads. Ask a source for advice t…`, and the paragraph `Flags that could apply to a field: none published…` whose full text includes `...flags tighten the published error band of advice reads only...`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - An advisor shelf with one card per advisor: band badge, domain line and an age chip for the last advice.

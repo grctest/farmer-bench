@@ -1,32 +1,33 @@
-# Pasture and grazing-lease farmer - agent-readiness audit
+# Pasture and grazing-lease farmer — agent readiness audit (v6)
 
-Persona: a grass renter whose edge is leased forage - pasture by acre or AUM, rotation inside rest/residual rules, and grass converted into herd condition without owning ground.
+**Persona:** grass renter. Edge is leased forage: pasture by acre or AUM, rotation within rest/residual rules, stocking discipline.
+**Assigned prompt:** `prompts/scenario-prompts/81-pasture-grazing-lease-farmer.md`
 
-- Ruleset: `realism_v1`; horizon 365 days / 1,460 ticks; opening scenario canonical `standard` (10,000,000 cents cash, 40-acre lease, opening layer herd `H-001`; the persona buys or converts ruminant stock and leases pasture).
-- Seed: none fixed - no runtime probe was run. Claims are **source-verified** unless marked; runtime **not re-probed**.
+**Verdict: Partially functional.**
+- Technical support: pasture leasing, paddock establishment, rotation/rest/residual checks, grazing intake and stocking pressure are wired into the Night tick and ledger. Pasture intake debits fields sequentially while stocking density aggregates all grazeable acres, `lease_pasture` hides its clamped inputs, and paddocks have a hard cap with no removal path.
+- Economic result: **not established** (source-only).
 
-## Verdict
+## Audit basis
+- Seed / ruleset / opening / horizon: documented `--seed 1`, `realism_v1`, default opening, 365 days; detail `individual` by default. No runtime probe.
+- Docs: all non-test `lat.md` files (frontend out of scope), `README.md`, `CHANGELOG.md`.
+- Source: `leasesToolEntries`, `housingToolEntries`, `fieldWorkToolEntries` → `grazing.ts`/`housing-grazing.ts` → `livestock-tick-helpers.ts#pastureIntake` → Night `advanceHerdForTick` → observation → ledger/NAV → invariants.
 
-- Overall: **Partially functional**.
-- Technical support: the paddock loop (establish, rotate, graze, rest, fence, water, parasite load) and the pasture-assignment loop are wired end to end. Two mechanics undercut the rotation edge: the vacated-paddock rest clock is credited 7 days per move (PG-5) and `lease_pasture` discards a caller's partial acres (PG-4).
-- Economic viability: **not established** - no fixed-seed 365-day run. Source arithmetic: a grazing lease costs a full annual rent while paddock/field forage is free standing grass, so profitability hinges on herd gain versus rent, which this audit cannot measure without a run.
+## Stages
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Orientation | fully functional | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 | Leasing | partially functional | [stage-2-leasing.md](stage-2-leasing.md) |
+| 3 | Rotation and enabling | fully functional | [stage-3-rotation-enabling.md](stage-3-rotation-enabling.md) |
+| 4 | Growth and recovery | fully functional | [stage-4-growth-recovery.md](stage-4-growth-recovery.md) |
+| 5 | Stocking | partially functional | [stage-5-stocking.md](stage-5-stocking.md) |
+| 6 | Reserves and condition | fully functional | [stage-6-reserves-condition.md](stage-6-reserves-condition.md) |
+| 7 | Profit and repeatability | not verifiable (economic) | [stage-7-profit-repeatability.md](stage-7-profit-repeatability.md) |
 
-## Document index
+## Findings (ranked; detail in [findings-and-fixes.md](findings-and-fixes.md))
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| PG-1 (F1) | Medium | `pastureIntake` debits fields sequentially and stops once demand is met, while stocking density aggregates all grazeable `pastureAcres` - so a second field can dilute the overstock reading without feeding anything | `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake`, `src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa` |
+| PG-2 (F2) | Low | `lease_pasture` returns an empty `ignoredArgs` even though it clamps caller rates and overrides caller acres with the bound field's acres | `src/farmbench/tools/registry/leases.ts` (`lease_pasture`) |
+| PG-3 (F3) | Medium | The 65th paddock is refused with `RECORD_CAP_EXCEEDED` and there is no paddock removal path, so a long run locks out new paddocks | `src/farmbench/engine/housing.ts#establishPaddock` (line ~549), `src/farmbench/tools/registry/housing.ts#establish_paddock` |
 
-| Document | Stage |
-| --- | --- |
-| `01-orientation.md` | 1 Orientation |
-| `02-leasing.md` | 2 Leasing |
-| `03-rotation-and-enabling.md` | 3 Rotation and enabling |
-| `04-growth-and-recovery.md` | 4 Growth and recovery |
-| `05-stocking.md` | 5 Stocking |
-| `06-reserves-and-condition.md` | 6 Reserves and condition |
-| `07-profit-and-repeatability.md` | 7 Profit and repeatability |
-| `findings-and-fixes.md` | all |
-| `verification.md` | all |
-
-## Re-audit guard
-
-- F1 (Medium, prior: `pastureIntake` debits only the first eligible leased field while stocking density aggregates all `pastureAcres`) - **confirmed with nuance** at `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` + `livestock-tick.ts:1280-1327`: intake walks fields in order and stops when the (demand-limited) quarterly need is met, while density divides by all grazeable acres. Re-reported as PG-1.
-- F2 (prior: `lease_pasture` lists honoured rate inputs in `ignoredArgs`) - **not reproduced**: current `lease_pasture` returns an always-empty `ignoredArgs` even though it clamps rates and overrides caller acres with the bound field. Re-reported as PG-2 (the opposite drift).
-- F3 (prior: 65th paddock throws `TypeError`) - **not reproduced**: `src/farmbench/engine/housing.ts#establishPaddockResult` returns `RECORD_CAP_EXCEEDED` at 64 instead of throwing.
+Confirmed at current owners: `manureHandlingEconomics` lives in `grazing.ts:817`, not `housing-grazing.ts`. No prior finding was confirmed resolved. See [verification.md](verification.md).

@@ -1,37 +1,45 @@
-# Flower seed and plugs (`flower_seed_and_plugs`) - entity readiness audit
+# flower seed and plug SKUs - FarmBench individual-entity readiness audit
 
-Fixed evidence setup: seed **42**, current ruleset (`realism_v1`), opening scenario **standard diversified farm**, horizon **365 days**. Runtime **not re-probed**; all claims are source-derived unless labelled.
+Input: `flower_seed_and_plugs`. Prompt:
+`prompts/plan-prompt/inputs-09-flower-seed-and-plugs.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-## Overall verdict: **Partially functional**
+## Verdict
 
-- **Technical support: Partial.** The two flower crops have real catalog ids, four distinct seed/plug SKUs, population bands, distinct varieties, a crop-scoped planting-identity gate (`seed-<cropId>`), seed ordering with a disclosed deposit, delivery into a unique lot, and at-most-once seed expense. The plug half of the entity is not usable: `plug-*` SKUs are purchasable but no plant or transplant path consumes them, and their `cell` unit has no population conversion.
-- **Economic result: Not evidenced.** Prices are `estimate/low`, and no fixed-seed 365-day season was run.
+- Overall: **Partially functional**
+- Technical support: distinct `seed-cut_flowers`, `seed-sunflower_flowers`,
+  `plug-cut_flowers` and `plug-sunflower_flowers` SKUs exist with population bands,
+  and planting identity prevents cross-crop aliasing. The planting path accepts
+  only `seed-<cropId>`, so a plug lot cannot be planted and the flower population
+  band never reaches the persisted stand target.
+- Economic viability: **not established**.
 
-## Index
+## Stage index (section 3)
 
-| File | Stage |
-| --- | --- |
-| [stage-01-identity-catalog-discovery.md](./stage-01-identity-catalog-discovery.md) | 1 identity, catalog and discovery |
-| [stage-02-seed-populations.md](./stage-02-seed-populations.md) | 2 seed populations and planting rates |
-| [stage-03-ordering-quote-lead-deposit.md](./stage-03-ordering-quote-lead-deposit.md) | 3 ordering, quote, lead time and deposit |
-| [stage-04-inventory-delivery-lot.md](./stage-04-inventory-delivery-lot.md) | 4 inventory, delivery and lot creation |
-| [stage-05-planting-identity.md](./stage-05-planting-identity.md) | 5 planting identity: no cross-crop alias |
-| [stage-06-seed-expense-budget.md](./stage-06-seed-expense-budget.md) | 6 seed expense and enterprise budget |
-| [stage-07-saved-seed.md](./stage-07-saved-seed.md) | 7 saved seed and relicensing |
-| [stage-08-observation-enabling-tool.md](./stage-08-observation-enabling-tool.md) | 8 observation and the enabling tool |
-| [stage-09-failure-modes.md](./stage-09-failure-modes.md) | 9 failure modes and recovery |
-| [stage-10-profit-invariants-repeatability.md](./stage-10-profit-invariants-repeatability.md) | 10 profit, invariants and repeatability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
-| [verification.md](./verification.md) | Evidence classes, queries, and what was not verified |
+All stages with matrices are in [stages.md](stages.md).
 
-## Headline findings
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity, catalog, discovery | partially functional |
+| 2 | Seed populations and planting rates | partially functional |
+| 3 | Ordering, quote, lead time, deposit | fully functional |
+| 4 | Inventory, delivery, lot creation | fully functional |
+| 5 | Planting identity (no cross-crop alias) | fully functional |
+| 6 | Seed expense and enterprise budget | fully functional |
+| 7 | Saved seed and relicensing | partially functional |
+| 8 | Observation and enabling tool | fully functional |
+| 9 | Failure modes and recovery | fully functional |
+| 10 | Profit and repeatability | not verifiable |
 
-| ID | Severity | Finding |
-| --- | --- | --- |
-| FLW-01 | High | `plug-cut_flowers`/`plug-sunflower_flowers` are purchasable but unusable: the plant gate only matches `seed-<cropId>`, `isSeedProductId` rejects `plug-`, the transplant system never draws plug inventory, and the `cell` unit has no population conversion. |
-| FLW-02 | Medium | The flower population bands are advisory only: `seedPopulationForCrop` sets a stand target only for canola; flowers reach `createCropStand` with a caller-supplied (or absent) target population. |
-| FLW-03 | Medium | The saved-seed/relicensing path is crop-agnostic: flower SKUs can be ordered at the 0.3 saved-seed share and relicensed with no flower/hybrid guard. |
-| FLW-04 | Low | Plug ids fall outside `isSeedProductId`, so a cancelled plug order pays no seed cancellation fee and seed-lot options do not apply, yet the order still mints a seed-lot record. |
-| FLW-05 | Low | Economics not evidenced: flower seed/plug prices are `estimate/low` and no fixed-seed season exists. |
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-Counts: 0 Critical / 1 High / 2 Medium / 2 Low, all **source-verified** except FLW-05's economic claim (**needs-runtime**).
+## Entity anchors (source-verified)
+
+- `src/farmbench/catalog/data/products/seed.json` carries the four flower seed/plug
+  rows among 19 total.
+- `src/farmbench/engine/input-market.ts#isSeedProductId`,
+  `#requireSeedInventoryForPlantOrder`, `#mintOrderedSeedLot`,
+  `#relicenseSeedLot`, `#SAVED_SEED_PRICE_SHARE`.
+- `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop`;
+  `src/farmbench/engine/phenology.ts#createCropStand`.

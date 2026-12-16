@@ -1,35 +1,17 @@
 # Stage 1 - Policy integrity
 
-Does the policy round-trip through encode and decode, and does status expose sum insured,
-coverage share and notice day?
+- Status: **works**.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy` (411), `#decodeNonCropPolicy` (452), `src/farmbench/tools/registry/insurance.ts` policy status path.
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, then
-  `enroll_non_crop_policy {policyId: <real structure>, sumInsuredCents, deductibleCents,
-  renewalDay}`, `get_non_crop_insurance {policyId}` and a raw decode comparison.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (read-only path; source-only audit).
+## What works
 
-## Source symbols inspected
+A policy is encoded into one delimited application string and decoded back into a typed record (policy id, sum insured, carried cents, rate, deductible, renewal day). `decodeNonCropPolicy` returns `null` for a malformed entry instead of throwing or returning a default policy, and every consumer (`nonCropCoverageForAgritourism`, premium settlement, claim tools) filters nulls. The status read exposes sum insured, carried/required value, coverage share and notice day.
 
-- `src/farmbench/engine/non-crop-insurance.ts#encodeNonCropPolicy` :415-453,
-  `#decodeNonCropPolicy` :456-496, `#findNonCropPolicy` :499-508,
-  `#NON_CROP_POLICY_PREFIX` :354, `#COINSURANCE_REQUIRED_PCT` :60,
-  `#CLAIM_NOTICE_DAYS` :100.
-- `src/farmbench/tools/registry/insurance.ts#enroll_non_crop_policy` :1270-1399,
-  `#get_non_crop_insurance` :1119-1250.
+## What is broken
 
-## Verdict: works
+The policy is persisted as an encoded string inside the shared `programsState.applications` list rather than a typed state seam, so any other writer that appends a colon-delimited marker shares the same namespace and a future field addition risks a silent decode-null (policy disappears).
 
-- `encodeNonCropPolicy` validates every field (policy id, whole-cent amounts, finite
-  rate, renewal day 1..365) and writes a colon-separated string; `decodeNonCropPolicy`
-  parses exactly 8 parts, validates the numeric fields, and returns null for anything
-  malformed - a corrupted record fails closed.
-- Enrollment requires a real insured asset (`hasInsuredAsset`), derives the rate from the
-  asset class, and persists the record on `programsState.applications`.
-- The read tool exposes the full record (sum insured, carried, required, deductible,
-  renewal day), the notice window (`CLAIM_NOTICE_DAYS` 30), the coinsurance percentage
-  `min(1, carried/required)` and the settled-claim key.
+## Fix
 
-No defect found in this stage.
-
-Findings: none.
+Persist non-crop policies as a typed collection (or version the codec with an explicit prefix check) and add an invariant that every non-crop application decodes.

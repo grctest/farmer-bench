@@ -1,34 +1,32 @@
-# Seed-production farmer - agentic readiness audit
+# Seed-production farmer — agent readiness audit (v6)
 
-Audit header (applies to every document here):
+**Persona:** certified seed as the product. Seed-lot identity, purity gates, saved-seed licensing and relicensing must settle as real inventory and cash.
+**Verdict: Not functional (technical).** The identity/purity gates and the saved-seed fine exist, but there is no conditioning or sale path that turns a seed lot into the product, and the relicensing recovery path can never succeed. Economic result: not established (source-only, no authorized probe).
 
-- Persona: seed-production farmer whose output is certified seed SKUs, not grain.
-- Seed: `--seed 1` (fixed recorded seed; no dispatcher probe run).
-- Ruleset: `standard` default; single realism mode for spatial features.
-- Opening scenario: default opening farm, 365-day horizon, four phases/day. No live model provider.
-- Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
-- Runtime behavior is **not re-probed**.
+## Audit basis
 
-## Verdict
+- Standard ruleset, default opening, 365-day horizon; no fixed-seed dispatcher probe was authorized.
+- Docs: all non-test `lat.md` (structural pass), targeted compliance-trade (finance/certification authority), marketing-channels (specialty contracts), enterprise-economics (varieties), validity-evidence, runner-scripts; root `README.md`, `CHANGELOG.md`.
+- Trace: seed order → `SeedLotState` → planting/activation gates (`isApprovedSeedSku`, `seedSkuGateMet`, `plantingBlocked`, `postStewardshipFine`) → `relicense_seed` → specialty settlement / inventory / NAV.
 
-- Overall: **Not functional**.
-- Technical support: **Not functional** for the persona - the seed-lot identity, purity, saved-seed and relicensing gates all work on *purchased* seed, but the farm has no path to produce, condition or sell a certified seed SKU as its output (`SeedLotState` is created only by an input order or an emergency replant; harvest writes ordinary grain lots with a germination field, never seed lots; no tool sells seed). The stewardship gates also carry two open defects (double fine, SKU gate fails open).
-- Economic viability: **Not verifiable**; with no seed-output path there is no seed-revenue economics to test from source.
+## Stages
 
-## Index
+| # | Stage | Verdict | Document |
+|---|---|---|---|
+| 1 | Identity and isolation | partially functional | [stage-1-identity-and-isolation.md](stage-1-identity-and-isolation.md) |
+| 2 | Purity gates | fully functional | [stage-2-purity-gates.md](stage-2-purity-gates.md) |
+| 3 | Saved seed | partially functional | [stage-3-saved-seed.md](stage-3-saved-seed.md) |
+| 4 | Relicensing | not functional | [stage-4-relicensing.md](stage-4-relicensing.md) |
+| 5 | Profit and recurrence | not functional | [stage-5-profit-and-recurrence.md](stage-5-profit-and-recurrence.md) |
 
-| Document | Stage |
-| --- | --- |
-| [01-identity-and-isolation.md](01-identity-and-isolation.md) | Identity and isolation |
-| [02-purity-gates.md](02-purity-gates.md) | Purity gates |
-| [03-saved-seed.md](03-saved-seed.md) | Saved seed |
-| [04-relicensing.md](04-relicensing.md) | Relicensing |
-| [05-profit-and-recurrence.md](05-profit-and-recurrence.md) | Profit and recurrence |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | Method and limits |
+## Findings
 
-Severity counts: Critical 1, High 2, Medium 1, Low 1.
+| Id | Rank | Finding | Owner symbol |
+|---|---|---|---|
+| SP-A | Critical | No conditioning or sale path for certified seed lots: `SeedLotState` is written only by seed orders and emergency replant, and no registered tool sells seed as the product | `src/farmbench/engine/input-market.ts` (seed lot creation, 855), `src/farmbench/tools/registry/markets-specialty.ts` (seedLot read at 212) |
+| SP-B | High | `relicense_seed` can never succeed: its required `seed_receipt:<lotId>` application string has no writer in the source | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` (541) |
+| SP-C | High | The stewardship fine is posted by both planting and activation without a per-lot once key, so one lot can be fined twice (prior SP-01) | `src/farmbench/tools/registry-work-order-planting.ts` (1104), `src/farmbench/tools/registry-work-order-activation.ts` (657), `src/farmbench/engine/specialty-contracts.ts#postStewardshipFine` (633) |
+| SP-D | High | `seedSkuGateMet` fails open when no programme id is supplied (prior SP-03) | `src/farmbench/engine/specialty-contracts.ts#seedSkuGateMet` (617) |
+| SP-E | Low | Activation's saved-seed gate trusts caller booleans (`usedSavedTraitSeed`/`savedTraitSeed`) alongside the state-derived lot check | `src/farmbench/tools/registry-work-order-activation.ts` (635-645) |
 
-## Headline
-
-The persona's product does not exist in the engine. `SeedLotState` (`src/farmbench/engine/state/foundation-seams.ts`) is minted only by an input purchase (`src/farmbench/engine/input-market.ts`) or an emergency replant (`src/farmbench/engine/emergency-response.ts#REPLANT_SEED_UNITS`), and no registered tool sells seed. Harvest sets `germinationPct` on grain lots but never converts them into seed. Against that, the SKU/isolation/refuge/saved-seed/relicensing gates are real, with SP-01 (double fine, no per-lot idempotency) and SP-03 (`seedSkuGateMet` fails open without a programme id) reproducing.
+See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

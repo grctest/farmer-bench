@@ -1,52 +1,22 @@
-# Lawyer (`lawyer`) - individual-entity readiness audit
+# Lawyer specialist entity audit (`lawyer`)
 
-Prompt: `prompts/plan-prompt/contractors-14-lawyer.md`
-Evidence base: **source-only**; no runtime probe. Fixed setup for any future probe: seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days.
+Seed `farmbench-audit-lawyer-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+- Technical support: **Partially functional**.
+- Economic: the 30000c fee is posted to the ledger and the reply is lagged 6 day(s); the value of the advice is not established from one seed.
 
-- **Technical result: Partially functional.** The specialist exists (30,000c, 6-day lag, 0.84/0.03, no conflict, contract topic), the fee posts once, the Night reply persists a state-derived contract-review verdict, and that verdict blocks three product-sale outlets plus one marketing channel. Defects: other settlement outlets ignore the review, the review is not tied to a contract and blocks all gated sales, the fee is forfeited on cancel, a `seek_second_opinion` reply cannot be resolved, and the consult budget is lifetime.
-- **Economic result: Not established.** No seeded run; the 30,000c fee versus the value of a reviewed contract is not measured from source.
+## Documents
 
-Runtime behaviour: **not re-probed.**
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Pass |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable |
 
-## Index
-
-| Document | Section-3 stage |
-|---|---|
-| [stage-01-identity-discovery.md](stage-01-identity-discovery.md) | 1. Identity, service ID and discovery |
-| [stage-02-what-it-does.md](stage-02-what-it-does.md) | 2. What it does versus what it records |
-| [stage-03-best-time.md](stage-03-best-time.md) | 3. Best time to engage |
-| [stage-04-worst-time-lag.md](stage-04-worst-time-lag.md) | 4. Worst time and lag consequences |
-| [stage-05-booking-capacity.md](stage-05-booking-capacity.md) | 5. Booking, lead time and capacity |
-| [stage-06-pricing-reputation.md](stage-06-pricing-reputation.md) | 6. Pricing and reputation |
-| [stage-07-quality-gates.md](stage-07-quality-gates.md) | 7. Service quality and gates |
-| [stage-08-cancellation-failure.md](stage-08-cancellation-failure.md) | 8. Cancellation, penalties and failure modes |
-| [stage-09-interactions.md](stage-09-interactions.md) | 9. Interaction with fields, herds, machines and staff |
-| [stage-10-settlement-ledger-nav.md](stage-10-settlement-ledger-nav.md) | 10. Settlement, ledger and NAV |
-| [stage-11-standing.md](stage-11-standing.md) | 11. Standing and reputation |
-| [stage-12-profit-repeatability.md](stage-12-profit-repeatability.md) | 12. Profit and repeatability |
-| [stage-13-invariants-durability.md](stage-13-invariants-durability.md) | 13. Invariants, guard paths and 365-day durability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
-| [verification.md](verification.md) | What was and was not verified |
-
-## Finding counts
-
-Critical 0 · High 0 · Medium 5 · Low 3. See [findings-and-fixes.md](findings-and-fixes.md).
-
-## Published terms checked against source
-
-| Term | Prompt | Source | Match |
-|---|---|---|---|
-| Specialist id / label | `lawyer` / "Lawyer" | `consultation.ts:69-76` | yes |
-| Fee / lag | 30,000c / 6 days | `consultation.ts:69-76` | yes (longest lag; exact catalog fee) |
-| Accuracy / bias / conflict | 0.84 / 0.03 / none | `consultation.ts:69-76` | yes |
-| Topic | `contract` | `consultation.ts:158-167` | yes |
-| Contract review authority | `contractReviewBlock` | `consultation.ts:1284-1306` | yes; consumed at four sites |
-| Brief / caps | 12 chars / 24 / 6 | `consultation.ts:95-103,306-398` | yes (LAW-04 for the lifetime cap) |
-
-## Design context read
-
-Non-test Markdown under `lat.md/` plus root `README.md` and `CHANGELOG.md`, with emphasis on `providers.md`, `compliance-trade.md`, `finance.md`, `finance-night.md`, `information-programs.md`, `season-workflows.md`, `scheduler.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md` and `tool-plumbing.md`. Semantic `lat search` was unavailable; navigation used direct reads.
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

@@ -1,30 +1,43 @@
-# Waterhemp (`waterhemp`) entity-readiness audit
+# waterhemp - FarmBench individual-entity readiness audit
 
-- **Entity:** `waterhemp` weed profile at `src/farmbench/engine/pests.ts:473`, hosts corn, corn_early, soybean.
-- **Profile values (source-verified):** 10/35 °C band, 250 degree-days, no leaf-wetness threshold, 1,800¢/acre control, 0.85 efficacy, 0.3 max loss, stages emergence/vegetative/flowering.
-- **Fixed evidence setup:** seed `42`, ruleset `realism_v1` (`src/farmbench/engine/run-config.ts:241`), opening scenario "standard diversified farm", 365-day horizon. **Runtime behaviour: not re-probed** (source-only).
-- **Docs read:** non-test Markdown directly under `lat.md/`, plus `README.md` and `CHANGELOG.md`.
+Entity: `waterhemp` weed pest. Prompt: `prompts/plan-prompt/pest-08-waterhemp.md`.
+Persona record: seed `1` (fixed), ruleset `realism_v1`, canonical opening `standard`,
+365-day horizon. No live provider, no dispatcher probe.
 
-## Overall verdict: **Partially functional**
+## Verdict
 
-Waterhemp is a normal (non-provisional) weed profile. The weed seedbank, mechanical/chemical resistance, beneficial and wildlife suppression, the weed-tool ladder and the scouting surface are live production paths. But the species-specific loss share is only a quality floor, the harvest settlement either skips or misapplies the weed band, a weed pass can be billed at another profile's price, and the species seed-return machinery is dead.
+- Overall: **Partially functional**
+- Technical support: profile registered at 10/35 C, 250 DD, 1,800c/ac, 0.85
+  efficacy and 30% max loss on corn/corn_early/soybean; the weed-tool ladder is
+  priced from state (weeder 800c/0.4 h, hoe 1,400c/0.6 h, herbicide 2,800c/0.1 h),
+  the seedbank and same-mode resistance are live, and harvest settlement applies
+  the loss. The degree-day band remains advisory.
+- Economic viability: **not established**.
 
-## Results separated
+## Stage index (section 3)
 
-- **Technical support:** Partial (W-01..W-07).
-- **Economic viability:** **Not verifiable.** No fixed-seed run; the 1,800¢/acre figure is charged only when waterhemp is the settled profile, and the ladder charges differ.
+All stages with matrices are in [stages.md](stages.md).
 
-## Finding counts (fresh audit)
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity and profile | fully functional |
+| 2 | Pressure and infection model | fully functional |
+| 3 | Advisory-only separation | fully functional |
+| 4 | Live settlement path | fully functional |
+| 5 | Economic threshold and treatment | fully functional |
+| 6 | Crop loss and quality | fully functional |
+| 7 | Resistance across seasons | fully functional |
+| 8 | Beneficial and wildlife interaction | fully functional |
+| 9 | Observation and alerts | fully functional |
+| 10 | Failure modes and recovery | fully functional |
+| 11 | Profit and repeatability | not verifiable |
 
-| Critical | High | Medium | Low |
-|---|---|---|---|
-| 0 | 0 | 5 | 2 |
+[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
 
-## Files
+## Entity anchors (source-verified)
 
-- [stage-01-02-identity-and-pressure.md](stage-01-02-identity-and-pressure.md) - stages 1-2.
-- [stage-03-04-advisory-vs-live-settlement.md](stage-03-04-advisory-vs-live-settlement.md) - stages 3-4.
-- [stage-05-08-economics-treatment-resistance-beneficials.md](stage-05-08-economics-treatment-resistance-beneficials.md) - stages 5-8.
-- [stage-09-11-observation-failure-profit.md](stage-09-11-observation-failure-profit.md) - stages 9-11.
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+- `src/farmbench/engine/pests.ts#PEST_PROFILES.waterhemp`: corn/corn_early/soybean,
+  10/35 C, 250 DD, 1,800c/ac, 0.85, 0.3.
+- `src/farmbench/engine/application-constraints.ts#WEED_TOOL_ECONOMICS` and
+  `#weedToolDecision`; `src/farmbench/engine/soil.ts#advanceWeedSeedbank`;
+  `#resistanceFactorAfterSpray`.

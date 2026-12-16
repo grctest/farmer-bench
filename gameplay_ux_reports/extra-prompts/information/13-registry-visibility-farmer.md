@@ -6,6 +6,34 @@
 
 Partially supported - the registry publishes every tool with its availability, phase and prerequisite, and Guided Farm already separates open chores from a collapsed locked list with a reason on each chip; but the action dock lists only two hand-mapped information tools, the tool drawer has no state badges or phase filter and prints raw tool names, and there is no phase banner or dead-tool report.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/13-registry-visibility-farmer.e2e.ts` · 8 expected · 4 unexpected · 0 flaky · 180 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every tool listed as ready runs and returns a real result | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-030/extra-prompts-information--7da8d--and-returns-a-real-result-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-030/extra-prompts-information--7da8d--and-returns-a-real-result-/error-context.md) |
+| Every locked tool names its phase or condition | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-030/extra-prompts-information--4409f-mes-its-phase-or-condition-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-030/extra-prompts-information--4409f-mes-its-phase-or-condition-/error-context.md) |
+| A usable information tool cannot be missing from the dock and drawer | gap holds | gap: the drawer lists the actions the server advertises, but nothing compares that set with the registry's declared callable tools, so a missing usable tool could not be detected - R4 shows the text tool list is capped at 200 names with no assertion that info tools survive, and R1 shows seven alias names are exported but filtered out of the provider view [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dock updates when the phase turns, with no stale lock | UNEXPECTED FAIL | Error: Timeout 15000ms exceeded while waiting on the predicate · 98 \| { timeout: 15_000 }, · 99 \| ) · > 100 \| .not.toBe(before.session.phase); (artifact: ux_playwright/.campaign/artifacts/chunk-030/extra-prompts-information--a2a9e-e-turns-with-no-stale-lock-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-030/extra-prompts-information--a2a9e-e-turns-with-no-stale-lock-/error-context.md) |
+| No tool id, registry key or raw JSON appears in the dock or drawer; tools read as plain… | gap holds | gap: every drawer row prints the raw tool name in monospace beside the player label, so the registry key is on the player surface - R3 shows tool-name aliasing is split across findTool, enabling-tool hints and perturbation inversion with no single authority [assertion: Error: expect(locator).toHaveCount(expected) failed] |
+| Pinned tools persist across phases and appear in the dock with their current lock state | gap holds | gap: there is no pin/star control on a tool row and no pinned section in the dock [assertion: Error: expect(locator).toBeVisible() failed] |
+| Cost or time, when a tool has one, is unit-labelled on the row before use | verified | passed end to end |
+| A listed-but-locked tool produces an error card with a report path and a working… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-030/extra-prompts-information--ca951-never-a-silent-dead-button-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-030/extra-prompts-information--ca951-never-a-silent-dead-button-/error-context.md) |
+| At 360 px the dock and drawer have no horizontal overflow, targets are 44 px, and axe… | gap holds | gap: the drawer rows and Close button are below the 44 px target the prompt promises for dock chips and drawer rows [assertion: Error: every target is at least 44 px tall] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `Every tool listed as ready runs and returns a real result` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+- **New truth** - `Every locked tool names its phase or condition` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+- **New truth** - `The dock updates when the phase turns, with no stale lock` fails before its gap marker: Error: Timeout 15000ms exceeded while waiting on the predicate · 98 | { timeout: 15_000 }, · 99 | ) · > 100 | .not.toBe(before.session.phase);.
+- **New truth** - `A listed-but-locked tool produces an error card with a report path and a working…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - The action dock lists exactly the information tools callable in the current phase and state.

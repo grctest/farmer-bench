@@ -1,42 +1,18 @@
-# Stage 8 - Settlement and evidence
+# Stage 8 — Settlement and evidence
 
-Does a fixed-seed 365-day year show the value actually landing in cash,
-receivables, NAV or buyer standing, or is the mechanic cosmetic?
+Question: does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or
+buyer standing, or is the mechanic cosmetic?
 
-Runtime status: **not re-probed** (see `verification.md`).
+## What works
 
-## What the source shows
+- **source-verified** Sending a load removes herd head/book value, posts a livestock-sales ledger entry and books a receivable; the Night settlement converts it to cash (`markets.ts:1830-1920`; `market-system.ts:1131-1180`). All four of cash, receivables, NAV (herd value down, receivable up, then cash) and processor standing move in-season.
+- **source-verified** Slot capacity, acceptance, welfare and transport gates can all refuse before any mutation.
+- **committed-artifact** `lat.md/livestock.md#Dairy and processing` and `lat.md/livestock-systems.md#Movement, processing, and reportables` document the shared bid spread, commission, yardage and processor capacity.
+- **committed-artifact** A paired lens exists: `saleLens('42-processing-custom-slaughter-farmer', ...)` in the lifecycle drivers (see `lifecycle-drivers-environmental.ts`).
 
-- Receivable: `send_to_processing` debits `receivables` for the settled payout
-  and credits `livestock_sales` net of the removed book value
-  (`src/farmbench/tools/registry/markets.ts:1880-1905`).
-- Cash: the night path `settleDueProcessing` posts `cash` debit /
-  `receivables` credit on the due day
-  (`src/farmbench/engine/market-system.ts:1141-1190`, called at `:553`).
-- Inventory: head and value are removed from the herd (`markets.ts:1825-1858`).
-- NAV: moves through the herd value removal, the receivable asset and cash.
-- Buyer standing: processor standing is read before and written through
-  `recordWelfareReputation` (`markets.ts:1917-1927`), and the applied price
-  multiplier is reported (`:1940-1950`).
+## What is missing for an evidence claim
 
-## What is broken or missing
+- **source-verified** No runtime probe was run in this session; the value flow is traced from the handler and the Night settlement.
+- **source-verified** The 14-day term is a delivery lag, not a post-delivery payment term (stage 2).
 
-- **No end-to-end receipt joins the send to the settlement.** The send returns
-  `scheduledId` and `payoutCents` (`markets.ts:1930-1950`); settlement returns
-  nothing to the agent and emits no notice. An agent cannot reconcile the
-  receivable to cash except through the ledger.
-- **The receivable can be stranded if the scheduled item is lost.** There is no
-  read of outstanding processing items and no cancellation path; the only
-  writer is the night pass.
-- **Slot overbooking can make two deliveries share one day's capacity** (see
-  `04-slots.md`), which inflates the day's head without a processor-side
-  consequence.
-- **Welfare standing and price use different multipliers** (see
-  `06-yield-and-welfare.md`).
-
-## How to fix
-
-1. Emit a settlement notice with `scheduledId`, amount and cash entry id, and
-   return a reconciliation in the queue read.
-2. Add an outstanding-receivables read and a cancel path with a published fee.
-3. Fix the slot-day booking and add a per-day capacity invariant.
+Verdict: real and reachable; the acceptance helper is not dead.

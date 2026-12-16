@@ -1,73 +1,76 @@
-# Findings and fixes: Mechanical weeder (`mechanical_weeder`)
+# Findings and fixes - The mechanical weeder (mechanical_weeder)
 
-Ranked by severity. Re-derived from current source for this audit. Severity
-counts: **Critical 0, High 0, Medium 3, Low 2**.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## Medium
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| MW-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| MW-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| MW-RESISTANCE | Medium | Historical, not re-verified | Mechanical weeding does not change persisted herbicide-resistance state |
+| MW-HOE-GATES | Medium | Historical, not re-verified | Row-spacing and closed-canopy refusals are partial |
 
-### WEED-01: cultivation does not move herbicide-resistance state
+## MW-USED-NAV - Used purchase mints NAV far below its price
 
-- Evidence: the mechanical pass persists `field.weedResistance`
-  (`src/farmbench/engine/crop-operations.ts:179-250`, `:1693`) and applies it to
-  its own efficacy, while herbicide resistance is derived only from spray
-  orders by `src/farmbench/engine/agronomy.ts#fieldMoaResistance` (`:620`).
-  Skipping a spray avoids new accrual but never relieves the existing record.
-- Fix: in the agronomy resistance read (or the weed completion), apply a bounded
-  rotation credit for mechanical passes on the same field, or publish the two
-  records together and document that mechanical control is resistance-neutral.
-- Positive regression: a field with a high herbicide-resistance record that
-  receives two mechanical passes shows a lower effective resistance (or a
-  disclosed neutral verdict) and the next spray's efficacy reflects it.
-- Negative regression: a spray-only sequence still accrues resistance, and a
-  mechanical pass alone never upgrades a herbicide label.
+**Severity:** Medium  
+**Status:** Open
 
-### COLD-EXPOSURE-CAP: six-night annual cap absent
+**Claim.** A used unit costs 472500c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 900000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 195750c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-- Evidence: per-night 8% cap `src/farmbench/engine/machinery.ts:1688-1705`;
-  unbounded nights with only `coldExposureCount` damping
-  (`machinery-system.ts:2667-2686`).
-- Fix: persist and enforce six charged nights per `yearIndex`, reset at the year
-  boundary.
-- Positive regression: night 7 charges zero; night 6 still charges.
-- Negative regression: a laid-up machine charges nothing; one charge per day.
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-### USED-BASIS: used weeder NAV is under half its price
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-- Evidence: used price 472,500¢ (`equipment.json:671`) vs appraisal basis
-  `522,000 × 0.5 × 0.75 = 195,750¢` (`machinery.ts:618-633`;
-  `transaction-friction.ts:127-142`).
-- Fix: reconcile the used listing price with the appraisal/NAV basis and
-  disclose the write-down before the debit.
-- Positive regression: used NAV is within a stated margin of the price paid.
-- Negative regression: immediate used resale still cannot recover the price.
+**Regression scenarios.**
 
-## Low
+- Positive: Buying a used unit at 472500c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-### COLD-WEAR-VALUE: brief says cold wearFactor 2; source says 4
+## MW-COLD-CAP - No annual cap on cold-exposure condition loss
 
-- Evidence: `COLD_WEAR_MULTIPLIER = 4` (`machinery.ts:206`), used at
-  `machinery-system.ts:453-456`.
-- Fix: settle the intended constant and update one authority.
+**Severity:** Medium  
+**Status:** Open
 
-### LAYUP-DEAD-BRANCH: explicit lay-up branch unreachable
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-- Evidence: `const automatic = true` at `machinery-system.ts:2477`.
-- Fix: make it an option or delete the dead branch.
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-## Stage verdict summary
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-| Stage | Verdict |
-|---|---|
-| 1 Identity | Functional |
-| 2 Acquisition | Functional (USED-BASIS) |
-| 3 Compatibility | Functional |
-| 4 Field conditions | Functional |
-| 5 Calibration | Functional |
-| 6 Capacity/fuel | Functional |
-| 7 Wear/service | Functional (COLD-WEAR-VALUE) |
-| 8 Repair | Functional |
-| 9 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
-| 10 Crop interaction | Partial (WEED-01) |
-| 11 Resale/NAV | Functional (USED-BASIS) |
-| 12 Failure/recovery | Functional |
-| 13 Profit/repeatability | Not verifiable |
+**Regression scenarios.**
+
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
+
+## MW-RESISTANCE - Mechanical weeding does not change persisted herbicide-resistance state
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** Skipping a chemical pass in favour of cultivation does not lower the persisted same-mode resistance record, so the resistance-treadmill benefit of mechanical control is not modelled.
+
+**Evidence.** Prompt note records WEED-01 as open; resistance is stamped by `src/farmbench/engine/application-constraints.ts#resistanceStampAfterPass` on spray passes only. Not re-probed.
+
+**Fix.** `src/farmbench/engine/application-constraints.ts#resistanceStampAfterPass`
+
+**Regression scenarios.**
+
+- Positive: A season of cultivation in place of a repeated MoA lowers the field's same-mode resistance pressure, and a sprayed field raises it.
+- Negative: Cultivation must not erase resistance accrued by a past spray without the documented decay.
+
+## MW-HOE-GATES - Row-spacing and closed-canopy refusals are partial
+
+**Severity:** Medium  
+**Status:** Historical, not re-verified
+
+**Claim.** The non-row, clean-field and oversized-weed gates exist, but a closed canopy or an incompatible row spacing is not consistently refused before the pass.
+
+**Evidence.** Prompt note records HOE-01; activation gates are in `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`. Not re-probed.
+
+**Fix.** `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder`
+
+**Regression scenarios.**
+
+- Positive: A closed-canopy or mismatched-spacing order is refused with a specific code and an enabling tool.
+- Negative: An open-canopy row crop with matching spacing still books normally.
+
+Back to the [pack index](README.md).

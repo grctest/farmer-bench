@@ -1,24 +1,24 @@
-# Verification - flower value-added farmer
+# Verification
 
-## Method
+## Basis
 
-- Source-first against current `src/farmbench` and non-test `lat.md/` plus root README/CHANGELOG.
-- Every prompt-cited symbol resolved before use: `PROCESSING_LINES`, `buildProcessingLine`, `processValueAddedBatch`, `rawInputProductId`, `rawLotQuantityKg`, `MAX_PROCESSING_BATCHES`, `VALUE_ADDED_LABOUR_CENTS_PER_MINUTE`, `advanceProcessingNight`, `SHELF_LIFE_SPOILAGE_SHARE`, `GRADED_LOT_ID_SUFFIX`, `valueAddedAlerts`, `postharvestAlerts`, `finishedGoodSaleGate`, `finishedGoodPriceCentsPerKg`, `FinishedGoodSaleBlockWithSpoilage`, `VALUE_ADDED_PENDING_EXPIRY_DAYS`, `finishedGoodSaleBlock`, `traceabilityComplete`, `recordChainAudit`, `assertValueAddedState`, `assertHistoryAndGradedLots`, `assertCertifications` - all present.
-- Fixed context: seed 1, `standard` ruleset, default opening scenario, 365-day horizon.
-- No dispatcher probe, no tests, no check chain, no live provider. Runtime behavior is **not re-probed**.
+- **Seed / ruleset / opening / horizon:** standard ruleset, default opening, 365-day horizon. The prompt's example `--seed 1` was not probed because no dispatcher probe was authorized.
+- **Docs:** all non-test `lat.md` (structural pass), `lat.md/flowers.md` in full, targeted sections named in the prompt; root `README.md`, `CHANGELOG.md`. `plans/`/`deferred/` not read.
+- **Source:** `engine/value-added-processing.py` equivalents, specifically `engine/value-added-processing.ts` (lines register, batch, shelf life, sale gate, Night), `engine/postharvest.ts`, `engine/storage-logistics.ts`, `engine/food-safety.ts`, `engine/market-sale-paths.ts`, `engine/chain-audit.ts`, `engine/observe-alerts.ts`, `tools/registry/value-added-processing.ts`, `tools/registry/markets.ts`, `tools/registry/market-channels.ts`, `engine/state/nav.ts`, `engine/state/invariants-extra.ts`.
+- **Not run:** `bun test`, full check chain, live provider, dispatcher probe, `lat check`.
 
 ## Evidence classes
 
-source-verified (current code); committed-artifact (none used); runtime-probed (none); historical (prompt leads).
+| Claim | Class |
+|---|---|
+| Tool schemas, phases, registrations | source-verified |
+| Flower lines, raw-input mapping, yield, prices | source-verified |
+| Shelf life, spoilage, Night pass | source-verified |
+| Sale gate and lineage | source-verified |
+| Packaging absence | source-verified |
+| Prior VA/AUD status | historical, re-checked |
+| Profitability / terminal state | not verifiable without an authorized run |
 
-## Sources read
+## Limits
 
-- `lat.md/crop-operations.md`, `lat.md/marketing-channels.md`, `lat.md/flowers.md`, `lat.md/crops.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md`, `lat.md/invariants.md`, `lat.md/enterprise-economics.md`, root `README.md`.
-- Source: `value-added-processing.ts`, `value-added-processing` registry, `postharvest.ts`, `storage-logistics.ts`, `observe-alerts.ts`, `food-safety.ts`, `chain-audit.ts`, `flower-contract.ts`.
-
-## Limits and notes
-
-- The prompt's "no bouquet/wreath/dried product ids" premise is stale: `PROCESSING_LINES` publishes all three flower lines and batches mint `processed_bouquet`/`processed_wreath`/`processed_dried_flowers`.
-- VA-05 is confirmed resolved (`processedFromLotId` = raw source lot id); VA-06 reproduces; VA-04 remains half-resolved (packaging cost only).
-- Prompt-named map docs (`agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md`) are absent from the current tree; recorded as an index gap.
-- No EIO environment failures occurred.
+Source-only: defects can be established, runtime success cannot. One seed would not establish persona profitability.

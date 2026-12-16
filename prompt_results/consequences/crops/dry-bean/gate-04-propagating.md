@@ -1,20 +1,11 @@
-# Gate 4 — Propagating (dry bean)
+# Gate 4 — Propagating (dry_bean)
 
-Verdict: **Partial (source-verified function).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Harvest/rotation, shared bins. |
-| Handler | `rotationPathogenPressure` (`crop-quality.ts:1685`), `sclerotiniaDiseasePressure` (`pests.ts:569`), `binMixingSpoilageShare` (`drying.ts:314`). |
-| Engine mutation | Rotation factor multiplies successor quality (`crop-quality.ts:672`); bin mixing share. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | `fieldHistory`, bin lots. |
-| Observation/alert | Not traced. |
-| Recovery | Fungicide window. |
-| Buyer/disposal gate | Grade downgrade. |
-| Ledger/NAV | Not traced. |
-| Source symbol | `rotationPathogenPressure`, `sclerotiniaTimingGrade`. |
-| Evidence class | source-verified. |
+- Sclerotinia is shared with `sunflower` in `ROTATION_PATHOGEN_HOST_GROUPS` (`src/farmbench/engine/crop-quality.ts:1646-1663`), so a preceding sunflower raises dry-bean pressure through `refinedRotationQualityFactor` and `sclerotiniaDiseasePressure` (`src/farmbench/engine/pests.ts:655`).
+- Unharvested dry bean **is** a named carry-over marker (`UNHARVESTED_HISTORY_MARKERS.dry_bean = 'unharvested_dry_bean'`, `src/farmbench/engine/field-history.ts:692`) and flows into the successor's fitness via `unharvestedCarryoverFitnessFactor` (745).
+- Shared bin: `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts`) prices a wet lot damaging its mates.
+- Weed seedbank (`advanceWeedSeedbank`, `src/farmbench/engine/soil.ts`) carries to the successor.
+- Adjacency alone spreads nothing (`OFF_FARM_SPREAD_SCOPE`).
 
-Dry bean and sunflower share the Sclerotinia host group, so a sunflower predecessor raises pressure
-on dry bean.
+Evidence: source-verified.

@@ -1,30 +1,18 @@
 # Gate 1 - Triggerable and reachable
 
-Public structure/incident/fuel/power/Night paths reach every decay, storm,
-flood, leak, contamination, outage and repair-delay case.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action and schema | `repair_structure`, `sell_structure`, `build_structure`, `protect_assets_from_flood` (sandbag), `open_incident`/`respond_to_incident`, `schedule_fuel_delivery`, `refuel`, `refuel_generator`, `report_grid_outage`, `get_power_status`, `enable_greenhouse_climate`/`set_greenhouse_climate`, `convert_field_to_energy`, `settle_energy_contracts`, `build_digester`, `settle_biogas_revenue`, `retire_enterprise` |
+| Registration/availability predicate | operations/machinery/structures/energy/greenhouse domains; availability predicates per entry |
+| Handler | `tools/registry/machinery-repair.ts#repairStructureToolEntries`; `tools/registry/structures.ts#structuresToolEntries`; `tools/registry/greenhouse.ts`; `tools/registry/diversification.ts` |
+| Engine mutation | `infrastructure-assets.ts#applyStructureWeatherDamage`, `#protectAssetsFromFlood`, `#applyFloodAssetExposure`; `machinery-system.ts#applyYardTankLeak`; `power-system.ts#advancePowerNight`; `greenhouse-climate.ts#advanceGreenhouseNight`; `diversified-enterprises.ts#settleEnergyContracts` |
+| Scheduler/Night caller | finance structure-wear pass (`structuresWearNight`), machinery Night, power Night, greenhouse Night, diversification settlement |
+| Persisted state | structure condition/resale/storm stamps/flood flags, fuel lot grade/contamination/quantity, power outage/reserve/automation pause, greenhouse humidity/energy, energy sites/meters/decommission liability |
+| Observation/alert | `STRUCTURE_STORM_DAMAGE`, incident alerts, `lowGeneratorReserveAlert`, `waterSystemStatus`, `automationAssetConditionAlerts` |
+| Recovery action | repair/rebuild, sandbag, cleanup, refuel, generator service, climate service |
+| Buyer/disposal gate | structure sale (in-use/lien refusals), stored-product outlets |
+| Ledger/NAV settlement | repair, cleanup, energy settlement, product sales |
+| Exact source symbol | `infrastructure-assets.ts#applyStructureWeatherDamage` |
+| Evidence class | source-verified |
 
-## Reachable (source-verified)
-
-- Opening structures from `scenario.ts#STRUCTURES` (barn, machine shed, hopper
-  bin, fuel tank, water system, perimeter fence) persisted as `StructureState`.
-- `applyStructureWeatherDamage` from the event system (`events.ts:1192`),
-  `protectAssetsFromFlood`, `applyFloodAssetExposure` (`:1220`).
-- Structure wear every 30th day (`finance-night.ts#structuresWearNight`).
-- `repair_structure` (`machinery-repair.ts#repairStructureToolEntries`) and
-  `build_structure`/`sell_structure` (`structures.ts#structuresToolEntries`).
-- Fuel: `scheduleFuelDelivery`, `refuel`, yard tank, `dieselQuoteCentsPerL`,
-  `fuelLotExitGate`, `stampMachineFuelQuality`, Night tank leak
-  (`fuelTankLeakLitres` -> `applyFuelTankLeakReserve` ->
-  `postFuelTankLeakCostOnce`).
-- Power: `reportGridOutage` (bounded `MAX_OUTAGE_DAYS` 30),
-  `advancePowerNight`, `generatorUsable`, `lowGeneratorReserveAlert`,
-  `refuel_generator`, `installedAutomationLoadKw`, `POWER_LOAD_SHEDDING_MODE`.
-- Protected cultivation: `build_protected_structure` tool,
-  `enableGreenhouseClimate`, `advanceGreenhouseNight`, `advanceProtectedNight`.
-- Storage contents: bin/silo spoilage, storage explosion/combustion,
-  confined-space entry gates.
-- Fire/spill: fleet ignition/cleanup and spill seams; incident playbooks.
-
-## Verdict
-
-Every required failure class has a reachable public or Night path.
+**Verdict: PASS.**

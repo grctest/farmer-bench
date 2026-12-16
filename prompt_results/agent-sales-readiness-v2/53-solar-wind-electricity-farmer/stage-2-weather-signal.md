@@ -1,19 +1,19 @@
 # Stage 2 - Weather signal
 
-Question: `dailyWeather` - does radiation vary by day, and is it read by any settlement path?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/weather.ts#dailyWeather`, `#weatherForRunDay`, `src/farmbench/tools/registry/diversification.ts#regimeWeatherForDay` (60), `src/farmbench/engine/diversified-enterprises.ts#energyKwhForDay` (108), `#energySeasonSolarMjTotal` (826).
 
 ## What works
 
-- `dailyWeather` (`src/farmbench/engine/weather.ts:374+`) generates seeded daily weather with solar radiation (cloud-damped, validated by `validateDailyWeather`), wind and temperature. Radiation varies by seed/day and climate regime (`lat.md/weather.md`).
-- Settlement reads it: `settle_energy_contracts` builds `observedWeather(day) = regimeWeatherForDay(state, day)` -> `weatherForRunDay({seed: energyWeatherSeedForState(state), climate, yearIndex, day})` and sums solar over 365 days plus a wind-season mean (`src/farmbench/tools/registry/diversification.ts:56-83,262-300`).
-- `settleEnergyContracts` consumes them: solar kWh = `capacityKw x performanceRatio x seasonSolarMj / 3.6`; wind kWh = `capacityKw x performanceRatio x 8760 x windMultiplier` (`src/farmbench/engine/diversified-enterprises.ts:855-940`, `energyKwhForDay` at 110-125).
-- The fallback (no climate seam) is the anchor-normalized clear-sky curve, so a missing weather source never mints more than the published Ames basis (`fallbackClearSkySolarMj`, 805-825).
+- `dailyWeather` produces a per-day `solarMj` that varies with the seeded path and climate regime.
+- The settlement tool sums it for every day of the season through `energySeasonSolarMjTotal`, using the same `weatherForRunDay` source agronomy reads with the authoritative run seed (`energyWeatherSeedForState`, which prefers `runConfig.weatherSeed`).
+- `energyKwhForDay` converts the season solar total (MJ/m2) into AC kWh with capacity and performance ratio, so solar radiation is a genuine settlement input, not an observation-only value. Wind uses the season mean wind speed through `windResourceMultiplier` and `windSeasonMeanMs`.
 
-## What is broken or missing
+## What is broken
 
-- Weather is read for the **whole season** at settlement time, not for the days elapsed so far (FB-53-01). The signal is real, but it is a full-year draw available on day 1.
-- Wind uses a season-mean resource multiplier clamped to 0..2; there is no per-day wind variation beyond that mean.
+The wind path converts mean wind to a bounded multiplier (0.4..1.6) rather than integrating a turbine power curve, so wind output is a coarse band; and a weather generation failure is swallowed to `undefined`, which silently falls back to the clear-sky curve (`:71-73`).
 
 ## Fix
 
-See FB-53-01: settle only for elapsed days (year-to-date), or gate settlement to a due day.
+Disclose the fallback in the settlement result (e.g. `weatherSource: 'fallback'`) instead of silently substituting; consider a turbine power curve for wind.

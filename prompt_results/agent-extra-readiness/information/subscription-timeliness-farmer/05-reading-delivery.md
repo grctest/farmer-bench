@@ -1,42 +1,17 @@
-# Stage 5 - Reading delivery
+# Stage 5 — Reading delivery
 
-Verdict: **works**. The subscribed reading changes value, not only metadata.
-
-## What the stage promises
-
-The subscribed reading should actually change value rather than only the
-reported metadata.
-
-## What the code does
-
-- Advice value: `src/farmbench/engine/info-network.ts#adviceObservation`
-  (445-484) computes
-  `value = truth*(1+bias) + noise*(1-accuracy)*|truth|`, where the noise passed
-  from `info-advice.ts` is already scaled by `fidelityMultiplier`
-  (559-596), which includes `adviceSubscriptionMultiplier` (550-555). So a
-  subscription changes the delivered `value` and `errorBand`.
-- Delivered signal: `src/farmbench/engine/market-advice.ts#advanceAdviceNight`
-  (358-485) rebuilds the observation from the stored noise and fidelity
-  (384-389) - the fidelity captured at request time includes the subscription.
-- Scouting reads: `scout_field_visit` (`info-economy.ts:586-...`) applies
-  `scoutingSubscriptionMultiplier` to the observation noise, and appends the
-  observation to per-field history.
-- Strip trials: `info-economy.ts:949-960` combines sensor and subscription
-  multipliers into the trial noise.
+Question: does the subscribed reading actually change value, or only the reported metadata?
 
 ## What works
 
-- The effect is on the reading itself (value/error/noise fields), not just on a
-  label: the same hidden truth with a lower multiplier produces a different
-  published value.
-- The fidelity actually used is echoed (`observationFidelity`,
-  info-advice.ts:772; `noiseMultiplier` in the scouting advice).
+- The fidelity multiplier enters `adviceObservation`'s noise term (`noise * spread * |truth|`), so the immediate `value` changes, and `PendingAdviceRequest.fidelity` is captured at request time and reused when `advanceAdviceNight` builds the delivered observation (source-verified, `market-advice.ts` lines 372–418).
+- Scouting records persist the combined `noiseMultiplier` and the resulting observed values (`createScoutingRecord`), so the subscription changes a persisted reading, not a label.
 
-## What is missing
+## What is broken or missing
 
-- The exact hidden values behind some readings are already public elsewhere
-  (e.g. field moisture), so the improved reading is better but not the only way
-  to know the value (see the owned-sensor audit's SN-04). That is a truth
-  disclosure, not a subscription defect.
+- Only `paid_weather_service` stages a weather signal: `src/farmbench/tools/registry/info-advice.ts` builds `weatherPending` under `source.id === 'paid_weather_service'` (lines ~666–680). A weather-topic read from any other source (e.g. `herd_veterinarian`, 25,000 cents) persists only the immediate provisional read with `decisionUsable: false`, so the paid read can never become a decision-usable signal (F1).
+- Weather-topic reads also republish the forecast point that is used as the truth input (see the honest-advice audit F2).
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `info-advice.ts` lines 648–680 and 744; `market-advice.ts` lines 372–418.

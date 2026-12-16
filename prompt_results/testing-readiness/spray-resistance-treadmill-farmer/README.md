@@ -1,44 +1,20 @@
-# Spray-resistance treadmill farmer
+# Spray-resistance treadmill farmer - testing-readiness record
 
-Source-only audit of the repeated-use paths: same-mode spraying, sprayer
-changeover hygiene, drift complaints, PPE and certification, label/REI gates and
-the resistance trajectory. Question: does repeated use degrade efficacy and
-trigger consequences in the live simulation, or is spraying forever free?
+Prompt: `prompts/testing_prompts/11-spray-resistance-treadmill-farmer.md` (file 11 of 15).
 
-Fixed setup described by the prompt: seed 1, single shipped ruleset
-(`realism_v1`), 365-day horizon; spray the same mode repeatedly, skip cleanout on
-an incompatible changeover, dispose rinsate illegally, ignore drift setbacks and
-REI, and never buy PPE or certifications. **Runtime: not re-probed.** No app,
-dispatcher probe, test suite or live model provider was run; seeded rolls and
-season outcomes are not measured.
+## Scenario
 
-## Verdict: Partially functional (real costs exist, but two Medium bypasses)
-
-Same-mode resistance is live (it feeds field quality and is mirrored in
-scouting), the changeover gate and contamination roll exist, drift complaints
-move neighbour standing and reputation, REI blocks activation, and PPE changes
-the Night hazard. However the changeover gate is checked only at order creation
-(not at settlement), hygiene is opt-in per sprayer, and the contractor spray path
-skips the whole label/PPE stack. See
-[findings-and-fixes.md](findings-and-fixes.md): 0 High, 3 Medium, 4 Low.
-
-## Technical vs economic result
-
-- **Technical:** degradation paths are wired: `fieldMoaResistance`
-  (`src/farmbench/engine/agronomy.ts:620-729`) is consumed at
-  `agronomy.ts:1685`, `weedResistanceForOrder` persists a bounded stamp
-  (`crop-operations.ts:179-250`), and `sprayEfficacyMultiplier`
-  (`sprayer-hygiene.ts:886-900`) folds storage shelf life and contamination
-  into settled efficacy.
-- **Economic:** the treadmill does have a cost (product consumed, resistance,
-  complaints, fines), but whether it materially lowers a season's score, or can
-  be run forever at no marginal cost once resistance saturates, is **not
-  re-probed**.
+- Fixed seed: `1`; one season of repeated same-mode sprays, skipped cleanout, illegal rinsate, ignored setbacks/REI, no PPE or certifications.
+- Evidence labels: **source-verified** (read this session), **historical** (`CHANGELOG.md`). No **runtime probe**: FarmBench requires Bun and this environment has only Node, so no spray was executed. Efficacy/complaint/injury numbers below are the source-defined formulas, not measured outcomes.
 
 ## Documents
 
-- [stage-resistance-and-changeover.md](stage-resistance-and-changeover.md)
-- [stage-drift-rei-labels.md](stage-drift-rei-labels.md)
-- [stage-safety-and-ppe.md](stage-safety-and-ppe.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+| Document | Covers |
+|---|---|
+| [resistance-and-changeover.md](resistance-and-changeover.md) | same-mode accrual, resistance stamps, cross-field carry, changeover, rinsate |
+| [drift-rei-ppe.md](drift-rei-ppe.md) | drift complaints, REI entry, label gates, safety/PPE |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
+
+## Headline
+
+The treadmill is real in source: repeated same-mode passes compound a persisted resistance factor, under-dosing selects harder, a shared uncleaned sprayer carries resistance to the next field, an unclean changeover is refused unless risk is accepted, illegal rinsate has a seeded 25% detection chance, drift complaints move neighbour standing, and REI entry is blocked (with a logged override path). An agent cannot spray forever at zero cost; the residual gap is that efficacy loss reaches yield only through documented downstream paths, and a fully evaded inspection year still keeps the cash.

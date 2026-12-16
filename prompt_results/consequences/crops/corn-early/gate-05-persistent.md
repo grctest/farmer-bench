@@ -1,23 +1,12 @@
-# Gate 5 — Persistent (`corn_early`)
+# Gate 5 — Persistent (corn_early)
 
-Gate verdict: **Partial**
+Verdict: **Partial (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Year boundary, terminate, replant |
-| Registration / availability | No annual stand reset at year boundary (`crop-completion.ts:1773-1852`) |
-| Handler | `advanceFieldCrop` |
-| Engine mutation | Stand kept; only perennial/flower special cases (`:1796-1820`) |
-| Scheduler/Night caller | Agronomy tick |
-| Persisted state / invariants | `cropStand`, `fieldHistory`, `weedSeedbank`, lots |
-| Observation / alert | No hybrid unharvested alert (`observe-alerts.ts:1063-1066`) |
-| Recovery action | `terminate_crop` (`crop-completion.ts:1703-1713`) |
-| Buyer / disposal gate | n/a |
-| Ledger / NAV settlement | No writedown on terminate |
-| Source symbol | `field-history.ts#UNHARVESTED_HISTORY_MARKERS` |
-| Evidence class | source-verified |
+Survives:
+- The `cropStand` survives the Day-365 rollover (clock rollover only; no code clears `cropStand`), and an existing stand blocks replanting unless failed (`src/farmbench/tools/registry-work-order-planting.ts:793`).
+- Seedbank, compaction, pathogen pressure, lot grade/moisture and debts persist.
 
-## Assessment
+Does not survive as required:
+- `UNHARVESTED_HISTORY_MARKERS` (`src/farmbench/engine/field-history.ts:689`) has no `corn_early` (nor `corn`) entry, so an unharvested hybrid writes no carry-over marker and the successor gets fitness 1. The "horizon marker into next year" expectation is unmet.
 
-Stand state survives the boundary, but no named marker or carryover penalty applies to the hybrid:
-the marker table is pumpkin/dry-bean only and the planting-row helper has no caller.
+Evidence: source-verified.

@@ -1,19 +1,19 @@
 # Stage 3 - Reserve gate
 
-Question: `auctionMeetsReserve` - does a failed reserve actually block settlement?
+- Status: **works**.
+- Probe convention: `--seed 1`; no dispatcher run executed (source-verified only).
+- Symbols inspected: `src/farmbench/engine/machinery.ts#auctionMeetsReserve` (1997), `#auctionHammerWithReserve` (2017), `src/farmbench/tools/registry/machinery-auction.ts` settle branch (230-260).
 
 ## What works
 
-- `auctionMeetsReserve(grossCents, reservePriceCents)` returns true when no reserve is set and otherwise requires `gross >= reserve` (`src/farmbench/engine/machinery.ts:2102-2116`); both inputs are validated.
-- `settle_machine_auction` calls it on the engine gross and, on failure, writes the listing status `not_sold` with the realised gross and returns `sold: false`, `reserveMet: false`, `reason: 'reserve_not_met'` - no cash, no ledger entry, no machine removal (`src/farmbench/tools/registry/machinery-auction.ts:222-250`).
-- A `not_sold` listing cannot be settled again (`NEEDS_RELIST`, `machinery-auction.ts:148-158`), so a failed reserve cannot be retried for free.
-- Reserve basis is explicit: gross hammer, not net of commission/transport (`reserveBasis: 'gross'` in both listing and settlement payloads).
+- `auctionMeetsReserve(grossCents, reserve)` returns `true` when no reserve is set and otherwise `gross >= reserve`; both sides are validated as non-negative safe integers. Reserve is compared against the gross hammer, not net proceeds (`reserveBasis: 'gross'` is reported).
+- In `settle_machine_auction` a failed reserve writes `status: 'not_sold'` plus `realisedPriceCents`, returns `sold: false`, posts no ledger entry and keeps the machine in the fleet (`machinery-auction.ts:234-260`).
+- A `not_sold` listing cannot be settled again; it returns `NEEDS_RELIST` until `relist_machine_auction` reopens it (`machinery-auction.ts:159-168`).
 
-## What is broken or missing
+## What is broken
 
-- A reserve equal to the gross hammer clears, but after 3% commission + 15,000c transport the net proceeds can be below the reserve. The tool description states the gross basis, so this is documented rather than a bug; an agent should set the reserve on the net it wants.
-- The reserve-failure response uses code `OK`; the only signal is `sold: false`. This is explicit in the data but easy to miss when an agent checks only the code.
+No functional defect. The only issue is that the reserve is caller-supplied with no engine guidance beyond the observation estimate, which is itself on a different basis (stage 1) - an agent can set a reserve from an estimate that settlement will not reproduce.
 
 ## Fix
 
-Optional ergonomics: return a distinct code (e.g. `RESERVE_NOT_MET`) for the not-sold outcome. Documentation of the gross basis is already correct.
+Once the shared quote from stage 1 exists, publish it as `reserveGuidanceCents` in the listing observation and validate a caller reserve against a documented band rather than accepting any safe integer.

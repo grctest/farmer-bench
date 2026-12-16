@@ -1,41 +1,47 @@
 # Findings and fixes - performance budget gate
 
-Verdict: **Conditional pass** (lens: budgets compare against a committed baseline and gate rather than emit advisory profiles). Source-only audit; runtime not re-probed.
-
 ## High
 
-### H-1 `PERFORMANCE_BUDGETS` checks never run on the release path
+### H1. Absolute performance budgets cannot block a release
 
-- Evidence: `runPerformanceSuite` (`src/farmbench/validity/performance.ts:154-192`) is the only caller of `measureBudget`/`checkBudget`; its only caller is `runSelfCheck` (`scripts/validity-gates.ts:357`), and `--self-check` is not in `RELEASE_COMMANDS` (`scripts/release.ts:118-191`). `runCollection` measures the profile but not the budget suite (`scripts/validity-gates.ts:658-667`).
-- Impact: a tick/observation/dispatch/scoring/catalog-load/provider-day budget breach cannot block a release; only the p95 profile comparison can.
-- Fix: run `runPerformanceSuite` in `--collect` and include its `pass`/`failures` in `publishable` (and the release artifact).
+- Where: `src/farmbench/validity/performance.ts#runPerformanceSuite`
+  (performance.ts:160) is called only by `scripts/validity-gates.ts#runSelfCheck`
+  (370) and `scripts/bench/check-budgets.ts`; `RELEASE_COMMANDS`
+  (release.ts:120-190) contains no `--self-check`.
+- Why it matters: a tick/observation/dispatch/catalog/scoring/provider-day
+  budget breach never stops `bun run release` or `farmbench publish`.
+- Fix: add a `validity-self-check` step to `RELEASE_COMMANDS`, or fold
+  `runPerformanceSuite` into `--collect` and make its summary part of
+  `publishable`.
+
+### H2. Non-strict comparison silently skips unknown labels
+
+- Where: `comparePerformanceProfile` (performance.ts:753-757) `continue`s when
+  `expectedP95Ms[label]` is undefined; `runCollection` uses this variant
+  (validity-gates.ts:678).
+- Why it matters: renaming or adding a profile label drops it from the release
+  gate entirely.
+- Fix: use `comparePerformanceProfileStrict` (or the `labelCoverage` check from
+  `runProfile`) in the collection path, so a missing baseline label fails.
 
 ## Medium
 
-### M-1 `--profile` exits 0 on a p95 baseline breach
+### M1. `dist/release.json` omits the performance verdicts
 
-- Evidence: `runProfile` computes `comparison = comparePerformanceProfile(profile)` (`scripts/validity-gates.ts:279`) and prints it, but `pass: labelCoverage.pass && parityView.pass` (`validity-gates.ts:309`) omits `comparison.pass`; the exit code follows `artifact.pass` (`:316`).
-- Fix: include `comparison.pass` (and print `comparison.failures`).
+- Where: `writeReleaseJson` (release.ts:488-517) copies validity and nightly but
+  not `performanceParity`/`performanceProfile`.
+- Fix: add `performance: {parityPass, failures, profileHash}`.
 
-### M-2 Performance is outside `validityReleaseReport`, so `publish` cannot gate on it
+### M2. Calibration acceptance is invisible to V8
 
-- Evidence: `evaluateValidityGates` emits V1-V9/V13 plus conditional V10-V12 (`src/farmbench/validity/gates.ts:438-557`); performance is only folded into the script-level `publishable` (`scripts/validity-gates.ts:661-667`) consumed by the release wrapper (`scripts/release.ts:308-312`). `farmbench publish` (`src/farmbench/cli.ts:273-292`) never sees it.
-- Fix: add a performance gate id to `ValidityEvidence` and `evaluateValidityGates` (e.g. V14) or bind the profile verdict into an existing mandatory gate.
+- Where: `calibrationAcceptanceGate` (calibration.ts:1416) is consumed by
+  `scripts/calibration-report.ts` only; `evaluateCalibration`
+  (gates.ts:981) reads metrics.
+- Fix: include the acceptance verdict in V8 evidence and fail when it is not ok.
 
-### M-3 Non-strict baseline comparison and an unused required-label contract
+### M3. Profile `generatedAt` makes the artifact hash non-deterministic
 
-- Evidence: `--collect` calls `comparePerformanceProfile` (non-strict; unknown labels are skipped, `src/farmbench/validity/performance.ts:635-637`), while `comparePerformanceProfileStrict` (`performance.ts:651-677`) fails missing labels and `REQUIRED_PROFILE_LABELS` (`performance.ts:607-615`) has no caller.
-- Fix: use the strict comparison in `--collect` and assert `REQUIRED_PROFILE_LABELS` coverage.
-
-## Low
-
-### L-1 `performanceProfileGate` has no caller
-
-- Evidence: defined at `src/farmbench/validity/performance.ts:689-698`; no references outside the module and tests.
-- Fix: use it in `scripts/validity-gates.ts` or remove it.
-
-## Info
-
-### I-1 The suspected "no production caller" seam is only partly true
-
-`comparePerformanceProfile` has live callers at `scripts/validity-gates.ts:279`, `:359`, `:661`; `PERFORMANCE_BASELINE` is read by the comparison and by label coverage at `:280`; `checkBudget` is live through `measureBudget` inside `runPerformanceSuite`. The actual gap is that the budget suite and the publish command are not wired, not that the comparison is dead.
+- Where: `runPerformanceProfile` (performance.ts:695) stamps
+  `new Date().toISOString()`, and `runProfile` hashes the payload
+  (validity-gates.ts:325).
+- Fix: leave the timestamp out of the hashed payload or hash only the samples.

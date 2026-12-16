@@ -1,53 +1,44 @@
-# Findings and fixes - futures-curve farmer
+# Findings and fixes
 
-Ranked by severity. Evidence is source-verified against the current tree; no
-dispatcher probe was run (`--seed 1` runtime not re-probed), so no runtime
-outcome is claimed.
+Severity: **High** = blocks or mints value; **Medium** = reachable but wrong or
+unobservable; **Low** = provenance/evidence debt.
 
-## FC-1 - Futures position ids can duplicate after a close (Medium)
+## F1 (Low) — Futures fees are flat, not expiry-aware; `CONTRACT_FEE_BANDS` does not govern them
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/markets.ts:1202` and
-  `src/farmbench/tools/registry/advanced-systems.ts:1596`
-  (`FUT-<year>-<day>-<positions.length + 1>`); consumers
-  `src/farmbench/tools/registry/markets.ts:1277-1286` (close by id),
-  `src/farmbench/engine/market-system.ts:1280-1284` (margin deposit by id),
-  `src/farmbench/tools/registry/advanced-systems.ts:1490-1498` (roll by id).
-- Why it matters: open two positions, close the first, open another on the
-  same day: the new position reuses the surviving id. `findIndex` then targets
-  the older contract, so a close, deposit or roll can mutate the wrong
-  position; rolling filters by id and would remove both.
-- Exact fix: derive ids from a monotonic counter or a collision-checked
-  suffix, using the existing `uniqueNoticeId`-style helper.
-- Positive regression: open/close/open yields three distinct ids.
-- Negative regression: existing ids keep their format for a fresh run.
+- **Where:** `src/farmbench/engine/markets.ts#EXCHANGE_FEE_BPS` /
+  `#postExchangeFee`; `src/farmbench/engine/calibrated-finance.ts#CONTRACT_FEE_BANDS`
+  (consumed by `src/farmbench/engine/marketing-contracts.ts`).
+- **Observed:** the only fee on a futures entry/close is 1 bp of notional,
+  independent of expiry. The calibrated fee bands price HTA/basis/min-price
+  contract services instead. The prompt's expectation that expiry-specific
+  quotes come with expiry-aware fees is not met.
+- **Fix:** either add an expiry-keyed futures fee schedule applied at entry and
+  close through the same once-keyed helper, or document flat futures fees and
+  the contract-only scope of `CONTRACT_FEE_BANDS`.
 
-## FC-2 - `CONTRACT_FEE_BANDS` is not the futures fee authority (Low)
+## F2 (Low) — No atomic futures roll despite "roll" in the fee docs
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/engine/calibrated-finance.ts:37-45`; futures fee
-  `src/farmbench/engine/markets.ts:166-182`; posting
-  `src/farmbench/engine/markets.ts:184-206`; contract fee posting
-  `src/farmbench/engine/marketing-contracts.ts:4`, `:62-68`.
-- Why it matters: the prompt's named constant prices forward-family contract
-  fees, not exchange-traded futures. Futures pay a flat 1 bp exchange fee with
-  no tenor dependence, so an agent cannot be charged differently for a 30-day
-  and a 270-day contract on the same notional.
-- Exact fix: either add a tenor-aware exchange-fee band and document it, or
-  state explicitly in `lat.md` that futures fees are tenor-neutral.
+- **Where:** `src/farmbench/tools/registry/markets.ts` (only `buy_futures`,
+  `close_position`); `src/farmbench/engine/markets.ts#postExchangeFee` docstring
+  ("open, close and roll").
+- **Observed:** a roll is two dispatcher calls; each posts its own fee and
+  notice. Carry still settles, but there is no single auditable roll record.
+- **Fix:** add `roll_futures` (close + open in one handler) or fix the docstring.
 
-## FC-3 - Curve rows do not name the contract year (Low)
+## F3 (Low) — No committed curve-trade artifact
 
-- Evidence class: source-verified.
-- File/symbol: `src/farmbench/tools/registry/quotes.ts:185-195`.
-- Why it matters: `futuresQuoteCents` internally rolls a delivery day behind
-  today into next year's contract
-  (`src/farmbench/engine/markets.ts:719-726`), but the returned row carries only
-  `crop`, `deliveryDay`, `quoteCents`. An agent comparing tenors cannot tell
-  which year a row belongs to, and a day-30 row in December is next year's.
-- Exact fix: include `deliveryYearIndex` in each row (the helper already
-  resolves it).
+- **Where:** `docs/reference/scripted-year-baseline.json` lens set.
+- **Observed:** the curve is deterministic and settles, but no artifact shows a
+  carry trade's realized P&L net of fees.
+- **Fix:** add a paired lens (short deferred vs. short spot) to
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`
+  and regenerate the reference.
 
-## Counts
+## Non-findings (checked, no defect)
 
-Critical 0, High 0, Medium 1, Low 2.
+- `get_futures_curve` exposes the term structure before entry.
+- `buy_futures` prices `futuresQuoteCents`, not spot, and stores expiry.
+- `futuresQuoteCents` differs by expiry (seasonal ratio + 0.6 bps/day carry) and
+  converges to spot at expiry.
+- Settlement marks by expiry through the shared helper.
+- No caller-supplied curve price is accepted.

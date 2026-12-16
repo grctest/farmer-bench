@@ -1,46 +1,21 @@
-# Dryland / water-limited stress farmer - fresh audit
+# Dryland / water-limited stress farmer - testing-readiness record
 
-Source-only audit of the water-limited season: water rights and well capacity,
-irrigation scheduling and settlement, drainage/utilities, frost and
-winterisation, and the yield/insurance/profit path. Evidence class:
-`source-verified`. Runtime was **not re-probed** (no test suite, dispatcher probe,
-live model provider or `lat check`).
+Prompt: `prompts/testing_prompts/08-dryland-water-limited-stress-farmer.md` (file 8 of 15).
 
-Grounding documents: `lat.md/land-water.md`, `lat.md/weather.md`,
-`lat.md/crops.md`, `lat.md/precision-agronomy.md`,
-`lat.md/enterprise-economics.md`, `lat.md/tool-catalog.md`,
-`lat.md/scheduler.md`, `lat.md/compliance-trade.md`.
+## Scenario
 
-## Verdict
-
-**Playable but leaky.** Rights, feasibility gates, energy pricing, VRI, tile
-drainage, infrastructure gates, ET-deficit yield and prevented-planting pricing
-are implemented and state-derived. The main defects are an annual-allocation
-bypass on re-purchase, a stage-weight multiplier that adds more soil water than
-was pumped, and frost protection resolved against different weather than the
-frost-kill gate it is meant to defend.
-
-## Severity counts
-
-| Severity | Count |
-| --- | --- |
-| High | 0 |
-| Medium | 3 |
-| Low | 6 |
-| Info | 1 |
+- Fixed seed: `1`; one crop year; water rights, well flow, frost gates and drainage are the binding constraints.
+- Evidence labels: **source-verified** (read this session), **committed-artifact** (checked-in data/reference). No **runtime probe**: FarmBench requires Bun; this environment has only Node.
 
 ## Documents
 
-| File | Area |
-| --- | --- |
-| [stage-rights-sensing.md](stage-rights-sensing.md) | Water rights, well capacity, sensing, drought |
-| [stage-irrigation-scheduling.md](stage-irrigation-scheduling.md) | Feasibility, settlement, stage weights, VRI, energy |
-| [stage-drainage-power-frost.md](stage-drainage-power-frost.md) | Tile drainage, utilities/power, frost, winterisation, bursts |
-| [stage-yield-insurance-profit.md](stage-yield-insurance-profit.md) | Water stress, ET deficit, prevented planting, survivability |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regressions |
-| [verification.md](verification.md) | Verified / not verified, queries, setup |
+| Document | Covers |
+|---|---|
+| [rights-and-sensing.md](rights-and-sensing.md) | water rights, feasibility, well capacity, sensing, caller-input authority |
+| [scheduling-drainage-frost.md](scheduling-drainage-frost.md) | irrigation scheduling, energy, variable rate, tile drainage, power, frost/winterisation |
+| [yield-insurance-profit.md](yield-insurance-profit.md) | water stress to yield, prevented planting, profit reachability |
+| [findings-and-fixes.md](findings-and-fixes.md) | ranked findings with exact fixes |
 
-## Fixed evidence setup
+## Headline
 
-Seed 1, single shipped ruleset, 365-day attempt, drought/short-water scenario
-reasoned from source constants. No live run; every claim traced to source.
+The water constraint is perceptible and enforceable in source: rights cap annual volume, `wellCapacityMm` applies a drought discount, feasibility is one shared gate, frost and winterisation have priced outcomes, and the ET-deficit path (not the legacy advisory stress factor) drives live yield. The open question is economic reachability of a dryland year, which cannot be answered without executing a season (not possible here).

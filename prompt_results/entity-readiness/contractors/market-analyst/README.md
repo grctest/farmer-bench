@@ -1,50 +1,22 @@
-# Market analyst (`market_analyst`) - individual-entity readiness audit
+# Market analyst information provider entity audit (`market_analyst`)
 
-Prompt: `prompts/plan-prompt/contractors-23-market-analyst.md`
-Evidence base: **source-verified** only; no runtime probe, no test suite, no live provider. Declared evidence configuration: seed `20260101`, ruleset `realism_v1`, default opening farm, 365-day horizon. Not executed.
+Seed `farmbench-audit-market-analyst-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-## Overall verdict
+## Verdict
 
-**Partially functional (technical).** The analyst is a real, grounded provider: its published row (0.60 accuracy, 0.10 bias, 50,000c fee, 1-day lag, 0.25 owner-hours, no seller conflict), paid advice with day/topic idempotency, a persisted pending request delivered by the Night pass, and one settlement consumer (a fresh `price` signal can move a `sell_spot` quote inside a 1% cap). The material gap is MA-01: basis, HTA, options, supply-shock and buyer-reputation signals cannot change any settlement. The basis/HTA decision helpers are exported with no caller, and only the `price` topic produces a non-unit price multiplier.
+- Technical support: **Partially functional**.
+- Economic: the 50,000c fee is priced and the 1-day lag is real; forecast value is not established from one seed.
 
-**Economic result: not established.** The 50,000c fee against the value of a correctly timed sale was not measured; no fixed-seed run was performed.
+## Documents
 
-## Stage matrix
-
-| # | Stage | Verdict | Key evidence |
-|---|---|---|---|
-| 1 | Identity, service ID, discovery | Functional | `PUBLISHED_ADVICE_SOURCES` analyst row (`info-network.ts:116-124`); `get_advice` once; no-conflict flag |
-| 2 | Does vs records | Partially functional | price signal moves `sell_spot` (`markets-tool-sell-spot.ts:695-712`); other topics do not (MA-01) |
-| 3 | Best time to engage | Functional | 1-day lag + 3-day freshness; stale refs refused |
-| 4 | Worst time and lag consequences | Functional | no backdating; bounded multiplier; low-accuracy noise |
-| 5 | Booking, lead time, capacity | Functional | dedupe by request key; owner hours charged; no capacity limit |
-| 6 | Pricing and reputation | Functional | 50,000c fixed from the source; buyer guidance does not override channel price |
-| 7 | Service quality and gates | Partially functional | accuracy/bias applied; HTA/basis/options rails unwired (MA-01) |
-| 8 | Cancellation, penalties, failure | Functional | specific codes; no fee without a staged request; no cash mint |
-| 9 | Interactions | Functional | advice touches info network, cash and wellbeing only |
-| 10 | Settlement, ledger, NAV | Functional | fee posts once; delivered signal persisted; scoring sees cash |
-| 11 | Standing and reputation | Functional (neutral, documented) | `standingEffect: 'none'`; buyer guidance reads real bands |
-| 12 | Profit and repeatability | Not established | no fixed-seed run |
-| 13 | Invariants and durability | Functional | pending/delivered signals bounded and persisted; invariants pass in source |
-
-## Findings summary
-
-| ID | Severity | Title |
+| Stage | Document | Result |
 |---|---|---|
-| MA-01 | High | Basis/HTA/options/supply-shock/buyer-reputation advice cannot change any settlement |
-| MA-02 | Low | The tool description advertises basis/HTA contract-rail consumption that does not exist |
-| MA-03 | Low | The fee is charged at request time with no refund if the delivered signal is unusable |
-| MA-04 | Low | Advice is standing-neutral; the buyer-reputation topic only reports a band |
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Pass |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Pass |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not verifiable |
 
-Full detail: `findings-and-fixes.md`.
-
-## Evidence legend
-
-- **source-verified** - read from current source in this workspace.
-- **committed-artifact** - a checked-in document or baseline, not current behaviour by itself.
-- **runtime-probed** - an authorized dispatcher run; **none in this audit**.
-- **historical** - an older report or prompt premise; used only as a pointer.
-
-## Files
-
-`README.md` (index), `stage-01-identity-discovery.md` ... `stage-13-invariants-durability.md`, `findings-and-fixes.md`, `verification.md`.
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

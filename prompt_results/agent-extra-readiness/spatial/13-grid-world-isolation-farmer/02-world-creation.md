@@ -1,14 +1,22 @@
 # Stage 2 — World creation
 
-Question: trace session setup; does each run get its own world via the factory rather than the module-global store?
+Question: does each run get its own world via the factory rather than the module-global store?
 
-## What the source shows
+## What works
 
-- `createSession` calls `const gridWorld = createGridWorld();` for every session and restores any supplied grid snapshots into it (`src/farmbench/runner/dispatcher.ts:410-413`).
-- That world is placed on the session (`gridWorld`, `dispatcher.ts:434-439`) and injected into the standard systems via `StandardSystemOptions.gridWorld` → `createAgronomySystem(10, { gridWorld })` (`src/farmbench/engine/systems.ts:187-191`).
-- `createGridWorld(rollupCache = createRollupCache())` allocates a fresh `Map` store, a fresh cache and its own `lastStats` (`src/farmbench/engine/spatial/grid-tick.ts:305-315`).
-- The module-global `gridStore` and `globalRollupCache` remain only as the fallback for direct engine calls with no world (`grid-tick.ts:318-330`, `rollup-cache.ts:205-215`).
+- **source-verified** `runner/dispatcher.ts#createSession` calls `createGridWorld()` for every session (`dispatcher.ts:431`) and stores it on the session (`gridWorld`).
+- **source-verified** `createGridWorld(rollupCache = createRollupCache())` returns a fresh `Map` store, a fresh cache (with a new `world-N` scope) and its own stats array (`grid-tick.ts:339-347`).
+- **source-verified** every grid operation in a session receives `options.world` from the session (e.g. `applyGridTickToState(..., { world })`), so `resolveStore(world)` returns the session store (`grid-tick.ts:349-357`).
+- **source-verified** `lat.md/spatial-realism.md#Grid truth` states each run owns a world keyed by `seed::fieldId` with its own rollup cache.
 
-## Verdict
+## Gaps
 
-**PASS.** Every live dispatcher session owns a distinct world; the globals are not used by the session path.
+- The module-global `gridStore` remains as a fallback for callers without a world (tests, direct engine calls), and the global cache is used at `grid-tick.ts:1760` when `options.world` is absent.
+
+## Fix
+
+- Make `world` required on production entry points (or log/throw when the global fallback is used), keeping it optional only for tests.
+
+## Evidence
+
+source-verified.

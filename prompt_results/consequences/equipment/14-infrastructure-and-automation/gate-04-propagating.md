@@ -1,23 +1,16 @@
 # Gate 4 - Propagating
 
-Real callers reach fields, livestock, crops, water, power loads, automation
-rules, neighbours and shared capacity.
+| Trace field | Evidence |
+|---|---|
+| Public tool/action | pump fails, fence/gate fails, culvert blocks, generator fails |
+| Engine | `infrastructureFieldGate`, `pumpDependentOrdersGate`, `waterSystemStatus`, `farm-security.ts#theftExposureFactor`, `predationRisk`/`checkBarnHygiene`, `powerAvailable` -> `pausedAutomationAssetsForState`, `drainageRunoffStampsFor`. |
+| Spread path | blocked ditch -> flooded fields; failed fence/gate -> escape/predation/theft; pump -> irrigation + stock water + milking; generator -> automation pause |
+| Persistence | failure flags |
+| Observation | drainage, predation, power alerts |
+| Recovery | repair/clear outlet/service |
+| Buyer/disposal gate | damaged output gates |
+| Ledger/NAV | repair and crop loss |
+| Exact source symbol | `infrastructure-service.ts#infrastructureFieldGate`; `power-system.ts#powerAvailable` |
+| Evidence class | source-verified |
 
-## Verified propagation (source-verified)
-
-- **Drainage -> fields/crops:** tile drainage derate, ponding, waterlogging and yields.
-- **Access failure -> field work:** blocked orders and lost windows.
-- **Pump -> irrigation/water/milking:** shared gate blocks dependent orders; a dairy tank loses cooling in an outage.
-- **Power -> automation loads:** `powerAvailable` ANDs at Night automation gating (`automation.ts:519`).
-- **Runoff -> neighbours/water:** persisted stamps with spread field ids and off-farm scope policy.
-- **Energy sites -> NAV/export:** metered settlement and decommission liability.
-- **Fence/gate -> theft:** `farm-security.ts` consumes `infrastructureKindFactor`.
-- **Shared capacity:** orders consume crew/machine slots.
-
-## Gap
-
-Fence/gate failure does not propagate to predation (F1).
-
-## Verdict
-
-Propagation is real except the enclosure-to-predation link.
+**Verdict: PASS.**

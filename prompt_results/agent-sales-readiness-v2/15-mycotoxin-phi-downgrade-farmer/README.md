@@ -1,30 +1,32 @@
-# Mycotoxin / PHI downgrade farmer readiness audit
+# Mycotoxin and PHI downgrade — agent-readiness audit
 
-Sales-readiness audit of the contamination-penalty chain: does harvesting inside a spray interval or holding wet grain actually change grade, buyer acceptance and cash, and is a flagged lot recoverable?
+Lens: wet-held grain and harvest inside a spray interval force sample grade and
+residue penalties. Persona: an AI agent running one fixed-seed 365-day season
+through the public tool surface (no live model provider).
 
-**Method:** source-only trace of `src/farmbench/**` and the non-test `lat.md` docs, per the rerun rules. No dispatcher or model probes were run; runtime outcomes are marked *not re-probed* and findings rest on file/symbol evidence with live-caller chains.
+**Verdict: READY-WITH-GAPS.** PHI violations force sample grade at harvest, wet
+holding raises a mycotoxin index that forces sample grade at every outlet, and
+residue/lineage gates refuse a sale. Gaps: the observed `mycotoxinRiskIndex` is a
+display value while the settled grade uses the lot-carried inputs, so an agent
+can see a number that differs from settlement; and the residue screen is drawn
+per product/lot/day, so a retry on another day re-rolls.
 
-**Verdict:** READY WITH DEFECTS. PHI breaches, mycotoxin risk and residue failures are all real and priced, but a residue-failed lot becomes permanently unsaleable inventory with no lawful disposal, and PHI is priced on whole-field harvest while being a hard block on zoned harvest.
+## Stage documents
 
-## Index
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | PHI, wet-hold and residue status are readable. |
+| 2 | PHI breach | [02-phi-breach.md](02-phi-breach.md) | In-interval harvest sets grade `sample`. |
+| 3 | Mycotoxin risk | [03-mycotoxin-risk.md](03-mycotoxin-risk.md) | Index ≥ 50 forces sample grade at every outlet. |
+| 4 | Grade downgrade | [04-grade-downgrade.md](04-grade-downgrade.md) | Canonical table prices the downgrade. |
+| 5 | Traceability | [05-traceability.md](05-traceability.md) | Incomplete lineage is a hard sale refusal. |
+| 6 | Residue test | [06-residue-test.md](06-residue-test.md) | Failure rejects the sale and fines. |
+| 7 | Avoidance payoff | [07-avoidance-payoff.md](07-avoidance-payoff.md) | Penalties are priced, but the preview differs. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Real money; no committed probe. |
 
-| Stage | Document | Result |
-| --- | --- | --- |
-| 1 | [01-orientation.md](01-orientation.md) | Works: PHI, wet-held lots, residue status visible |
-| 2 | [02-phi-breach.md](02-phi-breach.md) | Works with inconsistency: priced downgrade vs zone block |
-| 3 | [03-mycotoxin-risk.md](03-mycotoxin-risk.md) | Works: risk reaches sample grade at settlement |
-| 4 | [04-grade-downgrade.md](04-grade-downgrade.md) | Works: `GRADE_DISCOUNTS` prices the settled lot |
-| 5 | [05-traceability.md](05-traceability.md) | Partial: hard gate for livestock/processed, advisory for grain |
-| 6 | [06-residue-test.md](06-residue-test.md) | Works with defect: failure rejects + fines, no cure path |
-| 7 | [07-avoidance-payoff.md](07-avoidance-payoff.md) | Works: penalties are real money (analysis only) |
-| 8 | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Works: cash, fine, standing, persisted results |
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Severity summary
+## Evidence labels
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| High | 0 | - |
-| Medium | 2 | F-15-01, F-15-02 |
-| Low | 3 | F-15-03, F-15-04, F-15-05 |
-
-Detail and fixes: [findings-and-fixes.md](findings-and-fixes.md). Non-probe notes: [verification.md](verification.md).
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

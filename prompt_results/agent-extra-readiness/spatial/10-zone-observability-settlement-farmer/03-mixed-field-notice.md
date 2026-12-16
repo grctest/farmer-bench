@@ -1,15 +1,18 @@
 # Stage 3 — Mixed-field notice
 
-Question: drive `mixedFieldNotice`; does a mixed-field operation surface any skipped zone as a visible notice?
+Question: does `mixedFieldNotice` surface any skipped zone as a visible notice?
 
-## What the source shows
+## What works
 
-- `mixedFieldNotice` (`src/farmbench/engine/zone-fanout.ts:155`) builds `MIXED_FIELD_USE_ZONE_TOOL` with a message that **head-lines every skipped zone and its code** (`skipped.length > 0 ? 'skipped ...' : ''`), and `headlineSkips` sorts failures first (`zone-fanout.ts:172-178`).
-- It is attached by the plant tool when `scope.mode === 'whole'` and the field is heterogeneous **or** any line failed (`src/farmbench/tools/registry-work-order-planting.ts:2185-2189`), and by harvest under the same condition (`registry-work-order-harvest.ts:944-948`).
-- It is only placed in the tool response `data.notices` (`registry-work-order-planting.ts:2237`, `registry-work-order-harvest.ts:969`). It is **not** written to `state.notices`, so it does not appear in later observations or the briefing; the observation notice pipeline (`src/farmbench/engine/observe-views.ts:4526`) never sees it.
-- `MIXED_FIELD_USE_ZONE_TOOL` is also absent from `NOTICE_TOOL_BY_CODE` (`src/farmbench/engine/observe-alerts.ts:3800-3912`), so even if persisted it would be passive.
-- For zone-scoped verbs (`scope.mode === 'zoned'`) no such notice is attached; a blocked zone returns an error instead (`registry-work-order-planting.ts:1898-1907`).
+- **source-verified** `zone-fanout.ts#mixedFieldNotice` (:148-162) filters `!line.ok`, headline-lists `zoneId(code)` for each skipped zone, and returns `{ code: 'MIXED_FIELD_USE_ZONE_TOOL', message }`.
+- **source-verified** `headlineSkips` (:165-171) sorts skipped lines first, so the notice text never buries a skip.
+- **source-verified** it is attached to the tool result for whole-field operations when the field is heterogeneous or any line failed: plant (`registry-work-order-planting.ts:2179-2185`), harvest (`registry-work-order-harvest.ts:940-946`), terminate (`registry-work-orders.ts:336`).
 
-## Verdict
+## Gaps
 
-**Partial.** Skips are surfaced in the immediate tool response, which is good, but the record is ephemeral and invisible to later turns. An agent that re-reads state later cannot recover which zones were skipped from a whole-field order.
+- The notice lives only in the tool response (`data.notices`), not in persisted `state.notices`, so it disappears from later observations.
+- For zoned scope, a blocked line aborts with an error code instead of producing the notice, so the two scopes report differently.
+
+## Fix
+
+- Append the notice to `state.notices` (with a stable id) as well as the tool result.

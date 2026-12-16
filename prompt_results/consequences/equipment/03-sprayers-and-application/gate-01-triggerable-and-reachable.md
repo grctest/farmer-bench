@@ -1,46 +1,18 @@
-# Gate 1 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-**Gate verdict: PASS for spray, label, REI/PHI, drift, hygiene cleanout, rinsate,
-storage, calibration, breakdown and repair; FAIL for boom spill, machine spill
-and residue refusal at outlets.**
+| Trace field | Evidence |
+|---|---|
+| Public tool/action and schema | `spray_field` (`field-work.ts`, order 15), `create_spray_work_order`, `activate_work_order`, `configure_machine`, `calibrate_equipment`, `manage_sprayer` (register/clean/rinsate/notify/inventory/status), `refuel`, `repair_machine`, `lay_up_machine` |
+| Registration/availability predicate | machinery/field_work domains; `scheduler/machine-capability.ts#machineCapabilityVerdict` requires the bound sprayer's `spray` capability, service, delivery, fuel, crop scope |
+| Handler | `registry-work-orders.ts#createSprayWorkOrder`; `registry/sprayer-hygiene.ts#sprayerHygieneToolEntries`; `machinery-logistics.ts#calibrateToolEntry` |
+| Engine mutation | `crop-operations.ts#applySprayWorkOrder`; `sprayer-hygiene.ts#recordSprayResidue`, `#recordContamination`, `#cleanSprayer`, `#disposeRinsate`; `application-constraints.ts#checkApplicationLabel` |
+| Scheduler/Night caller | `scheduler/index.ts#createSchedulerSystem`; `machinery-system.ts#applyCalibrationConsequences` |
+| Persisted state | `extendedSystems.sprayerHygiene` (machines, rinsate, notices, storage, boomSpills, contaminationByField/ByMachine), field spray history/resistance, residue stamps, crop damage |
+| Observation/alert | `sprayerHygieneAlerts`, label refusals, drift complaint notices, `SPRAYER_UNCALIBRATED`, `FUEL_GELLING_RISK` |
+| Recovery action | `manage_sprayer clean`, legal rinsate disposal, recalibration, repair |
+| Buyer/disposal gate | `sprayResidueRefusal` shared by every outlet |
+| Ledger/NAV settlement | cleanout/rinstate/fine postings, work-order product cost |
+| Exact source symbol | `sprayer-hygiene.ts#changeoverReason`; `application-constraints.ts#checkApplicationLabel` |
+| Evidence class | source-verified |
 
-## Per-asset verdict
-
-| Asset | Triggerable? | Path |
-|---|---|---|
-| `sprayer_pull_60ft` | Yes (opening fleet) | `configure_machine` attaches to a ≥75 hp tractor; `spray_field` creates the order ([[src/farmbench/tools/registry/field-work.ts]]); `manage_sprayer register` enables hygiene; `calibrate_equipment {kind:'sprayer'}`. |
-| `sprayer_self_propelled` | Yes after acquisition | T3 qualification ([[src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor]]), 35-day catalog lead time, `transport_machine` capability. |
-
-## Reachable consequence triggers (source-verified)
-
-- Wrong rate / product / stage / window / wind / buffer / REI / PHI:
-  [[src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer]],
-  `checkApplicationLabel` in [[src/farmbench/engine/application-constraints.ts#checkApplicationLabel]].
-- Unclean changeover: `changeoverReason` gate in
-  [[src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder]]; override
-  via `uncleanOverride`, then the seeded contamination roll in
-  [[src/farmbench/engine/crop-operations.ts#applySprayWorkOrder]].
-- Drift / neighbour complaint:
-  [[src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints]].
-- Resistance: `resistanceStampAfterPass` / `crossFieldResistanceUplift`
-  ([[src/farmbench/engine/application-constraints.ts#resistanceStampAfterPass]]),
-  consumed by [[src/farmbench/engine/crop-operations.ts]].
-- Rinsate disposal, pollinator notice, pesticide storage, cleanout:
-  `manage_sprayer` actions in
-  [[src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries]].
-- Calibration: `calibrate_equipment`, then `applyCalibrationConsequences` and
-  `regimeFuelUplift` in machinery-system.
-- Breakdown / fire / repair / sale: shared machinery paths.
-
-## Not reachable
-
-- **Boom spill:** `recordBoomSpill`, `containBoomSpill` and `boomSpillContained`
-  ([[src/farmbench/engine/sprayer-hygiene.ts#recordBoomSpill]]) have no callers;
-  `manage_sprayer` exposes no boom-spill action.
-- **Machine spill:** no caller of [[src/farmbench/engine/machinery.ts#recordMachineSpill]].
-- **Residue refusal:** [[src/farmbench/engine/sprayer-hygiene.ts#sprayResidueRefusal]]
-  is defined but no sale/donation/feed/collateral outlet calls it.
-
-## Evidence
-
-Source-verified. Runtime-probed: none.
+**Verdict: PASS.** Both sprayers reach the same seams; the pull-type burns through its tractor.

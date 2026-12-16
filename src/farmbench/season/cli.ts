@@ -22,12 +22,13 @@ import { OllamaProvider } from '../providers/ollama.ts';
 import { OpencodeProvider } from '../providers/opencode.ts';
 import { OpenRouterProvider } from '../providers/openrouter.ts';
 import { ScriptedProvider } from '../providers/scripted.ts';
-import { PROVIDER_IDS, type ProviderAdapter, type ProviderId } from '../providers/types.ts';
-import type { BatchCall } from '../runner/dispatcher.ts';
 import {
-  loadRunResultRecords,
-  writeLeaderboard,
-} from '../runner/results.ts';
+  PROVIDER_IDS,
+  type ProviderAdapter,
+  type ProviderId,
+} from '../providers/types.ts';
+import type { BatchCall } from '../runner/dispatcher.ts';
+import { loadRunResultRecords, writeLeaderboard } from '../runner/results.ts';
 import {
   type FarmBenchEnvironment,
   type FarmBenchSettings,
@@ -502,7 +503,9 @@ function parseSeasonEvidenceOptions(
   }
   return {
     seasonId:
-      typeof parsed['seasonId'] === 'string' ? parsed['seasonId'] : 'cli-season',
+      typeof parsed['seasonId'] === 'string'
+        ? parsed['seasonId']
+        : 'cli-season',
     ...(typeof parsed['dataDir'] === 'string'
       ? { dataDir: parsed['dataDir'] }
       : {}),
@@ -665,7 +668,12 @@ function createSeasonAdapter(
       baseUrl: settings.opencodeBaseUrl,
     });
   }
-  return new OllamaProvider(settings.ollamaBaseUrl);
+  return new OllamaProvider(
+    settings.ollamaBaseUrl,
+    settings.ollamaContextTokens === undefined
+      ? {}
+      : { effectiveContextTokens: settings.ollamaContextTokens },
+  );
 }
 
 /**

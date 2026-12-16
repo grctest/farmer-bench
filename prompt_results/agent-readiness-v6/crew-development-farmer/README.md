@@ -1,31 +1,29 @@
-# Crew-development farmer - readiness audit
+# Crew-development farmer - FarmBench agentic readiness audit
 
-Persona: a people builder whose edge is a skilled, reliable crew - production specialties, certifications and training, delegated spend caps, and standing duty rosters.
-Prompt: `prompts/scenario-prompts/55-crew-development-farmer.md`.
+Prompt: `prompts/scenario-prompts/55-crew-development-farmer.md` (v6 contract).
+Opening scenario: default starting farm, ruleset `realism_v1`, fixed seed (e.g. `--seed 1`), 365-day / 1,460-tick horizon. No runtime run was executed; runtime behavior is **not re-probed** (probe not authorized).
 
-## Fixed setup record
+## Overall verdict
 
-- Seed: `1`. Ruleset: `realism_v1` (the only ruleset).
-- Opening: canonical `standard` opening; labor domain active once a hand is employed.
-- Horizon: 365 days / 1,460 ticks.
-- No runtime probe was authorized or run. Runtime behavior is **not re-probed**.
+**Partially functional.**
 
-## Overall verdict: Partially functional
-
-- Technical support: **partially functional (source-verified)**. The worker record is real and wired: specialties gate care tasks and scheduler qualification, certification is a paid seeded exam with cooldowns and real credentials, spend limits gate delegation and activation, standing duties materialize at Night with seeded attendance and payroll hours, and rolling performance/reliability/review discipline are separate persisted scores with Night consumers. The remaining defects are in enforcement and recovery edges: a machine specialist can bind harvest work with no named safety certificate, a manual duty round has no interval guard and can double-pay, and hire-to-role can charge a hire then fail the specialty with no rollback.
-- Economic result: **not established**. No fixed-seed 365-day run was executed.
+- Technical support: specialties, certification, training, spend limits, duties, rosters and performance reviews are registered and Night-wired; a matching specialty satisfies dangerous operations without a named safety certificate except for spray.
+- Economic viability: **not established**. Wages and training are real costs; no fixed-seed crew-development lane measures output gains.
 
 ## Stage documents
 
 | Stage | Document | Verdict |
 |---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional (source-verified) |
-| 2 Specialties | [stage-2-specialties.md](stage-2-specialties.md) | Partially functional - no certificate for machine ops |
-| 3 Certification and training | [stage-3-certification-training.md](stage-3-certification-training.md) | Functional with a hire-rollback edge |
-| 4 Spend authority | [stage-4-spend-authority.md](stage-4-spend-authority.md) | Functional; recovery tool unnamed |
-| 5 Rosters | [stage-5-rosters.md](stage-5-rosters.md) | Partially functional - manual round double-pays |
-| 6 Scores | [stage-6-scores.md](stage-6-scores.md) | Functional (source-verified) |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not established |
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Specialties | [stage-2-specialties.md](stage-2-specialties.md) | Fully functional |
+| 3 Certification and training | [stage-3-certification-training.md](stage-3-certification-training.md) | Fully functional |
+| 4 Spend authority | [stage-4-spend-authority.md](stage-4-spend-authority.md) | Fully functional |
+| 5 Rosters | [stage-5-rosters.md](stage-5-rosters.md) | Fully functional |
+| 6 Scores | [stage-6-scores.md](stage-6-scores.md) | Partially functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
-Findings: [findings-and-fixes.md](findings-and-fixes.md) - **Critical 0, High 0, Medium 3, Low 5**.
-Method: [verification.md](verification.md).
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Reproducibility: [verification.md](verification.md).
+
+## Evidence labels
+
+**source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. This folder contains no runtime-probed claims.

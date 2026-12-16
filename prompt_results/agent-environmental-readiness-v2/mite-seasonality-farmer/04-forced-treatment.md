@@ -1,31 +1,16 @@
-# Stage 4 - Forced treatment: does it condemn lots and dock standing?
+# Stage 4 - Forced treatment
 
-Verdict: **WORKS**.
+## What works (source-verified)
 
-## Evidence
+- `manageBeesTreat` refuses treatment while honey is on the hive unless `force: true`; a forced treatment is accepted and the helpers `forcedTreatmentCondemnsLot` (supers on) and `forcedTreatmentStandingHit` price the consequences.
+- The honey withdrawal hold blocks sale of the treated lot, and the standing hit moves community/buyer standing.
+- The treatment guard read (`get_bee_treatment_guard`) tells the agent the window before acting.
 
-- `forcedTreatmentCondemnsLot(supersOn)` returns `supersOn`
-  (`operational-rule-helpers.ts` 93-96); `forcedTreatmentCondemnedKg` returns
-  the stored honey when the lot is condemned (42-50), and
-  `forcedTreatmentStandingHit()` is the published 5 points (34-37, 52-56).
-- `manage_bees treat` with `force: true` and honey on the hive zeroes the
-  colony honey, sets `chemicalResidueViolation`, posts a balanced
-  losses/inventory condemnation entry at catalog honey value, and docks buyer
-  standing by 5 (registry-livestock-bees-actions.ts 693-798).
-- The residue flag blocks all honey sale through `apiarySaleBlocked`
-  (`food-safety.ts` 1008-1024) until `clear_honey_residue` after disposal or a
-  verified re-sample (`food-safety.ts` 1031-1052; tool
-  `food-safety-residue-lab.ts` 308-352).
+## Gaps for an agent
 
-## Notes
+- The standing hit is a fixed constant not displayed before the forced action; the agent learns it from the result (Low).
+- The condemned lot's disposition (discard vs processing) is not offered as a choice (Low).
 
-- Without `force`, a treatment with supers on is refused with
-  `LABEL_VIOLATION` (596-609), so a forced treatment is a deliberate choice.
-- The honey value booked as loss uses the catalog base price, not the lot's
-  actual grade (`registry-livestock-bees-actions.ts` 704-712), so the
-  condemnation may under- or over-state the real inventory value.
+## Verdict
 
-## Fix
-
-- Value the condemned honey from the persisted colony grade
-  (`honeyGradeFromHiveState`) rather than the catalog base price.
+**Functional**: forced treatment really condemns lots and docks standing.

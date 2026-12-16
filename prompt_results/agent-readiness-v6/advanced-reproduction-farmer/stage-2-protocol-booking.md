@@ -1,25 +1,25 @@
-# Stage 2 - Protocol booking
+# Stage 2 — Protocol booking
 
-Does `schedule_sync_protocol` expose exactly `ovsynch`, `presynch` and `co_synch`, with herd/protocol schema parity, one incomplete protocol per herd, cost, interval and cash posting?
+Verdict: **partially functional**
+Evidence: source-verified.
 
-Evidence class: **source-verified**. Runtime **not re-probed**.
+## Question
+Does `schedule_sync_protocol` with exact ids `ovsynch`, `presynch`, `co_synch` enforce schema parity, one incomplete protocol per herd, cost, interval and cash posting?
 
 ## Trace
 
-| Gate | Public tool/action and schema | Registration | Handler | Engine | Persisted | Ledger | Exact symbol | Evidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Exposed | `schedule_sync_protocol` with `herdId/herd_id`, `protocolId/protocol_id` | `advancedReproductionToolEntries` order 94.9, domain `livestock`, phase `M/A/E` | inline | - | - | - | `src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries` | source-verified |
-| Protocol ids | `isSyncProtocolId` -> `SYNC_PROTOCOLS` keys `ovsynch`, `presynch`, `co_synch` | - | - | - | - | - | `src/farmbench/engine/advanced-reproduction.ts#SYNC_PROTOCOLS`, `#isSyncProtocolId` | source-verified |
-| Prices/intervals | - | - | - | ovsynch 10 d / 32,000 c / 1.05; presynch 14 d / 26,000 c / 1.0; co_synch 7 d / 38,000 c / 1.1 | - | - | same | source-verified |
-| Reachability | herd must exist, be breedable, breeding-ready (age/condition/open), have cash | - | - | `isBreedingReady` uses `BREEDING_WINDOWS` + `breedingReady` | - | `INSUFFICIENT_FUNDS` gate | `src/farmbench/engine/advanced-reproduction.ts#isBreedingReady`, `src/farmbench/engine/livestock-breeding.ts#breedingReady` | source-verified |
-| One incomplete protocol | - | - | - | `protocols.some(entry => !entry.completed)` -> `PRECONDITION_FAILED` | - | - | `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol` | source-verified |
-| Record cap | - | - | - | `protocols.length >= FOUNDATION_BOUNDS.maxSyncProtocols` (8) -> `RECORD_CAP_EXCEEDED` | - | - | same, `src/farmbench/engine/state/foundation-seams.ts#FOUNDATION_BOUNDS` | source-verified |
-| Cash posting | - | - | - | `pay` posts `veterinary` debit / `cash` credit | - | balanced via `postLedgerEntry` | `src/farmbench/engine/advanced-reproduction.ts` (private `pay`) | source-verified |
-| AI date | - | - | - | `aiOrdinal = monthDayToOrdinal(start) + daysToAi`; `aiYearIndex = floor((aiOrdinal-1)/365)`; `aiDay = aiOrdinal - aiYearIndex*365` | `SyncProtocolRecord` | - | same | source-verified |
-| Invariants | - | - | - | protocols <= 8, valid protocol id, days 1..365 | `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | - | same | source-verified |
+| Element | Value |
+|---|---|
+| Public tool | `schedule_sync_protocol` (`advanced-reproduction.ts:21`) |
+| Registration | `src/farmbench/tools/registry/advanced-reproduction.ts#advancedReproductionToolEntries` |
+| Engine | `src/farmbench/engine/advanced-reproduction.ts#scheduleSyncProtocol` (line 158), `#SYNC_PROTOCOLS` (line 52: ovsynch 10 days/32,000c/1.05 efficacy, presynch, co_synch), `#isSyncProtocolId` |
+| Gates | breedable species (`WRONG_SPECIES`, `FEEDLOT_NOT_BREEDABLE`), `breedingReady` (`BREEDING_NOT_READY`), cap (`RECORD_CAP_EXCEEDED`), one incomplete protocol (`PRECONDITION_FAILED`), cash (`INSUFFICIENT_FUNDS`) |
+| Interval | `aiOrdinal = monthDayToOrdinal(start) + daysToAi`, rolled into `aiYearIndex`/`aiDay` |
+| Record id | `SYNC-<herd>-Y<year>-<protocols.length + 1>` |
+| Persisted state | `advancedReproduction.protocols`
+| Ledger/NAV | protocol fee posts (veterinary/cash) at booking
+| Invariant | `assertLivestock`, `assertExpansionState`
+| Evidence class | source-verified |
 
-## Findings
-
-- **F2 (Medium): the 8-record cap is a lifetime cap.** Completed protocols are never pruned (`scheduleSyncProtocol` appends; no other code removes records), but the cap and the invariant count every record. After eight lifetime protocols a herd can never book another, even though all eight are completed. Fix: prune completed protocols beyond the most recent (or count only `!completed`) in `scheduleSyncProtocol`, and relax `assertExpansionState` to the same rule.
-- Correct: exactly three protocol ids; a second unfinished protocol is refused; cost is engine-owned and posted double-entry; the AI date rolls over the year boundary (`aiYearIndex` derived from the ordinal).
-- Prior **AR-02** (aiDay clamped to day 365) is **not reproducible** at this owner: `aiYearIndex`/`aiDay` roll over correctly (documented as F7). The remaining clamp is in `transferEmbryo` (F6).
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled pass; Repeatable **partial**: the cap counts lifetime records (`FOUNDATION_BOUNDS.maxSyncProtocols = 8`), because completed entries are never pruned (AR-2).

@@ -1,37 +1,43 @@
-# river_bottom_80 findings and fixes
+# Findings and fixes — `river_bottom_80`
 
-All findings **source-verified**; no runtime probe.
+Re-derived from commit `04d291f4c`; shared with the parcel family.
 
-## RB-01 (Medium) - Parcel features are not carried onto acquired fields
+## LAND-A — High [source-verified] — acquired fields lose `flood_risk`
 
-- **Where:** `src/farmbench/tools/registry/leases.ts#buy_land` field literal (no `parcelFeatures`); `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel` (no `parcelFeatures`); the opening field sets them (`src/farmbench/engine/scenario.ts` ~709).
-- **Why:** Consumers read `field.parcelFeatures`: irrigation service/winterise (`src/farmbench/engine/water-operations.ts` ~651), water service readout (`src/farmbench/engine/observe-alerts.ts` ~3336), irrigation completion (`src/farmbench/engine/water-rights.ts` ~1708). A bought river-bottom field therefore gets 60 m water distance instead of the 8 m flood-risk setback and its field-side flood advisory is skipped.
-- **Fix:** Set `parcelFeatures: [...parcel.features]` in both field-creation paths (and seed setbacks/microclimate consistently).
-- **Positive regression:** a bought river-bottom field reports `distanceToWaterM: 8` and the flood advisory.
-- **Negative regression:** a featureless parcel is unchanged.
+- Where: `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel` (no `parcelFeatures`; catalog features are only on the starting field at `scenario.ts:714`).
+- Why: flood setbacks/advisories and `parcelSupportsIrrigation` read `field.parcelFeatures` in the engine, so a bought river-bottom field behaves like generic ground even though the UI can fall back to the catalog.
+- Fix: pass `parcel.features` into `fieldForParcel` and persist them.
+- Positive regression: after buying `river_bottom_80`, `field.parcelFeatures` contains `flood_risk` and the setback applies.
+- Negative regression: another parcel's features are not copied.
 
-## RB-02 (Medium) - Published auction rent is not the bid gate for a priced parcel
+## LAND-B — Medium [source-verified] — buyout price from another parcel
 
-- **Where:** `src/farmbench/tools/registry/land-auctions.ts` (`get_land_auctions` reserve branch; `bid_on_land_auction` reserve branch); `src/farmbench/engine/lease-engine.ts#leaseAuctionReserveCentsPerAcre`.
-- **Why:** The lot reports `rentCentsPerAcre: 28,000`, but for a parcel with a purchase price the reserve is `520,000 × 0.032 × 1.07 × cycle ≈ 17,805` at cycle 1. An agent reading the lot can be refused or can underpay relative to the displayed rent.
-- **Fix:** Publish `authoritativeReserveCentsPerAcre` and label the catalog rent advisory when the engine reserve gates.
-- **Positive regression:** the response shows the same number the bid gate enforces.
-- **Negative regression:** for a parcel with no purchase price the catalog rent still gates.
+- Where: `tools/registry/leases.ts#startingLeaseBuyoutPricePerAcreCents` (minimum of all catalog purchase prices).
+- Fix: publish an explicit buyout term for the starting-lease parcel.
+- Positive regression: the quote comes from this parcel's row.
+- Negative regression: another parcel's price change does not move it.
 
-## RB-03 (Medium) - `flood_risk` is a label + setback, not a hydrology or yield mechanic
+## LAND-C — Medium [source-verified] — published rent vs bid gate
 
-- **Where:** `src/farmbench/engine/scenario.ts#parcelSetbackDistances`; `src/farmbench/tools/registry/observability.ts` (~607-612).
-- **Why:** The feature changes distances and messaging only; flooding itself comes from weather events and applies to any field. An agent cannot be told "this parcel floods more often" from state.
-- **Fix:** If flood risk is meant to be real, add a flood-exposure multiplier to the weather/flood driver keyed to `flood_risk` (e.g. probability or depth), and publish it in status.
-- **Positive regression:** on equal weather, the flood-risk parcel waterlogs more often than a non-flagged parcel.
-- **Negative regression:** a non-flagged parcel is unchanged.
+- Where: `tools/registry/land-auctions.ts#bid_on_land_auction` reserve selection versus the `get_land_auctions` display.
+- Fix: publish the exact gate value.
+- Positive regression: display equals `suggestedBidCents`.
+- Negative regression: a below-reserve bid still refuses.
 
-## RB-04 (Low) - Documented dead helpers have advisory callers
+## LAND-D — Medium [source-verified] — parcel↔field invariant gap
 
-- **Where:** `src/farmbench/tools/registry/leases.ts` ~1861, ~2103, ~2117; `src/farmbench/tools/registry/observability.ts` ~622-630.
-- **Fix:** Update documentation to "advisory quote, not settlement".
+- Where: `src/farmbench/engine/state/invariants.ts#assertLand`.
+- Fix: assert field existence, acreage and feature parity.
+- Positive regression: a flood-risk parcel implies a flood-risk field.
+- Negative regression: mismatched acres throw.
 
-## RB-05 (Low) - Private constants cited as public
+## LAND-E — Low [source-verified] — advisory-only land quotes
 
-- **Where:** `src/farmbench/engine/lease-engine.ts` (`SOIL_RENT_MULTIPLIER`, `AUCTION_CAP_RATE`, `COMMODITY_CYCLE_MIN/MAX` are private aliases of `LEASE_AUCTION_PRICING`).
-- **Fix:** Cite `LEASE_AUCTION_PRICING` or export the aliases.
+- Where: `drainageAssessmentCents`, `seedProductionContractCents`, `practicePremiumCentsPerAcre`, `leaseEarlyTerminationCents`, `leaseImprovementCompensationCents` (quote callers, no cash settlement).
+- Fix: label `advisory: true` or wire settlement.
+- Positive regression: an advisory quote posts nothing.
+- Negative regression: a settling tool posts exactly once.
+
+## Economic verdict
+
+Not verifiable: estimate/low catalog provenance and no authorized fixed-seed run.

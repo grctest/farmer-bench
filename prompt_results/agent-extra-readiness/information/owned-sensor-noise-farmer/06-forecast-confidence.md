@@ -1,42 +1,18 @@
-# Stage 6 - Forecast confidence
+# Stage 6 — Forecast confidence
 
-Verdict: **works at the tool level**. The engine function named in the prompt
-takes no sensor input; the enabling tool applies the owned-sensor multiplier to
-the confidence intervals.
-
-## What the stage promises
-
-`forecastWeatherWithConfidence` should narrow its confidence bands from the
-owned sensor and reach a decision.
-
-## What the code does
-
-- `src/farmbench/engine/weather.ts#forecastWeatherWithConfidence` (646-686)
-  computes the point forecast and symmetric intervals from horizon error
-  scales. Its signature has no sensor or multiplier parameter (`field?: ForecastFieldOptions`, 651).
-- The sensor tightening lives in the caller:
-  `src/farmbench/tools/registry/observe.ts` `get_weather_forecast` (order 5,
-  496-...): it reads `weatherSensorMultiplier(info?.sensors, current)` (534-540)
-  and applies `tightenForecastInterval(interval, sensorMultiplier)` to each
-  confidence interval (556-586).
-- The paid weather advice does the same through `publishedForecast`
-  (`src/farmbench/tools/registry/info-advice.ts:186-211`).
+Question: does `forecastWeatherWithConfidence` narrow its confidence bands from the owned sensor and reach a decision?
 
 ## What works
 
-- Owning a weather station demonstrably narrows the published confidence bands
-  of the free forecast and of paid weather advice (`SENSOR_CATALOG`
-  farm_weather_station multiplier 0.5, info-sensors.ts:71-82).
-- A `weather_premium` subscription further unlocks detailed bands while free
-  readers get coarsened bands (observe.ts:586-606), so the band an agent sees is
-  attributable to hardware plus subscription.
+- The bands are p10/p50/p90 built with `CENTRAL_80_Z` (1.28155) and `tightenForecastInterval` narrows them by a scale factor without inverting an interval (`src/farmbench/engine/weather.ts`).
+- The owned weather station reaches the bands through the callers, not the function: `src/farmbench/tools/registry/observe.ts` (lines ~540–570) applies `weatherSensorMultiplier` to every interval of the `get_weather_forecast` rows, and `src/farmbench/tools/registry/info-advice.ts#publishedForecast` applies it to paid weather-topic advice (line ~608).
+- Those reads feed real decisions: work-window/spray/harvest gates and the frost gate read forecast values and advice reads.
 
-## What is missing
+## What is broken or missing
 
-- The engine function itself is unchanged by sensors; any test that calls it
-  directly cannot observe the fidelity benefit. This is a naming/layering gap,
-  not a broken guarantee, because every public read goes through the tool.
-- The bands reach decisions through `frostHarvestGate`/work-window advice in
-  `get_advice` (`topic=frost`, info-advice.ts:136-150), so the path is live.
+- `forecastWeatherWithConfidence` itself takes no sensor input, so any other caller gets untightened bands; the fidelity promise lives at each call site (see F3).
+- A weather station is the only kind that tightens weather bands; a rain gauge or soil probe does not, which is defensible but not stated in the catalog description.
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `weather.ts#forecastWeatherWithConfidence`; `observe.ts` lines 520–570; `info-advice.ts#publishedForecast`.

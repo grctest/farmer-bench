@@ -1,18 +1,11 @@
-# Gate 4 — Propagating
+# Gate 4 — Propagating (alfalfa)
 
-Run identity: seed 1, standard, 730-day horizon. Runtime not re-probed.
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Spread path | Mechanism | Evidence |
-|---|---|---|
-| Follower-field rotation quality | +2% legume-predecessor credit (canola excluded) | `crop-quality.ts:633`, `:664` |
-| Rotation pathogen pressure | `alfalfa` interval 3; pressure compounds | `crop-quality.ts:1649`, `:672` |
-| Wet bales → shared hay storage | `siloHeatingRisk` over stored lots | `engine/storage-logistics.ts#siloHeatingRisk` (via forage) |
-| Rejected lots → cash | Forage buyer/contract path | `market-sale-paths.ts#settledLotPriceCents` |
-| Stand value | `perennialStandValueCents` | `crop-valuation.ts:75`; `scoring.ts:1208` (standard NAV) and `realism/zone-nav.ts:60` |
+- Follower field: the +2% rotation quality credit reaches the successor through `rotationQualityCreditEligibleSuccessor` (`src/farmbench/engine/crop-quality.ts:636`) and `refinedRotationQualityFactor`.
+- Shared hay storage: `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts`) prices a wet bale damaging its neighbours; combustion risk escalates.
+- Weed seedbank (`advanceWeedSeedbank`, `src/farmbench/engine/soil.ts`) carries to successors.
+- Shared machines/crew: the forage cutter and crew are capacity-bound.
+- Adjacency alone spreads nothing (`OFF_FARM_SPREAD_SCOPE`).
 
-**Finding (Medium):** ~~`perennialStandValueCents` is consumed only by the realism
-zone-NAV helper, so stand decline does not demonstrably propagate to scored NAV in
-the standard ruleset. See findings A-01.~~ **[INVALIDATED in the enhancement pass]** the helper
-is called from `cropAssetValues` at `src/farmbench/engine/scoring.ts:1208`, the default pricer
-(`scoring.ts:178`) consumed by `collectRawSums` (`scoring.ts:603`). **Verdict: pass
-(source-verified).**
+Evidence: source-verified.

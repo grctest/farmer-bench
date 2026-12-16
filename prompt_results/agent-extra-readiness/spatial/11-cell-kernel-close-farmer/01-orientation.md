@@ -2,13 +2,17 @@
 
 Question: under `--seed 1`, does the agent see grid geometry, per-cell quality channels and the last closed day before it acts?
 
-## What the source shows
+## What works
 
-- `get_grid_status` (`src/farmbench/tools/registry/grid.ts#gridToolEntries` → `liveGridSummary`) exposes per field: `cellM`, archive `checksum`, `liveChecksum`, field moisture mean, per-zone moisture means, `lastNightClosed`, zone strips/headland rows, rollup-cache scope/version/bumps and an `lod` block with `estMB`, cells, chunks, dirty counts, `fieldQDay`, `qDayByZone` and `tickChecksum`.
-- `lastNightClosed` is written at every Night close in `applyGridTickToState` (`src/farmbench/engine/spatial/grid-tick.ts:1216-1224`).
-- Per-cell quality channels are **not** exposed: there is no tool read of `qDay` per cell or of the six running accumulators. Only zone means and the field mean are published (`closeNightChunks` → `qDayRollup`, `grid-tick.ts:1060-1078`).
-- The `lod` block's `fieldQDay`/`qDayByZone` come from `lastGridTickStats()` (`registry/grid.ts`), which reads the module-global `lastStats` when no world is passed (`grid-tick.ts:287-291`) — see `07-live-versus-diagnostic.md`.
+- **source-verified** `get_grid_status` (`tools/registry/grid.ts:60-115`) reports `cellM`, checksum and live checksum, per-zone moisture means, `lastNightClosed`, LOD state and rollup-cache stats read from `lastGridTickStats`/the grid world.
+- **source-verified** `get_field_status`/`get_zone_detail` report field and zone crop state and grid geometry (`observability.ts:1290-1370`).
+- **source-verified** the grid day-close receipt (`GridFieldStats`) carries `qDayByZone`, `nutrientQByZone`, `fieldQDay`, `closed` and `burn` (`grid-tick.ts:1440-1450`).
 
-## Verdict
+## Gaps
 
-**Partial.** Geometry, checksums, zone means and the last closed day are visible; per-cell quality channels are not. Orientation is enough to see that a close happened, not to audit individual cells.
+- Per-cell quality channels (`qWater` ... `qManagement`) and the per-zone qDay means are not exposed through any agent tool; the grid tool shows moisture means and the stats only.
+- `lastGridTickStats` is process-global (last tick), so a multi-session process can show another run's stats.
+
+## Fix
+
+- Publish the bounded per-zone qDay/nutrient means and the last-close receipt per field in the grid status tool, and scope `lastGridTickStats` to the session.

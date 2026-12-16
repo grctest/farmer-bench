@@ -1,31 +1,21 @@
-# Prevented planting indemnity farmer audit
+# 69 - The prevented-planting-indemnity farmer
 
-Lens: APH yield history, premium subsidy shares and prevented-planting notice and dedupe
-rules settle a single honest indemnity after a weather-caused planting failure. Source-only
-audit of the current working tree; no dispatcher probe was run (batch rules forbid it), so
-findings cite file/symbol pairs with their live-caller chains.
+Audit of the prevented-planting lens: APH yield history, premium subsidy shares, and notice/dedupe rules settling one honest indemnity after a weather-caused planting failure.
 
-- Fixed seed for the intended probe: `--seed 1` (not executed).
-- Intended probe command: `bun run farmbench smoke --seed 1`, then `enroll_insurance`,
-  `get_insurance_status`, `file_acreage_report`, an eligible active weather event,
-  `claim_prevented_planting`, and a Night settlement, replaying the claim.
-- Observed ledger delta: **not re-probed**. No runtime numbers are claimed.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention.
 
 ## Verdict
 
-**Fail - not agent-ready.** The APH average, subsidy split, dedupe and Night settlement are
-real, but the prevented-planting gate blocks a claim farm-wide as soon as any acre of the
-crop is planted or harvested, which makes the indemnity unreachable in an ordinary year.
-Severity counts: High 1 / Medium 3 / Low 2.
+Works: APH is averaged from persisted harvest history (4-10 years, backfilled) with no caller yield; the producer premium is the unsubsidised share of the published rate; a prevented-planting item is deduped per policy/event/year and per acre pool, and settlement re-reads the acre marker and drops the item if the crop was later planted or harvested. No High or Medium defect found.
 
-## Index
+## Stage documents
 
-| Stage | Document | Verdict |
-| --- | --- | --- |
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | advisory-only (APH history not exposed) |
-| 2 APH authority | [stage-2-aph.md](stage-2-aph.md) | works with a short-history gap |
-| 3 Premium split | [stage-3-premium-split.md](stage-3-premium-split.md) | works with a dead duplicate |
+| Stage | Document | Status |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 APH authority | [stage-2-aph-authority.md](stage-2-aph-authority.md) | works |
+| 3 Premium split | [stage-3-premium-split.md](stage-3-premium-split.md) | works |
 | 4 Dedupe | [stage-4-dedupe.md](stage-4-dedupe.md) | works |
-| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | dead end (farm-wide planted gate) |
+| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | works |
 
-Also: [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

@@ -1,33 +1,17 @@
 # Stage 5 — Truth guard
 
-Is the engine's hidden `truth` field absent from every published advice payload?
+Question: is the engine's hidden `truth` field absent from every published advice payload?
 
-## Published payloads: yes
+## What works
 
-- `AdviceObservation` (`engine/info-network.ts:419-432`) carries `sourceId`, `kind`,
-  `value`, `errorBand`, `accuracy`, `bias`, `conflictOfInterest` - no truth. The doc comment
-  explains that the error scale is computed from published parameters and the reported
-  value, never the realized error (`info-network.ts:401-416`, `434-444`).
-- `get_advice` returns the observation plus published metadata; `truthObservedAt` is a
-  timestamp, not a value (`tools/registry/info-advice.ts:321-323`).
-- The observation's `pendingAdvice` slice projects id/source/signalRef/dueAt/cost/owner
-  hours only, even though the pending request stores `groundedValue`
-  (`engine/observe.ts:3509-3524`).
-- No standing path reads truth at all (02-advice-shaping.md).
+- `src/farmbench/engine/info-network.ts#adviceObservation` returns `AdviceObservation` with no `truth` field, and `adviceSource` rows carry no truth (source-verified).
+- `advisorAdvice` and `standingRating` return only published scalars and bands.
+- Pending advice requests persist `groundedValue` internally, but `src/farmbench/engine/observe.ts`'s `pendingAdvice` projection publishes only `id`, `sourceId`, `signalRef`, `dueAt`, `costCents` and `ownerHours` (source-verified, line ~4204).
 
-## Hidden truth in canonical state: yes
+## What is broken or missing
 
-`makePendingAdviceRequest` persists the request-time truth snapshot as
-`groundedValue` on `PendingAdviceRequest` (`engine/market-advice.ts:117-124`, `317-355`),
-and `advanceAdviceNight` uses it to compute the delivered observation
-(`market-advice.ts:374-398`). It is not exposed by `get_advice`, `get_info_network` or the
-observation today (source scan: only `market-advice.ts` reads it).
+- No standing path leaks truth. The separate cross-topic noise reconstruction and the run-seed-bearing advice ids are covered in the honest-advice audit, not here.
 
-## Assessment
+## Evidence
 
-The guard holds for every current agent-facing surface. The residual risk is that raw truth
-lives in serialized farm state: any future read/dump/replay-diff that projects
-`extendedSystems.infoNetwork.pendingAdviceRequests` wholesale would leak it. That is a
-Medium design finding (A3), not a current leak.
-
-**Runtime not re-probed.**
+- Source-verified: `info-network.ts#AdviceObservation`; `observe.ts` pending projection.

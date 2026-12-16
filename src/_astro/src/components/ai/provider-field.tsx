@@ -45,15 +45,17 @@ export function ProviderField({
       </label>
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
-          {unavailable(provider)
-            ? 'No credentials for this provider.'
-            : 'Provider credentials are managed in Settings.'}
+          {provider === 'ollama'
+            ? 'Ollama runs locally and needs no key; set its address in Settings.'
+            : unavailable(provider)
+              ? 'No credentials for this provider.'
+              : 'Provider credentials are managed in Settings.'}
         </span>
         <a
           className={buttonVariants({ variant: 'outline', size: 'xs' })}
           href="/settings"
         >
-          Manage keys
+          {provider === 'ollama' ? 'Configure Ollama' : 'Manage keys'}
         </a>
       </div>
     </>

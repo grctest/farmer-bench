@@ -1,39 +1,38 @@
-# Verification - robotic milker (`robotic_milker`)
+# Verification - robotic milker (robotic_milker)
 
-## Scope and method
+## What was verified
 
-Source-first audit of the current tree. No app run, dispatcher probe, model provider, test suite or check chain. Fixed setup if a probe were later authorised: seed `42`, ruleset `realism_v1`, opening scenario `standard diversified farm`, horizon `365` days.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-Evidence classes: **source-verified** (used for every finding), **committed-artifact** (not used for current status), **runtime-probed** (none), **historical** (none).
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-## Files read
+## Source and corpus inspected
 
-Engine: `automation-assets.ts`, `automation.ts`, `automation-effects.ts`, `automation-profiles.ts`, `power-system.ts`, `scoring.ts`, `observe.ts`, `observe-views.ts`, `observe-alerts.ts`, `tick.ts`, `clock.ts`, `ledger.ts`, `livestock-tick.ts`, `livestock-tick-helpers.ts`, `dairy-operations.ts`, `machinery.ts`, `scheduler/index.ts`, `scheduler/capacity.ts`, `state/advanced-systems-state.ts`, `state/herd-state.ts`, `state/invariants.ts`, `state/invariants-advanced-systems.ts`, `state/invariants-extra.ts`, `direct-channels.ts`.
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-Tools/runner: `tools/registry/operations.ts`, `tools/registry.ts`, `tools/registry-types.ts`, `tools/input-schema-fallbacks.ts`, `tools/input-schema-fallbacks.json`, `runner/tool-validation.ts`, `runner/dispatcher.ts`, `tools/livestock/registry-livestock.ts`, `tools/livestock/registry-livestock-husbandry.ts`.
+Pack-specific source inspected:
 
-Docs: `lat.md/scheduler.md`, `scoring.md`, `land-water.md`, `providers.md` plus `lat search`/`lat locate`; `README.md`/`CHANGELOG.md` as shared batch context.
+- `src/farmbench/engine/automation-profiles.ts`
+- `src/farmbench/engine/automation-assets.ts#assetForRule`
+- `src/farmbench/engine/automation-effects.ts#applyAutomationEffect`
+- `src/farmbench/engine/state/advanced-systems-state.ts#AUTOMATION_RULE_KINDS`
+- `src/farmbench/engine/dairy-operations.ts#dailyMilkKg`
 
-## Key checks
+## Probes
 
-- Profile numbers vs the prompt (exact match).
-- Purchase gates, id minting, single posting, no posting on failure.
-- `set_milking` membership in `AUTOMATION_RULE_KINDS` (the prompt's stage-3 claim is stale; RM-01 is resolved).
-- Night advisory/power/execute path and wear-once.
-- Stamp -> `missedMilkingFactor`/mastitis downstream reads; collect gate.
-- Power load 6 kW and `report_grid_outage` schema.
-- Live callers of the observation helpers (test-only suspicion refuted).
-- NAV/forced liquidation/resale; invariants and year-boundary persistence.
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
 
-## Committed artifacts
+## Limits
 
-`docs/reference/tools/*.json` are dated 2026-11-27 while registry sources changed 2026-12-10/11; they were not used to establish current schemas.
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
 
-## Not verified
+## Evidence classes used
 
-- Runtime execution, 365-day profitability, second season.
-- Live dispatcher purchase/milking path (not authorised).
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
 
-## Environment
-
-No I/O errors occurred in this audit.
+Back to the [pack index](README.md).

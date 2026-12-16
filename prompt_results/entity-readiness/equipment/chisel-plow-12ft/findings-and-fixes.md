@@ -1,71 +1,59 @@
-# Findings and fixes: Chisel plow (12 ft) (`chisel_plow_12ft`)
+# Findings and fixes - The chisel plow (12 ft) (chisel_plow_12ft)
 
-Ranked by severity. Every finding cites current source.
+Ranked Critical / High / Medium / Low. Each finding names the exact source authority to change and a paired regression scenario.
 
-## Medium
+| ID | Severity | Status | Title |
+|---|---|---|---|
+| CH-USED-NAV | Medium | Open | Used purchase mints NAV far below its price |
+| CH-COLD-CAP | Medium | Open | No annual cap on cold-exposure condition loss |
+| CH-DUP-BUY | Medium | Open | A second buy of a starting-fleet equipment id is not refused |
 
-### COMMON-01: a second buy of a starting-fleet equipment id is not refused
+## CH-USED-NAV - Used purchase mints NAV far below its price
 
-- Evidence: `duplicateEquipmentAcquisition`
-  (`src/farmbench/tools/registry/machinery.ts:606-618`) returns `false` when the
-  id appears in `starting_fleet`; the chisel plow does (`equipment.json`).
-- Impact: two fleet units share one `equipmentId`; capacity, calibration and
-  wear then apply per machine while the catalog identity is ambiguous.
-- Fix: check owned machines regardless of the opening fleet, or document the
-  duplicate as deliberate. Positive: a second chisel-plow buy returns
-  `DUPLICATE_EQUIPMENT`. Negative: buying a different implement still succeeds.
+**Severity:** Medium  
+**Status:** Open
 
-### COLD-EXPOSURE-CAP: six-night annual cap absent
+**Claim.** A used unit costs 735000c but is minted at condition 58 with 2,000 h. Its NAV is full-condition 1400000c x 0.58 x (1 - 0.40 hours wear - 0.10 age) x retained 0.75 haircut = about 304500c, so roughly half the purchase price vanishes from NAV at acquisition (`src/farmbench/tools/registry/machinery.ts#machineryToolEntries` lines minting `USED_MACHINE_CONDITION`).
 
-- Evidence: 8%/night cap `src/farmbench/engine/machinery.ts:1700-1704`; decay
-  with no yearly cap `src/farmbench/engine/machinery-system.ts:2667-2687`.
-- Fix: persist and enforce six charged nights per year. Positive: the 7th
-  freezing night charges nothing. Negative: the 6th still charges.
+**Evidence.** Source-verified arithmetic over `src/farmbench/engine/machinery.ts#realisticResaleValueCents`, `#appraisalResaleCents` and `USED_MACHINE_SALE_HAIRCUT_PCT` 0.25; the buy handler stamps `fullConditionValueCents = purchase_price_cents` for used units.
 
-### USED-BASIS: used plow NAV is under half its price
+**Fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents`
 
-- Evidence: used 735,000¢; `realisticResaleValueCents`
-  (`src/farmbench/engine/machinery.ts:1189-1213`) and `appraisalResaleCents`
-  (`src/farmbench/engine/transaction-friction.ts:127-142`): 1,400,000 × 0.58 =
-  812,000; wear 0.4 + age 0.1 → ×0.5 = 406,000; ×0.75 = **304,500¢**.
-- Fix: price used listings from the appraisal basis. Positive: used NAV ≈ paid
-  price minus a stated margin. Negative: a used flip cannot mint NAV.
+**Regression scenarios.**
 
-## Low
+- Positive: Buying a used unit at 735000c and selling it immediately through `sell_machine` reconciles to the minted NAV with no double haircut, and a new-vs-used NAV comparison shows the used discount without an unexplained drop.
+- Negative: A used purchase followed by an immediate sale must not realize less than the published condition/hours basis, and the opening NAV delta must equal (sale quote - price paid) exactly once.
 
-### COLD-WEAR-VALUE: prompt says cold wearFactor 2; source says 4
+## CH-COLD-CAP - No annual cap on cold-exposure condition loss
 
-- Evidence: `COLD_WEAR_MULTIPLIER` `src/farmbench/engine/machinery.ts:206`;
-  applied `src/farmbench/engine/machinery-system.ts:454-456`.
+**Severity:** Medium  
+**Status:** Open
 
-### TRAFFIC-REFUSAL-VS-QUEUE: untrafficable field is refused, not queued
+**Claim.** `machineColdExposureLossPct` can charge up to 8% condition per exposed night. `applyMachineColdExposure` decays the loss as `1/(1+0.25n)` over the year's exposures but never caps the number of exposures or the annual total, so an unstored machine parked out all winter keeps losing condition past the point where storage would have paid.
 
-- Evidence: `src/farmbench/tools/registry/field-work.ts:195-205`.
+**Evidence.** Source-verified: `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` computes `min(8, severity x (4 + coldStartRisk x 16))`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` multiplies by `max(0.1, 1/(1+exposureCount*0.25))` and increments `coldExposureCount` with no cap, applying condition through `withRecomputedResale`.
 
-### RESIDUE-HISTORY-NUANCE: residue is field state, not field history
+**Fix.** `src/farmbench/engine/machinery.ts#machineColdExposureLossPct`
 
-- Evidence: `src/farmbench/engine/crop-operations.ts:1965, 2008` vs
-  `src/farmbench/engine/field-history.ts`.
+**Regression scenarios.**
 
-## Resolved since the prompt's caveat list
+- Positive: A laid-up machine takes zero exposure loss, and an exposed machine accumulates bounded loss with a documented annual cap.
+- Negative: A machine exposed for every freezing night of a season must not fall below `GROUNDED_CONDITION` purely from cold exposure without an intentional, disclosed design.
 
-- **CAP-OBS**: `equipmentCatalog` now projects `workingWidthM`,
-  `workingSpeedKph` and `acresPerHour`
-  (`src/farmbench/tools/registry/machinery.ts:698-712`).
+## CH-DUP-BUY - A second buy of a starting-fleet equipment id is not refused
 
-## Stage verdict summary
+**Severity:** Medium  
+**Status:** Open
 
-| Stage | Verdict |
-|---|---|
-| 1 Identity/acquisition | Functional (COMMON-01) |
-| 2 Compatibility | Functional |
-| 3 Field conditions | Functional |
-| 4 Settings/depth/calibration | Functional |
-| 5 Capacity/fuel | Functional (TRAFFIC-REFUSAL-VS-QUEUE) |
-| 6 Wear/service | Functional (COLD-WEAR-VALUE) |
-| 7 Repair | Functional |
-| 8 Lay-up/cold start | Partial (COLD-EXPOSURE-CAP) |
-| 9 Crop interaction | Functional (RESIDUE-HISTORY-NUANCE) |
-| 10 Resale/NAV | Functional (USED-BASIS) |
-| 11 Failure/recovery | Functional |
-| 12 Profit/repeatability | Not verifiable |
+**Claim.** `duplicateEquipmentAcquisition` returns false when the equipment id is in the catalog starting fleet, so the agent can buy a second chisel plow with the same catalog id and no `DUPLICATE_EQUIPMENT` refusal.
+
+**Evidence.** Source-verified in `src/farmbench/tools/registry/machinery.ts#duplicateEquipmentAcquisition`: `if (opened === true) return false;` precedes the fleet scan.
+
+**Fix.** `src/farmbench/tools/registry/machinery.ts#duplicateEquipmentAcquisition`
+
+**Regression scenarios.**
+
+- Positive: A second purchase of any already-owned catalog id returns `DUPLICATE_EQUIPMENT` naming `sell_machine`, while distinct ids still buy normally.
+- Negative: Buying two different implements in one season must remain allowed.
+
+Back to the [pack index](README.md).

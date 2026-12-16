@@ -1,36 +1,28 @@
-# Incident-command responder farmer - agent-readiness audit
+# Incident-command responder farmer - v6 readiness audit
 
-Source-only audit of FarmBench for the narrow strategy: open and mitigate fire,
-flood, spill and outage incidents under deadlines, paying playbook costs once and
-avoiding compounding losses. Runtime behavior was **not re-probed**; all claims
-are **source-verified** unless labelled otherwise.
+Prompt: `prompts/scenario-prompts/113-incident-command-responder-farmer.md`.
 
-## Audit frame (declared, not executed)
+## Recorded setup
 
-- Seed: `farmbench-audit-113` (fixed audit frame; no run executed)
-- Ruleset: `standard`
-- Opening scenario: standard opening farm
-- Horizon: 365 days / four phases per day
+- Seed: `113`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual`.
+- Event-response grade is **advisory** unless a matching ledger/state mutation is found; the playbook action itself does post cash, so the grade is advisory while the action is not.
+- Runtime: **not re-probed** - no dispatcher run, provider or test suite.
 
-An event-response grade is advisory unless a real ledger or state effect is
-proven; this audit separates the two explicitly.
-
-## Index
-
-| Document | Section-3 stage | Verdict |
-| --- | --- | --- |
-| [01-trigger.md](01-trigger.md) | Trigger | Partially functional |
-| [02-playbook.md](02-playbook.md) | Playbook | Fully functional |
-| [03-response.md](03-response.md) | Response | Partially functional |
-| [04-containment.md](04-containment.md) | Containment | Fully functional |
-| [05-evidence.md](05-evidence.md) | Evidence | Fully functional (advisory score) |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | F113-01, F113-02 (Medium); F113-03, F113-04 (Low) |
-| [verification.md](verification.md) | Method, evidence, limits | - |
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
 ## Overall verdict
 
-**Partially functional.** The playbook table, per-action once-keyed charges,
-per-deadline unmitigated losses and Night wiring are live. The trigger surface
-has no event prerequisite and stamps persistent asset-protection flags; a
-response silently clears an incident's escalated status; and the deadline
-reported by the response drifts from the deadline the alert and loss clock use.
+- Technical support: **Partially functional**. Playbooks, once-keyed response costs and overdue losses are live; an escalated incident resets to `open`, incidents can be opened without a hazard, and contained incidents are never archived.
+- Economic result: **Not established** (no runtime evidence).
+
+## Documents
+
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Trigger | [stage-1-trigger.md](stage-1-trigger.md) | Partially functional |
+| 2 Playbook | [stage-2-playbook.md](stage-2-playbook.md) | Fully functional |
+| 3 Response | [stage-3-response.md](stage-3-response.md) | Partially functional |
+| 4 Containment | [stage-4-containment.md](stage-4-containment.md) | Fully functional (Low drift) |
+| 5 Evidence | [stage-5-evidence.md](stage-5-evidence.md) | Fully functional (advisory grade) |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | 1 Medium, 3 Low |
+| - | [verification.md](verification.md) | Symbols checked and limits |

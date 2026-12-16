@@ -6,6 +6,39 @@
 
 Partially supported - paddock parasite load is a real persisted value that rises while grazing, decays toward a floor while resting, and measurably cuts intake and health, and the Pasture board already shows the band, days-to-clean, rest progress and rotation verdict; but the numeric load, the floor, days grazed, a trend, the health effect, a drench preview and a strategy recap have no player-facing surface.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/76-graze-rest-parasite-load-farmer.e2e.ts` · 11 expected · 2 unexpected · 0 flaky · 248 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The paddock card shows load, days grazed and days rested before allocation | gap holds | gap: the pasture board shows a parasite band word and days to clean with rest days, but no numeric load and no days grazed - the load number is published and never rendered; GRL-03: no graze-day counter exists on the paddock state, and GRL-02: the gain is computed from planned days, not realized intake or head [assertion: Error: expect(locator).toBeVisible() failed] |
+| Grazing raises the load and rest lowers it toward a visible floor | gap holds | gap: no load trend or floor line is drawn - the board shows only a band word and a days-to-clean figure, and the 0.01 floor is never written; GRL-01: the nightly rest pass never applies the decay, so the promised floor is unreachable and daysToClean is wrong after the first week [assertion: Error: expect(locator).toBeVisible() failed] |
+| The card states honestly whether the load currently affects herd health | gap holds | gap: there is no worm event card and no statement of whether the load has a priced health effect - the intake factor and health penalty are engine-only; the load does reach intake, health, mortality and value (stage 4), but GRL-05 misroutes the realized-loss notice to a predation tool [assertion: Error: expect(locator).toBeVisible() failed] |
+| A drench shows efficacy, cost and withdrawal, and a sale inside withdrawal is blocked… | gap holds | gap: withdrawal is surfaced as a clock and a sale gate, but a drench shows no efficacy and no product-level withdrawal preview, and the blocked sale does not name the product with days remaining; GRL-04: the FEC draw is independent of the paddock load, and GRL-06: a drench does not reduce pasture load [assertion: Error: expect(locator).toBeVisible() failed] |
+| The recap compares heavy grazing with rest plus drench | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-76-g-c9f01-zing-with-rest-plus-drench-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-76-g-c9f01-zing-with-rest-plus-drench-/error-context.md) |
+| Every move, rest and drench ends in a receipt with the settled load, any cost posted… | gap holds | gap: no move, rest or drench receipt shows a settled load and withdrawal end day, and nothing keeps the herd or paddock selected for another pass [assertion: Error: expect(locator).toBeVisible() failed] |
+| The drench dialog shows cash before and after, efficacy and the first sale date it… | gap holds | gap: no drench dialog exists on the desk with cash before/after, efficacy or a first-sale-date preview - the Guided form asks for a session id and product only; GRL-04: efficacy is driven by a FEC draw that never reads the load [assertion: Error: expect(locator).toBeVisible() failed] |
+| Herd, paddock and product are pickers with readable labels, no raw id is typed, and… | gap holds | gap: the pasture board prints raw paddock and herd ids and has a rest readout, not a bounded rest-days stepper defaulted to the days to the floor; no product picker exists; GRL-03: the days-to-floor default cannot be honest while graze days are unrecorded [assertion: Error: expect(locator).toBeVisible() failed] |
+| A herd under withdrawal is a disabled option with its days remaining written out, never… | gap holds | gap: there is no drench herd picker, so a herd in withdrawal cannot appear as a disabled option with its days written out; GRL-04: the drench decision is not tied to the load that harms the herd [assertion: Error: expect(locator).toBeVisible() failed] |
+| The Animals desk at 360 px has no horizontal overflow, the drench dialog is axe… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-76-g-390e6-k-card-with-focus-returned-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/environmental-prompts-76-g-390e6-k-card-with-focus-returned-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The recap compares heavy grazing with rest plus drench` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The Animals desk at 360 px has no horizontal overflow, the drench dialog is axe…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- 1 test: the `Season recap` dialog is never found after `advanceDay(page)` - `getByRole('dialog', { name: 'Season recap' })` times out at 20 s with `element(s) not found`, and the snapshot stays on `Day 1 · Year 1`.
+- 1 test: axe serious/critical violation in the open Farm office dialog at 360 px - `color-contrast: Elements must meet minimum color contrast ratio thresholds` received against expected `[]`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Paddock card: load, a 30-day sparkline, days grazed, days rested, the floor line and the herd on it - before any allocation.

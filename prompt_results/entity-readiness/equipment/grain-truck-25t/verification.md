@@ -1,38 +1,37 @@
-# Verification - `grain_truck_25t`
-
-## Method
-
-- Source-only audit of the current tree at `/workspace/farmer-bench`.
-- Read the prompt, `RULES.md`, the non-test `lat.md/` design docs relevant to machinery, hauling, compliance, fuel, storage, finance and scoring, plus root `README.md`/`CHANGELOG.md` where needed.
-- Traced from catalog data -> `parseEquipmentCatalog` -> tool registry -> handler -> engine mutation -> Night/scheduler -> observation -> ledger/NAV -> invariants.
-- No `bun test`, no full check chain, no live model provider, and no dispatcher probe (RULES.md forbids them for this batch; no operator authorisation was given).
-- No source, tests, catalogs, configuration or `lat.md/` were modified. Only this target folder and `_rerun/completed.log` were written.
-
-## Evidence classes
-
-- **source-verified**: read directly from current source symbols named in each stage doc.
-- **committed-artifact**: not used in this run.
-- **runtime-probed**: none. All runtime behaviour is marked "not re-probed".
-- **historical**: prior audit reports were not used to establish current status.
-
-## Frame
-
-Ruleset `realism_v1`, 365-day horizon, four phases per day, canonical opening (`buildStartingState`, `src/farmbench/engine/scenario.ts`). No seed was drawn because no run was executed.
+# Verification - The grain truck + trailer (25 short tons) (grain_truck_25t)
 
 ## What was verified
 
-- Catalog identity and acquisition economics (machine row, `parseEquipmentCatalog`, `buy_machine`, used mint 58/2,000 h, 7-day new lead).
-- Haul compliance gates (payload, GVW, spring axle, CDL exemption) in both `haul_load` and activation/scheduler.
-- Wear/weather multipliers, grounding, distance fuel, tank reserve, refuel pricing.
-- Service clocks (100 h / 500 km), maintenance cost, breakdown hazard/cap, downtime.
-- Repair quotes/downtime/idempotency; lay-up/cold exposure; storage/drying interaction; sale/auction/NAV; invariants and scoring.
+Every claim in this pack is labelled with one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (from a checked-in artifact or catalog), **runtime-probed** (from an executed run), or **historical** (an earlier audit or changelog statement).
 
-## What was not verified
+This pack is a source-only audit: no `bun test`, no full check chain and no live model provider were run. No fixed-seed 365-day run was executed, so runtime success is not claimed anywhere.
 
-- Any runtime behaviour: dispatcher success, queue timing, seeded breakdowns, cold exposure, auction outcomes, a full 365-day P&L.
-- Economic viability: no fixed-seed run, so profitability is not established.
-- Other entities (bins, elevators, dryer, contractors) beyond their direct dependency on a truck action.
+## Source and corpus inspected
 
-## Environment
+Shared corpus read once for this session: the non-test Markdown under `lat.md/` (module map, machinery-labor, scheduler, simulation, weather, land-water, finance, finance-night, scoring, crop-operations, catalog docs, tools docs, flowers, livestock, enterprise economics, marketing channels, environmental systems, events-markets, information programs, spatial realism, state model/invariants/seams, engine support, design decisions, error model, glossary), plus root `README.md` and `CHANGELOG.md`.
 
-No EIO or mount errors were encountered while reading this prompt's paths.
+Pack-specific source inspected:
+
+- `src/farmbench/catalog/data/equipment.json (grain_truck_25t, starting_fleet)`
+- `src/farmbench/engine/machinery.ts`
+- `src/farmbench/engine/crop-haul.ts`
+- `src/farmbench/tools/registry/logistics.ts`
+
+## Probes
+
+None. No dispatcher probe was authorized, so every dynamic path is marked not re-probed.
+
+## Limits
+
+Source inspection proves registration, wiring and arithmetic; it cannot prove that a seeded dispatcher path succeeds. Economic conclusions are arithmetic on published catalog and engine constants, not a profitable seed.
+
+## Evidence classes used
+
+| Class | Used for |
+|---|---|
+| source-verified | registry entries, handlers, engine mutations, constants, gates |
+| committed-artifact | catalog rows and checked-in reference artifacts |
+| runtime-probed | nothing in this pack |
+| historical | earlier audit IDs cited by the prompt notes |
+
+Back to the [pack index](README.md).

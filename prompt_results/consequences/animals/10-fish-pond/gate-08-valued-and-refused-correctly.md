@@ -1,25 +1,22 @@
 # Gate 8 - Valued and refused correctly
 
-Fish lots must consume the same grade, dead-stock and quantity truth at every
-outlet; no premium relabel or weaker-outlet bypass.
+Prompt `10-fish-pond` | Evidence: **source-verified**; no runtime probe.
 
-## Complete trace tuple
+Trace tuple:
 
-| Element | Value |
-|---|---|
-| Public tool/action and schema | `sell_fish` (sole lawful fish outlet); `donate` for a generic lot; `harvest_fish_pond` |
-| Registration/availability predicate | Fish lot in inventory; pond stocked |
-| Handler | `sellFish`, `fishLotConsumptionBlock`, `fishLienSaleGuard`, donation handler |
-| Engine mutation | Removes lot units, decrements lot value, posts revenue |
-| Scheduler/Night caller | None (point of sale)
-| Persisted state | Inventory lot quantity/value; ledger |
-| Observation/alert | `fishOutletRefusalAlerts`; pond grade alert |
-| Recovery action | Treat/care pond before harvest; no post-harvest cure |
-| Buyer/disposal gate | `fishLienSaleGuard` -> `SALE_REQUIRES_LIEN_RELEASE`; `fishLotConsumptionBlock` -> `UNSOUND_LOT` for grade C; shared lot gate for held/contaminated lots; `DEAD_FISH_NOT_SALEABLE`, `INSUFFICIENT_INVENTORY`, `INVALID_QUANTITY` |
-| Ledger/NAV settlement | `settledLotPriceCents` with `FISH_GRADE_MULTIPLIER`; cash/livestock_sales |
-| Exact source symbol | `animal-enterprises.ts#sellFish` (:1554-1651), `#fishLotConsumptionBlock` (:1538-1551); `crop-animal-expansion.ts` :659-699 |
-| Evidence class | source-verified |
+- **Outlets**: `sell_fish` is the sole lawful fish outlet; harvest mints the lot through a work
+  order.
+- **Gate**: `src/farmbench/tools/registry/crop-animal-expansion.ts` `sell_fish` calls
+  `src/farmbench/engine/lender.ts#fishLienSaleGuard` over pledged applications and inventory
+  before `sellFish`; `src/farmbench/engine/animal-enterprises.ts#fishLotConsumptionBlock` applies
+  the shared lot safety gate and refuses grade-C fish lots (`UNSOUND_LOT`).
+- **Refusal codes**: `DEAD_FISH_NOT_SALEABLE`, `INSUFFICIENT_INVENTORY`, `INVALID_QUANTITY`
+  (and `SALE_REQUIRES_LIEN_RELEASE` from the tool).
+- **Grade/pricing**: `fishGrade` at harvest from pond health thresholds
+  (`FISH_GRADE_HEALTH_THRESHOLDS`: A >= 85, B >= 70, else C), immature harvest capped at B/C,
+  `FISH_GRADE_MULTIPLIER`, and `settledLotPriceCents` (book value is a cost basis; payable is the
+  lower of book and graded quote).
+- **Caller labels**: no caller grade/price is read.
+- **Gaps**: engine-level lien bypass (FP-01); dead-lot guard not backed by persisted state (FP-02).
 
-## Assessment
-
-**Partial.** Sale consumes the persisted lot grade and health at harvest, the lien guard is live at the tool, and a caller cannot relabel a lot at `sell_fish` (no grade/price argument). Gaps: a grade-C lot is refused at the only outlet and has no processing/donation/disposal path (F3); the refusal readout does not disclose a harvested grade-C lot (F2); and because the lot is priced from its book value per pound, a lot harvested at grade A is unaffected by later pond health (which is correct) but also cannot benefit from a later higher market quote.
+Result: **PASS with caveat**.

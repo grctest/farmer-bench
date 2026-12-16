@@ -1,49 +1,28 @@
-# Verification
+# Verification - small-ruminant sheep/lamb farmer
 
-## Method
+## Recorded inputs
 
-1. Read the named docs: `livestock-systems.md`, `livestock.md`,
-   `nutrient-herd-detail.md`, `community-welfare.md`,
-   `environmental-systems.md`, `crops.md`, `events-markets.md`,
-   `marketing-channels.md`, `tool-catalog.md`, `tool-plumbing.md`,
-   `tool-domains.md`, `compliance-trade.md`, `finance.md`, `finance-night.md`,
-   plus `README.md` and `CHANGELOG.md`.
-2. Re-derived from source first: `species-husbandry.ts` (chore table and
-   gates), `routine-husbandry.ts`, `herd-work.ts`, `animal-enterprises.ts`
-   (`shearWool`), `livestock-husbandry.ts` (`applyWoolClip`,
-   `shearReliefActive`), `care.ts` (shear stamps), `grazing.ts`,
-   `housing-grazing.ts`, `predation.ts`, `livestock-sale-gate.ts`, the parasite
-   handler, and the registry callers.
-3. Searched each named symbol for callers and spot-checked success and
-   rejection branches. Every named symbol in the prompt exists at a current
-   owner path.
+Seed `12`, ruleset `realism_v1`, opening `standard`, horizon 365 days, livestock detail `individual`. No dispatcher run, provider, `bun test` or check chain: runtime is **not re-probed**.
 
-## Evidence classes
+## Symbols confirmed in current source
 
-| Claim | Class |
-| --- | --- |
-| Tool registration, gates, Night wiring, wool annual authority | source-verified |
-| Reference-year profitability | committed-artifact (dated) - not applied to this persona |
-| A 365-day sheep margin / runtime outcomes | NOT CLAIMED - not re-probed |
+| Group | Symbols (owner) |
+|---|---|
+| Species chores | `SPECIES_CHORES` (`species-husbandry.ts:176`), `hoof_check`/`parasite_check`/`walk_guardian_dogs` (`:198,205,212`), `performSpeciesChore` (`:275`), `guardianWalkReduction` (`:602`), `speciesChoreAlerts` (`:666`), `registerSpeciesDetail` (`:804`), `advanceSpeciesChoresNight` (`:937`); tool entry `src/farmbench/tools/registry/species-husbandry.ts:21` |
+| Routine procedures | `ROUTINE_PROCEDURES` (`routine-husbandry.ts:36`), `routineOperatorSkill` (`:122`), `applyRoutineProcedure` (`:210`) |
+| Herd work | `scheduleHerdWorkDay` (`herd-work.ts:274`), `runWeighSession` (`:351`), `runHoofTrimSession` (`:436`), `runDrenchDecision` (`:476`), `advanceHerdWorkNight` (`:617`); tool `src/farmbench/tools/registry/herd-work.ts:92`; Night `labor-system.ts:547` |
+| Direct husbandry/parasites | `manageLivestockHusbandry` (`registry-livestock-husbandry.ts:77`), `handleParasiteActions` (`registry-livestock-parasites.ts:26`), `drenchEfficacy` (`livestock-husbandry.ts:938`) |
+| Shearing | `shearWool` (`animal-enterprises.ts:266`), `livestockProductLotAmounts` (`:158`), `shearReliefActive` (`livestock-husbandry.ts:1795`), `shearingYield` (`:1811`), shared `woolLastShearYearIndex` (`:2021`) |
+| Grazing/housing/predation | `PADDOCK_REST_DAYS_REQUIRED` 21, `RESIDUAL_MIN_CM` 8, `grazePaddock`, `checkRotation` (`grazing.ts:68,70,256,512`); `stockingDensityAuHa`, `overstockingMortalityUplift` (`housing-grazing.ts:138,170`); `checkHousingCapacity` (`housing.ts:668`); `advancePredationNight` (`predation.ts:868`) |
+| Sales/gates | `sellLivestockProduct` (`registry-livestock-sales.ts:461`), `speciesForLivestockProduct` (`:128`), `manageLivestockDepth` (`registry-livestock-depth.ts:189`), `livestockSaleGate` (`livestock-sale-gate.ts:471`), `procedureAdjustedSaleCents` (`:145`) |
+| Species/calibration | `ANIMAL_IDS` (`catalog/schemas.ts:319`), `SPECIES_LIFECYCLE_BASELINES` (`calibrated-livestock.ts:38`), `dailyMortality` (`livestock-reserves.ts:194`) |
 
-## Not re-probed
+## What the source establishes
 
-No test suite, full check chain, dispatcher probe or live model provider was
-run. The audit frame (seed `farmbench-audit-12`, standard ruleset, individual
-livestock detail, standard opening, 365 days) is declared for a future probe,
-not executed. Technical support and economic viability are reported
-separately.
+- Every traced stage has a registered tool, a handler that mutates persisted herd state, and a Night or daily caller where one is required.
+- Wool, drench and procedure paths share their gates rather than forking.
 
-## Environment
+## What the source cannot establish
 
-- No EIO was encountered.
-- `rg` is unavailable; the built-in grep tool was used.
-- `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`
-  and `navigation.md` are absent from this checkout's `lat.md/`; treated as the
-  post-remediation doc set.
-
-## Scope
-
-Agentic farming operations only; owner fatigue treated as an operational
-capacity constraint. No source, test, catalog, config or `lat.md/` file was
-modified.
+- Profitability or survival of the sheep enterprise over a fixed-seed 365-day run, or the realised wool/lamb margin.
+- Dispatcher-level runtime success: no probe was authorized or run.

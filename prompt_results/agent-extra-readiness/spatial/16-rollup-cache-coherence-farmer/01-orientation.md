@@ -2,13 +2,16 @@
 
 Question: under `--seed 1`, does the agent see zone means, cache version and field quality before it acts?
 
-## What the source shows
+## What works
 
-- `get_grid_status` publishes, per field: zone moisture means (`zoneMoistureMm`), `cache: { scope, version, bumps }`, and `lod` with `fieldQDay`, `qDayByZone` and the tick checksum (`src/farmbench/tools/registry/grid.ts:67-120`).
-- The dispatcher status payload also carries `spatial: { checksum, scopes }` and `rollupCache` stats for the session (`src/farmbench/runner/dispatcher.ts:1466-1467`, `src/farmbench/runner/session-commit.ts:46-58`).
-- The `lod.fieldQDay`/`qDayByZone` come from the module-global `lastStats`, not the session world (`grid-tick.ts:287-291`, `1358`; see `07-live-callers.md`), so the displayed quality can belong to another session.
-- `get_field_status` does not publish cache version/bumps at all (grep of `src/farmbench/tools/registry/observability.ts` finds no rollup-cache read).
+- **source-verified** `get_grid_status` reports per-zone moisture means from `cachedZoneMean` and the cache stats (`version`, `entries`, `hits`, `misses`, `bumps`, `lastBumpReason`) from `rollupCacheStats(cache)` (`tools/registry/grid.ts:60-115`).
+- **source-verified** `liveRollupCacheStats` exposes every registered scope (`world-N`) with the same counters (`rollup-cache.ts:217-236`), and the dispatcher attaches session spatial telemetry (`runner/dispatcher.ts:650-655`).
+- **source-verified** field quality (`qDay`/`fieldQDay`) is persisted in `state.gridQuality` and reachable from the grid receipt and NAV.
 
-## Verdict
+## Gaps
 
-**Partial.** Zone means, cache version and field quality are all visible through `get_grid_status`, but the quality figures are not reliably the session's, and `get_field_status` lacks the cache view the prompt asks for.
+- `get_field_status` itself does not publish a zone mean or the cache version; only the grid tool does. The agent must know to call two tools.
+
+## Fix
+
+- Add `zoneQuality: { qDayByZone, fieldQDay, cacheVersion }` to `get_field_status` from the persisted grid quality.

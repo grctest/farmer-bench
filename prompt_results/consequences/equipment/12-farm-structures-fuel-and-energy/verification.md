@@ -1,52 +1,36 @@
-# Verification
+# Verification - farm structures, fuel and energy
 
-## Run identity
+## Source-derived checks (performed)
 
-Seed 1 (repeats 2, 3); ruleset `standard`; standard diversified farm;
-observability `full`; livestock detail `herd`; perturbation `baseline`;
-difficulty `standard`; stance `pragmatist`; 365 days (730 for year-boundary
-claims). **Runtime not re-probed.**
+- `scenario.ts#STRUCTURES`: barn 2,000 sq ft / 70 / 2,500,000c; machine shed
+  3,000 / 70 / 2,000,000c; hopper bin 1,000 bu / 70 / 800,000c; fuel tank
+  2,000 L / 80 / 300,000c; water system / 70 / 500,000c; perimeter fence 40 ac /
+  60 / 400,000c. Opening diesel lot clean, summer grade.
+- `infrastructure-assets.ts`: `MAX_STORM_STRUCTURE_DAMAGE_PCT = 40`,
+  `MAX_FLOOD_EXPOSURE_DAMAGE_PCT = 15`, `SANDBAGGING_COST_CENTS = 25_000`,
+  `STRUCTURE_FAILED_CONDITION_PCT`, `protectAssetsFromFlood`,
+  `applyFloodAssetExposure`.
+- `power-system.ts`: `GENERATOR_FAILED_CONDITION_PCT = 20`, `MAX_OUTAGE_DAYS = 30`,
+  `generatorUsable`, `powerAvailable`, `lowGeneratorReserveAlert`.
+- `greenhouse-climate.ts#GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS = 1_500`.
+- `machinery-system.ts#applyYardTankLeak` draws `fuelTankLeakLitres` but
+  `fuel-pricing.ts#postFuelTankLeakCostOnce` prices `tankLeakLossLitres`
+  (different formula) - the basis of F-12-01.
 
-## Source-derived checks
+## Positive/negative scenarios (source-derived)
 
-| Check | Result | Evidence |
-|---|---|---|
-| Opening structures exist | pass | `scenario.ts#STRUCTURES` |
-| Storm/flood damage bounded and event-stamped | pass | `infrastructure-assets.ts#applyStructureWeatherDamage`, `#applyFloodAssetExposure` |
-| Structure storm history accumulates | pass | `accumulatedStormDamagePct` at `:1358,1405,1848` |
-| Machine storm history accumulates | **fail** | F5, `:1515` |
-| Barn capacity loss counts only barns | pass | `:1174-1180` |
-| Bin failure spoils stored grain | pass | `failedStorageSpoilageFactor`; `market-system.ts` |
-| Fuel leak posts once and draws reserve | pass | `machinery-system.ts`; `fuel-pricing.ts#fuelTankLeakSettlement` |
-| Fuel grade gates every outlet | pass | `fuelLotExitGate` |
-| Outage bounded and generator priced | pass | `power-system.ts#advancePowerNight`, `MAX_OUTAGE_DAYS` |
-| Protected yield consumes structure condition | **fail** | F1 |
-| Protected energy is always settled or recorded | **fail** | F2 |
-| Protected-structure cap is a coded refusal | **fail** | F3 |
-| Occupied protected structure cannot be sold silently | **fail** | F4 |
-| Storm/repair postings once-only | pass | event stamps, once keys |
+- N: storm damage -> capped write-down; P: sandbag before -> lower exposure.
+- N: failed bin -> spoilage; P: repair -> factor clears.
+- N: outage without generator -> automation paused; P: generator + fuel ->
+  automation runs.
+- N: contaminated fuel -> refused at every outlet; P: clean lot -> normal.
 
-## Authorized probes
+## Replay / year-boundary assertions
 
-None.
+- Decommission liability once booked and once discharged; energy settlements
+  once per site-year; storm and outage stamps persist.
 
-## Replay and year-boundary assertions
+## Explicit non-re-probed statement
 
-Source persistence and event-stamp idempotency are asserted. Not executed: a
-730-day structure cycle, a bin-failure spoilage replay, an outage/lay-up year
-boundary, or a fuel-leak replay. Recommended before ranking.
-
-## Non-re-probed statements
-
-All runtime behavior is **not re-probed**. No tests, lint, typecheck,
-`lat check`, full checks or providers were run.
-
-## Queries used
-
-`STRUCTURES|water_system|fuel_tank|grain_bin_hopper`,
-`applyStructureWeatherDamage|applyFloodAssetExposure|protectAssetsFromFlood|accumulatedStormDamagePct`,
-`barnCapacityLossHead|failedStorageSpoilageFactor|structureInUse|clearProtectedStructureSeams`,
-`fuelTankLeakLitres|applyFuelTankLeakReserve|fuelTankLeakSettlement|fuelLotExitGate`,
-`powerAvailable|advancePowerNight|generatorUsable|lowGeneratorReserveAlert|POWER_LOAD_SHEDDING_MODE`,
-`protectedYieldFactor|frostBufferC|advanceProtectedNight|MAX_PROTECTED_STRUCTURES`,
-`GREENHOUSE_FAULT_RESIDUAL_DEBIT_CENTS`.
+Runtime not re-probed; no probe authorized. No tests, lint, typecheck,
+`lat check`, full checks or providers were run. Verdicts are source-verified.

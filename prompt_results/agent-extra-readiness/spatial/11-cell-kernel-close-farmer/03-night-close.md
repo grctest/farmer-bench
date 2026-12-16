@@ -1,20 +1,19 @@
 # Stage 3 — Night close
 
-Question: trace a real `end_phase`; does the kernel write `q_day` for every dirty cropped cell exactly once?
+Question: tracing a real `end_phase`, does the kernel write `q_day` for every dirty cropped cell exactly once?
 
-## What the source shows
+## What works
 
-- Live caller: `applyGridTickToState` (`src/farmbench/engine/spatial/grid-tick.ts:1148`) runs from the agronomy system each phase; at Night, for a field where `isCroppedField` is true (`grid-tick.ts:581-583`), it calls `closeNightChunks` (`grid-tick.ts:1210-1214`).
-- `closeNightChunks` (`grid-tick.ts:959`) takes `entry.dirty.dirtyList()` (ascending, unique bitset ids, `src/farmbench/engine/spatial/grid.ts:258-264`), walks every cell of each dirty chunk, writes `entry.field.qDay[cellIndex] = closeDayCell(...)` (`grid-tick.ts:1030-1047`), then clears the chunk bit (`grid-tick.ts:1058`).
-- Exactly once per cell per Night: the bitset cannot repeat a chunk, `cellsOfChunk` enumerates each cell once, and the bit is cleared after the pass. A cell in a clean chunk keeps its previous `qDay` (no write).
-- `end_phase` reaches this through the agronomy tick; `lat.md/simulation.md#Phase clock` fixes Night as the phase with zero interactive rounds, and the close happens in the Night tick regardless of agent actions.
+- **source-verified** on a Night tick `applyGridTickToState` drains zone-commit deltas (with `markDirty: false`), then for a cropped field calls `closeNightChunks` (`grid-tick.ts:1584-1600`), stamps `lastNightClosed`, refreshes the checksum when cells closed, and records the quality/field stats.
+- **source-verified** `closeNightChunks` (`grid-tick.ts:1268-1450`) iterates each dirty chunk once, computes `qDay = closeDayCell(...)`, writes `entry.field.qDay[cellIndex]`, and zeroes the running accumulators and weights for every visited cell.
+- **source-verified** the Night close is the only writer of the qDay raster at Night, and dirty chunks are cleared (`entry.dirty.clear(chunkId)`), so the next close cannot revisit the same cells until they are dirtied again.
+- **source-verified** an uncropped field clears all dirty bits without closing (`:1604-1610`).
 
 ## Gaps
 
-- Only dirty chunks are closed. On a cropped field with no work, rain or hail for a day, no chunks are dirty, so `q_day` stays at the previous day's value rather than being recomputed for the new day. That is intentional ("clean chunks are skipped") but means `q_day` is not a per-day truth for untouched cells.
-- The close runs for all cells of a dirty chunk, including headland cells outside any zone strip; `qDayRollup` only consumes zone cells.
-- If the field stops being cropped, the Night branch clears dirty bits without closing or zeroing (see `06-clean-up.md`).
+- `lastNightClosed` is stamped even when `closed === 0` (no dirty cells), which is honest but makes "closed" ambiguous in status.
+- A cell dirtied but never accumulated would close to 0 through the `plainW = 1e-9` division; the Night zone-delta path deliberately avoids marking dirty for that reason (`:1586-1592`), but any other dirty-without-work producer would zero quality.
 
-## Verdict
+## Fix
 
-**PASS** for exactly-once writes over the dirty set; the remaining issues are about which cells are in that set, not about double writes. Runtime not re-probed.
+- Record `closed` cells with `lastNightClosed` and guard `qualityChannelMean` to return 1 when `plainW` is effectively zero.

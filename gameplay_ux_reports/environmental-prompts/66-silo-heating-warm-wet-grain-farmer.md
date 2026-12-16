@@ -6,6 +6,41 @@
 
 Partially supported. The engine already prices nightly heating loss with an itemised notice, publishes grain-versus-oilseed thresholds internally, and offers aeration and drying through `manage_storage`, but the dashboard shows only risk flags and raw hours - no threshold, no equilibrium preview, no projected flag and no season reconciliation.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/66-silo-heating-warm-wet-grain-farmer.e2e.ts` · 13 expected · 2 unexpected · 0 flaky · 293 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The Bin card shows moisture, temperature, ambient conditions, wet hours and the heating… | UNEXPECTED FAIL | TimeoutError: locator.click: Timeout 20000ms exceeded. (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-66-s-f2360-e-threshold-in-force-named-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-66-s-f2360-e-threshold-in-force-named-/error-context.md) |
+| The oilseed threshold is shown distinctly for oilseed lots, and a grain lot never… | gap holds | gap: no threshold is displayed at all, so the lower oilseed line is never shown distinctly from the grain threshold; SH-1: the oilseed gate is selected from a handling class stamped only at bin entry, so a wet canola lot in a wagon is judged by the grain gate, and SH-3 makes the 15 C oilseed line meaningless without a reading [assertion: Error: expect(locator).toBeVisible() failed] |
+| The nightly loss is posted as itemised bushels with a reason, once per affected night | gap holds | gap: the storage desk carries only a heating risk badge and a wet-holding flag - the Night pass does debit bushels and value and posts an itemised SILO_HEATING notice with the realised cents (stage 3), but no desk readout shows the 0.2%/night projection before the debit, and the wet-holding spoilage notice is a bare number [assertion: Error: expect(locator).toBeVisible() failed] |
+| Aeration previews whether tonight's air can help, and the settled flag state is posted… | gap holds | gap: there is no Aeration card at all - nothing previews whether tonight's air can help or posts the settled flag state; SH-3: grain temperature never drifts toward ambient, so the only weather-driven writer is aeration itself and a humid-night verdict has no honest input to compare [assertion: Error: expect(locator).toBeVisible() failed] |
+| The season summary reconciles heating losses against aeration and drying costs | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-66-s-6a503--aeration-and-drying-costs-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-026/environmental-prompts-66-s-6a503--aeration-and-drying-costs-/error-context.md) |
+| Where the engine does not publish a value (for example a live threshold for a mixed… | gap holds | gap: unpublished bin values are omitted from the bin chip entirely instead of rendered as an explicit "not available" state; SH-2: a staged wet lot without a structure id is absent from the storage view altogether even while the Night pass shrinks it [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or bin id appears in the aeration dialog; bins and lots are… | gap holds | gap: there is no aeration dialog; bins are listed by raw lot id and structure id with crop and moisture, and no flag word is offered as a picker label [assertion: Error: expect(locator).toBeVisible() failed] |
+| Fan hours are bounded, unit-labelled and defaulted from tonight's equilibrium;… | gap holds | gap: no fan-hours input exists, and the bin strip carries moisture only - temperature and bushels have no unit-labelled readout; the tool defaults airflow hours to 24 and caps them at 24, so a bounded, defaulted control would have something real to show [assertion: Error: expect(locator).toBeVisible() failed] |
+| The preview shows the projected flag, hours and cost before Confirm, and the receipt… | gap holds | gap: there is no aeration preview with a projected flag, hours and cost, and no receipt with the settled flag and moisture; SH-4: the silo_heating event is a dead proposal, so no projected flag has an event to settle against [assertion: Error: expect(locator).toBeVisible() failed] |
+| The projected flag is visually distinct from the current flag; a missing sensor read… | gap holds | gap: only a single heating badge exists - there is no projected flag beside the current one, and a missing moisture read simply disappears from the chip; SH-6: the structure wetHolding badge means "has a limit", not "at the limit", so even the current flag cannot distinguish a safe wet lot from one past its window [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the Bin card chips wrap with no horizontal overflow, targets are 44 px, and… | gap holds | gap: no aeration dialog exists to open, and the shared button size is h-8 (32 px), below the 44 px target [assertion: Error: every target is at least 44 px tall] |
+| A test names the behaviour: aeration on a humid night previews "will not help", the… | gap holds | gap: no aeration preview exists to say "will not help", no settled flag state is posted, and no Night loss is itemised in the desk; SH-1: a pre-bin oilseed lot would also preview against the wrong gate [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The Bin card shows moisture, temperature, ambient conditions, wet hours and the heating…` fails before its gap marker: TimeoutError: locator.click: Timeout 20000ms exceeded..
+- **New truth** - `The season summary reconciles heating losses against aeration and drying costs` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Season recap' }) · Expected: visible · Timeout: 20000ms.
+
+
+
+### Notes
+
+- The Bin card test times out after 20 s clicking `getByRole('dialog', { name: 'Farm office' }).locator('[data-slot="card"]').filter({ hasText: 'Storage records' }).getByRole('button', { name: /L-001/ }).first()`; the snapshot shows L-001 only as a list item under `Bins & dryer` and as table rowheaders (e.g. `Harvest lots for diesel`), never as a button.
+- The `Season recap` dialog never opened: `getByRole('dialog', { name: 'Season recap' })` is absent from the accessibility tree after `advanceDay` (`element(s) not found`, 20 s timeout) and the snapshot shows no dialog.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A Bin card with lot moisture, grain temperature, ambient temperature and humidity, wet-holding hours, the heating flag (Clear, Watch, Heating), the threshold in force and stored bushels.

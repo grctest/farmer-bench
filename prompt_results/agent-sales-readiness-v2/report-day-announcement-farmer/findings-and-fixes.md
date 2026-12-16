@@ -1,61 +1,46 @@
-# Findings and fixes - report-day-announcement farmer
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. All findings are source-verified; no runtime probes were run. Line numbers are from this checkout.
+Severity: **High** = blocks or mints value; **Medium** = reachable but wrong or
+unobservable; **Low** = provenance/evidence debt.
 
-Summary: Critical 0 / High 0 / Medium 0 / Low 5.
-Resolved in current source and not re-reported: **F02-1** (the report step now updates `basePricesCents` as well as `pricesCents`, `market-rhythm.ts:217-237`) and **F02-3** (the band now defaults from `MARKET_REPORTS` and an unknown report throws, `market-rhythm.ts:71-86`). **F02-4** remains invalidated (same year-anchored arithmetic in filter and message).
+## F1 (Medium) — Announcement has no cash or receivable leg
 
-## F02-2
+- **Where:** `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight`
+  (called from `src/farmbench/engine/finance-system.ts#createFinanceSystem`).
+- **Observed:** the report step rewrites market prices and markers only. It
+  posts no ledger entry, no receivable, and no buyer-standing move. Value is
+  captured only if the agent subsequently calls `sell_spot` or a limit order
+  fills. The prompt's claimed "announcement effect" is therefore indirect.
+- **Fix:** keep settlement agent-driven (correct), but emit an actionable alert
+  after a report with the applied bps and an enabling `sell_spot`/`place_limit_order`
+  hint from `marketRhythmAlerts`, and include the current post-report quote.
 
-- **Severity: Low**
-- **Title: the report is applied at Night after the report day's evening close**
-- **Evidence class: source-verified**
-- **Location:** `src/farmbench/engine/finance-system.ts:199` (rhythm pass) versus `src/farmbench/engine/market-system.ts:472-478` (evening close).
-- **Why it matters:** the close is computed first, then the announcement reprices, so the effect is first visible and tradable the following morning. That shortens the capture window and makes the "report-day" reaction impossible on the day itself.
-- **Exact fix:** apply due reports in the evening before the close (or at the start of the report day), or document the deliberate post-close timing and expose `nextReportAt` so the agent can plan.
-- **Positive regression:** on a report day, the close recorded in `closeHistory` already contains the report bps.
-- **Negative regression:** each report is still applied exactly once per year.
+## F2 (Low) — Rhythm seam is absent on raw engine states
 
-## F02-5
+- **Where:** `src/farmbench/engine/market-rhythm.ts#advanceMarketRhythmNight`
+  (`if (state.extendedSystems?.marketRhythm === undefined) return state`).
+- **Observed:** `src/farmbench/runner/dispatcher.ts#createSession` stamps the
+  seam, so all session-backed runs (provider, scripted, human) get reports. A
+  raw `createRun`/direct engine consumer silently loses the four steps. This is
+  documented, but it makes hashes differ between raw and session runs.
+- **Fix:** no change recommended (documented comparability rule); if raw runs
+  should match, stamp in `facade.ts#createRun` behind an explicit run-config
+  flag and regenerate goldens with the sanctioned scripts.
 
-- **Severity: Low**
-- **Title: realization depends on a separate sale and the notice names neither the crops nor the sale tool**
-- **Evidence class: source-verified**
-- **Location:** `market-rhythm.ts:256-263` (`MARKET_REPORT` notice), `observe-alerts.ts:3836` (maps the code to `get_input_market`).
-- **Why it matters:** the report step posts no cash; value lands only if the agent sells. The notice gives a bps figure but not the affected crops or a `sell_spot` pointer, so acting on it requires a second read.
-- **Exact fix:** include the affected crop ids and `enablingTool: 'sell_spot'` in the notice message/data (or a structured field), and state the indirect realization in `lat.md/events-markets.md#Market report rhythm`.
-- **Positive regression:** the notice for a corn/soybean report names both crops and `sell_spot`.
-- **Negative regression:** the report step alone still posts no ledger entry.
+## F3 (Low) — No paired report-day counterfactual artifact
 
-## NEW-01
+- **Where:** `docs/reference/scripted-year-baseline.json`;
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES`.
+- **Observed:** the bounded step and persisted bps are auditable, but nothing
+  committed proves a report-timed sale beats an untimed one.
+- **Fix:** add a declarative paired lens (same state, arm A sells after the day-90
+  step, arm B sells the prior close) and regenerate the reference with
+  `bun run reference:year`.
 
-- **Severity: Low**
-- **Title: the report step overwrites the report day's recorded evening close**
-- **Evidence class: source-verified**
-- **Location:** `market-rhythm.ts:234-237` calling `markets.ts#recordMarketClose` (79-96), which filters the same year/day before pushing.
-- **Why it matters:** the market system already recorded the day's close; the rhythm pass replaces it with the post-report price. `marketing-plan.ts#cachedPriceResolver` (127-151) reads that history, so forecast calibration for a report day is scored against the rewritten price instead of the printed close.
-- **Exact fix:** keep the evening record and store the report delta separately (e.g. an appended record tagged `source: 'report'`, or a `reportBps` field on the existing record).
-- **Positive regression:** after a report Night the day's original close is still present and the delta is separately auditable.
-- **Negative regression:** a day with no report has an unchanged history.
+## Non-findings (checked, no defect)
 
-## RD-04
-
-- **Severity: Low**
-- **Title: report bands and the schedule are provisional literals with no calibration provenance, and the table is not day-sorted**
-- **Evidence class: source-verified**
-- **Location:** `market-rhythm.ts#MARKET_REPORTS` (21-36).
-- **Why it matters:** the bands (90/120/140/180 bps) drive the whole tradable announcement but are described only as provisional; they are not in `SOURCE_REGISTER`/`CALIBRATION_BANDS`, so an agent cannot audit them. The array is declared 90,190,250,210, which is a trap for positional consumers.
-- **Exact fix:** register the bands as provisional constants with source rows, and sort the table by day (or document that it is id-ordered).
-- **Positive regression:** the calendar tool prints the reports in ascending day order.
-- **Negative regression:** `advanceMarketRhythmNight` applies the same reports on the same days regardless of array order.
-
-## RD-05
-
-- **Severity: Low**
-- **Title: rhythm status is not exposed by `manage_markets`; the observation carries only the raw seam**
-- **Evidence class: source-verified**
-- **Location:** `tools/registry/market-rhythm.ts` switch (63-271) has enable/calendar/bid/weight, no status; `observe-views.ts:4746,5160` publishes `{appliedReports, appliedReportBps}` without `enabled`/`nextReport`.
-- **Why it matters:** the agent must know to call `get_input_market` to see whether rhythm is on and when the next report is; the observation slice does not answer either question.
-- **Exact fix:** add a `status` action returning `marketRhythmStatus(state)`, and project the same status (not the raw seam) into the observation tail.
-- **Positive regression:** `manage_markets action=status` returns `enabled`, `nextReport` and the applied list.
-- **Negative regression:** a run without the seam reports `enabled: false` with no invented next report.
+- Four fixed reports with bands: `MARKET_REPORTS`.
+- Symmetric bounded step: `reportStepBps`.
+- Once-per-year application and stable notice ids:
+  `advanceMarketRhythmNight`, `appendBoundedMarketNotices`.
+- Caller prices cannot settle a sale: `sellSpotLot`.

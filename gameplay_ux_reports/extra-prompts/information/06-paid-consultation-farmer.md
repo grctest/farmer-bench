@@ -6,6 +6,30 @@
 
 Partially supported. Specialist replies appear in the Advice inbox with fee, confidence, brief quality, conflict disclosure and an action button, but there is no specialist directory, no cap meter, no scope stamp, and a request is made through a generic tool form where the specialist id and the sub-action are typed by hand.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/06-paid-consultation-farmer.e2e.ts` · 12 expected · 0 unexpected · 0 flaky · 198 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every specialist card shows the fee, the reply time and the cap left | gap holds | gap: there is no specialist directory - specialists appear only as reply rows, so fee, reply nights and cap left are never shown together; PC-05 adds that the vet's effective fee can differ from the published menu price [assertion: Error: expect(locator).toBeVisible() failed] |
+| A reply arrives only after the promised nights and carries a scope stamp | gap holds | gap: a consult reply shows its reply timing and confidence, but no promised-nights countdown before arrival and no scope stamp on the reply [assertion: Error: expect(locator).toBeVisible() failed] |
+| The per-specialist cap visibly blocks a request with a plain reason | gap holds | gap: no cap meter is rendered and no request control exists to block - the cap is not part of this desk at all, and PC-01 shows the published per-specialist counters count lifetime requests while enforcement counts the current year [assertion: Error: expect(locator).toBeVisible() failed] |
+| A reply suggestion is applied only through a normal action preview | gap holds | gap: a suggestion is one badge with no apply control and no receipt records an applied suggestion; "Act on this" only opens the enabling action [assertion: Error: expect(locator).toBeVisible() failed] |
+| No specialist id, field id or raw tool name appears in the directory, letter or reply;… | gap holds | gap: the reply card falls back to the raw specialist id as its name and prints the raw enabling tool as "Next: <tool_name>", and the second-opinion row joins raw source ids; PC-03 shows ids can also collide after a cancellation [assertion: Error: expect(locator).toBeVisible() failed] |
+| The fee and reply day are shown with units and the cap left is visible before Confirm;… | gap holds | gap: no request letter dialog exists with a bounded question, domain hint, reply day and cap left before Confirm [assertion: Error: expect(locator).toBeVisible() failed] |
+| The sent letter's receipt repeats fee, cash after and reply day, and the cap meter… | gap holds | gap: a consult reply is read-only - there is no sent-letter receipt with fee, cash after and reply day, and no cap meter to lose a stamp [assertion: Error: expect(locator).toBeVisible() failed] |
+| An out-of-domain or capped request is refused with a plain reason before any fee is… | gap holds | gap: there is no request form to refuse - no domain check and no cap check runs before a fee [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the directory and letter have no horizontal overflow, targets are 44 px, and… | gap holds | gap: Farm office buttons are 26-32 px tall, below the 44 px target, and no specialist directory or letter dialog exists [assertion: Error: every target is at least 44 px tall] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Every specialist card shows the fee, reply time and remaining requests before the player commits.

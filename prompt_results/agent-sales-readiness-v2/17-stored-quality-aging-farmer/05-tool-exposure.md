@@ -1,25 +1,26 @@
-# Stage 5 - Tool exposure: can the agent invoke storage and drying tools before a sale?
+# Stage 5 — Tool exposure
 
-## What the loop needs
+**Question:** can the agent invoke storage and drying tools through the public
+dispatcher before a sale?
 
-`manage_storage`, `store_grain`, `aerate`, `dry_batch`, bin status and `sell_spot`/`settle_elevator` must all be registered and reachable from the public dispatcher, with enabling tools named on failures.
+## What the source shows
 
-## Source trace
+- `src/farmbench/tools/registry/storage.ts#storageToolEntries` registers the
+  storage actions, including `store_grain`, `dry_batch`, `bin_prep`, `bait`,
+  `transfer`, `hold_flowers` and `bin_prep_status`.
+- `tools/registry/logistics.ts#logisticsToolEntries` registers `haul_load`,
+  `schedule_delivery`, `settle_elevator` and `get_elevator_matrix`.
+- `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` registers
+  `sell_spot`.
+- All are standard registry entries, phase-gated `M/A/E` where appropriate, and
+  reachable through `invokeTool`.
 
-- `manage_storage` (`src/farmbench/tools/registry/storage.ts:2336-2398`) dispatches: `prep_bin`, `assign_bin_observer`, `bait`, `bin_prep_status`, `enter_bin`, `dry_batch`/`dry`, `aerate`, `hold_flowers`, `protect_clamp`, `refuel_dryer`, `move`, and the default `estimate` (`estimateStorage`, line 2094).
-- `store_grain` (`storage.ts:2400-...)` assigns a lot to a structure with capacity/condition checks.
-- Sale tools: `sell_spot` (`markets-tool-sell-spot.ts`), `settle_elevator` (`logistics.ts:1411-2146`), `deliver_to_coop` (`community.ts`), forward delivery in `marketing-contracts.ts`.
-- The tool schema fallback registry (`src/farmbench/tools/input-schema-fallbacks.json`) admits storage/sale argument aliases; unknown keys are echoed as ignored by handlers.
+## Verdict
 
-## What works
+**Works.** Storage, drying and sale are all agent-invocable before settlement.
+No gap.
 
-Every action needed by the loop is registered and dispatched; failures name an enabling tool (e.g. `DRYER_BROKEN` -> `repair_infrastructure_asset`, `NO_DRYER_FUEL` -> `manage_storage refuel_dryer`, `ELEVATOR_REJECTED` -> `manage_storage dry_batch`).
+## Evidence
 
-## What is broken or missing
-
-- `manage_storage action=estimate` reports drying economics but no expected grade after drying, so the agent cannot see that drying an aged lot will not recover its grade (Stage 4).
-- The estimate is per-call; there is no combined "hold vs dry vs sell" view (see the moisture audit, F-14-05).
-
-## Fix
-
-Add `projectedGradeAfterDrying` and `projectedSaleValueCents` to the estimate response using `grainGradeAfterDrying` and `settledLotPriceCents`.
+Source-verified: `tools/registry/storage.ts#storageToolEntries`,
+`tools/registry/logistics.ts#logisticsToolEntries`.

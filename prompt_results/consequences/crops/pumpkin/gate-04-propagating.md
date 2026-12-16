@@ -1,19 +1,11 @@
 # Gate 4 — Propagating (pumpkin)
 
-Verdict: **Partial (not fully traced).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Bloom spray / shared holding / labour. |
-| Handler | `bloomSprayHiveRisk` (`bees.ts:665`); `rotationPathogenPressure` (`crop-quality.ts:1685`). |
-| Engine mutation | Hive hazard, pathogen pressure. |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | Hives, field history. |
-| Observation/alert | Not traced. |
-| Recovery | n/a. |
-| Buyer/disposal gate | Shared lots. |
-| Ledger/NAV | Not traced. |
-| Source symbol | `bloomSprayHiveRisk`. |
-| Evidence class | source-verified functions. |
+- Unharvested pumpkin **is** a named carry-over marker (`UNHARVESTED_HISTORY_MARKERS.pumpkin`, `src/farmbench/engine/field-history.ts:691`) and flows into the successor's planting fitness through `unharvestedCarryoverFitnessFactor` (`field-history.ts:745`) via `applyPlantCompletion` (`src/farmbench/engine/crop-completion.ts`). This is the reference implementation other crops lack.
+- Bloom spray beside hives reaches the apiary through `beeHazardYieldFactor` (`src/farmbench/engine/crop-quality.ts`).
+- Shared holding: `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts`) prices a rotting lot damaging its neighbours.
+- Weed seedbank (`advanceWeedSeedbank`, `src/farmbench/engine/soil.ts`) carries to the next crop.
+- Adjacency alone spreads nothing (`OFF_FARM_SPREAD_SCOPE`).
 
-Bloom spray beside hives is an advisory conflict; the live mutation path was not traced.
+Evidence: source-verified.

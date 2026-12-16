@@ -6,6 +6,34 @@
 
 Partially supported. The power seam already shows grid state, cause, remaining days, generator fuel and kW, reserve hours and paused automation assets, but the load list, the per-night ledger, the recovery receipt, the skip-reason cards and the refuel deal are missing or thin.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/44-storm-outage-automation-farmer.e2e.ts` · 10 expected · 3 unexpected · 0 flaky · 219 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The power card shows grid state, generator kW, fuel in litres and reserve hours | gap holds | gap: the power seam is not published for this run, so no grid state is shown [assertion: Error: expect(locator).toBeVisible() failed] |
+| An outage is bounded, and reporting again during it does not extend it | gap holds | gap: the outage day count is a read-only "day(s) remaining" line; nothing states the maximum, and reporting again is not shown to leave it unchanged - results stage 2 confirms a repeat report is refused unless extend, and SOA-07 shows extend can keep the grid down all year [assertion: Error: expect(locator).toBeVisible() failed] |
+| A skipped automation names the outage as its reason | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Automation paused by power') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-55d7c-s-the-outage-as-its-reason-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-55d7c-s-the-outage-as-its-reason-/error-context.md) |
+| Recovery accounts for every litre and resumes the rules in order | gap holds | gap: there is no recovery receipt reconciling litres burned with reserve and listing rules resumed in order; results stage 6 finds no GRID_RESTORED notice, and SOA-02 prices power from a terminal snapshot rather than the season history [assertion: Error: expect(locator).toBeVisible() failed] |
+| A compound campaign outage step is visible in the queue | gap holds | gap: no campaign outage step is surfaced in the work queue with the storm step that triggered it - SOA-04 ignores the step declared duration (and collides with a same-day derecho as ALREADY_OUT), while SOA-05 has the power_outage playbook start_generator change no power state [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or rule id appears on a player surface; refuel and outage… | gap holds | gap: automation and machine rows print raw record ids in monospace, and the refuel/outage forms show no cost or reserve-after preview with a receipt; SOA-03 also burns fuel regardless of the load carried [assertion: Error: expect(locator).toBeVisible() failed] |
+| Litres and hours are bounded, unit-labelled and defaulted (a safe refuel amount), and… | gap holds | gap: the power seam is not published for this run, so no fuel litres are shown at all [assertion: Error: expect(locator).toBeVisible() failed] |
+| Automation rows explain a skip in plain words, and resuming a rule is one… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Automation paused by power') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-55d7a-on-with-its-result-visible-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-55d7a-on-with-its-result-visible-/error-context.md) |
+| The power panel and refuel dialog have no horizontal overflow at 360 px and pass axe… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-d7a8d-erious-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-022/environmental-prompts-44-s-d7a8d-erious-critical-violations-/error-context.md) |
+| A test names the behaviour: a refuel raises reserve hours by the posted litres,… | gap holds | gap: refuel cannot be posted from the panel without a dialog, the outage day count is not re-readable after a second report, and no rule resume action exists; SOA-03 and SOA-07 mean the reserve and the extension are not what the panel implies, and SOA-01 shows no 365-day continuity comparison exists [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A skipped automation names the outage as its reason` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Automation paused by power') · Expected: visible · Timeout: 20000ms.
+- **New truth** - `Automation rows explain a skip in plain words, and resuming a rule is one…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Automation paused by power') · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The power panel and refuel dialog have no horizontal overflow at 360 px and pass axe…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - One power card: grid up or down, cause, outage day count against its maximum, generator kW against load, fuel in litres and reserve hours.

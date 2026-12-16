@@ -1,14 +1,11 @@
-# Gate 2 — Immediate and stateful
+# Gate 2 — Immediate and stateful (alfalfa)
 
-Run identity: seed 1, standard, 365-day horizon. Runtime not re-probed.
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Failure | Immediate persisted effect | Evidence |
-|---|---|---|
-| Late seeding | Stand yield multiplied by `alfalfaEstablishmentFactor` (population, soil water, day) | `crop-completion.ts:1050` |
-| Cut quality | `harvestQualityOverlay` computes `alfalfaForageQuality` for alfalfa | `crop-quality.ts:979` |
-| Rain on windrow | `rainDamagePct = min(1, 4-day precip / 30)` | `crop-completion-harvest.ts:550` |
-| Late cut / age | `forageFactor = forageMaturityFeedFactor({daysDelayed, cumulativeQuality, standAge})` stamped as `forageFeedFactor` | `crop-completion-harvest.ts:1180`, `:1380` |
-| Wet bale | `combustionRiskPct` on the forage lot | `engine/forage.ts` bale path (`FORAGE_COMBUSTION_MAX_LOSS_SHARE`) |
-| Stand age | `alfalfaStandAgeFactor` read at agronomy and observe | `agronomy.ts:2040`, `observe-views.ts:1983` |
+- `applyPlantCompletion` (`src/farmbench/engine/crop-completion.ts:758`) persists the stand and debits seed.
+- Establishment is persisted through `alfalfaEstablishmentFactor` (`src/farmbench/engine/crop-quality.ts:574`) and stand age through `alfalfaStandAgeFactor` (595).
+- Each cut mints a hay lot with grade/moisture via `harvestToInventory` (`src/farmbench/engine/harvest.ts`), graded by `alfalfaForageQuality` (`src/farmbench/engine/crop-quality.ts`).
+- Wet-bale hazard and heating risk are persisted on the lot (`siloHeatingRisk`, `src/farmbench/engine/storage-logistics.ts`).
+- The +2% follower credit is written through `rotationQualityCreditEligibleSuccessor` (636) into the successor's rotation factor.
 
-All effects change persisted stand/lot/quality state. **Verdict: pass (source-verified).**
+Evidence: source-verified.

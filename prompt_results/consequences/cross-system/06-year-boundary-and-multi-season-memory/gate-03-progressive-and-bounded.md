@@ -1,29 +1,9 @@
-# Gate 03 — Progressive and bounded
+# Gate 3 - Progressive and bounded
 
-Legacy effects age and compound under clamps; no unbounded carry or instant reset.
+**Verdict: PARTIAL**
 
-## Trace tuple
-
-- **Public tool/action and schema**: repeated neglect.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]].
-- **Handler**: origin tools.
-- **Engine mutation**: bounded pressures.
-- **Scheduler/Night caller**: agronomy/livestock.
-- **Persisted state**: `weedSeedbank`/`herbicideCarryover` (0..1), `compaction`/`deepCompaction` (0..1), `healthPct` (0..100), standing (clamped).
-- **Observation/alert**: severity.
-- **Recovery action**: rip/prune/treat.
-- **Buyer/disposal gate**: [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/scoring.ts#computeNav]].
-- **Exact source symbols**: [[src/farmbench/engine/state/invariants.ts#assertFieldChemicalState]], [[src/farmbench/engine/soil-grading.ts#deepCompactionCarryover]], [[src/farmbench/engine/yield.ts#soilMemoryYieldFactor]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-- Soil pressures are 0..1 and invariant-checked; seedbank grows under escapes and decays under cover; herbicide carryover decays by half-life.
-- Deep compaction is bounded 0..1 and factored into yield and NAV.
-- Standing is clamped; disease countdown bounded by its duration.
-- Perennial age and yield history are bounded collections.
-
-No unbounded carry was found. One bounded-but-unapplied disclosure exists (F1): the alert computes a decayed factor but the persisted field does not decay.
-
-**Result: PASS with Low caveat F1.**
+- Evidence class: source-verified.
+- Bounded legacy: `src/farmbench/engine/soil.ts#advanceWeedSeedbank` clamps 0..1; `#decayHerbicideCarryover` clamps 0..1; `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor` reads the last four seasons and clamps 0.72-1.05 (committed-artifact); `src/farmbench/engine/perennial-blocks.ts#perennialBlockFactor` clamps 0.6-1.2.
+- **Gap F-06-01 (High)**: `src/farmbench/engine/soil-grading.ts#DEEP_COMPACTION_ANNUAL_PERSISTENCE` (0.9) is applied only by `#deepCompactionCarryover`, whose sole caller is the read-only `src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts`. No boundary pass writes the carried value back to `field.deepCompaction`; the field instead persists unchanged and is priced at full value by `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown`. The disclosure says the factor decays; settlement does not.
+- **Gap F-06-02 (High)**: the missed-waste-collection clock stops at the boundary (see gate 5).
+- No unbounded carry or instant reset was found in the weed/rotation/perennial paths.

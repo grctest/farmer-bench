@@ -1,77 +1,41 @@
-# Findings and fixes
+# Findings and fixes - consequence state contract
 
 ## Resolved since prior audit
+No prior cross-system audit exists in `prompt_results/consequences/cross-system/`. Adjacent prior audits exist for `animals/`, `crops/` and `equipment/` only; they are historical and were not used to establish current status. Nothing to mark resolved or still-open from a prior cross-system audit.
 
-An older run existed in this folder and was read as historical evidence for probe ids only. Every prior finding was re-checked against current source:
-
-| Prior id | Status | Implementing symbol / current gap |
-|---|---|---|
-| F1 control-zone distance authority | **Still open** | No persisted premises distance is written or read beyond `premisesId`/`movements`; caller distance still wins at `livestock-sale-gate.ts:610`. |
-| F2 bounded care ring exactly-once | **Still open** | `MAX_CARE_TASK_RECORDS = 20` (`care.ts:169`), guards `care.ts:480,500`, slice `care.ts:579`. |
-| F3 ledger-scoped neglect | **Still open** | `careStatus` (`care.ts:402`) sets `neglected: healthPenaltyPerDay > 0`; reserve reasons do not change it. |
-| F4 future/partial care stamp | **Still open** | `daysSince` (`care.ts:712-719`) returns a negative age for a future stamp and `null` for a partial pair. |
-| F5 missing implementation-map docs | **Still open** | `agent-readiness.md`, `remediation-state.md`, `code-quality-improvements.md`, `navigation.md` absent from `lat.md/`. |
-| NEW-01 caller distance override | **Merged into F1** | Same symbol and fix; kept as one finding to avoid double-counting. |
-
-No prior finding was resolved in current source. Line numbers drifted (e.g. `persistedZoneDistanceMiles` is now at `livestock-sale-gate.ts:456`, the caller-distance use at `:610`, the input field at `:290`), so each finding below cites the current lines.
-
-## Critical
-
-None.
-
-## High
-
-None.
-
-## Medium
-
-### F1 — Sale-gate zone distance prefers caller input and skips unresolved non-avian herds
-
-- **Where**: [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]] (`livestock-sale-gate.ts:456` `persistedZoneDistanceMiles`, `:290` input field, `:610` precedence, `:641-655` avian-only fallback).
-- **Caller chain**: `livestockSaleGate` → `distanceMiles = input.distanceToInfectedPremisesMiles ?? persistedZoneDistanceMiles(herd, activeZone)` → [[src/farmbench/engine/livestock-reportable.ts#insideStandstillRadius]] / [[src/farmbench/engine/livestock-reportable.ts#insideControlZone]].
-- **Persisted before/after**: before, `herd.premisesId`/`herd.movements` decide distance; after, no state is written by this read. A caller value can widen the distance without any state change.
-- **Ledger/NAV effect**: an in-zone animal could be sold, understating quarantine liability and overstating NAV; no fine or liability posts.
-- **Evidence class**: source-verified. The caller field has no live production caller (grep finds only the interface and tests under `tests/unit/entity-readiness/`), so the override is latent; the non-avian unresolved-distance skip is live whenever a zone exists.
-- **Fix**: derive distance only from persisted state (premises geolocation or parcel distance stored on the herd/premises seam); delete `distanceToInfectedPremisesMiles` or use it only when persisted distance is `undefined` and never to widen it. Replace the avian-only fallback with a fail-closed `CONTROL_ZONE_BLOCK` for every species when an active zone exists and distance is unresolved.
-- **Positive regression**: two herds on linked premises 2 mi from an HPAI herd → `CONTROL_ZONE_BLOCK` with `daysRemaining` = zone days; caller distance 30 → still blocked.
-- **Negative regression**: herd 30 mi away → sale proceeds; no active zone → unchanged path.
-
-### F2 — Exactly-once care guards can be evaded by the bounded `recentTasks` ring
-
-- **Where**: [[src/farmbench/engine/care.ts#careTaskClaimedThisTick]] (`care.ts:480`), [[src/farmbench/engine/care.ts#careTaskClaimedThisDay]] (`:500`), `MAX_CARE_TASK_RECORDS` (`:169`), slice (`:579`).
-- **Caller chain**: `recordCareTask` → claim guards → health credit and cash post in the calling tool.
-- **Persisted before/after**: before, the ring holds the last 20 records; after the 21st, the oldest claim is evicted and a repeat of that task no longer matches.
-- **Ledger/NAV effect**: a duplicate same-day claim can post cash twice and grant a second health credit.
+## F-01-04 - High - caller attestation clears a persisted honey residue hold
 - **Evidence class**: source-verified.
-- **Fix**: keep an unbounded-per-task `lastClaim` map (task → `{yearIndex, day, phase}`) on `HerdCareState` and derive both guards from it; the bounded log stays display-only.
-- **Positive regression**: 21 distinct tasks then a repeat of task 1 in the same day → repeat ignored, one cash post.
-- **Negative regression**: legitimate next-day task 1 → accepted exactly once.
+- **Where**: `src/farmbench/tools/registry/food-safety-residue-lab.ts#clearHoneyResidue` (public tool `clear_honey_residue`, schema `verified?: boolean`) -> `src/farmbench/engine/food-safety.ts#clearApiaryResidueViolation(state, colonyId, verified)`.
+- **Caller chain**: `TOOL_REGISTRY` entry order 63.73 -> handler reads `input['verified'] === true` -> `clearApiaryResidueViolation` clears `colony.chemicalResidueViolation` when `verified || honeyKg <= 0`.
+- **Persisted before/after**: `apiary[i].colony.chemicalResidueViolation` `true` -> `false`; no residue-test record is written, no lab fee is posted.
+- **Ledger/NAV effect**: none. The flag feeds `#apiarySaleBlocked` and honey grade; clearing it for free can restore sale access.
+- **Why the gate fails**: the recovery gate is a caller label, not persisted state. The docstring says "verified re-sample", but nothing verifies a sample exists. `lotConsumptionBlock`'s residue branch is not consulted for honey clearance.
+- **Exact fix**: replace the boolean with a `sampleId` resolved against a persisted `residueTestResult` written by the residue-lab tool for a `honey_extracted` lot from that colony; clear only when `tested === true && passed === true` and the sample is newer than the violation stamp. Keep the disposal branch (`honeyKg <= 0`) as-is. Echo and ignore any caller `verified` key through `callerAttestationIgnoredArgs`.
+- **Negative regression**: force a residue violation, call `clear_honey_residue {colonyId, verified:true}` -> must be refused with an enabling tool naming the lab test; `apiarySaleBlocked` stays true.
+- **Positive regression**: run the paid residue screen on the colony's honey lot, then clear by `sampleId` -> flag clears once, fee posts once, withdrawal clock (if any) still blocks.
 
-## Low
-
-### F3 — Neglect penalty is ledger-scoped, so ledger-less herds never flag `neglected`
-
-- **Where**: [[src/farmbench/engine/care.ts#careStatus]] (`care.ts:402-453`, `neglected: healthPenaltyPerDay > 0`).
-- **Detail**: penalties require non-null `lastFedDays` etc.; opening herds have no care ledger. `reasons` can include `feed_reserve_empty` while `neglected` stays `false`. In-code comments declare this intentional to keep scored outputs unchanged.
+## F-01-01 - Medium - deep-compaction carryover is disclosed but never settled
 - **Evidence class**: source-verified.
-- **Fix**: derive a separate starvation flag from reserves/health episode, or seed an opening care ledger, and assert it in observation.
-- **Positive regression**: empty reserve, no ledger → `neglected=true` with reason `feed_reserve_empty`.
-- **Negative regression**: healthy ledger-less opening herd → `neglected=false`.
+- **Where**: `src/farmbench/engine/soil-grading.ts#deepCompactionCarryover`, `#DEEP_COMPACTION_ANNUAL_PERSISTENCE`, `#DEEP_COMPACTION_CARRYOVER_ID`; only caller `src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts`.
+- **Persisted before/after**: `field.deepCompaction` unchanged across the year; the alert computes `carried = current * 0.9^yearsElapsed`.
+- **Ledger/NAV effect**: `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` prices `field.deepCompaction` at up to 8% of soil quality, so NAV keeps the undecayed value while the agent is told it decayed.
+- **Exact fix**: either (a) add a Night/year-boundary writer that applies `deepCompactionCarryover` to `field.deepCompaction` once per crop year with a persisted year stamp, or (b) remove `settlementInput: true` and the 0.9 claim from the alert and label it as an advisory projection under `COMPACTION_PROJECTION_ID`. Option (a) matches the published carryover contract.
+- **Negative regression**: deep-till compaction to 0.4, cross day 365 -> NAV soil sub-bucket must reflect 0.36-derived compaction, not 0.4; no second decay in the same year.
+- **Positive regression**: deep rip the field -> persisted compaction falls through the depth-factor path and NAV lifts once.
 
-### F4 — `daysSince` does not clamp a future-dated or partial care stamp
-
-- **Where**: [[src/farmbench/engine/care.ts#daysSince]] (`care.ts:712-719`).
-- **Detail**: `clockOrdinal(clock) - (yearIndex * 365 + day)` is negative when the stamp is in the future, disabling every `> threshold` penalty; a partial pair (year present, day absent) returns `null`, also disabling the penalty. Writers use the clock, so a corrupt or restored snapshot is required to reach it.
+## F-01-02 - Medium - material-vector episode stays bound to a retired herd
 - **Evidence class**: source-verified.
-- **Fix**: `Math.max(0, clockOrdinal - stampOrdinal)`, treat a partial pair as 0 days (or reject it at the writer), and add an invariant that care stamps never exceed the clock.
-- **Positive regression**: future stamp → treated as 0 days, penalty still evaluated.
-- **Negative regression**: normal same-day stamp → 0 days.
+- **Where**: `src/farmbench/engine/livestock-movements.ts#migrateHerdHealthStamps`; `#activeMaterialVectorEpisode`; consumer `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (lines around the material episode check).
+- **Persisted before/after**: `HealthEpisodeState.herdId` remains the retired herd id after replacement; the replacement herd's `materialVectorEpisodeIds` are copied but those markers only block for `#MATERIAL_VECTOR_MARKER_FRESH_DAYS` (14).
+- **Exact fix**: in the replacement path, re-key every open episode (`endedDay === undefined`) from `source.id` to `replacement.id` while preserving `startedYearIndex`/`startedDay` and `materialLotId`; alternatively make `activeMaterialVectorEpisode` also match a herd whose `materialVectorEpisodeIds` contains the episode's `MATVEC-<lot>-<year>-<day>` key. The first fix matches the stated contract ("cause survives herd replacement").
+- **Negative regression**: create a confirmed material episode, replace the herd, advance 15 days -> sale gate must still return `QUARANTINE_BLOCK` naming the episode.
+- **Positive regression**: veterinary clearance ends the episode -> replacement herd sells once the pending marker ages out.
 
-### F5 — Implementation-map documents named by the evidence contract are absent
-
-- **Where**: `lat.md/agent-readiness.md`, `lat.md/remediation-state.md`, `lat.md/code-quality-improvements.md`, `lat.md/navigation.md`.
-- **Detail**: the contract says to treat these as the current implementation map, but they do not exist in this checkout. The other named map files (`tool-catalog.md`, `tool-plumbing.md`, `tools.md`) do exist.
-- **Evidence class**: committed-artifact (directory listing).
-- **Fix**: restore the documents or update the prompt's map; until then claims routed through them are historical.
-- **Positive regression**: `lat check` resolves the documents and links.
-- **Negative regression**: n/a (documentation only).
+## F-01-03 - Medium - capped waste-spill liability remainder never accrues
+- **Evidence class**: source-verified.
+- **Where**: `src/farmbench/engine/waste-system.ts#advanceWasteNightTick` (uncontained-spill loop), `#wasteLiabilityStamp`, `#wasteNightLiabilityAccrualCents`, `#WASTE_NIGHT_LIABILITY_CAP_CENTS`.
+- **Persisted before/after**: stamp `waste_liability_posted:<spillId>:<year>` added to `programsState.applications`; `fines` debited by `min(cap, liability)` once per crop year; `alreadyPostedCents` is hard-coded `0`.
+- **Ledger/NAV effect**: a spill with liability > 50,000 cents carries at most 50,000/year and never the remainder, contrary to the "accrues across ticks" comment.
+- **Exact fix**: persist posted cents per spill (for example a `funds['waste_liability_posted:<spillId>']` counter), pass it as `alreadyPostedCents`, and stamp per tick (`...:<year>:<day>:<phase>`) so successive Nights accrue the remainder under the cap until liability is fully posted.
+- **Negative regression**: create a 200-unit spill (100,000c liability), run two Nights -> cumulative posted must reach 100,000 over two ticks, not stop at 50,000.
+- **Positive regression**: contain the spill -> no further accrual, existing postings retained.

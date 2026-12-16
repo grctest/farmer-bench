@@ -6,6 +6,36 @@
 
 Partially supported. The Info desk now shows advice reads with age, confidence, a source catalog and a settlement check inside an evidence drawer, but the tip still prints a raw source id and unitless numbers, the form asks for a source id by hand, and there is no fee preview, pin or field-scoped settlement join.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/01-honest-advice-reader-farmer.e2e.ts` · 11 expected · 1 unexpected · 0 flaky · 177 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every advice row shows its source, confidence and age | gap holds | gap: no advice read exists on a starter farm, so source, confidence and age cannot be checked together on a row [assertion: Error: expect(locator).toBeVisible() failed] |
+| No screen, tooltip or journal line exposes the concealed truth, directly or by… | gap holds | gap: the evidence drawer that guarantees the withheld value cannot be solved is not reachable from the desk - no read is open, and the inbox carries only a per-read "Withheld" note, never the drawer statement [assertion: Error: expect(locator).toBeVisible() failed] |
+| A tip without a published error shows an honest qualitative state, not a made-up number | gap holds | gap: the drawer prints "not published" for a missing error, but the prompt's qualitative state ("does not publish a numeric error - treat the tip as qualitative") is not rendered anywhere [assertion: Error: expect(locator).toBeVisible() failed] |
+| Settlement checks compare advice with realized outcomes on the same field | gap holds | gap: no settlement check card exists in the journal, and the drawer's outcome block only appears when the engine resolves an outcome for the topic - the join is by topic, not by field; stage 7 shows settlement never consumes advice truth, but a tip can be compared with another field's outcome [assertion: Error: expect(locator).toBeVisible() failed] |
+| No advisor id, tip id or raw tool name appears in the inbox, drawer or journal; sources… | gap holds | gap: the source catalog names each advisor by a title-cased id plus kind, the inbox row prints the raw source id in mono, and the last-heard day is not published [assertion: Error: expect(locator).toBeVisible() failed] |
+| The settlement-day input is bounded to the field's settlement window and defaults to… | gap holds | gap: there is no settlement-day input at all - the resolved day is read-only in the drawer - and the error band carries no unit such as t/ha [assertion: Error: expect(locator).toBeVisible() failed] |
+| The "Ask again" preview shows fee or wait, accuracy band and bias before the player… | gap holds | gap: there is no "Ask again" control, no fee-or-wait preview with accuracy band and bias, and no receipt in the drawer; AD-02: the published handoff says buy_machine reads adviceReadId but it reads only recommendationId, and get_advice silently ignores recommendationId [assertion: Error: expect(locator).toBeVisible() failed] |
+| A test asserts that published error plus a later outcome cannot reconstruct the… | UNEXPECTED FAIL | Error: the run seed is published to the player · expect(received).toBe(expected) // Object.is equality · Expected: "string" · Received: "undefined" (artifact: ux_playwright/.campaign/artifacts/chunk-028/extra-prompts-information--3ad5c-struct-the-concealed-truth-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-028/extra-prompts-information--3ad5c-struct-the-concealed-truth-/error-context.md) |
+| At 360 px the inbox, catalog and drawer have no horizontal overflow, and axe is clean… | gap holds | gap: no advice drawer can be opened, and the shared button size is h-8 (32 px), below the 44 px target the prompt promises for the crests, chips and pin buttons [assertion: Error: every target is at least 44 px tall] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `A test asserts that published error plus a later outcome cannot reconstruct the…` fails before its gap marker: Error: the run seed is published to the player · expect(received).toBe(expected) // Object.is equality · Expected: "string" · Received: "undefined".
+
+
+
+### Notes
+
+- 1 test: data assertion rather than a UI visibility check - `config.results[0]?.details?.['runConfig.weatherSeed']` is `undefined` where `typeof` is expected to be `'string'`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - An advice inbox where each row names its source, a confidence band and its age in days, with expiring tips visible.

@@ -1,22 +1,9 @@
-# Gate 10 — Repeatable and economical (`oats`)
+# Gate 10 — Repeatable and economical (oats)
 
-Gate verdict: **Partial (not re-probed)**
+Verdict: **Partial / Not fully verified.**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Second-season plant/harvest/sell |
-| Registration / availability | Stand clears on harvest |
-| Handler | Same handlers |
-| Engine mutation | History bounded; seedbank persists |
-| Scheduler/Night caller | Same systems |
-| Persisted state / invariants | Asserted per tick |
-| Observation / alert | Same |
-| Recovery action | Same |
-| Buyer / disposal gate | Same |
-| Ledger / NAV settlement | Same |
-| Source symbol | `tick.ts#runTick` |
-| Evidence class | source-verified structure |
+- Technical support: guards (replant, duplicate harvest, dryer once-key, nurse-crop termination) reviewed to fail as rejections, not throws; no second season executed, so no harness-fault claim.
+- Economic result: 90 bu/ac at 400¢/bu plus straw; without a contract the settlement takes the 0.8 fallback, which materially lowers revenue. No budget was computed.
+- Support cost (owner hours, fuel, wear, baling) is tracked separately from revenue.
 
-## Assessment
-
-A second oats season is structurally possible with its early Mar–Apr window and Jul harvest. Terminal-state behaviour over a full 365-day run was **not re-probed**.
+Evidence: source-derived; runtime not re-probed.

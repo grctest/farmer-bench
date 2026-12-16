@@ -1,18 +1,10 @@
-# Gate 10 — Repeatable and economical
+# Gate 10 - Repeatable and economical
 
-A second run reproduces the disclosure; guard paths fail safely; support-cost evidence is separate from economics. Evidence class: **source-verified** plus **committed-artifact**; no runtime.
+**Verdict: PASS (source-derived)**
 
-| Claim | Evidence |
-|---|---|
-| Disclosure is deterministic | observation is a pure function of state + options; cache keys include state identity, options, observability, perturbation and prompt-content hash |
-| Second run reproduces it | no wall-clock input in alerts; seeded noise only in `noisy` |
-| Guard paths fail safely | observability transform is a pure copy; truncation returns `null` only on genuine overflow; disabled/unavailable tools produce no dead hint after boot install |
-| Support cost separate from viability | alerts carry no cash; the score keeps NAV bases and profit; the committed scripted reference year is unprofitable on seeds 1–3 (README, committed-artifact) |
-
-## Economic caveat
-
-A withheld alert (F12-02) or a dead-end forced-window hint (F12-01) can cost the agent an avoidable liability, but neither changes the settlement itself.
-
-## Verdict
-
-Gate 10 passes for repeatability; accountability is qualified by F12-01/F12-02.
+- Evidence class: source-verified structure; runtime not re-probed.
+- Determinism: `src/farmbench/core/rng.ts#uniform`; `src/farmbench/core/canonical.ts#canonicalHash`; prompt template identity `src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_HASH`, `#PROMPT_TEMPLATE_VERSION`.
+- Fixed order: `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER`, `#assertSameSystemSet`.
+- Bounded prompt: `maxObservationChars` default 12,000, floor `src/farmbench/providers/session.ts#MIN_USABLE_PROMPT_CHARS` = 4,000, tool name cap 200, at most 8 critical alerts and 8 nearest deadlines retained.
+- Guard paths fail safely: registered refusals; provider errors end the day.
+- Technical support sound; economics is gate 9 (sound).

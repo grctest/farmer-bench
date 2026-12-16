@@ -1,41 +1,22 @@
-# Landlord Hansen audit (named lessor)
+# Named lessor entity audit (`landlord-hansen`)
 
-Entity: `landlord-hansen` - "Hansen Family Farm Lessor", 40 acres, the named
-lessor stamped on `LeaseAgreement.landlordId` at opening.
+Seed `farmbench-audit-landlord-hansen-01` · ruleset `standard` · opening scenario `default home-place farm` · horizon 365 days. Source-only audit; runtime behavior was not re-probed (no operator authorization for a dispatcher probe).
 
-## Overall verdict: Partially functional
+## Verdict
 
-- **Technical support: present, with one self-dealing exploit.** The catalog
-  record, named-landlord reputation key, lease renewal terms, rent
-  renegotiation, NAV standing and observation deadlines are real and wired. But
-  the tenant can both request and decide a rent renegotiation, so repeated
-  acceptances lower rent and raise landlord standing (LH-H1, High).
-- **Economic viability: not verifiable from source alone.** Rent is a cost, not
-  revenue; standing is priced into NAV at 400 c/point. No fixed-seed run was
-  executed.
-
-No runtime probe was performed. Claims are **source-verified** or
-**committed-artifact**; runtime behaviour is **not re-probed**.
-
-## Fixed evidence setup
-
-Seed 42, current shipped ruleset, opening scenario "standard diversified farm",
-horizon 365 days.
+- Technical support: **Partially functional**.
+- Economic: rent is catalog-derived and standing moves terms; the relationship's net value is not established from one seed.
 
 ## Documents
 
-| Document | Section-3 stages |
-|---|---|
-| [stage-01-identity-discovery-standing.md](./stage-01-identity-discovery-standing.md) | 1 identity, 2 discovery/interaction, 3 standing/effect |
-| [stage-02-spatial-reputation.md](./stage-02-spatial-reputation.md) | 4 spatial/setback, 5 reputation consequences |
-| [stage-03-observation-failure.md](./stage-03-observation-failure.md) | 6 observation/alerts, 7 failure/recovery |
-| [stage-04-profit-invariants.md](./stage-04-profit-invariants.md) | 8 profit, invariants and repeatability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | ranked findings with fixes and regressions |
-| [verification.md](./verification.md) | evidence classes, setup, limits |
+| Stage | Document | Result |
+|---|---|---|
+| 1 Exposed | [01-exposed.md](01-exposed.md) | Pass |
+| 2 Reachable | [02-reachable.md](02-reachable.md) | Pass |
+| 3 Executed | [03-executed.md](03-executed.md) | Pass |
+| 4 Effective | [04-effective.md](04-effective.md) | Pass |
+| 5 Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Not verifiable |
+| 6 Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Pass |
+| 7 Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Pass |
 
-## Interaction loop
-
-`get_lease_status` -> `request_rent_renegotiation` / `negotiate_lease` ->
-`decide_rent_renegotiation` -> rent installments and parcel rent updated ->
-`get_reputation('landlord')` / `get_reputation('landlord-hansen')` -> standing
-persists into NAV and the next season's renewal.
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Method: [verification.md](verification.md).

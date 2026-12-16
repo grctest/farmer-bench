@@ -1,81 +1,35 @@
-# Findings and fixes
+# Findings and fixes - incident-command responder farmer
 
-All findings are **source-verified**; no runtime probe was run.
+Source-only audit; no runtime probe. Prompt ids F113-01..04 are retained because current source still supports them.
 
-## F113-01 - Medium - Responding to an escalated incident silently resets it to `open`
+## F113-01 (Medium) - Responding to an escalated incident resets it to `open`
 
-- **Where:** `src/farmbench/engine/emergency-response.ts#respondToIncident:493-499`
-  (`status: contained ? 'contained' : 'open'`).
-- **What:** an incident that has missed its deadline is `escalated` and its
-  responses cost 1.5x. One response action rewrites the status to `open`, so the
-  next action is charged at the base rate and the escalation is no longer
-  visible to the agent or to any readout.
-- **Fix:** preserve `escalated` when it was already escalated:
-  `status: contained ? 'contained' : incident.status`.
-- **Positive regression:** an escalated flood incident responded to twice
-  charges 1.5x for both actions and remains `escalated` until contained.
-- **Negative regression:** an open incident stays `open` after a partial
-  response, and a contained incident refuses further actions with
-  `PRECONDITION_FAILED`.
+- Claim (source-verified): `respondToIncident` sets `status: contained ? 'contained' : 'open'` (`src/farmbench/engine/emergency-response.ts:500`), and `late` (the 1.5x multiplier) is read only from `status === 'escalated'` (`:459`).
+- Effect: after one non-final response the incident loses its escalated flag, so later actions are charged at the base cost and the status history under-reports lateness.
+- Fix: preserve escalation, e.g. `status: contained ? 'contained' : incident.status` in `respondToIncident`.
+- Positive regression: respond to an escalated incident once and assert the next action still costs 1.5x and the incident stays escalated.
+- Negative regression: a fresh open incident still prices at 1x and becomes contained only when all actions are done.
 
-## F113-02 - Medium - `open_incident` needs no hazard, and playbook actions stamp persistent protection
+## F113-02 (Medium) - `open_incident` needs no hazard and actions stamp persistent protection
 
-- **Where:** `src/farmbench/tools/registry/emergency-response.ts:19-43`
-  (unconditional open); `src/farmbench/engine/emergency-response.ts#applyPlaybookAssetEffect:254-282`
-  (`floodSafe` on every machine, `floodProtected` on every structure, `coldStore`
-  on every structure).
-- **What:** an agent can open a `flood` incident on a dry day, run
-  `move_machinery`/`sandbag`, and carry full-equipment flood protection until the
-  next flood consumes it (`src/farmbench/engine/infrastructure-assets.ts#applyFloodAssetExposure`
-  clears the flags only when a flood damages assets). The same path sets
-  `coldStore` on every structure. No event backs the protection.
-- **Fix:** bind these stamps to a persisted hazard (`eventId` present and active),
-  or give them a through-day/year expiry like
-  `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood`.
-- **Positive regression:** opening a flood incident without an active flood and
-  responding `move_machinery` does not set `floodSafe` (or sets it with a same-day
-  expiry).
-- **Negative regression:** a real flood event handoff still lets the actions
-  protect the assets for that event and consume the flags once.
+- Claim (source-verified): `openIncident` accepts an optional descriptor (`src/farmbench/engine/emergency-response.ts:364`) and the `open_incident` tool calls it with no event link (`src/farmbench/tools/registry/emergency-response.ts:37`); `applyPlaybookAssetEffect` (`:191`) writes protection/assets that outlive the incident.
+- Effect: an agent can manufacture a hazard, then harvest persistent protection (and a `contained` rate) without any real event; it only spends its own cash, so this is self-inflicted rather than a money mint.
+- Fix: require a descriptor/event id (or a filed report) for `open_incident`, or mark manually opened incidents `drill` and exclude them from `incidentContainmentRate` and persistent asset effects.
+- Positive regression: `open_incident` without an event id returns `PRECONDITION_FAILED` naming the event tool; a drill incident cannot raise containment.
+- Negative regression: an event-driven incident still opens and can be contained.
 
-## F113-03 - Low - Incidents are never archived; contained records exhaust the cap and dilute containment
+## F113-03 (Low) - Contained incidents are never archived
 
-- **Where:** `src/farmbench/engine/emergency-response.ts#openIncident:370-373`;
-  `#incidentContainmentRate:762-770`.
-- **What:** contained incidents stay in `extendedSystems.incidents` forever.
-  After 12 incidents `open_incident` returns `RECORD_CAP_EXCEEDED`, and the
-  containment rate mixes all seasons.
-- **Fix:** archive or expire contained incidents (e.g. retain the current and
-  prior year, or drop contained records at year rollover) and report containment
-  for the current year.
-- **Positive regression:** after a year rollover a contained prior-year incident
-  no longer counts against the 12-record cap or the current containment rate.
-- **Negative regression:** open/escalated incidents persist across the year
-  boundary and still charge at Night.
+- Claim (source-verified): `advanceIncidentsNight` skips non-open/escalated records (`src/farmbench/engine/emergency-response.ts:649`) and nothing prunes `contained` entries; `MAX_INCIDENTS` 12 counts them (`:161, :371`). Event-driven creation silently skips when full (`src/farmbench/engine/events.ts:1123-1126`).
+- Effect: after 12 contained incidents, later genuine event incidents cannot open within the run.
+- Fix: retire `contained` incidents after a bounded retention (e.g. archive to a capped history on Night) before applying `MAX_INCIDENTS`.
+- Positive regression: 12 contained incidents followed by an event still opens an incident.
+- Negative regression: open/escalated records are never pruned.
 
-## F113-04 - Low - `respond_to_incident` reports a deadline that moves with the response day
+## F113-04 (Low) - Response deadline drifts from the published alert
 
-- **Where:** `src/farmbench/engine/emergency-response.ts#respondToIncident:550`
-  (`deadlineDay: clock.day + profile.deadlineDays`) versus
-  `#incidentAlerts:757` (`openedDay + deadlineDays`) and the loss clock
-  (`opened` absolute day).
-- **What:** the same incident reports a different deadline from the response
-  result than from the alert and the Night charge. An agent that plans from the
-  response result is misled by the days already elapsed.
-- **Fix:** return `incident.openedDay + profile.deadlineDays` in the response
-  data.
-- **Positive regression:** responding on day 4 to an incident opened on day 2
-  with a 1-day deadline reports the same deadline day as the alert (day 3) and
-  correctly shows it overdue.
-- **Negative regression:** a fresh incident on its open day reports
-  `openedDay + deadlineDays`.
-
-## F113-05 - Low - Prompt cites a nonexistent symbol for the NAV read
-
-- **Where:** prompt section 4 cites
-  `src/farmbench/tools/registry/events.ts#computeNav`; the real symbol is
-  `src/farmbench/engine/scoring.ts#computeNav`.
-- **What:** documentation drift; no code defect.
-- **Fix:** update the prompt/spec reference.
-- **Positive regression:** `lat locate computeNav` resolves the scoring symbol.
-- **Negative regression:** n/a (documentation only).
+- Claim (source-verified): `incidentAlerts` reports `openedDay + deadlineDays` (`:765`), while the overdue charge waits `deadlineDays` after `lastLossAbsoluteDay` (`:655-658`) and keys losses by a sliding `deadlineIndex` (`:663`).
+- Effect: the alert deadline and the actual next-charge window disagree after the first loss, so an agent cannot trust the countdown.
+- Fix: anchor both on one absolute deadline list (open day + n*deadlineDays) and publish the next uncharged deadline.
+- Positive regression: the alert's deadline equals the next once-key the Night pass will charge.
+- Negative regression: a fully contained incident before deadline posts no loss.

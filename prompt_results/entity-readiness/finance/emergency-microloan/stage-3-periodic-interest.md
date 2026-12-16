@@ -1,43 +1,14 @@
-# Stage 3 - Periodic interest
+# Stage 3 — Periodic interest (emergency microloan)
 
-Evidence class: source-verified unless labelled otherwise. Runtime: not re-probed.
+Verdict: **Partially functional**. Evidence class: **source-verified**.
 
-## Trace
+| Gate | Evidence | Result |
+|---|---|---|
+| Once per 10-day period | `accrueEmergencyMicroInterest` compares absolute day with `microInterestChargedThroughDay + EMERGENCY_MICRO_PERIOD_DAYS` | Pass |
+| Night caller | `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` | Pass |
+| No caller rate | Rate is the constant `EMERGENCY_MICRO_PERIOD_PCT` | Pass |
+| Published rate disclosed | Draw response and `emergencyMicroCreditObservation` publish period pct/days and annual equivalent (prompt EM-02 resolved) | Pass |
+| Flat charge | `emergencyMicroLoanInterestCents(loan.balanceCents, 1)` charges 8% of the **balance including prior charges**, so each period compounds | **Gap (EM-D)** |
+| Zero annual bps on the row | `TermLoanState.annualInterestBps` is 0 while the effective annual equivalent is ~292% | **Gap (EM-A)** |
 
-`lending-night.ts#interestAccrualNight` calls
-`finance.ts#accrueEmergencyMicroInterest(next, clock)` before `serviceDueTermLoans`.
-
-For each loan with the micro prefix that is not default-settled:
-- `absoluteDay = yearIndex*365 + day`;
-- `chargedThrough = loan.microInterestChargedThroughDay ?? dueOrdinal - 10`;
-- if `absoluteDay < chargedThrough + 10`, skip (once per 10-day period, not per tick);
-- else charge `emergencyMicroLoanInterestCents(balance, 1) =
-  round(balance * 0.08 * 1)`, add it to `balanceCents`, stamp
-  `microInterestChargedThroughDay = absoluteDay`, and post one balanced entry
-  (`interest` debit / `term_loan` credit).
-
-The draw stamps `microInterestChargedThroughDay` at the draw day, so the first charge lands ten
-days later. Caller rates cannot enter: there is no rate argument, and the rate is the
-constant `EMERGENCY_MICRO_PERIOD_PCT = 0.08` over `EMERGENCY_MICRO_PERIOD_DAYS = 10`.
-
-## Rate disclosure - EM-05
-
-The loan row is issued with `annualInterestBps: 0` (`requestEmergencyMicro` ->
-`issueTermLoan`), and the tool echoes `annualInterestBpsPosted: 0`. The true charge is 8%
-per 10 days (292% annual equivalent, published as `annualEquivalentPct`). Any downstream
-reader that prices the loan from `annualInterestBps` (credit/lender readouts, refinance,
-covenant or report code) sees a zero-rate loan. `accrueTermLoanInterest` would also compute
-zero for it if the micro pass did not exist.
-
-## Evidence matrix
-
-| Claim | Evidence | Class |
-| --- | --- | --- |
-| Once per 10-day period | `accrueEmergencyMicroInterest` 589-606 | source-verified |
-| Flat rate, no caller input | `credit.ts` constants; function signature | source-verified |
-| Balanced posting | `applyEffects` post entries | source-verified |
-| Loan row rate is zero | `annualInterestBps: 0` at issue; `annualInterestBpsPosted: 0` | source-verified |
-
-## Verdict
-
-Partially functional: the period charge is correct and live, but the persisted rate authority is wrong (EM-05).
+Findings **EM-D** (Medium): a flat published charge should apply to the drawn principal; compounding on unpaid charges exceeds the advertised term. Fix: charge `principalCents` (or publish that the charge compounds). Positive regression: two periods on a 100,000c principal charge 8,000c each. Negative regression: an unpaid charge never becomes a base for a further charge. **EM-A** (Low): stamp a display rate (or the equivalent bps) on the row while keeping the periodic-charge authority separate.

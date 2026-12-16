@@ -1,24 +1,15 @@
 # Gate 2 - Immediate and stateful
 
-First material effect changes persisted structure/asset condition, stored
-lots, fuel reserve/grade, power state, shelter/capacity or liability.
-
-## First persisted mutations (source-verified)
-
-| Trigger | First mutation |
+| Trace field | Evidence |
 |---|---|
-| Storm/flood | structure/asset `condition`, `resaleValueCents`, accumulated `stormDamagePct`, event stamp |
-| Structure wear | condition down every 30 days |
-| Failed bin | linked asset `failed`; stored lot spoilage multiplier rises at Night |
-| Fuel leak | diesel lot quantity down, tank condition, containment+cleanup ledger once per tank/year/day |
-| Contaminated/wrong-grade fuel | lot quality stamp; burn uplift; outlet gate refusal |
-| Grid outage | power seam `gridUp: false`, `outageDaysRemaining` bounded; generator fuel drawn nightly |
-| Greenhouse fault | climate seam fault window and residual debit |
-| Protected energy | utilities/cash posting when affordable |
-| Repair | structure condition up, resale recomputed, `stormDamagePct` scaled down |
-| Sale | structure removed, references cleared, cash/structures/income postings |
+| Public tool/action | storm/flood incident, tank leak Night, outage report, greenhouse fault |
+| Engine mutation | condition and resale written together (`applyStructureConditionWrite`); storm stamp recorded; fuel reserve drawn; power state and automation pause written; greenhouse humidity and energy debited. |
+| Persisted state | all of the above plus incident records |
+| Observation | notices with ids |
+| Recovery | repair, refuel, service |
+| Buyer/disposal gate | condition-priced sale |
+| Ledger/NAV | write-downs and cash |
+| Exact source symbol | `machinery.ts#applyStructureConditionWrite` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Every reachable trigger mutates persisted state. The protected-energy skip
-(F2) leaves no record, which is the defect.
+**Verdict: PASS.**

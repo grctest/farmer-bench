@@ -1,23 +1,11 @@
-# Gate 2 — Immediate and stateful (dry bean)
+# Gate 2 — Immediate and stateful (dry_bean)
 
-Verdict: **Passed (source-verified).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Harvest. |
-| Handler | `dryBeanPodShatterLb` (`crop-quality.ts:2104`). |
-| Engine mutation | Integer-pound shatter loss written to the lot (`crop-completion-harvest.ts:1128`). |
-| Scheduler/Night caller | Harvest completion. |
-| Persisted state | Lot quantity (lb), moisture, grade. |
-| Observation/alert | Shatter alert. |
-| Recovery | n/a. |
-| Buyer/disposal gate | n/a. |
-| Ledger/NAV | n/a. |
-| Source symbol | `dryBeanPodShatterLb`. |
-| Evidence class | source-verified. |
+- `applyPlantCompletion` (`src/farmbench/engine/crop-completion.ts:758`) persists the stand and debits seed.
+- Sclerotinia pressure is persisted through `advancePestPressure` (`src/farmbench/engine/agronomy.ts:940`) and graded at `sclerotiniaTimingGrade` (`src/farmbench/engine/crop-quality.ts:2092`).
+- Harvest completion applies pod-shatter loss to the lot quantity (`dryBeanPodShatterLb`, `src/farmbench/engine/crop-completion-harvest.ts:1260`) and mints the lot with moisture/grade (`harvestToInventory`, `src/farmbench/engine/harvest.ts`).
+- Dryer batches stamp heat damage on the lot (`cropHeatDamageShare`, `clampDryBeanHeatRecovery`, `src/farmbench/engine/drying.ts:888-897`).
+- A wet lot's wet-holding clock is persisted (`advanceWetHoldingClocks`, caller `src/farmbench/engine/market-system.ts:528`).
 
-Shatter is `0` on or before day 234 and `round(min(400, past*12))` after.
-
-Enhancement pass: this traces the whole-field path (`crop-completion-harvest.ts:1128`). Standard-mode
-fields are zoned, and `harvestZone` settles the lot without shatter (NEW-01), so the Pass verdict
-holds only for legacy zone-less runs.
+Evidence: source-verified.

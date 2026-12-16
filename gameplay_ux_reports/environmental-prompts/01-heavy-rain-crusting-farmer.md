@@ -6,6 +6,31 @@
 
 Partially supported - the Crop desk's Stand & replant card already shows emerged plants against a target gauge, crust loss and the engine's replant badge, and the planting form shows the soil-temperature gate and a trafficability warning, but the crust loss is never attributed to the rain day that caused it, the trigger has no threshold line, reason or cost comparison, Keep does not exist, and Replant is a hand-off to the generic plant form with no second-seed, labour, window or expected-stand quote.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/environmental-prompts/01-heavy-rain-crusting-farmer.e2e.ts` · 13 expected · 0 unexpected · 0 flaky · 227 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The field card shows recent rain, soil temperature and trafficability before planting | gap holds | gap: the field card shows soil temperature, but no recent-rain block (7-day band, last significant rain) and no trafficability reason for the planting decision; the observation publishes trafficable and soilTemperatureC but has no first-class field rain gauge, so an unplanted field has no crust-relevant rain history [assertion: Error: expect(locator).toBeVisible() failed] |
+| A heavy-rain day after planting visibly reduces the emerged stand | gap holds | gap: the stand card shows only the current emerged count and crust-loss percentage - nothing names the rain day that caused the loss or keeps the stand before it; the crust loss never reaches the harvested population, so the thinned stand settles as if fully emerged (H-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The replant trigger is visible with its reason when it fires | gap holds | gap: the trigger is a "Replant recommended" badge with no threshold, target source, feasibility or cost comparison, and get_replant_advice has no guided chore; the stand flag also ignores current-day feasibility, so a late-season crust still advertises a replant (M-3) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Replanting previews second seed, labour and the new window | gap holds | gap: Replant opens the generic plant form with only field_id prefilled; it quotes no second-seed cost, no machine or crew hours and no new planting window; the engine returns REPLANT_REQUIRED with a replantEconomics quote, but the replant flag is absent from the provider schema (H-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The crust loss is reconciled in the harvest summary, not silently dropped | gap holds | gap: lot-level crust fields settle, but the Field performance attribution never reads them - the harvest explain names stand quality, not crust, so the loss becomes an unexplained yield number; no reconciliation exists between emerged stand and settled population (H-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw tool name, JSON or field id appears on the crust card or the replant dialog; the… | gap holds | gap: the Crop desk identifies the field by its raw engine id (F-001) and there is no crust card or replant dialog that names it [assertion: Error: the tool name "get_nutrient_status" must not appear] |
+| The replant seed rate is bounded (seeds/ac, min-max-step) and defaulted from the… | gap holds | gap: seed_units is bounded only by min 0 and step 1 - no unit, no maximum and no default from the field's original planting rate - and there is no replant quote whose cost lines could carry labour or fuel units; the incident replant path also consumes a fixed REPLANT_SEED_UNITS of 100 kg instead of the booked rate (M-4) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The replant dialog shows seed, labour, fuel, window and expected stand before Confirm,… | gap holds | gap: there is no replant dialog - the generic plant form quotes none of seed, labour, fuel, window or expected stand, and its receipt is the generic settlement ticket; the engine already computes replantEconomics (remaining GDD, expected yield, surviving stand fraction, replant cost) but the replant flag is not exposed (H-1) [assertion: Error: expect(locator).toBeVisible() failed] |
+| A disabled Replant states its reason in text; Escape closes the dialog and focus… | gap holds | gap: Replant renders on every stand row regardless of the verdict, is never disabled with a written reason, and there is no crust card to return focus to; the stand trigger ignores the current day, so the button cannot state that the replant window has closed (M-3) [assertion: Error: expect(locator).toBeHidden() failed] |
+| A test names the behaviour: a heavy-rain day lowers the emerged stand, and the harvest… | gap holds | gap: the crust scenario cannot be driven from the UI, the stand card never shows before/after emergence, and the harvest summary has no crust reconciliation; the crust loss is applied to emerged-plants telemetry but never to populationFactor, so the harvested stand does not reflect it (H-2) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A field-card rain block before planting: recent rain, soil temperature and trafficability with its reason.

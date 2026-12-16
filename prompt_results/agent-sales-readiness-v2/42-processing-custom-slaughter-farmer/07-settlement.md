@@ -1,42 +1,17 @@
-# Stage 7 - Settlement
+# Stage 7 — Settlement
 
-Does `settleDueProcessing` convert the fourteen-day receivable into real cash?
+Question: does `settleDueProcessing` convert the fourteen-day receivable into real cash?
 
 ## What works
 
-- `send_to_processing` posts the receivable at send: debit `receivables`,
-  credit `livestock_sales` (net of removed book value), and schedules a
-  `processing` item with `amountCents = settledPayoutCents` and
-  `dueDay = slot.slotDay` (`src/farmbench/tools/registry/markets.ts:1860-1916`).
-- `settleDueProcessing` is called on the night path
-  (`src/farmbench/engine/market-system.ts:553`) and is defined at `:1141-1152`.
-  It selects due `processing` items by `(dueYearIndex*365 + dueDay) <= now` and
-  hands them to `settleProcessingItems` (`:1154-1190`), which posts
-  `cash` debit / `receivables` credit for each amount and removes the item
-  (`:1161-1188`).
-- The settlement lag is standing-scaled: `max(1, round(14 / termsMultiplier))`
-  (`markets.ts:1406-1409`), and the applied lag is returned to the agent
-  (`:1990`).
+- **source-verified** `settleDueProcessing` runs on the Night market path (`src/farmbench/engine/market-system.ts:550`, `:1131-1145`), selects due `processing` items by absolute day, and calls `settleProcessingItems`.
+- **source-verified** `settleProcessingItems` posts `cash` debit / `receivables` credit for the item amount and removes the item (`market-system.ts:1146-1180`), so the receivable becomes cash.
+- **source-verified** The receivable was booked at send time (`receivables` debit in `send_to_processing`, `markets.ts:1885-1915`), so the ledger is consistent.
+- **source-verified** An item with zero amount is removed without a posting.
 
-## What is broken or missing
+## What is broken
 
-- **`settleDueProcessing` is not exported.** It is a private night-path helper
-  (`market-system.ts:1141`), so the prompt's file/symbol reference cannot be
-  imported or tested directly; the live caller is `runMarketSystem` at `:553`.
-- **A zero-amount processing item still removes the scheduled row** without any
-  cash (`market-system.ts:1161-1188`); that is correct but silent - there is no
-  notice that a delivery settled for nothing.
-- **Receivable aging is not observable.** No read tool reports outstanding
-  `processing` items, their amounts or due days; the agent sees the receivable
-  only in the ledger and the scheduled list.
-- **No early-settlement/discount path**: the receivable is cash-only at due
-  day; it cannot be pledged or factored.
+- **source-verified** The settlement does not apply any buyer-default or haircut logic; a processor default is not modeled. The receivable pays in full or not at all (if the processor is blacklisted, the send is blocked earlier, not the payment).
+- **source-verified** There is no partial payment or late notice; an item settles exactly on its due day.
 
-## How to fix
-
-1. Export `settleDueProcessing` (or expose it through the market-system test
-   seam) so the settlement can be asserted.
-2. Emit a notice for a zero-amount settlement.
-3. Add a `get_processing_receivables` read (or include processing items in the
-   queue read) with amount, due day and enabling tool.
-4. Optionally allow pledging/factoring the receivable through the lender seam.
+Fix: add a processor-default path (or state explicitly that processor receivables are risk-free).

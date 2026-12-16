@@ -3,7 +3,7 @@ import {
   JOB_RUNS_MAX,
   type SessionSpanDays,
 } from '@bench/providers/job-limits.ts';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { match } from 'ts-pattern';
 import { api } from '@/api/client';
 import { $config, $jobs, $runs } from '@/api/queries';
@@ -95,23 +95,44 @@ function AIScreenInner() {
   };
   // Server log seqs are monotonic even after ring drops; mirror that so
   // replayed or polled lines never collide with streamed ones as React keys.
-  const adoptLogs = (lines: readonly LogLine[]): void => {
+  const adoptLogs = useCallback((lines: readonly LogLine[]): void => {
     setLogs([...lines]);
     logSeq.current = lines.reduce(
       (next, line) => Math.max(next, line.seq + 1),
       logSeq.current,
     );
-  };
+  }, []);
   const [startError, setStartError] = useState<unknown>(undefined);
 
   const providerKeys = config.data?.providerKeys;
-  const providerUnavailable = (value: string): boolean =>
-    (value === 'openrouter' &&
-      providerKeys !== undefined &&
-      !providerKeys.openrouter.configured) ||
-    (value === 'opencode' &&
-      providerKeys !== undefined &&
-      !providerKeys.opencode.configured);
+  const providerUnavailable = useCallback(
+    (value: string): boolean =>
+      (value === 'openrouter' &&
+        providerKeys !== undefined &&
+        !providerKeys.openrouter.configured) ||
+      (value === 'opencode' &&
+        providerKeys !== undefined &&
+        !providerKeys.opencode.configured),
+    [providerKeys],
+  );
+  // The client keeps one model catalog per identity: a changed key, Ollama
+  // address, or context must not reuse the previous catalog or its error.
+  const catalogKey = (value: string): string => {
+    if (value === 'ollama') {
+      return `ollama:${config.data?.ollamaBaseUrl ?? ''}:${
+        config.data?.ollamaContextTokens ?? ''
+      }`;
+    }
+    if (value === 'openrouter') {
+      return `openrouter:${providerKeys?.openrouter.masked ?? 'none'}`;
+    }
+    if (value === 'opencode') {
+      return `opencode:${providerKeys?.opencode.masked ?? 'none'}:${
+        config.data?.opencodeBaseUrl ?? ''
+      }`;
+    }
+    return value;
+  };
 
   const validation = useMemo<Record<string, string>>(() => {
     const errors: Record<string, string> = {};
@@ -141,7 +162,7 @@ function AIScreenInner() {
       errors['seasonId'] = 'Resume needs the existing season id.';
     }
     return errors;
-  }, [provider, providerKeys, model, runCount, days, resume, seasonId]);
+  }, [provider, providerUnavailable, model, runCount, days, resume, seasonId]);
   const canLaunch = Object.keys(validation).length === 0 && !starting;
 
   const changeProvider = (value: string): void => {
@@ -215,7 +236,7 @@ function AIScreenInner() {
     return () => {
       live = false;
     };
-  }, [selectedJobId]);
+  }, [selectedJobId, adoptLogs]);
 
   // A finished job's stream is closed by the server; leaving the EventSource
   // subscribed would reconnect forever, so drop the URL on terminal status.
@@ -305,7 +326,7 @@ function AIScreenInner() {
         });
     }, 5_000);
     return () => clearInterval(timer);
-  }, [selectedJobId, jobTerminal, streamStatus]);
+  }, [selectedJobId, jobTerminal, streamStatus, adoptLogs]);
 
   const start = (): void => {
     setStartError(undefined);
@@ -420,6 +441,26 @@ function AIScreenInner() {
         </div>
       </div>
 
+      {config.error === undefined ? null : (
+        <div className="space-y-2 rounded border border-destructive/40 p-3 text-sm">
+          <p className="font-medium text-destructive">
+            Configuration unavailable
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {config.error instanceof Error
+              ? config.error.message
+              : String(config.error)}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => $config.revalidate()}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
       <div className="grid gap-4 xl:grid-cols-[minmax(0,320px)_minmax(0,1fr)_minmax(0,320px)]">
         <Card className="self-start">
           <CardHeader>
@@ -441,6 +482,7 @@ function AIScreenInner() {
                 provider={provider}
                 value={model}
                 onChange={setModel}
+                cacheKey={catalogKey(provider)}
               />
               <FieldError message={validation['model']} />
             </div>
@@ -630,6 +672,21 @@ function AIScreenInner() {
                 </dd>
                 <dt className="text-muted-foreground">Seeds</dt>
                 <dd className="text-right">{seeds || 'default'}</dd>
+                {provider === 'ollama' ? (
+                  <>
+                    <dt className="text-muted-foreground">Ollama</dt>
+                    <dd className="truncate text-right">
+                      {config.data?.ollamaBaseUrl ?? 'unknown'}
+                    </dd>
+                    <dt className="text-muted-foreground">Ollama context</dt>
+                    <dd className="text-right">
+                      {config.data?.ollamaContextTokens === null ||
+                      config.data?.ollamaContextTokens === undefined
+                        ? 'Ollama default'
+                        : `${config.data.ollamaContextTokens} tokens`}
+                    </dd>
+                  </>
+                ) : null}
               </dl>
               <ul className="space-y-0.5 text-muted-foreground">
                 <li>

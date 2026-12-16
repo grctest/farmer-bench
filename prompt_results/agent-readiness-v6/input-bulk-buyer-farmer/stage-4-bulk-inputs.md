@@ -1,31 +1,29 @@
-# Stage 4 - Bulk inputs
+# Stage 4 — Bulk inputs
 
-Trace `order_input` for fertilizer and chemicals: quantity aliases, supplier bulk discounts, stock caps, partial fills, delivery scheduling, and prepaid/inventory settlement.
+Verdict: **fully functional** for the generic input path
+Evidence: source-verified.
 
-Verdict: **Functional** (source-verified) with alias/cap drifts.
-
-## Evidence matrix
-
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `order_input` registered once (`src/farmbench/tools/registry/inputs.ts:158-490`), domain `inputs`, phase M/A/E. |
-| Quantity | `quantity` or `qty`, positive safe integer (`inputs.ts:170-176`; `src/farmbench/engine/input-market.ts:613-620`). |
-| Product alias | `product`/`item` read; `product_id` is declared but not read (`inputs.ts:169`) - drift F-08b. |
-| Supplier | `supplier`/`supplier_id`, default from the product (`inputs.ts:177-190`). |
-| Bulk discount | Tier from the fillable quantity (`input-market.ts:660-670`), applied to `grossCostCents` (`:816-826`). |
-| Stock caps | `INPUT_STOCK_CAPS` clamps one order (`:675-690`); on-hand plus incoming is not bounded - drift F-08. |
-| Partial fills | `supplierOrderFill` floors stock x availability; `PARTIAL_FILL` when below request (`:145-170`, `:1010-1015`). |
-| Delivery | Lead time 1/3/7 days or a forward `deliveryDay` (`:703-710`, `:920-950`); one scheduled row per order. |
-| Settlement | Prepaid debit / cash credit at order; inventory debit / prepaid credit on delivery (`:900-930`, `:1080-1100`). |
-| Caller stock | `supplierStockUnits` ignored and echoed (`:684-686`). |
+## Question
+Does `order_input` for fertilizer and chemicals admit quantity aliases, supplier bulk discounts, stock caps, partial fills, delivery scheduling and prepaid/inventory settlement?
 
 ## Trace
 
-- `order_input { product: 'fertilizer-...', quantity, supplier }` -> price/shock/fill -> prepaid posting -> scheduled delivery -> inventory lot.
-- Discount example: 25 units at a 7% tier reduces the gross by `bulkDiscountCents` (engine-computed, not caller-supplied).
-- Repeat cycles: each order is an independent prepaid row with a unique `PO-*` id derived from the ledger count (`:839`).
+| Element | Value |
+|---|---|
+| Public tool | `order_input` (inputs, order 51), `cancel_input_order` (51.2) |
+| Registration | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries` |
+| Handler | `order_input` invoke → `src/farmbench/engine/input-market.ts#placeInputOrder` |
+| Aliases | `product`/`item`, `quantity`/`qty` via `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES` + `#normalizeToolArgKeys`; schema from `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` validated by `src/farmbench/runner/tool-validation.ts#validateToolArgs` |
+| Bulk discount | supplier `bulk_discounts` tier selected by highest `minimum_units` ≤ quantity; `bulkDiscountCents` applied to the filled quantity only |
+| Caps/fills | `INPUT_STOCK_CAPS`; persisted stock authority; `PARTIAL_FILL` when `fulfillable < quantity` |
+| Delivery | scheduled `input_delivery` with `dueYearIndex`/`dueDay`; `deliverDueInputOrders` posts inventory/prepaid once each morning |
+| Prepaid settlement | `prepaid_expenses` debit / `cash` credit at order; reversed to inventory at delivery; cancellation refunds less seed restocking fee |
+| Persisted state | scheduled item, ledger, inventory lot |
+| Invariant | ledger cash agreement in `assertStateInvariants` |
+| Evidence class | source-verified |
 
-## Defects
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled pass; Repeatable pass.
 
-- **F-08 (Low)**: caps bound one order, not holdings.
-- **F-08b (Low)**: `product_id` declared but unread.
+## Note
+Supplier-specific bulk tiers exist for `chemical_dealer` and `fuel_terminal` (catalog `manifest.json`), so the prior "no bulk tiers" concern (IB-03) no longer reproduces.

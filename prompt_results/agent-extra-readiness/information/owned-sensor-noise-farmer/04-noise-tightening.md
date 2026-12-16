@@ -1,40 +1,18 @@
-# Stage 4 - Noise tightening
+# Stage 4 — Noise tightening
 
-Verdict: **works** for the info read paths: `sensorNoiseMultiplier` drops once a
-matching sensor is owned and unexpired.
-
-## What the stage promises
-
-`sensorNoiseMultiplier` should actually drop once the sensor is owned.
-
-## What the code does
-
-- `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` (185-202) starts
-  at 1, multiplies each active matching sensor's published multiplier, dedupes
-  by `(sensorId, fieldId)`, and clamps to the 0.15 floor.
-- Live caller chain:
-  - `scoutingSensorMultiplier` (219-231) -> scouting reads;
-  - `weatherSensorMultiplier` (234-239) -> `get_weather_forecast`
-    (`src/farmbench/tools/registry/observe.ts:534-540`) and weather advice
-    (`src/farmbench/tools/registry/info-advice.ts:544-549`);
-  - `marketSensorMultiplier` (242-247) -> price advice (info-advice.ts:546-549)
-    and published as `marketSensorMultiplier` (773);
-  - `get_sensors` and the scouting read in
-    `src/farmbench/tools/registry/info-economy.ts:646,949`.
-- Stacking is multiplicative and floored at 0.15 (line 201), so hardware
-  cannot drive error to zero.
+Question: does `sensorNoiseMultiplier` actually drop once the sensor is owned?
 
 ## What works
 
-- Ownership changes the multiplier on live reads, and the catalog is the single
-  authority for each device's factor.
-- Field devices apply only to their assigned field
-  (`sensor.fieldId !== null && sensor.fieldId !== fieldId`, line 195).
+- `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` iterates `activeSensors`, filters by requested kinds and field scope (a field device applies only to its field; farm-wide devices apply with `fieldId: null`), dedupes by `sensorId:fieldId`, multiplies catalog multipliers, and clamps to `[0.15, 1]` (source-verified, lines 202–220).
+- Catalog multipliers are 0.5–0.72 (`SENSOR_CATALOG`), so each owned unit strictly lowers the product until the floor.
+- `weatherSensorMultiplier` and `marketSensorMultiplier` are thin wrappers over it and are called by `src/farmbench/tools/registry/info-advice.ts` (lines ~545–550), `src/farmbench/tools/registry/observe.ts` (line ~540), `src/farmbench/engine/imagery.ts` (line ~171) and `scoutingSensorMultiplier` from `src/farmbench/tools/registry/field-work.ts` (line ~848).
 
-## What is missing
+## What is broken or missing
 
-- The irrigation advice does not use `sensorNoiseMultiplier`; it uses its own
-  `moistureNoiseMultiplier` over the sensing mirror (stage 5), which has no
-  expiry check.
+- The multiplier is computed from the info store, while the irrigation advice computes its own from the mirror (`moistureNoiseMultiplier`), so the same purchase can tighten one read and not another if the stores diverge (F1).
+- A field-scoped device only helps reads that pass its field id; a weather station is farm-wide and helps all fields.
 
-Runtime: **not re-probed**.
+## Evidence
+
+- Source-verified: `info-sensors.ts` lines 202–265; call sites listed above.

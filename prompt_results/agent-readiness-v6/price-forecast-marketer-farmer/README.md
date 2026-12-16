@@ -1,47 +1,29 @@
-# Price-forecast marketer farmer - agent readiness audit
+# Price-forecast marketer farmer - FarmBench agentic readiness audit
 
-**Overall verdict: Partially functional**
+Prompt: `prompts/scenario-prompts/44-price-forecast-marketer-farmer.md` (v6 contract).
+Opening scenario: default starting farm, ruleset `realism_v1`, fixed seed (e.g. `--seed 1`), 365-day / 1,460-tick horizon. No runtime run was executed in this audit; runtime behavior is **not re-probed** (no dispatcher probe was authorized).
 
-- **Technical result:** Market reads, priced advice, sensor/subscription purchases, forecast submission and calibration, marketing-plan recording and the opt-in report-day rhythm are all implemented in source with state-derived inputs. One Critical defect was established: the forecast retention limit (500) exceeds the state invariant's bound (400), so the 401st forecast submission makes the next tick throw. Beyond that, forecast accuracy is descriptive - no cash, standing or market decision consumes it - which is the persona's core economic weakness.
-- **Economic result:** **Not verifiable.** No fixed-seed 365-day run was executed (the still-open PFM-08 lane needs one), so accurate versus inaccurate versus no-information controls are unmeasured.
+## Overall verdict
 
-## Audit setup
+**Partially functional.**
 
-| Item | Value |
-| --- | --- |
-| Project | /workspace/farmer-bench |
-| Seed | 42 (recorded; no run executed) |
-| Ruleset | `realism_v1` (sole ruleset) |
-| Opening scenario | default single-mode run (1 m zones/grid, individual livestock detail, standard difficulty) |
-| Horizon | 365 days |
-| Runtime | **not re-probed** |
+- Technical support: the information, forecast, plan, market-rhythm and sale tools are registered, phase-accessible and wired to real handlers, but a forecast-retention mismatch crashes the next validated tick after the 401st submission, and forecast accuracy never feeds a farm decision.
+- Economic viability: **not established**. The persona's edge (timing sales on forecast accuracy) has no settlement or scoring path; no fixed-seed accurate-vs-inaccurate lane exists.
 
-Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**.
+## Stage documents
 
-## Index
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Information | [stage-2-information.md](stage-2-information.md) | Partially functional |
+| 3 Forecasts | [stage-3-forecasts.md](stage-3-forecasts.md) | Partially functional (Critical retention defect) |
+| 4 Marketing plans | [stage-4-marketing-plans.md](stage-4-marketing-plans.md) | Partially functional |
+| 5 Timing | [stage-5-timing.md](stage-5-timing.md) | Fully functional (mechanics only) |
+| 6 Execution | [stage-6-execution.md](stage-6-execution.md) | Fully functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
-| Document | Content |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | Market, calendar, bids, weight advice |
-| [02-information.md](02-information.md) | Advice, sensors, subscriptions |
-| [03-forecasts.md](03-forecasts.md) | Submission, calibration, retention |
-| [04-marketing-plans.md](04-marketing-plans.md) | Plan recording and evaluation |
-| [05-timing.md](05-timing.md) | Report rhythm and price steps |
-| [06-execution.md](06-execution.md) | Sale outlets, contracts, deliveries |
-| [07-profit.md](07-profit.md) | Information spend versus realized price and NAV |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings |
-| [verification.md](verification.md) | What was and was not verified |
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Reproducibility: [verification.md](verification.md).
 
-## Finding summary
+## Evidence labels
 
-| Severity | Count |
-| --- | --- |
-| Critical | 1 |
-| High | 0 |
-| Medium | 1 |
-| Low | 3 |
-
-## Prior-audit status
-
-- PFM-07 is treated as resolved per the brief: `submit_forecast` validates the price subject against the market (`info-economy.ts:1191-1210`), and `buildObservation` projects forecast subjects/count/spread (`observe.ts:185-200`).
-- **PFM-08 remains an evidence gap, not a code finding:** no fixed-seed lane compares accurate versus inaccurate forecasts. It cannot be closed in this unattended source-only batch and is reported as not verifiable.
+Every claim is labeled **source-verified** (read from current `src/farmbench`), **committed-artifact** (prior report/artifact), **runtime-probed** (executed this audit), or **historical** (prior audit lead). This folder contains no runtime-probed claims.

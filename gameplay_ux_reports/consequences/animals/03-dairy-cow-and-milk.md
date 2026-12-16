@@ -6,6 +6,39 @@
 
 Partially supported - the Dairy desk already gives each herd a tank gauge with engine marks, a dump-share readout, a milk sale gate, parlour session counts and a withdrawal line, but the permanent cost of a missed milking, SCC bands and grade discounts, the dry-off card, a deliberate dump, and commingled-tank spread are missing.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/animals/03-dairy-cow-and-milk.e2e.ts` · 14 expected · 1 unexpected · 0 flaky · 265 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| The milking card shows the permanent yield loss from a missed session, and a double… | gap holds | gap: Gate 3 (Pass) caps missedMilkings at 3 and cuts yield 15% per session, but the parlour row only shows done/due and missed - the permanent loss from missedMilkingFactor and the "a double session cannot repay it" rule never reach the player [assertion: Error: expect(locator).toBeVisible() failed] |
+| Tank temperature comes from the engine's head-weighted reading and a caller-supplied… | gap holds | gap: Gate 6 (Pass with minor gaps) - with no tank bound the head-weighted temperature is not shown at all; the cooler capacity the observation carries is never displayed either [assertion: Error: expect(locator).toBeVisible() failed] |
+| A mastitis case raises SCC, starts a withdrawal and discounts the commingled load | gap holds | gap: Gate 4 (Partially functional) - SCC is a bare number with no band, no mastitis threshold and no link to the mastitis count; L-01 lets SCC decay for free and L-04 overwrites per-cow SCC at collection; the grade and its discount factors are not published on the desk [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dump notice appears before the full-dump threshold and names the enabling action | gap holds | gap: there is no dump notice and no dump verb - tankDumpNotice and milkSpoilageShare exist in the engine but the catalog offers no deliberate dump, so the loss cannot be acted on [assertion: Error: expect(locator).toBeVisible() failed] |
+| A held or warm load is refused or discounted at every milk outlet | gap holds | gap: Gate 8 (Pass with one low-severity gap) keeps the outlet truth engine-side - no milk sale gate or outlet list is rendered without a milking herd, the hold is disclosed only as remaining ticks (M-01: 14 ticks, not 56) and the temperature discount factors never reach the player [assertion: Error: expect(locator).toBeVisible() failed] |
+| Dry-off and rebreeding read persisted clocks and cannot be skipped for free | gap holds | gap: Gate 5 (Pass) persists the dry-off and lactation clocks, but the desk has no clock, no days-in-milk row and no rebreeding window, so neither cost can be read before it is skipped [assertion: Error: expect(locator).toBeVisible() failed] |
+| A replacement cow inherits no phantom premium from the culled cow | gap holds | gap: Gate 8 keeps replacement pricing state-derived, but there is no cull/replace surface, so no premium attribution is shown or cleared [assertion: Error: expect(locator).toBeVisible() failed] |
+| The treatment dialog shows the product, the withdrawal days and the milk to be… | gap holds | gap: Gate 7 (Pass) guards the treatment once per phase, but the dialog is a generic tool form - no product picker, no withdrawal days and no milk to be discarded before confirm [assertion: Error: expect(locator).toBeVisible() failed] |
+| The milk ticket receipt shows litres, grade, discount and cash, and a refusal keeps the… | gap holds | gap: Gate 9 (Pass with one open shared defect) posts milk lots once, but no milk ticket or receipt is reachable in the desk, so litres, grade, discount and cash never appear together, and a refusal cannot keep the temperature and release action [assertion: Error: expect(locator).toBeVisible() failed] |
+| Tank temperature is a read-only engine value with its unit and band; no control lets… | gap holds | gap: the engine value itself is not shown with its unit and band when no tank is bound, so only the absence of a control can be verified; the tank gauge is a single reading with no trend [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dairy page at 360 px has no horizontal overflow and 44 px action targets | UNEXPECTED FAIL | Error: the 6-head dairy purchase should succeed: TOOL_FAILED · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false (artifact: ux_playwright/.campaign/artifacts/chunk-002/consequences-animals-03-da-37323-w-and-44-px-action-targets-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-002/consequences-animals-03-da-37323-w-and-44-px-action-targets-/error-context.md) |
+| Axe reports no serious/critical violations with the treatment and dump dialogs open | gap holds | gap: there is no dump dialog to open; no dump verb exists [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The dairy page at 360 px has no horizontal overflow and 44 px action targets` fails before its gap marker: Error: the 6-head dairy purchase should succeed: TOOL_FAILED · expect(received).toBe(expected) // Object.is equality · Expected: true · Received: false.
+
+
+
+### Notes
+
+- The 360 px test's 6-head dairy purchase returns `TOOL_FAILED`. A beef purchase of the same shape reproduces `INVARIANT_VIOLATION: farm state embeds 6 catalog object reference(s)`, so this is probably the same core refusal - not verified for dairy.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - See the baseline: head, lactation day, daily milk kg, SCC and grade, tank temperature and cooler capacity, component tests, dry-off and rebreeding clocks, care stamps, milk hold and withdrawal.

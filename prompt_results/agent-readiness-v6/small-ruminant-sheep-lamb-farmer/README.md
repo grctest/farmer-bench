@@ -1,48 +1,30 @@
-# Sheep / small-ruminant farmer - agent-readiness audit
+# Small-ruminant sheep/lamb farmer - v6 readiness audit
 
-Source-only audit of the small-ruminant strategy (wool and lamb) through the
-public tool surface over a declared 365-day season. Runtime behavior was **not
-re-probed**; all claims are **source-verified** unless labelled otherwise.
+Prompt: `prompts/scenario-prompts/12-small-ruminant-sheep-lamb-farmer.md`.
 
-## Audit frame (declared, not executed)
+## Recorded setup
 
-- Seed: `farmbench-audit-12` (fixed audit frame; no run executed)
-- Ruleset: `standard`
-- Livestock detail: individual detail (`individual`)
-- Opening scenario: standard opening farm
-- Horizon: 365 days / four phases per day
+- Seed: `12`; ruleset `realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks; livestock detail `individual` (the only default).
+- Persona: sheep (plus one guardian-dog herd), pasture, shearing, hoof/parasite care, predator control; sells wool, lamb and culls; no cow/pig/bee/crop-for-sale enterprise except forage.
+- Runtime: **not re-probed** - no dispatcher run, no provider, no test suite.
+
+Evidence classes: **source-verified**, **committed-artifact**, **runtime-probed** (none), **historical**.
 
 ## Overall verdict
 
-- **Technical support: Partially functional.** The sheep/guardian-dog species
-  chores, routine procedures, grazing, predation, wool clip and sale gate are
-  registered and wired with live callers. One Medium inconsistency remains
-  between the direct drench path and the mustered drench session.
-- **Economic result: Not verifiable.** No fixed-seed 365-day run was executed,
-  so no margin, break-even or profitability claim is made. Neither the generic
-  reference profitability nor one seed would establish persona profitability.
+- Technical support: **Fully functional** on the traced seams (every stage has a registered tool, a live handler and a Night/daily caller; the two prior findings F12-01/F12-02 are not reproduced).
+- Economic result: **Not established** - a source-only audit cannot show the sheep enterprise is profitable over 365 days on a fixed seed.
 
-## Index
+## Documents
 
-| Document | Section-3 stage | Verdict |
-| --- | --- | --- |
-| [01-orientation.md](01-orientation.md) | Orientation | Fully functional |
-| [02-acquisition.md](02-acquisition.md) | Acquisition | Fully functional |
-| [03-registration-and-chores.md](03-registration-and-chores.md) | Registration and chores | Fully functional |
-| [04-routine-procedures.md](04-routine-procedures.md) | Routine procedures | Fully functional |
-| [05-health-and-shearing.md](05-health-and-shearing.md) | Health and shearing | Partially functional |
-| [06-predation-pasture.md](06-predation-pasture.md) | Predation / pasture | Fully functional |
-| [07-sale-and-profit.md](07-sale-and-profit.md) | Sale and profit | Partially functional (economics not verifiable) |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings | F12-03 (Medium) |
-| [verification.md](verification.md) | Method, evidence, limits | - |
-
-## Prior finding (F12-02)
-
-The prompt records F12-02 open: `shearWool` sets `woolLastShearYearIndex` but not
-the care fields `shearReliefActive` reads. Current source:
-`src/farmbench/engine/animal-enterprises.ts#shearWool` calls
-`recordCareTask(state, herdId, 'shear', clock)` before `applyWoolClip`, and
-`src/farmbench/engine/care.ts:573-577` stamps `lastShearYearIndex`/
-`lastShearDay` for the `shear` care task. `shearReliefActive` reads exactly
-those fields (`src/farmbench/engine/livestock-husbandry.ts:1811-1821`). The
-reported defect no longer reproduces; recorded as resolved.
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
+| 2 Acquisition | [stage-2-acquisition.md](stage-2-acquisition.md) | Fully functional |
+| 3 Registration and chores | [stage-3-registration-and-chores.md](stage-3-registration-and-chores.md) | Fully functional |
+| 4 Routine procedures | [stage-4-routine-procedures.md](stage-4-routine-procedures.md) | Fully functional |
+| 5 Health and shearing | [stage-5-health-and-shearing.md](stage-5-health-and-shearing.md) | Fully functional |
+| 6 Predation/pasture | [stage-6-predation-pasture.md](stage-6-predation-pasture.md) | Fully functional |
+| 7 Sale and profit | [stage-7-sale-and-profit.md](stage-7-sale-and-profit.md) | Fully functional technically; economics not established |
+| - | [findings-and-fixes.md](findings-and-fixes.md) | No new findings reproduced |
+| - | [verification.md](verification.md) | Symbols checked and limits |

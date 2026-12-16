@@ -1,30 +1,29 @@
-# Manure and nutrient-plan farmer (large-herd manure manager) - agent-readiness v6 re-audit
+# Manure-nutrient-plan farmer - FarmBench agentic readiness audit
 
-Persona: an agent whose edge is manure compliance plus fertility - a nutrient management plan over the AU threshold, paid fees, storage without overflow, spreading inside setbacks and winter rules, compost returned to fields, and surplus hauled away.
+Prompt: `prompts/scenario-prompts/52-manure-nutrient-plan-farmer.md` (v6 contract).
+Opening scenario: default starting farm, ruleset `realism_v1`, fixed seed (e.g. `--seed 1`), 365-day / 1,460-tick horizon. No runtime run was executed; runtime behavior is **not re-probed** (probe not authorized).
 
-Fixed setup for every claim: seed `42`, ruleset `realism_v1`, opening scenario "standard diversified farm" (`buildStartingState`), horizon 365 days. No fixed-seed dispatcher probe was authorized, so runtime behavior is **not re-probed**; claims are **source-verified**, **committed-artifact** or **historical**, as labeled.
+## Overall verdict
 
-## Overall verdict: Partially functional
+**Partially functional.**
 
-- **Technical support: Partially functional.** The manure loop is live end to end: AU applicability is the greater of installed CFO design capacity plus registered storage capacity and live herd units, MMP initial/annual filings collect real fee arrears and record plans, the Night sweep prices late updates and construction review, storage fills from the herd pool with once-per-episode overflow fines, field application draws the pool, records gross nutrients and settles efficacy-scaled nutrients into soil, and finished compost routes through the soil-amendment path. Defects remain: the plan-status cadence readout disagrees with the Night enforcement grace, the generic filing penalty trusts a caller `daysLate`, `apply_manure` claims a storage draw it never verifies, the winter/setback rules are advisory only, and construction review reads the frozen filed capacity rather than the live herd's.
-- **Economic result: Not established.** No 365-day run was executed. Fees (25,000c initial, 15c/AU annual, capped 50,000c), overflow fines (8,000-18,000c), and manure nutrient value (1.2c/kg provisional) are priced, but season-level profitability was not measured.
+- Technical support: MMP filing/fees, storage, application, hauling, compost and Night deadlines are registered and wired; the status readout and the Night enforcement disagree on the grace window, and the generic filing fallback prices penalties from a caller value it also labels ignored.
+- Economic viability: **not established**. Nutrient return and fees are real, but no fixed-seed compliant-vs-neglect lane measures them.
 
-## Index
+## Stage documents
 
-| Document | Scope |
-| --- | --- |
-| [01-orientation.md](./01-orientation.md) | Stage 1: AU applicability and readouts |
-| [02-plan-fees.md](./02-plan-fees.md) | Stage 2: MMP filings and fees |
-| [03-storage.md](./03-storage.md) | Stage 3: storage, fill, overflow, compost |
-| [04-application.md](./04-application.md) | Stage 4: field application |
-| [05-haul-compost.md](./05-haul-compost.md) | Stage 5: haul and compost |
-| [06-deadlines.md](./06-deadlines.md) | Stage 6: deadline sweep and recovery |
-| [07-profit.md](./07-profit.md) | Stage 7: profit and repeatability |
-| [findings-and-fixes.md](./findings-and-fixes.md) | Ranked findings with fixes and regression scenarios |
-| [verification.md](./verification.md) | Source map, evidence classes, limitations |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Partially functional |
+| 2 Plan and fees | [stage-2-plan-fees.md](stage-2-plan-fees.md) | Fully functional |
+| 3 Storage | [stage-3-storage.md](stage-3-storage.md) | Fully functional |
+| 4 Application | [stage-4-application.md](stage-4-application.md) | Fully functional |
+| 5 Haul and compost | [stage-5-haul-compost.md](stage-5-haul-compost.md) | Fully functional |
+| 6 Deadlines | [stage-6-deadlines.md](stage-6-deadlines.md) | Partially functional |
+| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Not verifiable |
 
-Finding counts (this re-audit): **Critical 0, High 0, Medium 5, Low 2**.
+Findings: [findings-and-fixes.md](findings-and-fixes.md). Reproducibility: [verification.md](verification.md).
 
-## Prior-audit state
+## Evidence labels
 
-MF-01 and MF-03 are preserved and re-verified (MF-03 partially resolved: the daily rate and cap now come from the requirement, but `daysLate` is still caller-supplied). MF-04 (overflow re-charge), MF-06 (AU threshold reachable via registered storage) and MF-07 (`applyFinishedCompost` routes through `applySoilAmendment`) are confirmed resolved in current source.
+**source-verified**, **committed-artifact**, **runtime-probed**, or **historical**. This folder contains no runtime-probed claims.

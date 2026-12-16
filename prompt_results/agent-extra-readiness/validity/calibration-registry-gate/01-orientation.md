@@ -1,38 +1,28 @@
 # Stage 1 - Orientation
 
-Does the agent see both release paths and their inputs?
+## Two release paths named by the docs
 
-## The two paths
+- Registry path: `lat.md/engine-support.md#Rules and calibration` -
+  `src/farmbench/engine/calibration-registry.ts#CalibrationBand` "registers
+  calibration claims so a published band can be checked against a measurement
+  rather than trusted as prose"; `calibrationReleaseGate` is the fail-closed
+  gate.
+- Band path: `lat.md/validity.md#Calibration and performance` -
+  `CALIBRATION_BANDS`, `evaluateCalibrationBands`,
+  `calibrationAcceptanceGate`.
 
-1. **Registry path** - `src/farmbench/engine/calibration-registry.ts`:
-   - `CalibrationClaim` (`:14-37`) records a catalog value's provenance: id, source, confidence, unit, edition, url, range, test id, optional `band`, optional `measuredDeviationPct`, reviewer.
-   - `buildCalibrationReport(claims)` (`:175-224`) summarises and classifies (`verified`/`provisional`/`blocked`) and sets `publishable`.
-   - `calibrationReleaseGate(claims, options)` (`:226-262`) turns the report into `{ok, status, blockers, reason}`; `acceptProvisional` can override low-confidence blockers.
-   - Claims are collected by `scripts/calibration-report.ts#collectCalibrationClaims` (`:312-394`, catalog JSON provenance) and `#collectSourceRegisterClaims` (`:396-420`, `SOURCE_REGISTER`).
+## What an agent/operator can see
 
-2. **Band path** - `src/farmbench/validity/calibration.ts`:
-   - 68 `CALIBRATION_BANDS` (`:397-1230`) with min/max/tolerancePct.
-   - `evaluateCalibrationBands` (`:1357-1363`) against observations.
-   - `calibrationAcceptanceGate` (`:1409-1470`) with scoped deviation reviews (`deviationReviewFor`, `:1578-1616`).
+`scripts/calibration-report.ts#buildCalibrationRelease` returns one combined
+record (`CombinedCalibrationRelease`, calibration-report.ts:1239-1257) with
+`report` (registry), `acceptance`/`acceptanceGate`/`acceptanceResults` (bands),
+`sourceCoverage`, `sourceBandCoverage`, `provisionalGap`, `deviationReviews`,
+`evidence` and `operatorEvidence`. `runCalibrationReport` prints them and
+exits nonzero when `ok` is false (1382-1448).
 
-Both are invoked by `scripts/calibration-report.ts#buildCalibrationRelease` (`:1286-1310`), and `ok` ANDs them (`:1351-1361`).
+## Inputs
 
-## What works
-
-- `lat.md/engine-support.md#Rules and calibration` (`:51-57`) describes the registry as registering claims so a band can be checked against a measurement, and `lat.md/validity.md#Calibration and performance` describes the band gate.
-- Both paths are exported, tested and called by the same script.
-
-## What is broken or missing for an agent
-
-1. **Not discoverable in-game.** `buildObservation` (`src/farmbench/engine/observe.ts:3336`) carries no calibration status, and `farmbench --help` (`src/farmbench/cli.ts:20-67`) has no calibration command. The only entry is `bun run calibration:report`.
-2. **Not exposed through the public API.** `ops-validity` exports only blocker helpers (`src/farmbench/public/ops-validity.ts:17-27`), not `CalibrationClaim`, `calibrationReleaseGate` or `buildCalibrationReport`.
-3. **Two different `CalibrationBand` types with the same name** (`engine/calibration-registry.ts:7-13` and `validity/calibration.ts:243-257`), which invites confusion about which band a claim refers to.
-
-## How to fix
-
-- Export a read-only `calibrationReleaseStatus()` from `ops-validity` and add `farmbench calibration report`.
-- Rename the registry band type (`ClaimBand`) or make it reference the validity band id.
-
-## Evidence class
-
-Source-verified. Runtime not re-probed.
+Registry claims: `collectCalibrationClaims(root)` plus
+`collectSourceRegisterClaims()` (1285-1288). Band observations:
+`buildDefaultCalibrationObservations(root)` (1306-1309), from the checked-in
+operator evidence file plus computed values.

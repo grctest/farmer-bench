@@ -1,30 +1,27 @@
-# Stage 2 - Planting
+# Stage 2 - Planting (plant_intercrop)
 
-Goal: `plant_intercrop` with field id and a closed companion id (`clover`, `vetch`, `cereal_rye`, plus shipped `oats_nurse`/`cover_mix`); one active companion per field, engine-priced seed cost, initial forage, rejection when a prior companion is still active; a direct mutation, not a field work order.
-
-## Fixed setup
-
-Seed `1`, `realism_v1`, canonical opening, 365 days. No probe run: runtime not re-probed.
+Verdict: **Fully functional**. Evidence class: **source-verified**; runtime not re-probed.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
+| Gate | Result | Evidence |
 |---|---|---|
-| Tool entry | `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` order 151, phase `M/A/E` (`:23-45`) | source-verified |
-| Closed ids | `INTERCROP_PROFILES` (`src/farmbench/engine/intercropping.ts:45-93`): clover, vetch, cereal_rye, oats_nurse, cover_mix; `isIntercropId` (`:96-98`); tool refuses unknown `UNKNOWN_PRODUCT` (`tools/registry/intercropping.ts:36-38`) | source-verified |
-| Field exists | `UNKNOWN_FIELD` (`intercropping.ts:157-158`) | source-verified |
-| Pond field refused | `FIELD_UNAVAILABLE` when a fish pond owns the field (`:159-161`) | source-verified |
-| One active companion | refused `PRECONDITION_FAILED` while a prior companion is un-terminated (`:162-167`) | source-verified |
-| Seed cost | `max(1, round(acres * seedCostCentsPerAcre))` from the profile (`:168-171`), cash-checked (`:172-174`), posted to `seed`/cash by `pay` (`:139-153`, `:190-196`) | source-verified |
-| Initial forage | `field.forageKgHa += profile.forageKgHa` (`:176-187`) | source-verified |
-| Direct mutation | writes `field.intercrop` and the ledger in one returned state; no work order is created (`:176-196`) | source-verified |
-| Caller-forged economics | no caller forage/credit/price argument is read; only field id and companion id (`tools/registry/intercropping.ts:32-39`) | source-verified |
-| Competition | `intercropFactor` applies the profile competition factor for the first 60 days (`intercropping.ts:496-514`) and is consumed by `src/farmbench/engine/agronomy.ts:1797` | source-verified |
+| Exposed | pass | `plant_intercrop {fieldId, companionId}` in `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries`, phase `M/A/E`. |
+| Reachable | pass | Requires a field with no active companion; companion ids are the closed `INTERCROP_PROFILES` set (clover, vetch, cereal_rye, oats_nurse, cover_mix). |
+| Executed | pass | `src/farmbench/engine/intercropping.ts#plantIntercrop` is a direct mutation (not a work order): it records the companion, its planting date, seed cost and initial forage. |
+| Effective | pass | Engine-priced seed cost debits cash; `intercropFactor` applies the competition band for the first 60 days (`age <= 60`). |
+| Observable / recoverable | pass | A prior active companion is rejected; status shows age and profile. |
+| Settled / durable | pass | Persisted on the field; survives ticks and the year boundary via the planted date. |
+| Repeatable / economical | pass | Replant after termination is supported. |
 
 ## Trace
 
-`plant_intercrop` -> `plantIntercrop` -> field/pond/active checks -> priced seed `pay` -> `field.intercrop = {companionId, plantedYearIndex, plantedDay, grazing: []}` and `forageKgHa += profile forage`. No scheduler order. The agronomy tick then applies `intercropFactor` to quality during the competition window.
+- Tool: `plant_intercrop`.
+- Handler: `intercroppingToolEntries` -> `plantIntercrop`.
+- Persisted state: `field.intercrop`.
+- Ledger/NAV: seed cost debit.
+- Exact symbols: `plantIntercrop`, `INTERCROP_PROFILES`, `intercropFactor`.
 
-## Verdict
+## Notes
 
-Functional (source-verified).
+No defect found.

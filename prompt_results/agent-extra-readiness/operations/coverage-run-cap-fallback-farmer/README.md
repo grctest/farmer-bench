@@ -1,24 +1,32 @@
-# Coverage run-cap fallback farmer - agentic readiness audit
+# Coverage-run-cap-fallback farmer — agent-readiness audit
 
-Narrow lens: **the logged permille fallback is triggered by the RLE run cap and cell cap, not by raster resolution, and coverage invariants hold** through the public tool surface and the 365-day season.
+Lens: the logged permille fallback is triggered by the RLE run cap and cell cap, not by raster
+resolution, and coverage invariants hold. Persona: an AI agent creating large coverage orders
+and pushing the mask past both caps on a fixed-seed run through the public tool surface (no
+live model provider).
 
-- **Verdict:** the fallback is live, logged and agent-visible: both caps funnel into `permilleBandsForProgress`, the note is routed as a `WORK_ORDER_MASK_FALLBACK` notice, and `assertCoverageInvariants` runs after every advance and on every state commit. Three low-severity gaps: the note text does not discriminate the two caps or state the permille, the null from `coverageGridForOrder` carries no reason (one silent fallback path remains), and `MAX_COVERAGE_COLS` is a dead constant whose documentation contradicts the source.
-- **Severity counts:** Critical 0, High 0, Medium 0, Low 3. See [findings-and-fixes.md](findings-and-fixes.md).
-- **Evidence style:** source-only (symbol + live-caller chain). No dispatcher or `--seed 1` runtime probe was executed in this batch; runtime behaviour is **not re-probed** (see [verification.md](verification.md)).
+**Verdict: READY-WITH-GAPS.** Both caps fall back to resolution-independent permille bands and
+the invariants enforce ordering, non-overlap and the caps. But the single fallback note text
+says "mask cap exceeded" even when the trigger is an unsupported resolution or a mask/acres
+quantization disagreement, so the causes are conflated for the agent.
 
 ## Stage documents
 
-1. [Orientation](stage-1-orientation.md) - coverage/cell-addressing contract before ordering.
-2. [Order creation](stage-2-order-creation.md) - bounded cell grid on a coverage order.
-3. [Rasterization](stage-3-rasterization.md) - encoded coverage runs from the worked mask.
-4. [Run-cap boundary](stage-4-run-cap-boundary.md) - `WORK_ORDER_MASK_RUN_CAP`.
-5. [Cell-cap boundary](stage-5-cell-cap-boundary.md) - `WORK_ORDER_MASK_CELL_CAP` and the null path.
-6. [Fallback text](stage-6-fallback-text.md) - `WORK_ORDER_MASK_FALLBACK_NOTE`.
-7. [Invariant check](stage-7-invariant-check.md) - `assertCoverageInvariants`.
-8. [Evidence and settlement](stage-8-evidence-settlement.md) - observable fallback in settled state.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Cap state and coverage note are readable. |
+| 2 | Order creation | [02-order-creation.md](02-order-creation.md) | Orders carry `cellM`, zones and bounded coverage. |
+| 3 | Rasterization | [03-rasterization.md](03-rasterization.md) | Mask is rebuilt from total progress per advance. |
+| 4 | Run-cap boundary | [04-run-cap-boundary.md](04-run-cap-boundary.md) | > 512 encoded runs logs the note. |
+| 5 | Cell-cap boundary | [05-cell-cap-boundary.md](05-cell-cap-boundary.md) | Grid null past 100000 cells; advance logs reason. |
+| 6 | Fallback text | [06-fallback-text.md](06-fallback-text.md) | One note text for three different causes. |
+| 7 | Invariant check | [07-invariant-check.md](07-invariant-check.md) | Sorted, non-overlapping, capped runs. |
+| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Cell cap tested; run cap only simulated. |
 
-## Design sources
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-- `lat.md/scheduler.md#Coverage encoding and zone commits`
-- `lat.md/spatial-internals.md#Cell addressing and hashing`
-- `README.md` (root)
+## Evidence labels
+
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

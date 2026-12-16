@@ -1,20 +1,10 @@
-# Gate 1 — Triggerable and reachable (cover mix)
+# Gate 1 — Triggerable and reachable (cover_mix)
 
-Verdict: **Pass with gaps** (source-verified; runtime not re-probed).
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action + schema | `plant_intercrop` (`fieldId`, `companionId`), `graze_cover_crop` (`fieldId`, `herdId`, `days` 1–30), `terminate_intercrop` (`fieldId`), `get_intercrop_status`; whole-field `terminate_cover` / `terminate_crop` work orders. |
-| Registration/availability predicate | `intercroppingToolEntries` (order 151–154) in `src/farmbench/tools/registry/intercropping.ts`; `graze_cover_crop.available = state.livestock.length > 0`. |
-| Handler | `plantIntercrop`, `grazeCoverCrop`, `terminateIntercrop` in `src/farmbench/engine/intercropping.ts:162`, `:255`, `:432`; whole-field `applyCoverTermination` in `src/farmbench/engine/crop-operations.ts:1439`; harvest-order cover branch `src/farmbench/engine/crop-completion-harvest.ts:379`. |
-| Engine mutation | Intercrop record + `forageKgHa` (plant); forage/soil N/feed reserve + grazing record (graze); soil N + residue + `terminatedYearIndex` (terminate). |
-| Scheduler/Night caller | `applyFieldOperationCompletion` → `applyCoverTermination` for `terminate_cover` orders (`src/farmbench/engine/crop-operations.ts:1591-1620`). |
-| Persisted state | `field.intercrop`, `field.forageKgHa`, `field.coverGrazingPaddock`, `field.coverGrazingHistory`, `field.soil`, `field.residueKgHa`, `field.weedSeedbank`, `field.fieldHistory`, `field.serviceCreditPostedYearIndex`. |
-| Observation/alert | `intercropAlerts` (`intercropping.ts:515`), `get_intercrop_status` (read-only). |
-| Recovery action | `terminate_intercrop`, `graze_cover_crop`, re-`plant_intercrop` after termination. |
-| Buyer/disposal gate | `harvestToInventory` refuses `cover_crop` handling class / null base price (`src/farmbench/engine/harvest.ts:813`). |
-| Ledger/NAV settlement | Seed cost `pay(...,'seed')`; grazing labour cost; service credit `other_income` in `applyCoverTermination`. |
-| Exact source symbol | `INTERCROP_PROFILES.cover_mix`, `plantIntercrop`, `grazeCoverCrop`, `terminateIntercrop`, `applyCoverTermination`. |
-| Evidence class | source-verified. |
+- Interseed/plant: `plant_intercrop` (`src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries`) and `plant_field` for the standalone cover; `plantingWindowsForCrop`/`outsideCatalogWindowWarning` (`src/farmbench/tools/work-order-planning.ts:267`) expose the Sep 1–Oct 5 window.
+- Terminate: `terminate_intercrop` (`src/farmbench/engine/intercropping.ts:427`) and the work-order termination path; `COVER_TERMINATION_CROP_IDS` includes `cover_mix` (`src/farmbench/tools/registry-work-orders.ts`); `coverTerminationReady` (478) gates minimum age 30 days (`INTERCROP_MIN_TERMINATION_AGE_DAYS`, 88).
+- Graze: `graze_cover_crop` (`src/farmbench/tools/registry/intercropping.ts`) → `grazeCoverCrop` (`intercropping.ts:250`) with paddock rest and minimum residual forage (`MIN_COVER_FORAGE_KG_HA = 800`, 97).
+- Attempted sale: `sell_spot`/`settle_elevator`/`sell_product` route cover lots through `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:476`), which refuses an unsellable crop (`unsellableCropRefusal`, 144), and `harvestToInventory` refuses cover-crop handling at the lot-mint choke point (`src/farmbench/engine/harvest.ts` ~810).
 
-Every omission in scope is reachable through a public action: seeding is reachable via `plant_intercrop` (no window gate), no termination is reachable by simply not calling, late termination is reachable because no deadline exists, premature grazing is reachable via `graze_cover_crop`, and an attempted sale is reachable via the harvest/lot path. Profile strings alone were not counted: each path was traced to its handler.
+Persisted state: intercrop record, residue, `weedSeedbank`, soil N, service-credit ledger memo. Observation: `intercropAlerts` (`intercropping.ts:510`). Recovery: late termination, mowing, grazing, residue management, re-seed. Buyer/disposal: none valid. Ledger/NAV: `postLedgerEntry`, `soilServiceCreditCents` (`src/farmbench/engine/scoring.ts:1157`). Evidence: source-verified.

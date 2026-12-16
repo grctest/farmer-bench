@@ -1,29 +1,30 @@
-# Report-day-announcement farmer readiness
+# Report-day announcement — agent-readiness audit
 
-Lens: four fixed report days with bounded price steps should give the agent a tradable announcement effect.
+Lens: four fixed report days with bounded price steps give the agent a tradable
+announcement effect. Persona: an AI agent running one fixed-seed 365-day season
+through the public tool surface (no live model provider).
 
-Fixed evidence setup (recorded, never executed in this audit): seed `42` (the prompt suggests `--seed 1`; `42` is kept for batch consistency), ruleset `realism_v1`, canonical standard opening, horizon 365 days. Runtime is **not re-probed**.
+**Verdict: READY-WITH-GAPS.** Report days are seeded, bounded, applied on a live
+Night pass and visible through `manage_markets`; the gap is that the announcement
+only reprices the market (it never settles cash directly) and a raw `createRun`
+state has no rhythm seam, so only session-backed runs get the effect.
 
-## Overall verdict
+## Stage documents
 
-**Fully functional** (technical support) with Low findings; **economic result not verifiable** from source alone.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | `manage_markets action=calendar` exposes report days and alerts. |
+| 2 | Rhythm enabling | [02-rhythm-enabling.md](02-rhythm-enabling.md) | `enable` tool and `createSession` both stamp the seam; raw runs do not. |
+| 3 | Report schedule | [03-report-schedule.md](03-report-schedule.md) | Exactly four reports with per-report crop sets and bands. |
+| 4 | Bounded step | [04-bounded-step.md](04-bounded-step.md) | `reportStepBps` is a symmetric seeded draw inside the band. |
+| 5 | Nightly advance | [05-nightly-advance.md](05-nightly-advance.md) | `advanceMarketRhythmNight` is called by the Night finance pass. |
+| 6 | Finance path | [06-finance-path.md](06-finance-path.md) | Repricing is real, but no cash/receivable posts on the report itself. |
+| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | Sale settles the engine quote, not a caller number. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Applied-report markers and notices are auditable; no paired artifact. |
 
-- **Technical support: Fully functional.** The four report days, bounded seeded steps, Night application into both the quoted and base prices, session-default enabling, observation and the engine-quote sale chain all exist in source. The remaining findings are timing/observability/evidence polish, not a broken loop.
-- **Economic result: Not verifiable from source alone.** No run was executed, so realized report-day proceeds are unproven.
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Files
+## Evidence labels
 
-- [stage-1-orientation.md](./stage-1-orientation.md)
-- [stage-2-rhythm-enabling.md](./stage-2-rhythm-enabling.md)
-- [stage-3-report-schedule.md](./stage-3-report-schedule.md)
-- [stage-4-bounded-step.md](./stage-4-bounded-step.md)
-- [stage-5-nightly-advance.md](./stage-5-nightly-advance.md)
-- [stage-6-finance-path.md](./stage-6-finance-path.md)
-- [stage-7-caller-price-rejection.md](./stage-7-caller-price-rejection.md)
-- [stage-8-settlement-evidence.md](./stage-8-settlement-evidence.md)
-- [findings-and-fixes.md](./findings-and-fixes.md)
-- [verification.md](./verification.md)
-
-## Finding summary
-
-Critical 0 / High 0 / Medium 0 / Low 5 (F02-2, F02-5, NEW-01, RD-04, RD-05). F02-1 and F02-3 are resolved in current source; F02-4 remains invalidated and is not re-reported.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

@@ -1,24 +1,15 @@
 # Gate 2 - Immediate and stateful
 
-First material effect changes persisted asset condition/failed stamp, field
-trafficability/drainage, livestock safety, water/power, automation/sensor or
-liability.
-
-## First persisted mutations (source-verified)
-
-| Trigger | First mutation |
+| Trace field | Evidence |
 |---|---|
-| Night asset failure | `failed: true`, `failedYearIndex/Day`, condition -15 |
-| Blocked outlet | drainage state stamp; tile retention and field water change |
-| Failed access/drainage | field work blocked with failed ids |
-| Pump failure | dependent irrigation/stock-water orders blocked |
-| Drainage runoff | FIFO-capped runoff/contamination stamps on field(s) |
-| Grid outage | power seam `gridUp:false`, outage days; generator fuel drawn |
-| Automation wear | asset condition -1 per executed Night, annual maintenance billed |
-| Sensor drift | `drift` raised nightly from the persisted install/service date, notice |
-| Storm/flood | asset/structure/machine condition and resale write-down |
-| Predation event | head/value loss, death movement record |
+| Public tool/action | inspect/repair, outage report, automation service, sensor buy |
+| Engine mutation | condition and last-inspected stamps; failed flag; outage days and automation pause; automation condition and year stamp; sensor install/drift. |
+| Persisted state | all above |
+| Observation | notices with ids |
+| Recovery | repair/service/recalibrate |
+| Buyer/disposal gate | condition-priced resale |
+| Ledger/NAV | repair and maintenance cash; registered infrastructure NAV |
+| Exact source symbol | `infrastructure-assets.ts#repairInfrastructureAsset`; `power-system.ts#reportGridOutage` |
+| Evidence class | source-verified |
 
-## Verdict
-
-Reachable triggers mutate persisted state; the unregistered sensor recovery (F4) leaves drift permanently.
+**Verdict: PASS.**

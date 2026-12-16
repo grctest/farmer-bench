@@ -1,21 +1,20 @@
-# Stage 5 - Profit
+# Stage 5 — Profit
 
-Stage question: does a blight year settle a worse price once, with a fixed-seed counterfactual showing the protected field earns more?
+Question: does a blight year settle a worse price once, with a fixed-seed counterfactual showing the protected field earns more?
 
 ## What works
 
-- The blighted lot settles through the single quote chain: `spotQuoteForLot` (`src/farmbench/engine/markets.ts:852-937`) -> `settledLotPriceCents` (`src/farmbench/engine/market-sale-paths.ts:474-715`), with canonical grade discounts (`sample` 0.15, `US No. 2` 0.02, `US No. 3` 0.05; `src/farmbench/engine/grade-discounts.ts:21-67`).
-- The harvest value write-down is carried by the lot's booked value, and the payable price is capped by the grade-adjusted market price (`src/farmbench/engine/market-sale-paths.ts:683-690`), so the blight loss reaches both cash and NAV (`src/farmbench/engine/scoring.ts:800-810`).
-- `sellSpot` posts at the engine quote once, with no second grade haircut (`src/farmbench/engine/markets.ts:786-830`), and potato lots route to `sell_spot`/`sell_direct` rather than bushel-only haul paths (`src/farmbench/tools/registry/market-sale-redirect.ts:26-56`).
-- Root lots decay at Night with the clamp/storability multipliers, so a low-storability blighted lot keeps losing value in storage (`src/farmbench/engine/crop-quality.ts:1414-1464`).
+- **source-verified** blight pressure lowers quality, which lowers yield/grade, and the timing adjustment lowers value factor or forces sample grade; all reach the lot and settle at the outlets through the canonical discount table once.
+- **source-verified** the protectant costs cash and machine hours, so the comparison is real: a timely spray can be worth its cost when pressure is high.
 
-## What is broken or missing for an AI agent
+## Gaps
 
-- **No counterfactual lens exists for potato blight** (PB-8). The environmental lens set has no potato or blight entry (`src/farmbench/runner/lifecycle-drivers-environmental.ts:774-1522`), and the reference baseline publishes no such row. The protected-vs-unprotected profit claim cannot be evaluated with committed evidence; runtime not re-probed.
-- **The outlet matrix promises price differences the settlement does not pay** (PB-3): a `sample` potato is paid at 85% of market at every outlet rather than refused at the processor, so the economic downside of blight is smaller than the published matrix implies.
-- **The spray decision cannot be evaluated from the readout** (PB-1): the agent sees no sprayed flag or window membership at harvest, only a lower grade/value, so it cannot learn whether the protectant paid.
-- **The reference scripted year is unprofitable** (`README.md:3`), so no profitable potato baseline is committed either.
+- **committed-artifact** no paired lens is published; **source-verified** no lens in
+  `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_LENSES` compares a
+  sprayed potato field with an unsprayed one. The prompt's "[Medium-High]" caveat holds.
+- Because sprays do not reduce pressure, the only spray benefit is the timing factor; a well-timed spray on a high-pressure year earns less than the pressure suggests.
+- A fixed seed's weather decides pressure; one seed proves little.
 
-## Verdict
+## Fix
 
-Settlement is real, grade-aware and single-counted; the counterfactual is absent and unmeasured, and the outlet matrix overstates the blight penalty.
+- Add a `potato_sprayed`/`potato_unsprayed` lens with a forced wet-canopy window, a multi-week horizon and a NAV metric; publish pressure, quality, grade and value deltas.

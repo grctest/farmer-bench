@@ -1,43 +1,30 @@
-# Advice-rumour-price-signal farmer - agent sales readiness audit
+# Advice and rumour price signal — agent-readiness audit
 
 Lens: noisy advice and rumours with published accuracy, bias and lag should
-improve sale timing. Fixed evidence setup: seed 1 (`--seed 1`), current
-ruleset, standard opening scenario, horizon 365 days. Runtime is **not
-re-probed**; every claim is source-verified.
+improve sale timing. Persona: an AI agent running one fixed-seed 365-day season
+through the public tool surface (no live model provider).
 
-## Overall verdict
+**Verdict: READY-WITH-GAPS.** Advice is priced, delayed, noisy and bounded, and
+a fresh price signal really shifts a `sell_spot` quote; rumours are seeded and
+delivered. The gaps: the sale shift is capped at 1% while a paid read can cost
+15,000-50,000 cents, and `get_info_value` is advisory-only.
 
-**Partially functional.**
+## Stage documents
 
-- Technical result: the advice loop is live. `PUBLISHED_ADVICE_SOURCES`
-  carries real accuracy/bias/lag values (`src/farmbench/engine/info-network.ts:54-96`),
-  `get_advice` charges cash and owner hours, stages a lagged signal
-  (`src/farmbench/tools/registry/info-advice.ts:234-810`), and a delivered
-  price signal is consumed by `sell_spot` through
-  `adviceSalePriceMultiplier` inside the published 1% cap
-  (`src/farmbench/engine/market-advice.ts:526-548`,
-  `src/farmbench/tools/registry/markets-tool-sell-spot.ts:697`).
-  `RUMOUR_RELIABILITY` publishes real bands and `seededBriefingRumours` is
-  called by `get_observation` (`src/farmbench/engine/info-network.ts:173-190`,
-  `:349-...`, `src/farmbench/tools/registry/observe.ts:347`).
-- Economic result: the rumour layer is briefing-only - rumours are
-  observations that never reach a signal or a sale, and their `confidence` is
-  a seeded draw times the band, not a calibrated probability. The advice-led
-  price edge is capped at 1% and only wired into `sell_spot`, not the elevator,
-  direct-channel or contract paths.
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_advice` lists sources with accuracy, bias, lag and cost. |
+| 2 | Source table | [02-source-table.md](02-source-table.md) | Eight sources, explicit provisional accuracy/bias/lag. |
+| 3 | Advice observation | [03-advice-observation.md](03-advice-observation.md) | Noisy value plus a coarse band that cannot recover truth. |
+| 4 | Rumour reliability | [04-rumour-reliability.md](04-rumour-reliability.md) | Seven published bands; seeded briefing is a live read. |
+| 5 | Tool exposure | [05-tool-exposure.md](05-tool-exposure.md) | Advice tools are registered; info-value is advisory. |
+| 6 | Signal-to-sale | [06-signal-to-sale.md](06-signal-to-sale.md) | Fresh price signal moves the quote at most 100 bps. |
+| 7 | Caller-price rejection | [07-caller-price-rejection.md](07-caller-price-rejection.md) | Signal must be persisted/fresh; caller prices ignored. |
+| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Real cash delta, but the cost/edge balance is unproven. |
 
-Counts: Critical 0, High 0, Medium 1, Low 3 (see
-[findings-and-fixes.md](findings-and-fixes.md)).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Files
+## Evidence labels
 
-- [stage-1-orientation.md](stage-1-orientation.md)
-- [stage-2-source-table.md](stage-2-source-table.md)
-- [stage-3-advice-observation.md](stage-3-advice-observation.md)
-- [stage-4-rumour-reliability.md](stage-4-rumour-reliability.md)
-- [stage-5-tool-exposure.md](stage-5-tool-exposure.md)
-- [stage-6-signal-to-sale.md](stage-6-signal-to-sale.md)
-- [stage-7-caller-price-rejection.md](stage-7-caller-price-rejection.md)
-- [stage-8-settlement-and-evidence.md](stage-8-settlement-and-evidence.md)
-- [findings-and-fixes.md](findings-and-fixes.md)
-- [verification.md](verification.md)
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none); **historical** = CHANGELOG/lat.md past change.

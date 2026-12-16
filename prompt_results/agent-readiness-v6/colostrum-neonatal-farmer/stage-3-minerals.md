@@ -1,22 +1,27 @@
-# Stage 3 - Minerals
+# Stage 3 — Minerals
 
-Trace `manage_livestock action=minerals`, deficiency-recording aliases, inventory lots, quantity units, Night balancing, and real correction of flags.
+Verdict: **fully functional**
+Evidence: source-verified.
 
-Verdict: **Functional** (source-verified).
-
-## Evidence matrix
-
-| Gate | Evidence | Class |
-|---|---|---|
-| Exposed | `manage_livestock` action family includes `minerals`, `mineral`, `mineral_supplement`, `supplement_minerals` (`src/farmbench/tools/livestock/registry-livestock-followups.ts:1579-1582`); `deficiencyFlags` recording action shares the followup table. |
-| Arguments | `inventoryLotId` (with `lot_id` -> `inventoryLotId` normalization), `quantityKg`; caller `clearDeficiencies`/`deficiencyFlags` are echoed as ignored (`registry-livestock-followups.ts:734-740`, `:795-800`, `:885-895`). |
-| Inventory lots | Accepted products `mineral-mix` and `sheep-mineral`, unit `kg`; anything else returns `INSUFFICIENT_INVENTORY` with the accepted list (`:676-700`). |
-| Quantity/units | `quantityKg` must be finite, positive and within the lot; the lot quantity and value are written down proportionally (`:701-720`). |
-| Night balancing | `src/farmbench/engine/livestock-nutrition.ts#applyMineralTick` consumes a quarter-day need, raises `minerals low`, and at Night clears at most one flag by dosing `mineralBalancingDose` (`livestock-nutrition.ts:134-175`); live caller `src/farmbench/engine/livestock-tick.ts:329`. |
-| Real correction | `supplementMinerals` adds inventory and stamps the day (`:210-240`); the followup then clears the balancing flag from state, not from the caller list (`registry-livestock-followups.ts:720-730`). |
-| Observable | Response returns cleared flags, remaining flags, `mineralStatus` and a balance report; `get_herd_status` publishes `minerals` and `mineralBalance`. |
+## Question
+Do `manage_livestock action=minerals`, deficiency-recording aliases, inventory lots, quantity units and Night balancing really correct flags?
 
 ## Trace
 
-- `manage_livestock { action: 'minerals', herdId, inventoryLotId, quantityKg }` -> lot write-down -> herd minerals inventory up -> balancing flag cleared -> Night tick keeps clearing one per night.
-- Deficiency recording -> `deficienciesFollowup` derives flags from state (`deriveMineralDeficiencies`) and ignores asserted lists (`registry-livestock-followups.ts:865-905`).
+| Element | Value |
+|---|---|
+| Public tools | `manage_livestock` actions `minerals`/`mineral`/`mineral_supplement`/`supplement_minerals` and `set_mineral_deficiencies`/`set_deficiencies`/`record_deficiencies`; read-only `assess_mineral_status` (`src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries`) |
+| Handler | `src/farmbench/tools/livestock/registry-livestock-followups.ts` (minerals branch around lines 681-870) → `src/farmbench/engine/livestock-nutrition.ts#supplementMinerals` (line 238), `#setMineralDeficiencies` (line 272), `#mineralBalancingDose` (line 316), `#mineralBalanceReport` (line 348) |
+| Night | `src/farmbench/engine/livestock-nutrition.ts#applyMineralTick` (line 163) applied through the herd tick |
+| Validation | deficiency flags validated against a published set; `quantityKg` must be positive; accepted products `mineral-mix`/`sheep-mineral` |
+| Persisted state | `herd.minerals.inventoryKg`, `deficiencyFlags`, stamps |
+| Observation/alert | `mineralStatus` in `get_herd_status`; `assess_mineral_status` read |
+| Ledger/NAV | consumed inventory valued at lot cost; no minted value |
+| Invariant | `assertLivestock` |
+| Evidence class | source-verified |
+
+## Gates
+Exposed pass; Reachable pass; Executed pass; Effective pass; Observable pass; Settled pass; Repeatable pass.
+
+## Note
+Caller-reported deficiency flags are validated but remain an input to the model: the engine cannot diagnose a deficiency it was not told about. This is by design (`mineralStatus` derives from persisted flags), not a bypass of a state-derived gate.

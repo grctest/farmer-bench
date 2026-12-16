@@ -1,37 +1,20 @@
 # Stage 2 - Enrollment
 
-Does enrollment book cash into `gov_payments` and `other_income` and set
-`field.enterpriseUse`?
+- Status: **works**.
+- Probe: no dispatcher probe executed (static trace only); seed convention `--seed 1`; observed ledger delta: none measured.
+- Symbols inspected: `land-enterprises.ts#enrollLandEnterprise` (170-260), `LAND_ENTERPRISES` accounts, `src/farmbench/tools/registry/land-enterprises.ts#enroll_land_enterprise` (23-60).
 
-- Probe command (intended): `bun run farmbench smoke --seed 1`, then
-  `enroll_land_enterprise {fieldId, kind: "conservation_easement", acres: 40}` and
-  `enroll_land_enterprise {fieldId, kind: "hunting_lease", acres: 40}` on separate fields;
-  read `get_land_enterprise_status` and the ledger.
-- Fixed seed: `--seed 1`.
-- Observed ledger delta: **not re-probed** (source-only).
+## What works
 
-## Source symbols inspected
+- The payment is engine-derived: `acres × profile.annualPaymentCentsPerAcre × remainingDays / 365`, rounded - the caller supplies only field id, kind and acres, so a forged per-acre rate is ignored by construction.
+- The ledger posts `cash` debit against the profile's named account (`gov_payments` for the easement, `other_income` for the hunting lease), so the two enterprises are distinguishable in the journal.
+- The enrollment record stores acres, payment, due day, expiry and one duty; for cropping-restricting kinds it stamps `field.enterpriseUse` and `enrolledAcres` on the field.
+- Duplicate active enrollment on the same field is refused; acreage above the field is refused.
 
-- `src/farmbench/engine/land-enterprises.ts#enrollLandEnterprise` :174-299 -
-  validation :181-203, prorated payment :204-207, enrollment record :209-228, ledger
-  :229-246, field commit :247-263.
-- `src/farmbench/tools/registry/land-enterprises.ts#landEnterpriseToolEntries`
-  :20-62.
+## What is broken
 
-## Verdict: works
+No enrollment defect: real cash, real field mutation, bounded records.
 
-- Conservation easement credits `gov_payments` and debits cash; hunting lease credits
-  `other_income` and debits cash, with a once key `land-payment:<enrollmentId>`
-  (:229-246) - the named ledger accounts match the published profile.
-- The annual payment is engine-derived from the published per-acre rate and prorated by
-  the remaining days in the year (:204-207); the tool exposes no caller rate, so a forged
-  per-acre rate has no argument to enter through.
-- `field.enrolledAcres` is always set; `field.enterpriseUse = 'conservation_easement'` is
-  set when the enrolled acres fully consume the field (:247-263).
-- Eligibility is guarded: one active enrollment per field per year, record cap, and an
-  easement cannot stack on a field already fully committed (:189-203).
+## Fix
 
-Caveat: a **partial** enrollment sets `enrolledAcres` but not `enterpriseUse`; planting
-tools only test `enterpriseUse` (see stage 3, F67-04).
-
-Findings: F67-04.
+None.

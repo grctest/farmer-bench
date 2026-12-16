@@ -1,57 +1,52 @@
-# Findings and fixes
+# Findings and fixes — partial-coverage application
 
-Severity-ranked. Source-only evidence; runtime **not re-probed** per `_rerun/RULES.md`.
+Verdict **READY-WITH-GAPS**: local deposits, rate capping and pest spillover are live, but
+setback enforcement is advisory and one published guard is test-only.
 
-## High
+## F1 [Medium] Setbacks are recorded, not enforced
 
-### H1. The coverage mask is discarded at application time
+- **Where:** `src/farmbench/engine/spatial-nutrients-spray-health.ts#applyManureToZones` applies nutrients regardless of breach and returns `setbackBreach` (:1042-1061,:1118-1123); callers persist it (`grazing.ts:772,888`, `manure.ts:674`).
+- **Why:** a breached setback still spreads manure (at reduced efficacy), so the buffer does not actually block.
+- **Fix:** refuse with a domain error (`SETBACK_BREACH`) when `setback.breach`, and keep the efficacy penalty for compliant-but-marginal cases.
+- **Evidence:** source-verified.
 
-- **Where:** `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder` builds the mask and stores `doneRuns`/optional `dirtyChunks`; `src/farmbench/engine/crop-zone-commit.ts#zoneWorkedFraction` reduces it to `zoneProgress/100`; `applyFertilizerToZones` (`spatial-nutrients-spray-health.ts:523`), `applySprayToZones` (`:812`) and `applyManureToZones` (`:1001`) consume only that scalar through `coverageCappedRate`.
-- **Effect:** a half-field pass is a uniform full-rate-equivalent pass over each targeted zone; the worked/unworked split inside a zone is lost. The 2× half pass can never produce a 2× local deposit.
-- **Fix:** pass the raster mask (or per-zone cell lists) into the zone appliers and apply the full rate only to worked cells; keep `coverageCappedRate` as an explicit anti-over-concentration guard with a documented choice.
+## F2 [Medium] `bufferMaskBlocked` is test-only and fails open
 
-### H2. Local nutrient and spray results do not reach grid quality or settlement
+- **Where:** `spatial-nutrients-spray-health.ts#bufferMaskBlocked` (:991-998); only caller is `tests/unit/engine/spatial-nutrients-spray-health.test.ts:334-336`; returns `false` when the distance is `undefined`.
+- **Why:** the published buffer guard neither runs in production nor blocks an unknown geometry.
+- **Fix:** call it from the deposit path with a state-derived distance and treat `undefined` as a validation error.
+- **Evidence:** source-verified.
 
-- **Where:** `crop-zone-commit.ts#writeZonePlots` writes `zoneSoils` and `zone.sprayDamage` only; grid rasters are seeded once (`grid-tick.ts:356,481`) and N/P/K are only debited (`grid-tick.ts:819-831`); `layers.sprayDeposit` is never seeded (`grid-tick.ts:856-863`); zone `sprayDamage` is rolled up only by `describeFieldZones` (`field-zones.ts:557`).
-- **Effect:** no local burn, no local spray consequence in `q_day`, yield or NAV.
-- **Fix:** feed zone soil/deposit commits into the grid rasters for the committed zone strips; roll zone spray damage into the field scalar or harvest settlement.
+## F3 [Medium] The cell mask is discarded at the application boundary
 
-### H3. `bufferMaskBlocked` has no live caller and setbacks are advisory
+- **Where:** `crop-zone-commit.ts#applyZoneDECommit` passes `targetZoneIds`/`workedFraction` (not the mask) to `applyFertilizerToZones` (:1403) and `applyManureToZones` (:195); the helpers apply whole-zone deposits (`spatial-nutrients-spray-health.ts:519-580,1003-1130`).
+- **Why:** a half-worked zone is treated as fully worked at a capped rate; per-cell selectivity exists only in the grid kernel, not in the zone commit.
+- **Fix:** pass the mask/cell indexes and apply per cell, or document zone granularity as the contract.
+- **Evidence:** source-verified.
 
-- **Where:** `spatial-nutrients-spray-health.ts#bufferMaskBlocked` (tests only); `manure.ts:594-596,677-679` records `setbackBreach` and cuts efficacy but does not refuse; the zone kernel returns `setbackBreach` while still spreading to every target (`spatial-nutrients-spray-health.ts:1107-1111`).
-- **Effect:** "respect buffers" is priced, not enforced; no partial pass is masked by a setback.
-- **Fix:** call `bufferMaskBlocked` (or the shared label setback) before depositing in a cell/zone and exclude blocked cells from the target set; decide explicitly whether a breach is a hard block or a recorded violation and make the docs match.
+## F4 [Low] Pest spillover is additive, not a transfer
 
-## Medium
+- **Where:** `spatial-nutrients-spray-health.ts#spreadPestZoneToZone` (:1233-1252) never reduces the source; `crop-zone-commit.ts#applySpilloverProducer` (:1730-1790) applies it pairwise with a hard-coded wind alignment 0.5.
+- **Why:** total pressure inflates each pass (bounded) instead of moving, and wind does not matter.
+- **Fix:** debit the source by the transferred hazard and pass real wind alignment.
+- **Evidence:** source-verified.
 
-### M1. Drift and wind are not coupled to the zone spray path
+## F5 [Low] Unknown manure species throws `TypeError`
 
-- **Where:** `applySprayToZones` is called without `windMs`/`driftLossFactor` (`crop-zone-commit.ts:1424-1433`), so `sprayDriftTransport` (`spatial-nutrients-spray-health.ts:601`) is unused there; grid `driftExposure01` multiplies a deposit layer that is never seeded (`grid-tick.ts:861`).
-- **Fix:** pass live wind into the zone spray call and record the resulting drift loss on the log; seed the grid deposit from the applied rate.
+- **Where:** `applyManureToZones` (:1039-1041).
+- **Why:** classified as `HARNESS_ERROR` at the tool boundary (`tools/tool-codes.ts#classifyToolError`).
+- **Fix:** throw a validation domain error.
+- **Evidence:** source-verified.
 
-### M2. `applyLimeToZones` ignores `workedFraction`
+## F6 [Low] Zone deposit helpers ignore weather
 
-- **Where:** `crop-zone-commit.ts:1363` spread into `applyLimeToZones` (`spatial-nutrients-spray-health.ts:1116`), whose input type has no such field.
-- **Fix:** add the field and cap the tons/acre with `coverageCappedRate`.
+- **Where:** `applyFertilizerToZones`/`applyManureToZones` take no wind/drift; weather coupling exists only in the grid kernel (`grid-tick.ts:1088-1100`) and scalar spray path (`crop-operations.ts:1157`).
+- **Fix:** thread wind/drift or route through the grid kernel.
+- **Evidence:** source-verified.
 
-### M3. Dirty chunks from the coverage mask are opt-in only
+## Verified working
 
-- **Where:** `work-orders.ts:1226-1232` persists `dirtyChunks` only when `persistCoverageDirtyChunks`/`coverageDirtyChunks` is set; otherwise `grid-tick.ts:1300-1310` marks all chunks dirty for a progressing order.
-- **Fix:** persist the dirty list by default (the cap already bounds it) so the grid tick honors the worked region.
-
-## Low
-
-### L1. 1 m fields fall back to permille bands above the mask cap
-
-- **Where:** `coverageGridForOrder` returns `null` above `WORK_ORDER_MASK_CELL_CAP` = 100,000 cells (`work-orders.ts:888,970`); `advanceWorkOrder` emits `WORK_ORDER_MASK_FALLBACK` through the live sink (`scheduler/index.ts:1112-1123`), so the degradation is observable.
-- **Fix:** none required for visibility; consider a sparse run representation if 1 m coverage truth is wanted on full fields.
-
-### L2. Polygon coverage is opt-in with no default producer
-
-- **Where:** `rasterizePolygon` is called only when `polygonCoverageMaskingEnabled` is set or the order carries a polygon (`work-orders.ts:1234-1250`); the run-config getters are not passed by any live `advanceWorkOrder` caller.
-- **Fix:** enable the flag on the default path when a field polygon exists, or document that polygon coverage is a research seam.
-
-### L3. Per-zone application logs are overwritten per order/zone
-
-- **Where:** `writeZonePlots` keys log entries as `${entry.workOrderId}:${entry.zoneId}` (`crop-zone-commit.ts:1585-1595`), so a second application on the same order/zone replaces the first.
-- **Fix:** append within a bounded array instead of replacing.
+- **source-verified** non-target zones keep their soil; only target zones gain N/P/K (spatial-nutrients-spray-health.ts:506-580,1080-1096).
+- **source-verified** the worked fraction caps the applied rate/mass (`coverageCappedRate`, :488-504).
+- **source-verified** all four deposit helpers except `bufferMaskBlocked` have live callers through the scheduler zone commit (`scheduler/index.ts:1173,2659`; `crop-zone-commit.ts:195,1403,1752`).
+- **source-verified** zone application logs persist the applied rate, worked fraction and work-order id.

@@ -1,57 +1,49 @@
-# Findings and fixes - 43 live animal auction farmer
+# Findings and fixes — live animal auction
 
-Verdict: **partial**. A successful auction really settles commission, shrink, yardage and transport into cash, and the bid ladder is seeded. But a reserve failure records no loss, and the reserve and fees are invisible and caller-uncontrollable. Severities: **2 high, 6 medium, 4 low**. Source-only audit: runtime not re-probed.
+Verdict **READY-WITH-GAPS**: a sold lot settles real cash with the full fee stack, but a passed-in lot records no loss.
 
-## High
+## F1 [Medium] Reserve failure records no loss
 
-### H1 - A reserve-failed auction records no loss
-- Evidence: `auctionSale` returns `RESERVE_NOT_MET` with zero settlement (`src/farmbench/engine/livestock-processing.ts:729-741`); the handler returns `AUCTION_UNSOLD` with unchanged state and no ledger/notice/movement (`src/farmbench/tools/livestock/registry-livestock-depth.ts:431-435`).
-- Fix: post an unsold cost (yardage + transport) to `losses`/`cash`, record a movement/notice and return `lossCents`.
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-depth.ts:433-437`
+  (`AUCTION_UNSOLD`, unchanged state); `src/farmbench/engine/livestock-processing.ts:724-750`.
+- **Why:** no yardage, commission, transport, shrink or standing is charged for an unsold pen, and no marker is persisted. The prompt requires a real unsold loss.
+- **Fix:** charge the ring's yardage/transport, persist a pass-in marker with standing consequences, and return an enabling tool.
+- **Evidence:** source-verified.
 
-### H2 - The reserve is engine-set, private and invisible to the agent
-- Evidence: `AUCTION_RESERVE_FRACTION = 0.85` is a non-exported local (`registry-livestock-depth.ts:89`) consumed at `:420-422`; a caller `reserveCentsPerHead` is echoed as ignored (`:371-380`); no read returns the reserve.
-- Fix: export/publish the reserve and add a bounded reserve argument (or state explicitly that it is engine-set), and expose it in `get_auction_quote`.
+## F2 [Low] The named bid helper is only a preview
 
-## Medium
+- **Where:** `src/farmbench/engine/livestock-processing.ts#auctionBidsFromPrice` (`:1180-1187`);
+  live path `#auctionBidsForState` (`:1190-1205`).
+- **Why:** the auction uses the standing-derived spread, not the fixed 16% spread of the helper; docs can mislead.
+- **Fix:** point the quote preview at `auctionBidsForState`.
+- **Evidence:** source-verified.
 
-### M1 - `AUCTION_UNSOLD` names no recovery tool
-- Evidence: `registry-livestock-depth.ts:431-435` returns only the `AuctionResult`.
-- Fix: add `enablingTool` and reserve/bid figures.
+## F3 [Low] Reserve fraction is a tool-registry local
 
-### M2 - The auction action is missing from the tool description
-- Evidence: `manage_livestock`'s action list omits `auction` (`src/farmbench/tools/livestock/livestock.ts:99-105`), though the handler supports it (`registry-livestock.ts:416-419`).
-- Fix: document the action (and `processor_delivery`/`processor_queue`).
+- **Where:** `src/farmbench/tools/livestock/registry-livestock-depth.ts:89`.
+- **Why:** a settlement-shaping constant outside the engine/catalog surface, invisible to quote tools and not invariant-checked.
+- **Fix:** move it to the engine beside the other auction constants.
+- **Evidence:** source-verified.
 
-### M3 - The pre-listing quote uses a different price basis
-- Evidence: `get_auction_quote` prices from `defaultCullPriceCentsPerHead` (`src/farmbench/tools/registry/quotes.ts:585-597`), while the sale uses `auctionBookValueCentsPerHead` × welfare × grade × genetics (`registry-livestock-depth.ts:395-422`).
-- Fix: share the base computation.
+## F4 [Low] Auction buyer is synthetic; no standing update
 
-### M4 - No buyer-standing effect on an auction sale
-- Evidence: the movement carries `counterpartyId` (`registry-livestock-depth.ts:445`) but no `recordBuyerSale`/reputation write follows (`:437-480`).
-- Fix: record the sale in the counterparty authority.
+- **Where:** `src/farmbench/engine/livestock-processing.ts:1165-1175`
+  (`buyer-a/b/c`); sale posting `registry-livestock-depth.ts:465-500`.
+- **Why:** the winning buyer id is not a counterparty, so `recordBuyerSale` is not called and the ring has no reputation consequence.
+- **Fix:** bind bidders to counterparty records and update standing.
+- **Evidence:** source-verified.
 
-### M5 - Transport discounts proceeds without a freight cost; shrink is a private literal
-- Evidence: `transport.payoutMultiplier` scales net proceeds (`registry-livestock-depth.ts:429`; `livestock-processing.ts:595-643`); `AUCTION_SHRINK_PCT = 2.5` is private (`registry-livestock-depth.ts:88`).
-- Fix: model freight as a cost and derive/publish shrink.
+## F5 [Low] Caller can raise the commission via `premiumChannel`
 
-### M6 - A zero-net sale still removes the animal
-- Evidence: the ledger posts `result.netCents` with no minimum-proceeds guard (`registry-livestock-depth.ts:461-480`).
-- Fix: refuse non-positive net proceeds unless explicitly accepted.
+- **Where:** `registry-livestock-depth.ts:389-397`; `livestock-processing.ts:540-560`.
+- **Why:** a caller boolean increases fees (it cannot decrease them below the loyalty floor), but it is still caller influence on fees.
+- **Fix:** derive the premium channel from the lot/buyer.
+- **Evidence:** source-verified.
 
-## Low
+## Verified working
 
-### L1 - Duplicate commission default
-- Evidence: `auctionSale` defaults to literal `200` (`livestock-processing.ts:687`) instead of `AUCTION_BASE_COMMISSION_BPS` (`:47`).
-- Fix: use the constant.
-
-### L2 - The documented bid helper is not the sale's generator
-- Evidence: `auctionBidsFromPrice` is used by the quote read (`quotes.ts:592`); the sale uses `auctionBidsForState` (`registry-livestock-depth.ts:414`).
-- Fix: document the sale authority.
-
-### L3 - Bids come from three fixed bidders
-- Evidence: `auctionBidsAtSpread` defaults to `buyer-a/b/c` (`livestock-processing.ts:1134-1158`).
-- Fix: derive bidders from buyer demand or standing.
-
-### L4 - The receipt has no ledger entry id
-- Evidence: the payload (`registry-livestock-depth.ts:482-510`) reports the settlement but not the posting id.
-- Fix: return the ledger entry id.
+- **source-verified** `manage_livestock action=auction` is routed, gated by herd sale gates, and settles a real sale.
+- **source-verified** `AUCTION_BASE_COMMISSION_BPS` and `AUCTION_RESERVE_FRACTION` are consumed.
+- **source-verified** `auctionSale` applies commission, shrink, yardage and transport to the net, and the winner is the best bid above reserve.
+- **source-verified** Caller bid-spread, reserve, commission, yardage and shrink arguments are ignored.
+- **source-verified** A sale removes head and book value and posts balanced cash/livestock-sales entries.

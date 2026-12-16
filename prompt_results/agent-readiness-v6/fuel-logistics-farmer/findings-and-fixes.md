@@ -1,46 +1,72 @@
-# Findings and fixes - fuel-logistics farmer
+# Findings and fixes
 
-All findings **source-verified**; no runtime probe. Re-audit guard in `README.md`.
+Ranking: Critical (core-loop blocker, state corruption, harness crash, money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
 
-## New findings
+## FL-1 (Critical) — Delivered diesel lots have no persisted fuel grade, so the yard draw is unusable
 
-### FG-1 - Critical - replenished diesel is ungraded and cannot be drawn
+- **Where:** `src/farmbench/engine/machinery-system.ts#deliverDueFuel` (lot creation at 1167-1179); `src/farmbench/engine/input-market.ts` (input delivery lot at 1099-1113); `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` (ungraded-lot rejection at 1062-1077); `#persistedFuelGrade` (1447).
+- **Why:** `persistedFuelGrade` returns null for a lot with neither `fuelGrade` nor a fuel-valued `grade`, and refuel refuses to assume summer or winter. The only diesel lot that carries `fuelGrade` is the opening lot (`src/farmbench/engine/scenario.ts:614`). Every delivered lot is therefore refused when drawn, after the opening stock is gone.
+- **Effect:** the bulk-tier/delivery strategy is a dead loop; the only remaining refuel source is the pump at a 20 c/L premium. The yard tank accumulates undrawable inventory that still counts at NAV.
+- **Fix:** stamp `fuelGrade` (and, where known, contamination) on diesel lots created by `deliverDueFuel` and input delivery, sourced from the scheduled order (or a documented summer default with the grade echoed). Reuse `stampMachineFuelQuality` or a lot-level equivalent.
+- **Positive regression:** schedule a yard delivery, let it arrive, refuel a machine; expect `OK`, tank filled from the delivered lot, `winterDiesel` derived from the lot stamp.
+- **Negative regression:** schedule a delivery whose grade is absent and confirm the refusal names the lot and the enabling tool (`get_inventory`) with no state mutation.
 
-`deliverDueFuel` (`src/farmbench/engine/machinery-system.ts:1147`) creates the delivered lot without `fuelGrade`/`grade`, and the `order_input` delivery path (`src/farmbench/engine/input-market.ts`, due-order loop ~1099) does the same. `consumeDiesel` (`machinery-logistics.ts:1477`) reports `grade: persistedFuelGrade(lot)` (null for these lots), and `refuel` refuses the whole call with `VALIDATION_ERROR` ("drawn diesel lot has no persisted fuel grade; refusing to assume summer or winter", ~1085). Only the opening lot `L-001` is stamped summer, so once it is exhausted the fuel loop deadlocks.
+## FL-2 (High) — Supply-shock rationing is bypassed at refuel order time
 
-- Fix: stamp `fuelGrade` (summer by default, winter when the caller requested and paid the blend) on the delivered lot in `deliverDueFuel` and on `order_input` diesel lots; persist the requested grade on the `fuel_delivery` scheduled item.
-- Positive regression: after the opening lot is gone, `refuel machineId=... litres=50` succeeds from a delivered lot.
-- Negative regression: a lot stamped `fuelQualityStamp: 'contaminated'` is still refused by `fuelLotExitGate`.
+- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery` (1278), `#orderYardFuel` (1360); compare `src/farmbench/engine/input-market.ts#placeInputOrder` (rationing at 735).
+- **Why:** the diesel quote applies `supplyShockPriceMultiplier`, but neither refuel path calls `rationedSupplyQuantity`; `order_input` does. The later shock sweep over scheduled items is a refund backstop, not order-time parity.
+- **Effect:** a shock-rationed market still sells a full yard delivery through `refuel`; the agent plans on litres that may be rationed or refunded later, and prepaid cash is tied up meanwhile.
+- **Fix:** apply the same rationing/substitute logic in `orderYardFuel` and the shortfall branch of `scheduleFuelDelivery`, returning the rationed quantity and the shock percentage in the result data.
+- **Positive regression:** with an active fuel shock at 50% rationing, a 1,000 L yard order schedules ~500 L and reports `rationingPct`.
+- **Negative regression:** no shock → full quantity, unchanged cost.
 
-### FG-2 - Medium - `refuel` bypasses supply-shock rationing
+## FL-3 (Medium) — Cash mirror is written beside the ledger instead of derived from it
 
-`refuel`/`orderYardFuel`/`scheduleFuelDelivery` never consult `supplyShockRationingPct`/`rationedSupplyQuantity`, while `order_input` diesel does (`input-market.ts`). During a diesel rationing shock the yard path can still order up to the 2,000 L tank.
+- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery` (ledger posting at 1310-1322, cash write at 1327-1330); pump branch (998-1001).
+- **Why:** the ledger already credits `cash`, and `finance.cashCents` is decremented again by hand. Any future re-derivation from posted entries double-counts.
+- **Effect:** bookkeeping drift risk; a caller reading the posted balance sees a different number from `finance.cashCents`.
+- **Fix:** post once and assign `cashCents` from the resulting ledger balance (or a single shared `postCash` helper) in both branches.
+- **Positive regression:** after a delivery, `finance.cashCents` equals cash-derived-from-ledger.
+- **Negative regression:** insufficient funds refuses before any posting.
 
-- Fix: apply the same tightest-cap check and partial-fill semantics in `orderYardFuel` and `scheduleFuelDelivery`.
-- Positive regression: under a 50% diesel ration a 1,000 L yard order fills 500 L and reports the shortfall.
-- Negative regression: no shock leaves the order unchanged.
+## FL-4 (Medium) — No enforceable yard reserve floor
 
-### FG-3 - Low - cash is written from a field, not the ledger
+- **Where:** `src/farmbench/engine/machinery.ts#YARD_TANK_CAPACITY_L` (1378), `#FUEL_TANK_RESERVE_L` (1384); `refuelToolEntry` yard draw (`fromYard = min(fill, yardStock)`).
+- **Why:** reserve semantics exist only for machine tanks. The yard can be drawn to 0 L.
+- **Effect:** the persona's "never breach reserve" rule cannot be enforced by the engine; a stockout is discovered only when the next delivery is a day away.
+- **Fix:** add a documented yard reserve constant and refuse/clamp a draw below it, or publish the absence explicitly in the tool result and docs.
+- **Positive regression:** drawing below the reserve is refused with a specific code and the enabling tool (`refuel`/delivery).
+- **Negative regression:** drawing exactly to the reserve succeeds.
 
-`scheduleFuelDelivery` (`machinery-logistics.ts:1339`) and `orderYardFuel`/refuel pump path write `finance.cashCents = state.finance.cashCents - costCents` instead of `accountBalanceCents(ledger, 'cash')`. Every other sealed path derives cash from the posted journal; a drift between the field and the ledger would be silently preserved here.
+## FL-5 (Medium) — A never-refueled machine bypasses the tank regime but still pays fuel
 
-- Fix: re-derive cash from the ledger after posting.
-- Positive regression: with a deliberately skewed `finance.cashCents`, the tool returns the ledger balance.
-- Negative regression: a normal call returns the same cash as before.
+- **Where:** `src/farmbench/engine/machinery-system.ts` fuel draw gate (381-421: requires `machine.fuelTankL !== undefined`); `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts` (2150-2162 fallback).
+- **Why:** burn and dry-order pause only run when a tank exists, but the scheduler prices burn regardless and posts it against cash.
+- **Effect:** a machine that is never refueled can work indefinitely with no reserve or stall, while a refueled machine can run dry. The two machines face different physics for the same operation.
+- **Fix:** either require a tank for fuel-consuming power units (refuse the order with `POWER_UNIT_REQUIRED`) or run the reserve draw from a default capacity (`defaultFuelCapacityL`) so the stall path applies.
+- **Positive regression:** a tankless tractor running a field op either is refused or draws from a default tank and can stall.
+- **Negative regression:** implements still refuse with `POWER_UNIT_REQUIRED` and burn through their tractor.
 
-### FG-4 - Low - delivered fuel has no grade disclosure and no unusable-stock alert
+## FL-6 (Low) — Two fuel expense accounts
 
-The `FUEL_DELIVERED` notice and `refuel` result never state the lot grade, and no alert warns that yard diesel is ungraded. This is the observability half of FG-1.
+- **Where:** `refuelToolEntry` pump branch posts `fuel_expense` (965); `fuelConsumptionPosting` posts `fuel` (1355).
+- **Fix:** use one account id (or document the split as intentional and reconcile it in reports).
+- **Positive regression:** pump purchase and burn land on the same expense line.
+- **Negative regression:** existing reports keep their totals after the merge.
 
-- Fix: include `fuelGrade` in the delivery notice/result and raise a medium alert for an ungraded diesel lot.
-- Positive regression: the notice names the grade; an ungraded lot alerts `manage_storage`.
-- Negative regression: a graded lot emits no alert.
+## FL-7 (Low) — Misleading yard-order result
 
-## Severity summary
+- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts#orderYardFuel` (1422-1431).
+- **Why:** returns `litres: 0` and `grade: 'summer'` although a delivery was scheduled and no grade is known.
+- **Fix:** return `litres` as the scheduled quantity and `grade: null` (or omit), with `source: 'delivery'`.
+- **Positive regression:** result litres equal the scheduled quantity.
+- **Negative regression:** a capacity rejection still reports zero delivered.
 
-| Severity | Count | Ids |
-| --- | --- | --- |
-| Critical | 1 | FG-1 |
-| High | 0 | - |
-| Medium | 1 | FG-2 |
-| Low | 2 | FG-3, FG-4 |
+## FL-8 (Low) — Delivery price floor hides cheaper market quotes
+
+- **Where:** `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` (52: `Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL)`).
+- **Why:** a catalog or shock quote below 120 c/L is floored back to 120 for the delivered price, while `scheduleFuelDelivery` computes the discount and gross from the raw quote.
+- **Effect:** the discount display and the charged cost can disagree, and cheap diesel never gets cheaper.
+- **Fix:** use the passed quote consistently (fallback only when it is absent) or document the floor as a deliberate minimum and use it in both places.
+- **Positive regression:** a 100 c/L quote yields gross and net both derived from 100 c/L.
+- **Negative regression:** absent quote still uses the 120 c/L published fallback.

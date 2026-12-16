@@ -1,44 +1,29 @@
-# Ambient-humidity aeration farmer - agentic readiness audit (fresh run)
+# Ambient-humidity aeration — agent-readiness audit
 
-Lens: whether weather-driven aeration moisture is live and consequential - ambient temperature and
-humidity moving grain toward equilibrium without wasting dryer fuel or causing heat damage - or
-cosmetic. Source-first audit of `src/farmbench`; `lat.md/crops.md`, `lat.md/weather.md`,
-`lat.md/season-workflows.md`, `lat.md/tool-domains.md` and `lat.md/tool-catalog.md` read as
-design intent. Runtime behavior was **not re-probed** (no dispatcher/season run in this batch).
+Lens: weather-driven aeration moisture; using ambient temperature and humidity to move grain
+toward equilibrium without wasting dryer fuel or causing heat damage. Persona: an AI agent
+running one fixed-seed 365-day season through the public tool surface (no live model provider).
 
-## Overall verdict
-
-**WORKABLE WITH SERIOUS CAVEATS.** Weather really drives the aeration equilibrium, aeration
-really moves moisture exponentially toward it, charges fan power, reprices the lot and clears the
-wet clock, and drying really burns metered fuel from the persisted dryer. The consequential
-weaknesses are that heat-damage dockage is unreachable (nothing can set drying air above the
-60 C ceiling), that the equilibrium is a generic provisional formula rather than a crop isotherm
-(and aeration can *add* moisture on a humid day with no guard or advice), and that the profit lens
-is a lot-value proxy rather than an aeration counterfactual.
-
-- Technical result: humidity, equilibrium, aeration mutation and dryer fuel are all wired.
-- Economic result: weather-aware aeration is real but unproven; heat dockage cannot be triggered.
+**Verdict: READY-WITH-GAPS.** Aeration is weather-derived and really rewrites lot moisture at a
+priced fan cost, but heat-damage dockage is unreachable because nothing writes
+`dryer.airTemperatureC`, and the engine-level aeration helper still trusts caller air.
 
 ## Stage documents
 
-| Stage | Document | Short result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Moisture/ambient/aeration readable; air is regional daily mean |
-| 2 Weather humidity | [stage-2-weather-humidity.md](stage-2-weather-humidity.md) | Humidity varies with weather (provisional model) |
-| 3 Equilibrium | [stage-3-equilibrium.md](stage-3-equilibrium.md) | Exponential approach; generic EMC; can wet grain |
-| 4 Drying | [stage-4-drying.md](stage-4-drying.md) | Metered fuel and real moisture removal |
-| 5 Heat damage | [stage-5-heat-damage.md](stage-5-heat-damage.md) | Formula real but unreachable above the ceiling |
-| 6 Settlement | [stage-6-settlement.md](stage-6-settlement.md) | Moisture/grade/value mutate; shrink at sale |
-| 7 Profit | [stage-7-profit.md](stage-7-profit.md) | Economics plausible; proxy lens only |
+| # | Stage | Document | Headline |
+|---|---|---|---|
+| 1 | Orientation | [01-orientation.md](01-orientation.md) | Storage status exposes moisture, temp, aeration metadata. |
+| 2 | Weather humidity | [02-weather-humidity.md](02-weather-humidity.md) | RH is derived from seeded tMin/tMax/precip. |
+| 3 | Equilibrium | [03-equilibrium.md](03-equilibrium.md) | EMC from air temp/RH; exponential approach. |
+| 4 | Drying | [04-drying.md](04-drying.md) | Dryer batches burn fuel and move moisture. |
+| 5 | Heat damage | [05-heat-damage.md](05-heat-damage.md) | `heatDamageShare` needs air > 60 C, which is never written. |
+| 6 | Settlement | [06-settlement.md](06-settlement.md) | Grade and moisture reach the outlets. |
+| 7 | Profit | [07-profit.md](07-profit.md) | No paired aeration lens. |
 
-See [findings-and-fixes.md](findings-and-fixes.md) (severity counts: Critical 0, High 0,
-Medium 3, Low 4) and [verification.md](verification.md).
+See [findings-and-fixes.md](findings-and-fixes.md).
 
-## Primary evidence
+## Evidence labels
 
-- `src/farmbench/engine/weather.ts#relativeHumidityForDay`.
-- `src/farmbench/engine/drying.ts` - `aerationEquilibriumMoisturePct`, `aeratedMoisturePct`,
-  `aerateGrainLot`, `estimateDrying`, `dryerBatchFuelGallons`, `heatDamageShare`.
-- `src/farmbench/engine/storage-logistics.ts#storageAirForDay`.
-- `src/farmbench/tools/registry/storage.ts` - aeration and `dry_batch` handlers.
-- `src/farmbench/runner/lifecycle-drivers-environmental.ts` - the paired lens.
+**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
+**runtime-probed** = executed here (none; no targeted test was indispensable);
+**historical** = CHANGELOG/lat.md past change.

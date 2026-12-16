@@ -1,25 +1,26 @@
-# Stage 6 - Settlement coupling: does the elevator price the regraded value, not the harvest grade?
+# Stage 6 — Settlement coupling
 
-## What the loop needs
+**Question:** does the elevator price use the regraded value, not the original
+harvest grade?
 
-The price paid must be derived from the lot's *current* grade after aging, not a snapshot taken at harvest.
+## What the source shows
 
-## Source trace
+- `settle_elevator` (`tools/registry/logistics.ts`) derives the lot's effective
+  grade through `effectiveGradeForLot`, which reads the persisted `lot.grade`
+  (already regraded nightly) plus DON, moisture, bruise and refusals.
+- The ticket's `gradeDiscountCents` comes from that grade via
+  `gradeDiscountFromPriceCents`, and the net is posted.
+- `sell_spot` prices through `spotQuoteForLot` → `settledLotPriceCents`, which
+  also reads `effectiveGradeForLot`.
+- No outlet accepts a caller grade: `IGNORED_SALE_PRICE_ARGS` covers price keys
+  and the handlers ignore grade attestations.
 
-- `src/farmbench/engine/drying.ts#effectiveGradeForLot` reads `lot.grade` at sale time and caps it by persisted refusal/bruise/chilling/mycotoxin state.
-- `src/farmbench/engine/markets.ts#spotQuoteForLot` builds the quote from `effectiveGradeForLot` and `settledLotPriceCents`.
-- `sell_spot` (`markets-tool-sell-spot.ts`) recomputes `settlementGradeCapForLot` from the live lot and uses the engine quote.
-- `settle_elevator` (`logistics.ts:1738-1750`) starts from `effectiveGradeForLot(lot)`, applies bin mixing (`binGradeAfterMixing`) and inspection reveal, then prices through `settledLotPriceCents` (lines 1754-1791); the ticket prints the haircut.
-- Nothing caches a harvest grade on the sale path: `InventoryLotState.grade` is the single field, mutated by the Night passes.
+## Verdict
 
-## What works
+**Works.** The aged grade, not the harvest label, prices the sale. No gap.
 
-The settlement path reads the aged grade and the aged moisture; there is no stale harvest-grade cache. `lat.md/enterprise-economics.md` ("Chains and sale paths") describes this engine-quote authority, and the code matches.
+## Evidence
 
-## What is broken or missing
-
-For malting/feed lots, the regrade happens without the parallel value write-down (Stage 3), so the *quote* falls but the lot's booked NAV does not. Settlement cash is right; NAV is stale.
-
-## Fix
-
-See F-17-04: write the value loss when the malting/feed grade is aged.
+Source-verified: `engine/drying.ts#effectiveGradeForLot`,
+`tools/registry/logistics.ts` (`settle_elevator`),
+`engine/markets.ts#spotQuoteForLot`.

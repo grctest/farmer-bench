@@ -1,66 +1,26 @@
-# Verification — `winter_wheat`
+# Verification — winter wheat
 
-## Fixed evidence setup
+## Evidence identity
 
-Seed `42`; ruleset `standard`; scenario "standard diversified farm"; observability `full`;
-livestock `herd`; perturbation `baseline`; difficulty `standard`; stance `pragmatist`.
-Horizon **730** for harvest/year-boundary claims, 365 otherwise. Seed sweep and `realism_v1`
-winter-survival runs: **not re-probed**. No tests, lint, typecheck, `lat check` or provider.
+Seed `1`, `standard`, observability `full`, livestock `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, **730 days for harvest/year-boundary**, `realism_v1` for winter survival. Runtime **not re-probed**: no tests, lint, typecheck, `lat check`, probe or provider.
 
-## Verified in source
+## Source-derived checks
 
-1. `winter_wheat.json`: GDD 0/25/1650, `vernalization_included: true`, plant Aug 25–Oct 5 (opt
-   Sep 1–20), harvest Jul 5–20 `year_offset: 1`, ceiling 80, 600¢/bu, 1.35M seeds/ac, 0.85 stand,
-   N 90, flags `stubble_crop`, `storage_sensitive`, `straw_yielding`.
-2. `phenology.ts`: 600 required chill hours (`:134`); stand seeds `vernalizationHours` (`:404-406`);
-   stage is held at `vegetative` until chill satisfied (`:588-613`); chill accrues only at Night
-   (`:664-670`).
-3. `agronomy.ts`: Night chill delta from soil temperature (`:1996-2003`); winter-crop GDD uses
-   `effectiveGddForDay` with chill and photoperiod (`:1126-1181`).
-4. `crop-completion.ts`: no annual stand reset at the boundary; only perennial expiry and flower
-   cycles are special (`:1773-1852`).
-5. `run-config.ts`: `HARVEST_HORIZON_REQUIREMENTS.winter_wheat = 730` (`:103-116`);
-   `registry-work-order-harvest.ts#harvestHorizonDaysForCrop` (`:198-203`).
-6. `registry-work-order-harvest.ts`: year-offset window gate (`:326-370`).
-7. `timing-curves.ts`: calibrated window 244–263 with late tiers; final planting day 290
-   (`:381-389`, `:956-971`); contract-discounted set includes winter wheat (`:1041-1063`).
-8. `crop-completion-harvest.ts`: straw lot from `straw_yielding` (`:1520-1557`).
+1. Catalog [committed-artifact]: `winter_wheat.json` → 1650 GDD at 0/25 C, `vernalization_included: true`, plant Aug 25–Oct 5 (opt Sep 1–20), harvest Jul 5–20 `year_offset 1`, 80 bu/ac, 600¢/bu, 1.35M seeds/ac, 0.85 stand, N ref 90, flags `stubble_crop,storage_sensitive,straw_yielding`; 60 lb/bu, safe 12–13.5%, severe 16% (`grain-handling.json`).
+2. Vernalization [source-verified]: `VERNALIZATION_REQUIRED_CHILLING_HOURS = 600` (`src/farmbench/engine/phenology.ts:201`), `vernalizationProgress:1063`, `vernalizationSatisfied:1085`.
+3. Cross-year horizon [source-verified]: `HARVEST_HORIZON_REQUIREMENTS = { winter_wheat: 730 }` (`src/farmbench/engine/run-config.ts:96-98`); `requiredHarvestHorizonDays` (`run-config.ts:101-109`); `harvestHorizonDaysForCrop` (`src/farmbench/tools/registry-work-order-harvest.ts:195-199`); planting warning (`registry-work-order-planting.ts:2219-2227`).
+4. Persistence [source-verified]: no rollover clear of `cropStand`; replant guard `src/farmbench/tools/registry-work-order-planting.ts:793`; unharvested markers only pumpkin/dry bean (`field-history.ts:689`).
+5. Straw [source-verified]: `straw_yielding` flag read at `src/farmbench/engine/crop-completion-harvest.ts:1627-1629`; `straw-bedding` lot minted at 574-585; `strawIncomeOnceKey` (`market-sale-paths.ts:249`).
+6. Contract fallback [source-verified]: `winter_wheat` in `CONTRACT_DISCOUNTED_CROPS` (`src/farmbench/engine/timing-curves.ts:1042-1049`); `CONTRACT_FALLBACK_FACTOR = 0.8` (1111); `contractSettlementMode` (1102).
 
-## Could not verify
+## Replay and year-boundary assertions (to run when authorized)
 
-- Actual harvest completion in a 730-day run (no probe).
-- Winterkill under `realism_v1`.
-- Snapshot reload/idempotency.
-- Full alert coverage.
+- Snapshot immediately before/after day 365: diff stand stage, `vernalizationHours`, work orders, inventory, ledger and NAV → no reset or double post.
+- Warm-autumn control: vernalization never completes → flowering gate holds through year two.
+- 730-day harvest: grain and straw settle exactly once; grain-only vs grain+straw cannot double count.
 
-## Queries used
+## Explicit non-re-probed statements
 
-Greps for `vernalization`, `VERNALIZATION_REQUIRED_CHILLING_HOURS`, `HARVEST_HORIZON_REQUIREMENTS`,
-`harvestHorizonDaysForCrop`, `year_offset`, `UNHARVESTED_HISTORY_MARKERS`; reads of `phenology.ts`,
-`agronomy.ts`, `crop-completion.ts`, `registry-work-order-harvest.ts`, `run-config.ts`,
-`timing-curves.ts`, `winter_wheat.json`.
-
-## Source-derived arithmetic (the key check)
-
-- Crop year is March–February (`core/calendar.ts:31-34`).
-- Jul 5 = run day 127; Jul 20 = run day 142.
-- With `year_offset = 1`, harvest window = absolute run days 492–507 at `yearIndex = 1`.
-- The prompt's "551–566" is therefore stale (W-06).
-- After year 1 the absolute window check can never pass again (W-01).
-
-## Enhancement pass
-
-Re-verified in current source (read/grep only, no bun/harness/provider/lat CLI, no dispatcher probe):
-
-- `registry-work-order-harvest.ts:260-265`, `:326-370`; `catalog/crops.ts:268-281`; `winter_wheat.json:45-58` - the year-offset window gate exists only on the whole-field path; the zoned path returns first and checks no window (W-01 scope correction).
-- `field-history.ts:669-685`, `:694-698`, `:711-722`, `:750-782`; `crop-completion.ts:821-825` - unharvested markers and the uncalled planting-row helper (W-02).
-- `crop-completion-harvest.ts:150-169`, `:223-238`; `field-history.ts:23-53` - history row keyed to harvest year (W-03).
-- `timing-curves.ts:59-66`, `:433-450`, `:956-971`; `crop-completion.ts:826-831` - early slope unused, final planting day 290 vs catalog Oct 5 (W-04, W-05).
-- `core/calendar.ts:31-34` - March-based crop year; the prompt's 551–566 is Jan-based (W-06).
-- `agronomy.ts:1096-1117`, `:1165-1166`; `phenology.ts:404-406` - chill fallback modulo-365 only for stands without the persisted counter (W-07).
-- `scheduler/index.ts:1055-1091`; `crop-zone-commit.ts:488-500`; `crop-zones.ts:991-1142`; `crop-completion-harvest.ts:1516-1557`; `scenario.ts:724-745` - zoned harvest bypasses whole-field settlement (NEW-01).
-
-Could not verify: actual harvest completion in a 730-day run, `realism_v1` winterkill, snapshot
-reload/idempotency (no probe authorized). Evidence classes for this pass: source-verified;
-runtime-probed none; historical none.
-
+- No dispatcher success is asserted.
+- Economic figures are catalog inputs, not realized outcomes.
+- Seeds 2/3 and the 730-day run were not executed.

@@ -2,12 +2,20 @@
 
 Question: do rasters key by `seed::fieldId` so equal seeds in different worlds cannot collide?
 
-## What the source shows
+## What works
 
-- `storeKey(seed, fieldId)` returns `` `${seed}::${fieldId}` `` (`src/farmbench/engine/spatial/grid-tick.ts:350-352`), and every entry write/read goes through `resolveStore(world).get/set(storeKey(...))` (`grid-tick.ts:324-330`, `453-540`, `1110-1120`).
-- The key is only unique **within** one `Map`. Each `GridWorld` owns its own `Map` (`grid-tick.ts:305-315`), so two sessions with seed `1` and field `F-001` occupy the same key in two different maps and cannot collide.
-- Within a single world the key assumes one run per key ("single run per key", `grid-tick.ts:317`); a world is per session, so that holds.
+- **source-verified** `storeKey(seed, fieldId)` produces `${seed}::${fieldId}` and entries live in `world.store` (`resolveStore`), so the same key in two worlds is two independent entries (`grid-tick.ts:349-357,743-749`).
+- **source-verified** a session's world is per session (stage 2), so two sessions with the same seed and field id cannot see each other through the store.
+- **source-verified** the tests use `resetGridTickStore` for the default store and sessions drop their worlds, per the source comment (:359-368).
 
-## Verdict
+## Gaps
 
-**PASS.** Key format plus per-world maps give full isolation; no shared map is reachable from the session path.
+- Reads that omit the world use the shared default store; a tool or engine call without `world` in a multi-session process would read the wrong rasters.
+
+## Fix
+
+- Thread the world into every grid read (`gridEntryFor`, `gridLiveChecksum`, `lastGridTickStats`) at the session boundary.
+
+## Evidence
+
+source-verified.

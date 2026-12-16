@@ -1,88 +1,65 @@
-# Findings and fixes
+# Findings and fixes - readiness detail
 
-Severity counts: **3 Medium, 4 Low** (7 findings). Source-verified only; no
-dispatcher probe was run in this batch (`verification.md`).
+**Verdict: READY-WITH-GAPS.** Readiness is live and state-derived, but the herd-care row cannot be acted on as published.
+Evidence: source-verified; runtime-probed: none.
+
+## High
+
+### F1 - Readiness reason ids are not accepted chore ids
+
+- Evidence: `src/farmbench/engine/care.ts#careStatus` emits `inspection`,
+  `pen_cleaning_due`, `feed_reserve_empty`, `water_reserve_empty` (care.ts:406-438);
+  `CARE_TASKS` accepts `inspect`, `pen_cleaning`, `feed`, `water` (care.ts:18-35);
+  the row is published by `src/farmbench/engine/observe-views.ts` (4748-4804).
+- Impact: copying a reason into `husbandry_task` is a validation error; the agent
+  must guess the translation.
+- Fix: map every reason to one or more accepted tasks and publish the mapping.
+
+### F2 - All reasons collapse into one due day
+
+- Evidence: `src/farmbench/engine/observe.ts#herdCareWithDueDay` takes the minimum
+  and defaults unknown reasons to "now" (observe.ts:3793-3844).
+- Impact: "which chore is due when" is unrecoverable; several reasons always read as due today.
+- Fix: per-reason due rows.
+
+### F3 - Alternatives are declared but never emitted
+
+- Evidence: `blockedCapabilities`/`alternatives` on `HerdCareObservation`
+  (observe.ts:1943-1945) have no producer in observe-views.ts (grep finds only
+  type declarations); owner alternatives do come from `ownerStatusPayload`.
+- Impact: a blocked chore is a dead end despite the type promising an alternative.
+- Fix: populate from the refusal gate with concrete alternative tools.
 
 ## Medium
 
-### R-01 - Readiness reason codes are not the care-task ids the tool accepts
+### F4 - Enabling tool is always `husbandry_task`
 
-- **Evidence:** `src/farmbench/engine/care.ts#careStatus:402-452` emits
-  `pen_cleaning_due`, `feed_reserve_empty`, `water_reserve_empty`;
-  `CARE_TASKS` (`care.ts:15-33`) accepts `pen_cleaning`, `feed`, `water`.
-- **Caller chain:** `observe-views.ts#buildObservationContext:4125-4181` ->
-  `Observation.readiness.herdCare` (`observe.ts:2810-2814`) -> agent ->
-  `husbandry_task` validation (`tools/registry/animal-care.ts:376-383`).
-- **Impact:** the agent is told a chore is due but the only id it has is
-  rejected by the enabling tool.
-- **Fix:** publish reason ids that are care-task ids, or add a
-  `reasonTask: Record<string, CareTask>` map to `HerdCareObservation` and use
-  it in the tool description.
+- Evidence: `careTool = validateRegisteredToolReference('husbandry_task')`
+  (observe-views.ts:4555) applied at 4801.
+- Fix: per-reason tools (vet, input purchase, water fill, delegation).
 
-### R-02 - Blocked-capability alternatives are declared but never populated
+### F5 - Never-inspected herd has no `inspection` reason
 
-- **Evidence:** `HerdCareObservation.blockedCapabilities/alternatives`
-  (`observe.ts:1644-1647`) and `CrewReadinessObservation`'s pair
-  (`observe.ts:1520-1522`) have no writer in `src/`; only the owner slice
-  (line 2831) is populated. The herd/crew mappings
-  (`observe-views.ts:4054-4122,4135-4180`) never set them.
-- **Impact:** a blocked chore has no published alternative; the fields promise
-  a contract the projection does not meet.
-- **Fix:** populate from existing blockers (`operatorBlocker`, injury/illness,
-  `blockedHauls`, prerequisite data) with concrete alternative tools, or
-  remove the fields from the interfaces.
+- Evidence: `lastInspectionDays !== null` guards the reason (care.ts:426-428).
+- Fix: treat a missing inspection record as overdue.
 
-### R-07 - Duplicate chore in one phase charges twice and records nothing
+### F6 - Reservation reasons survive the action
 
-- **Evidence:** `tools/registry/animal-care.ts:566-583` pays supply cost and
-  wage before `recordCareTask`; `care.ts:534` silently returns the unchanged
-  state when `careTaskClaimedThisTick` is true.
-- **Impact:** a second same-phase call with different optional arguments (or in
-  a later round) posts cash and wages again with no care record and no error
-  code.
-- **Fix:** check `careTaskClaimedThisTick` before `payCost` and return a
-  structured `ALREADY_DONE` (or make the whole handler idempotent by call key).
+- Evidence: `feed_reserve_empty`/`water_reserve_empty` (care.ts:433-438) persist until reserve refill; `husbandry_task` result does not return readiness.
+- Fix: return post-action reasons plus the refill tool when a reserve is the cause.
 
 ## Low
 
-### R-03 - Only one aggregate due day is exposed
+### F7 - No readiness-to-action probe
 
-- **Evidence:** `HerdCareObservation` has one `dueDay`/`dueYearIndex`
-  (`observe.ts:1627-1647`), computed as the minimum over all reasons
-  (`observe.ts:3175-3226`); per-reason `last*Days` from `careStatus`
-  (`care.ts:402-452`) are dropped except `beddingAgeDays`
-  (`observe-views.ts:4155-4179`).
-- **Fix:** project a per-reason `{reason, dueDay, dueYearIndex, task}` list.
+- Evidence: no committed test maps reasons to tasks or asserts alternatives (stage 8).
+- Fix: add the unit/scripted probe described in stage 8.
 
-### R-04 - Doc says 15 care tasks, code has 16
+## Verified working (not findings)
 
-- **Evidence:** `lat.md/community-welfare.md:55` ("all 15 tasks") vs
-  `CARE_TASKS` (`care.ts:15-33`, 16 entries).
-- **Fix:** correct the doc count.
-
-### R-05 - `husbandry_task` description omits accepted tasks
-
-- **Evidence:** `animal-care.ts:351-354` lists feed/water/bedding/clean/
-  vaccinate/deworm/foot_trim/shear/inspect/vet/dispose; `CARE_TASKS` also
-  accepts `pen_cleaning`, `milking`, `tank_check`, `breeding`, `pond`
-  (`care.ts:15-33`).
-- **Fix:** generate the description from `CARE_TASKS`.
-
-### R-06 - Parlour withdrawal readout is coupled to the herd-care filter
-
-- **Evidence:** `observe-views.ts:4696-4698` reads `withdrawalTicks` from the
-  `herdCare` rows; correctness depends on `observe-views.ts:4133` including
-  treated herds.
-- **Fix:** read `herdWithdrawalClocks` from the herd directly
-  (`observe-views.ts:3343-3376`).
-
-## Verified negatives (suspicions that did not reproduce)
-
-- Readiness **does** reach the observation, with due reasons, an aggregate due
-  day and `husbandry_task` (`observe.ts:2810-2814,3921-3930`).
-- The due-day arithmetic is correct across year rollover
-  (`observe.ts:3175-3226`; `core/calendar.ts:94-102`).
-- Crew readiness is not a coarse summary: it carries 40+ decision fields
-  (`observe.ts:1473-1533`).
-- The owner readiness row **does** name blocked capabilities and alternatives
-  (`observe.ts:2824-2839`).
+- `careStatus` is ledger-derived and shared with welfare (care.ts:400-456).
+- `herdCare` reaches the observation only for herds needing attention
+  (observe-views.ts:4748-4757).
+- Crew readiness is rich and stable (observe-views.ts:4640-4747).
+- Care actions settle bounded records and update the ledger (care.ts,
+  MAX_CARE_TASK_RECORDS; `careTaskClaimedThisTick`).

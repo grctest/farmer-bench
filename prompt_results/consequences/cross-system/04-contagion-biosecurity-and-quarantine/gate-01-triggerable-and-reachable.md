@@ -1,24 +1,12 @@
-# Gate 01 — Triggerable and reachable
+# Gate 1 - Triggerable and reachable
 
-Infection, movement or exposure can occur through public tools or Night paths; a prose outbreak is not enough.
+**Verdict: PASS**
 
-## Trace tuple
+- Evidence class: source-verified.
+- Infection can start through public paths: livestock purchase (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`), movements (`src/farmbench/engine/livestock-movements.ts`), contaminated material transfer (`#transferMaterialVectorExposure`), and the Night disease draw (`src/farmbench/engine/livestock-disease.ts#advanceHerdDisease`, called from `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`).
+- Movement controls: `src/farmbench/engine/livestock-reportable.ts#orderStandstill`, `#standstillStatus`; certificates `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`.
+- Registry admission: `src/farmbench/tools/registry.ts#availableToolsForState`; livestock mutations gated on `hasDomain(state,'livestock')`.
+- Treatment/withdrawal: `src/farmbench/engine/livestock-health.ts#recordTreatment`, `#checkLivestockSaleAllowed`.
+- Disposal: `src/farmbench/engine/waste-system.ts#chargeWasteDuty`, `src/farmbench/engine/predation.ts#chooseDisposalMethod`.
 
-- **Public tool/action and schema**: `buy_livestock`, `move_herd`, `sell_livestock`, `husbandry_task`, `issue_vet_script`, `collect_waste`, feed/material use.
-- **Registration / availability predicate**: [[src/farmbench/tools/registry.ts#TOOL_REGISTRY]], [[src/farmbench/tools/registry.ts#availableToolsForState]].
-- **Handler**: livestock/animal-care registry handlers.
-- **Engine mutation**: herd disease/quarantine, material-vector episode, treatment record, deadstock.
-- **Scheduler/Night caller**: `livestock` slot in [[src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER]].
-- **Persisted state**: `HerdState.disease`, `HealthEpisodeState`, `HerdState.treatments`, `InventoryLotState.residueTestResult`.
-- **Observation/alert**: disease/withdrawal notices.
-- **Recovery action**: treat, isolate, dispose.
-- **Buyer/disposal gate**: [[src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate]].
-- **Ledger/NAV settlement**: [[src/farmbench/engine/ledger.ts#postLedgerEntry]], [[src/farmbench/engine/scoring.ts#computeNav]].
-- **Exact source symbol**: [[src/farmbench/engine/tick.ts#runTick]].
-- **Evidence class**: source-verified.
-
-## Assessment
-
-Infection is reachable from purchase/movement and from contaminated feed material; the Night disease pass advances it. Treatment, testing and disposal are reachable public actions. No gate-1 finding.
-
-**Result: PASS.**
+Every audited trigger is a live tool or Night path, not prose.

@@ -1,31 +1,21 @@
 # Verification
 
-## Method
+## Evidence basis
+- Ruleset `realism_v1`; 365-day horizon; documented `--seed 1`; default opening.
+- Runtime probing: **none**.
 
-- Read the prompt contract and the current `lat.md` design docs relevant to disposal, waste, livestock, tool plumbing and invariants.
-- Traced each stage from the public registry entry through `TOOL_REGISTRY`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, the handler, the engine mutation, the Night caller, the observation, the ledger and the invariants, using the exact symbols named by the prompt.
-- No source, test, catalog, configuration or `lat.md` file was modified.
-- No `bun test`, full check chain, dispatcher probe or live model provider was run.
+## What was checked
+- `src/farmbench/engine/livestock-husbandry.ts`: `disposalClock` (1446), `staleDisposalClock` (1548), `LATE_DISPOSAL_FINE_CENTS` (1439), `disposalCompoundCharge` (1631), `advanceDisposalCompounding` (1658), `DISPOSAL_COMPOUND_CAP_CENTS` (1520), `DISPOSAL_COMPOUND_PATHOGEN` (1526), `DISPOSAL_COMPOUND_DEADLINE_DAYS` (1528), `disposalCompoundingPreview` (1588).
+- `src/farmbench/engine/finance/lifecycle-night.ts#disposalCompoundingNight` (42) and `finance-system.ts:176`.
+- `src/farmbench/engine/predation.ts#DISPOSAL_METHODS` (134), `chooseDisposalMethod` (735), `predationIntroductionMultiplier` (1032), `advancePredationNight` (868).
+- `src/farmbench/engine/waste-system.ts`: deadline/compliance/fine/regs/liability/response/sampling/outcome symbols (350, 363, 403, 458, 772, 842, 887, 1037) and `advanceWasteNightTick` body.
+- `src/farmbench/engine/automation.ts#advanceWasteInspectionNight` (450) and its call at 549; `finance/lending-night.ts:168`.
+- Handler dispatch in `animal-care.ts` (655, 1678) and `predation.ts` (98).
 
-## Evidence classes used
+## Evidence classes
+- source-verified: all claims.
+- historical: DS-01..04 ids from the prompt.
+- runtime-probed: none.
 
-| Class | Count |
-| --- | --- |
-| source-verified | all material claims |
-| committed-artifact | 0 |
-| runtime-probed | 0 |
-| historical | prior DS ids only |
-
-## Run parameters
-
-None: no run was executed. The horizon referenced for context is 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts#TICKS_PER_CROP_YEAR`) and the only ruleset is `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`). Seed, opening scenario and NAV are therefore not claimed.
-
-## What was not verified
-
-- Runtime behaviour of `advanceDisposalCompounding`, the waste inspection passes, and the disposal tools: **not re-probed**. Findings F1-F8 are established from source (schema absence, caller wiring, arithmetic), not from execution.
-- Profitability of the persona over a 365-day season: not established.
-- Whether committed reference artifacts still match today's source: not checked; committed artifacts are dated evidence only.
-
-## Environment limits
-
-None encountered; no EIO errors on the paths read.
+## Limits
+No tests, check chain, live provider or dispatcher probe. Economic viability not concluded. Frontend docs out of scope.

@@ -1,32 +1,16 @@
-# Gate 2 — Immediate and stateful
+# Gate 2 - Immediate and stateful
 
-**Gate verdict: PASS for spray settlement state; FAIL for boom/machine spill (no writer).**
-
-## Trace tuple
-
-| Element | Evidence |
+| Trace field | Evidence |
 |---|---|
-| Public tool / action | `spray_field`, `manage_sprayer register/clean/rinsate/notify/inventory`, `configure_machine`, `calibrate_equipment`, `repair_machine`, `lay_up_machine` |
-| Registration / availability | [[src/farmbench/tools/registry/field-work.ts]], [[src/farmbench/tools/registry/sprayer-hygiene.ts#sprayerHygieneToolEntries]], [[src/farmbench/tools/registry/machinery.ts#machineryToolEntries]] |
-| Handler | [[src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder]] |
-| Engine mutation | [[src/farmbench/engine/crop-operations.ts#applySprayWorkOrder]] (core field/label/drift settlement + residue write) |
-| Scheduler/Night caller | [[src/farmbench/engine/scheduler/index.ts#createSchedulerSystem]] completion hook; [[src/farmbench/engine/machinery-system.ts#createMachinerySystem]] wear/fuel/calibration |
-| Persisted state | `FieldState.rei`, `plantBack*`, `herbicideCarryover`, `sprayDamage`, `weedSeedbank`, `sprayApplications`, `sprayRateByProduct`; `WorkOrderState.effectData.overapplyPct/overlapPct`; `extendedSystems.sprayerHygiene.residue`, `contaminationByField`, `contaminationByMachine`, `rinsate`, `notices`, `storage`; machine `calibrationDays`, `condition`, `fuelTankL`; product inventory |
-| Observation / alert | `SPRAYER_UNCALIBRATED`, `SPRAY_DRIFT_COMPLAINT`, `SPRAY_STOP_BREACH`, `EXPIRED_STOCK_APPLIED`, `sprayerHygieneAlerts`, label refusal codes |
-| Recovery action | `manage_sprayer clean`, `rinsate`, `calibrate_equipment`, `repair_machine`, `lay_up_machine` |
-| Buyer / disposal gate | [[src/farmbench/engine/machinery.ts#machineSaleQuoteCents]]; crop grade discounts |
-| Ledger / NAV | `crop_protection`/cash for product, cleanout, rinsate, storage; work-order fuel/wear; fines on illegal rinsate |
+| Public tool/action | `spray_field` / `create_spray_work_order` |
+| Handler | `registry-work-orders.ts#createSprayWorkOrder` |
+| Engine mutation | `crop-operations.ts#applySprayWorkOrder` applies efficacy, crop damage, carryover, resistance; `sprayer-hygiene.ts#recordSprayResidue` writes the machine residue mode; `#recordContamination` writes per-machine/per-field debits on an unclean override |
+| Persisted state | residue product/mode/day, contamination maps, field herbicide carryover/resistance, crop stand quality, product inventory |
+| Observation | contamination and efficacy values in product-manage reads; drift complaint notice |
+| Recovery | cleanout, legal rinsate, recalibration |
+| Buyer/disposal gate | refusal reads the persisted debits |
+| Ledger/NAV | product and waste costs post |
+| Exact source symbol | `crop-operations.ts#applySprayWorkOrder`; `sprayer-hygiene.ts#recordSprayResidue` |
 | Evidence class | source-verified |
 
-## First persisted mutation
-
-A completed spray writes the field's REI window, plant-back stamps, herbicide
-carryover, spray damage, weed seedbank, application counters and per-product
-rates; for a registered machine it overwrites the sprayer residue record to the
-applied product/mode. An unclean override may add a bounded contamination debit
-to the field and the machine.
-
-## Failures
-
-- No public action creates a boom-spill record or `MachineState.spill`.
-- No outlet reads the persisted residue refusal.
+**Verdict: PASS.**

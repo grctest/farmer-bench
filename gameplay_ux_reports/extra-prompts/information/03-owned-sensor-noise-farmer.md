@@ -6,6 +6,30 @@
 
 Partially supported. Installed sensors show a noise multiplier, coverage and expiry on the field card and in the Info desk, but there is no sensor shelf in the shop, no "noise now → noise owned" comparison, no traceable advice change and no sensor-capital line, and the buy form is a generic tool form with an optional field.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/extra-prompts/information/03-owned-sensor-noise-farmer.e2e.ts` · 12 expected · 0 unexpected · 0 flaky · 197 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| Every reading shows its source sensor, confidence band and age | gap holds | gap: the sensor table publishes field, kind, status, last read and life left (info-desk.tsx:1427-1497) but drops noiseMultiplier and coverageAcres that sensorRows already parses (sensor-plan.ts:127-131), and no reading detail drawer exists [assertion: Error: expect(locator).toBeVisible() failed] |
+| An owned sensor's narrower band is visible on the field card and the rack | gap holds | gap: the coverage matrix lists covering sensor kinds per field, but no reading band is drawn on the field card or the rack, and no default-versus-owned noise band is published - SN-03: the sensing mirror never expires, so a narrowing shown here could never honestly end [assertion: Error: expect(locator).toBeVisible() failed] |
+| The purchase appears in the capital line at settlement, not as a pure loss | gap holds | gap: sensorCapitalCents feeds NAV (scoring.ts:385, 849), but the Finance NAV breakdown has no sensor bucket (finance-desk.tsx:1297-1320) and the Info desk's "Sensor residual in NAV" line reads fields the observation never publishes (info-desk.tsx:1499-1504) [assertion: Error: expect(locator).toBeVisible() failed] |
+| If the sensor does not change the advice, the game says so instead of implying it did | gap holds | gap: no irrigation advice row carries a "based on sensor reading" tag or an "advice unchanged" note - SN-02: moistureNoiseMultiplier never reads drift or accuracy, so paid recalibration cannot change the advice, and SN-01: the drift notice names a recalibrate_sensor tool that is not registered [assertion: Error: expect(locator).toBeVisible() failed] |
+| No sensor id, field id or raw tool name appears in the shop, rack or receipt; sensors… | gap holds | gap: the installed-sensors table prints the raw sensor id in monospace and the coverage matrix prints raw field ids; there is no sensor card picker by name and coverage [assertion: Error: the shed sells sensors as named cards] |
+| The price is unit-labelled and the noise band is display-only; the buy preview shows… | gap holds | gap: no sensor buy dialog is reachable from the shelf (no buy_sensor case in action-summary.ts:470-487), so there is no price tag, noise-band readout or preview of price, cash after and capital effect; sensorId is optional in the generated schema and the picker lists installed records, not the SENSOR_CATALOG [assertion: Error: expect(locator).toBeVisible() failed] |
+| The receipt repeats the settled price and the capital line change, and the rack shows… | gap holds | gap: no sensor purchase receipt exists in the desk, and the rack has no capital-line before/after to repeat [assertion: Error: expect(locator).toBeVisible() failed] |
+| An unaffordable or overlapping sensor is visible with its reason rather than silently… | gap holds | gap: the shelf shows no sensor catalogue at all, so the engine refusals DUPLICATE_SENSOR and INSUFFICIENT_FUNDS (info-economy.ts:337-367) never reach the player as a visible shortfall or "owned - covers field" reason [assertion: Error: expect(locator).toBeVisible() failed] |
+| At 360 px the shelf and dialog have no horizontal overflow, targets are 44 px, and axe… | gap holds | gap: Farm office buttons are 26-32 px tall, below the 44 px target, and no sensor buy dialog exists to open [assertion: Error: every target is at least 44 px tall] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - A sensor shelf where each card states coverage, price and the noise it removes, in the units the readings use.

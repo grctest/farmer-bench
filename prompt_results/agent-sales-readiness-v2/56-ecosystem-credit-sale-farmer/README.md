@@ -1,30 +1,24 @@
-# Ecosystem-credit-sale farmer audit (prompt 56)
+# 56 - The ecosystem-credit-sale farmer
 
-Narrow lens: evidence-gated credit verification, payment, clawback and expiry, with a manual and an automatic settlement path, and NAV visibility.
+Audit of the ecosystem-credit lens: evidence-gated verification, payment, clawback, expiry, two settlement paths and a scored NAV bucket.
 
-Source-only run per `_rerun/RULES.md`: no app, dispatcher probe or model provider was executed. Runtime is *not re-probed*. Findings cite file/symbol pairs and live-caller chains.
+Evidence labels: **source-verified**, **committed-artifact**, **runtime-probed**, **historical**. No dispatcher probe was executed; claims are source-verified with `--seed 1` as the probe convention.
 
 ## Verdict
 
-**Works with one high finding.** Enrolment charges the registry fee, verification is evidence-gated against a real field and filed operations, the manual and automatic paths both post cash and dedupe, expiry settles or retires records, and verified credits are a real NAV bucket (`ecosystemCredits`, `scoring.ts:227`). The high finding is clawback: `ecosystemPermanenceClawback` has no live caller that posts cash or moves standing; it is only previewed.
-
-Severity counts: **1 high, 2 medium, 3 low** (plus 1 informational).
+Works: evidence gates issuance (`verifyEcosystemCreditsFromState`), payment posts cash once, the manual tool and the Night auto-sweep share one ledger once key and one settlement marker so a credit cannot be paid twice, clawback debits cash/payable and docks standing, expiry has an economic effect, and `ecosystemNavCents` feeds a real scored NAV bucket. Medium issues: the two settlement paths price at different authorities (stored quote vs current programme price), and expiry settles without applying the permanence clawback the manual cancel path would.
 
 ## Stage documents
 
-| Stage | Document |
-| --- | --- |
-| 1 Orientation | [stage-01-orientation.md](stage-01-orientation.md) |
-| 2 Evidence gate | [stage-02-evidence-gate.md](stage-02-evidence-gate.md) |
-| 3 Payment | [stage-03-payment.md](stage-03-payment.md) |
-| 4 Two paths | [stage-04-two-paths.md](stage-04-two-paths.md) |
-| 5 Clawback | [stage-05-clawback.md](stage-05-clawback.md) |
-| 6 Expiry | [stage-06-expiry.md](stage-06-expiry.md) |
-| 7 NAV visibility | [stage-07-nav-visibility.md](stage-07-nav-visibility.md) |
-| 8 Settlement and evidence | [stage-08-settlement-evidence.md](stage-08-settlement-evidence.md) |
+| Stage | Document | Status |
+|---|---|---|
+| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | works |
+| 2 Evidence gate | [stage-2-evidence-gate.md](stage-2-evidence-gate.md) | works |
+| 3 Payment | [stage-3-payment.md](stage-3-payment.md) | works |
+| 4 Two paths | [stage-4-two-paths.md](stage-4-two-paths.md) | works (price divergence) |
+| 5 Clawback | [stage-5-clawback.md](stage-5-clawback.md) | works |
+| 6 Expiry | [stage-6-expiry.md](stage-6-expiry.md) | works (no clawback) |
+| 7 NAV visibility | [stage-7-nav-visibility.md](stage-7-nav-visibility.md) | works |
+| 8 Settlement and evidence | [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md) | works |
 
-Supporting: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
-
-## Grounding
-
-Design docs: `README.md`, `lat.md/marketing-channels.md#Ecosystem markets`, `lat.md/environmental-systems.md` (manure/valorization and evidence seams), `lat.md/community-welfare.md`, `lat.md/scoring.md`. Source roots: `src/farmbench/engine/ecosystem-markets.ts`, `src/farmbench/engine/financial-lifecycle.ts`, `src/farmbench/engine/finance/lifecycle-night.ts`, `src/farmbench/engine/compliance.ts`, `src/farmbench/engine/scoring.ts`, `src/farmbench/tools/registry/advanced-systems.ts`, `src/farmbench/engine/observe-views.ts`.
+Findings: [findings-and-fixes.md](findings-and-fixes.md)

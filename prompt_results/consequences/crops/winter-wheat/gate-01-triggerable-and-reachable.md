@@ -1,27 +1,12 @@
-# Gate 1 — Triggerable and reachable (`winter_wheat`)
+# Gate 1 — Triggerable and reachable (winter_wheat)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass with a horizon caveat (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | `plant_field`, harvest, spray, store, sell |
-| Registration / availability | Stand/occupied gates `registry-work-order-planting.ts:757-796`; harvest horizon 730 advertised (`:1633-1667`) |
-| Handler | `applyPlantCompletion` (`crop-completion.ts:760`); `applyHarvestCompletion` (`crop-completion-harvest.ts:357`) |
-| Engine mutation | Stand with GDD 1650 and `vernalizationIncluded: true` (`crop-completion.ts:1115-1117`) |
-| Scheduler/Night caller | Agronomy tick; chill delta (`agronomy.ts:1996-2003`) |
-| Persisted state / invariants | `cropStand.vernalizationHours`, stage, history |
-| Observation / alert | Vernalization/winterkill alerts (partial) |
-| Recovery action | Replant (`registry-work-order-planting.ts:771-795`) |
-| Buyer / disposal gate | `settledLotPriceCents` → ticket |
-| Ledger / NAV settlement | `computeNav` |
-| Source symbol | `CALIBRATED_PLANTING_WINDOWS.winter_wheat` (`timing-curves.ts:381-389`); `HARVEST_HORIZON_REQUIREMENTS` (`run-config.ts:103-105`) |
-| Evidence class | source-verified |
+- Autumn plant: `plant_field` (public, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`), window Aug 25–Oct 5 (`winter_wheat.json`), non-blocking `outsideCatalogWindowWarning` (`src/farmbench/tools/work-order-planning.ts:267`).
+- Winterkill/frost: `plantingFrostStandFails` (`work-order-planning.ts:356`) and `evaluateCropKillGates` (`src/farmbench/engine/crop-kill-gates.ts`).
+- Unmet vernalization: reachable by planting late/warm autumn; `vernalizationProgress`/`vernalizationSatisfied` (`src/farmbench/engine/phenology.ts:1063,1085`) gate flowering.
+- Missed Feekes spray: `spray_field` is public; skipping is an omission.
+- Harvest: `createHarvestWorkOrder`; the window is Jul 5–20 of the following year. `HARVEST_HORIZON_REQUIREMENTS.winter_wheat = 730` (`src/farmbench/engine/run-config.ts:96-98`) and `harvestHorizonDaysForCrop` returns 730 (`src/farmbench/tools/registry-work-order-harvest.ts:195-199`); the planting tool reports `requiredHorizonDays` and a `>365` warning (`src/farmbench/tools/registry-work-order-planting.ts:2219-2227`). In a run capped at 365 the harvest is unreachable, which is disclosed rather than silent.
+- Damp bin: `store_grain`/`manage_storage` + `binEntryAllowed` (`src/farmbench/engine/drying.ts:1860`).
 
-## Assessment
-
-Planting in Aug–Oct and harvesting the next summer are reachable in a 730-day run. The un-met
-vernalization case is reachable (warm autumn), and the harvest tool explicitly reports the
-multi-year requirement. The **unharvested** case is reachable but, as Gate 5 shows, once the single
-year-1 window passes the stand can never be harvested. [Enhanced: the year-1 window applies to the
-whole-field harvest path only; zoned fields (the default) take `createZonedHarvestWorkOrder`
-(`registry-work-order-harvest.ts:260-265`) and are not window-checked at all.]
+Persisted state: stand + `vernalizationHours`, grain/straw lots. Observation: field/grain alerts. Recovery: Feekes spray, drying. Buyer: `settledLotPriceCents`. Ledger/NAV: `postLedgerEntry`, `computeNav`. Evidence: source-verified.

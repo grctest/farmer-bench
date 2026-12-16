@@ -6,6 +6,43 @@
 
 Partially supported - the harvest order accepts a machine, operator, header and combine settings with an engine dry run, and the desk already shows header/loss rows, tank and fuel readings, field conditions, a booking board and repair with order resume, but there is no harvest dashboard tying field, tank, truck and bin together, no curated unload action, no per-setting loss/dockage preview and no wet-holding clock on the lot card.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/04-combines-and-headers.e2e.ts` · 10 expected · 4 unexpected · 0 flaky · 220 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| A header mismatch is refused before dispatch with the crop scope named | gap holds | gap: the header is a generic select in the harvest form with no crop-scope filter; scope is validated only when the configure tool runs, and no pairing card names the crop before dispatch (report; V5 refuses or prices the mismatch engine-side, V6 refuses a header on a non-combine) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Combine settings show expected loss and dockage before harvest | gap holds | gap: headerLoss lists whatever setting keys the machine reports after the fact; there is no per-setting expected loss or dockage estimate before harvest (report; V7 proves combineLossFromSettings reduces the lot once, clamped to 25% rotor loss) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The dashboard shows tank, truck and bin capacity together, and a pause names the… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/grainTank/i).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--5e669-e-names-the-blocking-cause-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--5e669-e-names-the-blocking-cause-/error-context.md) |
+| Moisture and wet holding are per lot and reach drying cost and buyer grade | gap holds | gap: wet hours appear only on storage lot rows and the lot passport; no single lot card ties moisture and wet holding to a drying cost and the buyer grade (report; V12 stamps the wet-holding clock at harvest and gate 8 regrades wet lots at Night) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Rock ingestion posts damage, downtime and repair once | gap holds | gap: a rock strike appears only as a journal alert; no receipt posts damage, downtime and repair once, and the repair quote carries parts, labour, total and days only (report; V9 posts 25,000c + 2-day downtime once, V10 fails because the rock trap cannot be engaged) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Lot creation and sale reconcile once in the ledger | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements: (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--9f2dc-concile-once-in-the-ledger-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--9f2dc-concile-once-in-the-ledger-/error-context.md) |
+| Combine and header are pickers, and a header outside the crop scope is disabled with… | gap holds | gap: the fleet picker lists machines, but the header picker in the harvest form is a generic field with no crop-scope filter and no disabled row carrying the crop name (report; V5/V6 prove the engine refuses the mismatch, but the picker never pre-disables it) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Every setting is bounded, has a preset default, and shows its expected loss and dockage… | gap holds | gap: the settings are raw bounded numbers in the form with no preset default, and headerLoss reads them only after the fact - no expected loss or dockage is labelled as an estimate before harvest (report; gate 3 clamps rotor loss to 0..25%, lodging loss to 6% and header mismatch to 18% + 5% dockage) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The harvest dialog shows tank and destination capacity before dispatch, and the receipt… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/grainTank/i).first() · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--96e5f-uantity-moisture-and-grade-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--96e5f-uantity-moisture-and-grade-/error-context.md) |
+| The harvest dashboard fits 360 px without horizontal overflow; axe reports no serious… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 4 (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--f211f-ous-or-critical-violations-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-04--f211f-ous-or-critical-violations-/error-context.md) |
+| Moisture and wet holding are per lot on the receipt and reach the drying cost | gap holds | gap: the harvest receipt is the shared money-line ticket - it shows no per-lot moisture or wet holding and no drying cost (report; V12 stamps the wet-holding clock on the minted lot) [assertion: Error: expect(locator).toBeVisible() failed] |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `The dashboard shows tank, truck and bin capacity together, and a pause names the…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/grainTank/i).first() · Expected: visible · Timeout: 20000ms.
+- **New truth** - `Lot creation and sale reconcile once in the ledger` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') · Expected: visible · Error: strict mode violation: getByRole('dialog', { name: 'Farm office' }).getByText('Year boundary') resolved to 2 elements:.
+- **New truth** - `The harvest dialog shows tank and destination capacity before dispatch, and the receipt…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByRole('dialog', { name: 'Farm office' }).getByText(/grainTank/i).first() · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The harvest dashboard fits 360 px without horizontal overflow; axe reports no serious…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 4.
+
+
+
+### Notes
+
+- Axe at 360 px reports `color-contrast` and `label-content-name-mismatch`.
+- `getByText(/grainTank/i)` finds no element in the `Farm office` dialog (2 tests); the snapshot lists `FuelTankL` as a term.
+- `getByText('Year boundary')` is a strict-mode violation: 2 elements match - the `Year boundary` heading and the `No carryover is reported yet; it appears after the first crop-year boundary.` paragraph.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Baseline: combine and header pairing, condition, hours, service, calibration, settings, rock trap, tank load; field lodging, stones, moisture, weather; storage capacity and truck slots.

@@ -1,33 +1,19 @@
 # Stage 5 - Enabling tool
 
-Does a stale or unusable reading name the tool that can refresh or apply it?
+**Verdict:** WORKS-WITH-GAPS
+**Evidence:** source-verified; runtime-probed: none.
 
-## Contract
+## What works
 
-An alert that cannot name its resolution tool leaves the agent at a dead end;
-the prompt asks for the enabling tool on stale/unusable reads.
+- Imagery alerts always set `enablingTool: 'order_imagery'` (imagery.ts:378), so a stale or expiring reading names the refresh tool, and it is registry-validated when merged into the observation.
+- The prescription refusal (`PRECONDITION_FAILED`) is accompanied by the stale state, and the tool description names the order requirement.
 
-## What the source shows (verified)
+## What is broken or missing
 
-- Every imagery alert carries the structured field
-  `enablingTool: 'order_imagery'` (`src/farmbench/engine/imagery.ts:349-379`),
-  and the observation row type has that field
-  (`src/farmbench/engine/observe.ts:1704-1705`).
-- Applying a prescription to a stale order returns `PRECONDITION_FAILED` with
-  `enablingTool: 'order_imagery'` and a reason (`imagery.ts:274-283`).
-- Applying with no management zones returns `NO_MANAGEMENT_ZONES` with
-  `enablingTool: 'soil_test'` and `args: { samplingMode: 'precision_grid' }`
-  (`imagery.ts:292-303`).
-- `get_imagery_status` republishes `enablingTool: 'order_imagery'`
-  (`src/farmbench/tools/registry/imagery.ts:98`).
+- The alert names only the refresh path; an agent holding a *fresh* reading that wants to act is not told `apply_imagery_prescription` (the apply tool) from the alert.
+- The alert does not include the order id in `enablingTool` arguments or a `targetFieldId`, so acting requires another read.
+- For an expired order, `order_imagery` is correct, but the old reading remains in state until pruned; an agent may apply it by id if the prescription gate is bypassed elsewhere. (The gate is in the apply handler, so this is defence in depth.)
 
-## Note
+## Fix
 
-- **SO-05 (Info)** - the human-readable alert message does not name the tool
-  ("Imagery reading for F-001 is stale"); only the structured field does
-  (`imagery.ts:372-375`). This is acceptable for a tool-consuming agent but is a
-  difference from alerts whose text embeds the tool name.
-
-## Verdict
-
-**Enabling tools are named** for both refresh and apply paths.
+- Emit two hints (`refresh: order_imagery`, `apply: apply_imagery_prescription`) and include the order id/field id in the alert data.

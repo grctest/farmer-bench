@@ -1,25 +1,11 @@
-# Gate 3 — Progressive and bounded (`corn_early`)
+# Gate 3 — Progressive and bounded (corn_early)
 
-Gate verdict: **Pass / Partial**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace | Value |
-|---|---|
-| Public tool/action and schema | Harvest delay, storage holding, disease exposure |
-| Registration / availability | Harvest gate `registry-work-order-harvest.ts:266-301`; no dated window for hybrid (`:326-370`) |
-| Handler | `applyHarvestCompletion` (`crop-completion-harvest.ts:357`) |
-| Engine mutation | `daysDelayed`, shatter/wet loss (`crop-completion-harvest.ts:549-608`) |
-| Scheduler/Night caller | Stored-quality Night pass; `grainNightShrinkLoss` (`drying.ts:388`) |
-| Persisted state / invariants | Lot moisture/grade/wet hours |
-| Observation / alert | Wet-bin/heating alerts |
-| Recovery action | Dry/aerate/isolate |
-| Buyer / disposal gate | `effectiveGradeForLot` |
-| Ledger / NAV settlement | Inventory revaluation via NAV |
-| Source symbol | `timing-curves.ts#shatterLossFactor`; `drying.ts#grainNightShrinkLoss` |
-| Evidence class | source-verified |
+- Per-day GDD advance gated by trafficability and thermal gate; lost days are not banked (`src/farmbench/engine/agronomy.ts` + `src/farmbench/engine/soil.ts#isTrafficable`).
+- Daily quality is a geometric product of stress channels (`src/farmbench/engine/phenology.ts#dailyQualityProduct`).
+- Water stress uses corn's Ky (overall 1.3, VT_R1 1.5) because `waterStressCropIdFor('corn_early')` returns `'corn'` (`src/farmbench/engine/yield.ts:230`) — the documented alias.
+- Disease loss is bounded by `diseaseSeverityYieldFactor`; the hybrid's 0.55 disease resistance comes from `src/farmbench/engine/varieties.ts:49`.
+- Harvest moisture and delay losses are bounded (`drydownMoisture` floor; `moistureCoupledHarvestLossPct`); storage decay is clamped at 0.95 cumulative (`src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality`).
 
-## Assessment
-
-Losses are progressive and clamped (shatter floored at 0, mycotoxin bounded 0–100). Disease
-pressure for the hybrid is identical to full-season corn because it shares
-`floweringHeatGroup`/pest profiles; the 55% rating enters only through the purchased variety's
-pest weight, so the advertised lower disease capability is not a distinct crop-level mechanic.
+Evidence: source-verified.

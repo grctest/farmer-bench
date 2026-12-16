@@ -1,19 +1,11 @@
 # Gate 4 — Propagating (canola)
 
-Verdict: **Partial (source-verified function).**
+Verdict: **Pass (source-derived; not re-probed).**
 
-| Trace element | Evidence |
-|---|---|
-| Public tool/action | Harvest/rotation. |
-| Handler | `rotationPathogenPressure` (`crop-quality.ts:1685`), `refinedRotationQualityFactor` (`crop-quality.ts:640`). |
-| Engine mutation | Rotation factor multiplies successor quality (`crop-quality.ts:672`). |
-| Scheduler/Night caller | Not traced. |
-| Persisted state | `fieldHistory`. |
-| Observation/alert | Not traced. |
-| Recovery | Fungicide (not traced). |
-| Buyer/disposal gate | Grade discount. |
-| Ledger/NAV | Not traced. |
-| Source symbol | `rotationPathogenPressure`. |
-| Evidence class | source-verified. |
+- Rotation: canola has rotation interval 2 and host-group pressure flows through `refinedRotationQualityFactor` (`src/farmbench/engine/crop-quality.ts`). The +2% legume-predecessor credit is explicitly **not** granted to canola (documented in `crops.md` and implemented in `refinedRotationQualityFactor`).
+- Weed seedbank (`advanceWeedSeedbank`, `src/farmbench/engine/soil.ts`) carries to successors.
+- Shared hive: pollination is a capacity path.
+- Shared bin/machine: `binMixingSpoilageShare` (`src/farmbench/engine/storage-logistics.ts`); scheduled work consumes capacity.
+- Adjacency alone spreads nothing (`OFF_FARM_SPREAD_SCOPE`).
 
-Canola has a two-year rotation interval; pathogen pressure is shared with the rotation host group.
+Evidence: source-verified.

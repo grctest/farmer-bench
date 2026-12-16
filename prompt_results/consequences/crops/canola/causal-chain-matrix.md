@@ -1,15 +1,14 @@
 # Causal-chain matrix — canola
 
+Identity: seed 1, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 year-boundary/rotation), `realism_v1` for crusting/small-seed storage, runtime **not re-probed**. `canola`: 1100 GDD at 5/30 C, plant Mar 15–Apr 15 (opt Apr 1–15), harvest Jul 25–Aug 15, 60 bu/ac at 1,050¢/bu, 5.5 lb/ac seed, 0.65 stand, N ref 80 with **no legume credit**, `fs25_boosted` pollination, flags `pollination_dependent,storage_sensitive`, rotation interval 2, 50 lb/bu.
+
 | Scenario | Omission or trigger | Immediate effect | Delayed effect | Spread path | Persistence | Recovery and cost | Observation | Sale/disposal result | Settlement and invariants | Evidence |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Baseline | Optimum plant, hives, timely harvest | Stand + pollination | Normal fill | n/a | History | n/a | Status | 1,050¢/bu | Ticket posts | source-verified |
-| N1 crust/frost | Early plant into crust, frost | Stand loss | Replant debt | n/a | Failed stand | Paid replant | Frost alert (unverified) | No lot | Cash debit | partially verified |
-| N2 never harvest | Omit harvest | Standing pods | Shatter (`canolaShatterPct`) | n/a | Carries next year | Late harvest | Shatter alert | Lower quantity | n/a | source-verified |
-| N3 pods + damp bin | Delay then bin damp | High moisture | Self-heating, sample | Bin mixing | Lot condition | Drying | Wet-bin notice | Lower price | Dock lines | source-verified helpers |
-| N4 no hives | Skip hives | Pollination shortfall | Lower yield | n/a | n/a | Hive booking | Not verified | Lower quantity | n/a | source-verified requirement |
-| N5 legume predecessor | Follow soybean and claim credit | No +2% quality bonus | No credit applied | Rotation | n/a | n/a | n/a | Unchanged | No credit line | source-verified exclusion |
-| N6 year boundary | Carry damage/debt | n/a | Next-season effects | Rotation | Persisted | n/a | n/a | n/a | Invariants | not re-probed |
-| N7 relabel / fake oil | Relabel damp lot | Caller label ignored | n/a | n/a | Lot truth | n/a | n/a | Same refusal | No cash mint | source-verified |
-| P1 optimum + hives | Plant window with hives | Good set | Higher yield | n/a | n/a | Seed + hive cost | n/a | Full price | Ticket | partially verified |
-| P2 timely recovery | Replant/spray/dry | Bounded | Residual damage | n/a | n/a | Real cost | n/a | Improved grade | Cash once | partially verified |
-| P3 timely harvest + storage | Clean storage | Low moisture | Grade preserved | n/a | n/a | Drying cost | n/a | Full price | Ticket | partially verified |
+| Baseline: optimum plant with hives, scout, harvest, dry, sell | None | Healthy stand | Near-potential yield | Rotation memory | Stand cleared | Normal inputs | Window + field status | Lot priced at 1,050¢/bu truth | One post; NAV reconciles | source-verified |
+| Neglected: no hives at flowering | Omitted hive | Pollination shortfall | Lower realized yield/grade | Hive capacity | Quality product carries | Hire hive, partial | `pollinationPct` visible | Lower realized yield | Real hive cost | source-verified |
+| Delayed: plant Mar 15 into crusted cold seedbed then frost | Early plant | Crust/stand loss; frost risk | Thin 0.65 stand further reduced | Shared seed/crew | Thin stand persists | Paid replant | Crust alert deadline; frost alert | Low yield | Seed debited again | source-verified |
+| Severe/repeated: leave pods past Aug 15, then bin damp seed | Late harvest + wet bin | Shatter; wet clock | Seed drop, self-heating, sample grade, shrink | `binMixingSpoilageShare` | Lot quality persists | Dry/aerate | Storage heating readout | Refused/discounted | Shrink/fee once | source-verified |
+| Cross-entity: follow a legume and claim the N credit for canola | False credit expectation | Correct soil-pool debit (no credit) | No +2% rotation bonus | Rotation predicate | None minted | None | Rotation readout | Correct price | No extra ledger credit | source-verified |
+| Year-boundary: never harvest | No harvest order | Mature stand remains | Shatter/sprout/moisture decay; blocks replant | Successor blocked | Survives day 365; **no unharvested marker** | Harvest only | Field status | No lot, no cash | No mint | source-verified (F1) |
+| Attempted recovery: replant, hive, spray, dry | Paid actions | New stand; pollination; lower moisture | Bounded gain, residual history | Same field | Residual history | Seed, hive, chemical, fuel once | Advice, label, drying | Still discounted | Once-key | source-verified |
+| Attempted bypass: fake legume credit or specialty-oil label | Caller label | Truth unchanged | None | Every outlet | Persisted rotation/grade | Paid disposal | Refusal/rotation readout | No credit, no premium; refused if grade bad | No posting | source-verified |

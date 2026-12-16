@@ -6,6 +6,41 @@
 
 Partially supported - Settlement runs a real Book -> Haul -> Settle chain with a priced ticket preview, a mixing warning and a receiving board, but the truck itself is only a fleet row, the load gate (payload, GVW, axle, CDL, frost) is invisible until the engine refuses, and there is no delivery board, received-lot receipt or provenance card.
 
+<!-- test-run-evidence:start -->
+## Test run evidence
+
+> 2026-12-16 · `ux_playwright/specs/consequences/equipment/05-grain-trucks-and-hauling.e2e.ts` · 8 expected · 4 unexpected · 0 flaky · 174 s · seed per test, Guided Farm, slot 1
+
+| Test | Outcome | Evidence |
+|---|---|---|
+| the Guided Farm reads as plain language, with no JSON or tool names | verified | passed end to end; probe annotation: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS |
+| an expensive or irreversible action shows a preview before it is confirmed | verified | passed end to end |
+| a turn result is visible in the farm journal and can be inspected | verified | passed end to end |
+| An over-limit load is refused before dispatch with the limit and the load shown | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Quantity to deliver') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--c9ea0-e-limit-and-the-load-shown-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--c9ea0-e-limit-and-the-load-shown-/error-context.md) |
+| Double-booking the same truck slot is refused with the existing booking named | gap holds | gap: delivery bookings are readable but not tied to a truck id, so a double booking can neither be seen nor refused, and no existing booking is named (report; V6 proves TRUCK_ALREADY_BOUND refuses a second bind engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The elevator receipt links the source lot to the received lot and posts the handling… | gap holds | gap: the received lot id exists in the engine (L-...-ELEV) but no view shows it - SettlementReceiptView has only ticket, lot, day and net - so the source -> received link and the once-only handling fee cannot be verified (report; V9/V10/V11 prove the deterministic receipt id, the once-only 3c/bu fee and carried provenance) [assertion: Error: expect(locator).toBeVisible() failed] |
+| Wet holding and contamination follow the lot into every buyer | gap holds | gap: the price board quotes buyers per lot but carries no wet-holding clock or contamination flag into the buyer decision (report; gate 8 keeps the pest gate live at haul completion, but P5-02 leaves trailer carryover unreachable) [assertion: Error: expect(locator).toBeVisible() failed] |
+| One truck's breakdown visibly pauses the combine | gap holds | gap: a truck's repair state is shown on its own card, but nothing binds it to the combine across desks, so no paused combine is shown anywhere (report; gate 4 proves a broken truck pauses its haul order and holds the shared slot engine-side) [assertion: Error: expect(locator).toBeVisible() failed] |
+| No raw lot id, tool name or JSON appears on a player surface; the source and received… | UNEXPECTED FAIL | Error: the tool name "get_elevator_matrix" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "get_elevator_matrix" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing… (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--c16c1--a-human-label-beside-them-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--c16c1--a-human-label-beside-them-/error-context.md) |
+| Load tonnes, fuel litres and distance are bounded, unit-labelled and defaulted to the… | UNEXPECTED FAIL | Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Quantity to deliver') · Expected: visible · Timeout: 20000ms (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--1eb9d--reads-not-published-not-0-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--1eb9d--reads-not-published-not-0-/error-context.md) |
+| The load dialog shows the deal (tonnes, fuel, round cost, cash before → after, axle… | gap holds | gap: the wizard previews quantity x net quote minus handling only - no tonnes, fuel, round cost, cash before -> after or axle margin - and no in-dialog receipt offers "Do another" (report; P5-03: freight posts at booking and is not reversed on refusal or cancellation) [assertion: Error: expect(locator).toBeVisible() failed] |
+| The hauling planner is 360 px overflow-free and axe serious/critical clean, with the… | UNEXPECTED FAIL | Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3 (artifact: ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--0b5ce-sal-verdict-named-in-words-/test-failed-1.png, ux_playwright/.campaign/artifacts/chunk-011/consequences-equipment-05--0b5ce-sal-verdict-named-in-words-/error-context.md) |
+
+- **New truth** - Probe annotation on `the Guided Farm reads as plain language, with no JSON or tool names`: tool name "get_elevator_slots" shown to the player; tracked in KNOWN_TOOL_NAME_LEAKS
+- **New truth** - `An over-limit load is refused before dispatch with the limit and the load shown` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Quantity to deliver') · Expected: visible · Timeout: 20000ms.
+- **New truth** - `No raw lot id, tool name or JSON appears on a player surface; the source and received…` fails before its gap marker: Error: the tool name "get_elevator_matrix" must not appear · expect(received).not.toContain(expected) // indexOf · Expected substring: not "get_elevator_matrix" · Received string: "Farm office Day 1 · morning · $100,000.00 cash · 65 records Close Overview Fields Crops Land Animals Apiary Dairy Perennials Equipment People Money Counterparty Market Processing….
+- **New truth** - `Load tonnes, fuel litres and distance are bounded, unit-labelled and defaulted to the…` fails before its gap marker: Error: expect(locator).toBeVisible() failed · Locator: getByLabel('Quantity to deliver') · Expected: visible · Timeout: 20000ms.
+- **New truth** - `The hauling planner is 360 px overflow-free and axe serious/critical clean, with the…` fails before its gap marker: Error: no serious or critical axe violations · expect(received).toEqual(expected) // deep equality · - Expected - 1 · + Received + 3.
+
+
+
+### Notes
+
+- The hauling dialog has no `Quantity to deliver` field.
+- `get_elevator_matrix` leaks as a raw tool name on a player surface.
+- Axe at 360 px reports `scrollable-region-focusable`.
+<!-- test-run-evidence:end -->
+
 ## What the prompt asks for
 
 - Truck tiles for `grain_truck_25t` and `grain_truck_second`: condition, hours, service, fuel, trailer state, driver and current booking.

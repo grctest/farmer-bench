@@ -1,43 +1,23 @@
 # Verification
 
-## Method
+## Basis
 
-- Source-first audit of current `/workspace/farmer-bench/src/farmbench` on
-  2026-12-13, grounded in the non-test `lat.md/` sections listed by the prompt
-  plus `README.md` and `CHANGELOG.md`.
-- Every claim in the stage documents is labelled **source-verified**
-  (read directly in current source), **committed-artifact**,
-  **runtime-probed** or **historical**. This audit used only
-  source-verified; no committed artifact was consulted for a finding and no
-  runtime probe was performed.
-- Prior audit notes were treated as leads. T-01 and T-02 are re-derived at
-  their current symbols rather than trusted.
+- **Seed / ruleset / opening / horizon:** standard ruleset, default opening, 365-day horizon. The prompt's example `--seed 1` was **not** probed: no dispatcher probe was authorized, so no runtime claim is made.
+- **Docs:** all non-test `lat.md` (structural pass), targeted sections listed in the prompt; root `README.md`, `CHANGELOG.md`. `plans/`/`deferred/` not read.
+- **Source:** `engine/spray-ticket-terms.ts` (full), `engine/crop-operations.ts` spray settlement, `engine/scheduler/index.ts` stop rule, `tools/registry-work-orders.ts#createSprayWorkOrder`, `tools/registry/field-work.ts` spray entry, `tools/work-order-planning.ts` legal context, `engine/compliance.ts` stop-breach recorder, `engine/labour-management.ts` audit lift.
+- **Not run:** `bun test`, full check chain, live provider, dispatcher probe, `lat check`.
 
-## Fixed setup
+## Evidence classes
 
-Seed 42, standard ruleset, standard opening scenario, 365-day horizon.
-Because no run was made, this setup is recorded for reproducibility of any
-follow-up probe, not as evidence of an outcome.
+| Claim | Class |
+|---|---|
+| Tool schemas, aliases, phases | source-verified |
+| Ticket parse/persist and drift/stop consumers | source-verified |
+| Read-back validation gap | source-verified |
+| Dead rework helper | source-verified |
+| Prior T-01..T-04 status | historical, re-checked |
+| Profitability / terminal state | not verifiable without an authorized run |
 
-## What was checked
+## Limits
 
-- Registry exposure/availability for `spray_field`, `get_spray_stop_status`,
-  `get_field_status`, `get_observation`, `scout_field`, `verify_field`,
-  `manage_sprayer`, `activate_work_order`, `resume_work_order`.
-- Booking validation, aliases, inventory `QUEUED` path, activation and
-  certification gates.
-- Ticket extraction, completeness, instruction scoring, drift multiplier,
-  stop breach, buffer and read-back handling, with callers searched for each
-  named helper.
-- Completion settlement, agronomy efficacy, verification check mapping,
-  sprayer hygiene and the Night compliance follow-up.
-
-## What was not done
-
-- No dispatcher probe, no app run, no live model provider, no full test
-  suite or check chain (`RULES.md`), so no runtime success is claimed.
-- No economic run, so profitability is not established.
-
-## Environment
-
-Workspace readable throughout; no EIO encountered on this target.
+Source-only: defects can be established, runtime success cannot. One seed would not establish persona profitability.
